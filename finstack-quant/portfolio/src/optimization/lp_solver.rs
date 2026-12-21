@@ -2,7 +2,8 @@
 //!
 use super::constraints::{Constraint, Inequality};
 use super::decision::{
-    DecisionFeatures, DecisionItem, OptimizationDenominators, build_decision_space,
+    DecisionFeatures, DecisionItem, OptimizationDenominators, WEIGHT_BOUNDS_LABEL,
+    build_decision_space, weight_bound_slacks,
 };
 use super::problem::PortfolioOptimizationProblem;
 use super::result::{
@@ -451,16 +452,22 @@ fn build_lp_rows(
         }
         _ => None,
     });
+    let bound_names: Vec<String> = weight_bound_slacks(decision_items, decision_features)
+        .into_iter()
+        .map(|bound| bound.name)
+        .collect();
     let mut names = std::collections::HashSet::new();
     for name in lp_constraints
         .iter()
         .map(|lc| lc.name.as_str())
         .chain(turnover_name.as_deref())
+        .chain(bound_names.iter().map(String::as_str))
     {
         if !names.insert(name) {
             return Err(Error::invalid_input(format!(
-                "duplicate constraint name '{name}': each metric bound, the budget and the \
-                 turnover cap report a slack under their own name; relabel one of them"
+                "duplicate constraint name '{name}': each metric bound, the budget, the \
+                 turnover cap and each position's weight bound report a slack under their \
+                 own name; relabel one of them"
             )));
         }
     }
@@ -800,6 +807,16 @@ fn reconstruct_result(
         );
     }
 
+    for bound in weight_bound_slacks(decision_items, decision_features) {
+        let w_star = solution.value(w_vars[bound.index]);
+        let slack = if bound.is_max {
+            bound.bound - w_star
+        } else {
+            w_star - bound.bound
+        };
+        constraint_slacks.insert(bound.name, slack);
+    }
+
     let turnover = weight_deltas.values().map(|d| d.abs()).sum();
     let trades = trade_list(
         &problem.portfolio,
@@ -953,21 +970,29 @@ pub fn optimize(
     // 130/30 bound or a cap on a negative-PV holding means what it says.
     // Further matching user bounds, and a candidate's own declared bounds,
     // intersect; an empty intersection is rejected when the LP is assembled.
+    // Each side remembers the bound that set it (the tighter one; the
+    // earlier on a tie), so a binding bound reports under its own label.
     for constraint in &problem.constraints {
         if let Constraint::WeightBounds {
-            filter, min, max, ..
+            label,
+            filter,
+            min,
+            max,
         } = constraint
         {
+            let name = label.as_deref().unwrap_or(WEIGHT_BOUNDS_LABEL);
             for (item, feat) in decision_items.iter().zip(decision_features.iter_mut()) {
-                let is_match = filter.matches(&item.entity_id, &item.position_id, &feat.attributes);
-
-                if is_match && feat.default_bounds {
+                if !filter.matches(&item.entity_id, &item.position_id, &feat.attributes) {
+                    continue;
+                }
+                let replace = feat.has_default_bounds();
+                if replace || *min > feat.min_weight {
                     feat.min_weight = *min;
+                    feat.min_weight_label = Some(name.to_string());
+                }
+                if replace || *max < feat.max_weight {
                     feat.max_weight = *max;
-                    feat.default_bounds = false;
-                } else if is_match {
-                    feat.min_weight = feat.min_weight.max(*min);
-                    feat.max_weight = feat.max_weight.min(*max);
+                    feat.max_weight_label = Some(name.to_string());
                 }
             }
         }
@@ -1095,7 +1120,8 @@ mod tests {
             attributes,
             min_weight: 0.0,
             max_weight: 1.0,
-            default_bounds: true,
+            min_weight_label: None,
+            max_weight_label: None,
         };
 
         let matching = per_position_metric_value(
@@ -1137,7 +1163,8 @@ mod tests {
             attributes,
             min_weight: 0.0,
             max_weight: 1.0,
-            default_bounds: true,
+            min_weight_label: None,
+            max_weight_label: None,
         };
 
         let value = per_position_metric_value(
@@ -1173,7 +1200,8 @@ mod tests {
             attributes: IndexMap::new(),
             min_weight: 0.0,
             max_weight: 1.0,
-            default_bounds: true,
+            min_weight_label: None,
+            max_weight_label: None,
         };
         let missing = DecisionFeatures {
             pv_base: 50.0,
@@ -1185,7 +1213,8 @@ mod tests {
             attributes: IndexMap::new(),
             min_weight: 0.0,
             max_weight: 1.0,
-            default_bounds: true,
+            min_weight_label: None,
+            max_weight_label: None,
         };
         let items = vec![
             DecisionItem {

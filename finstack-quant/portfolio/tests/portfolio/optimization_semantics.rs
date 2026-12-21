@@ -786,3 +786,68 @@ fn notional_weight_dv01_is_book_dv01_per_unit_of_gross_notional() {
     // The gross base notional is USD 2,200,000.
     assert!((result.objective_value + 0.00009967341279743718).abs() < 1e-12);
 }
+
+/// A position held at a declared weight bound is a binding limit, named by
+/// the bound's label, the position and the side.
+///
+/// Three equal USD 100 shares with preferences 3, 2 and 1, a 40% cap on each
+/// and a budget of 1: the LP fills A and B to 0.4 and puts the last 0.2 in C.
+/// Tightening B to 0.3 under a second label moves 0.1 from B to C, and B's
+/// upper bound then reports under the tighter label.
+#[test]
+fn binding_weight_bounds_are_reported_per_position_and_side() {
+    let portfolio = || {
+        book(vec![
+            holding("A", share("A", 100.0), 1.0, 3.0),
+            holding("B", share("B", 100.0), 1.0, 2.0),
+            holding("C", share("C", 100.0), 1.0, 1.0),
+        ])
+    };
+    let caps = Constraint::WeightBounds {
+        label: Some("position_limits".to_string()),
+        filter: PositionFilter::All,
+        min: 0.0,
+        max: 0.4,
+    };
+    let problem = PortfolioOptimizationProblem::new(portfolio(), prefer())
+        .with_constraint(caps.clone())
+        .with_constraint(Constraint::Budget { rhs: 1.0 });
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).expect("optimize");
+    assert_eq!(
+        result.binding_constraints,
+        ["budget", "position_limits[A].max", "position_limits[B].max"]
+    );
+    for (name, slack) in [
+        ("position_limits[A].min", 0.4),
+        ("position_limits[A].max", 0.0),
+        ("position_limits[C].min", 0.2),
+        ("position_limits[C].max", 0.2),
+    ] {
+        assert!(
+            (result.constraint_slacks[name] - slack).abs() < 1e-9,
+            "{name}: {}",
+            result.constraint_slacks[name]
+        );
+    }
+
+    let tighter = PortfolioOptimizationProblem::new(portfolio(), prefer())
+        .with_constraint(caps)
+        .with_constraint(Constraint::WeightBounds {
+            label: Some("b_cap".to_string()),
+            filter: PositionFilter::ByPositionIds(vec!["B".into()]),
+            min: 0.0,
+            max: 0.3,
+        })
+        .with_constraint(Constraint::Budget { rhs: 1.0 });
+    let result = optimize(&tighter, &note_market(), &FinstackConfig::default()).expect("optimize");
+    assert_eq!(
+        result.binding_constraints,
+        ["budget", "position_limits[A].max", "b_cap[B].max"]
+    );
+    assert!(
+        !result
+            .constraint_slacks
+            .contains_key("position_limits[B].max")
+    );
+    assert!((result.constraint_slacks["position_limits[B].min"] - 0.3).abs() < 1e-9);
+}

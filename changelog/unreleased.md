@@ -98,7 +98,19 @@
   sheet does not articulate.
 - **Risk keys.** Fitted-curve `bucketed_dv01` keys read as tenors (`5y`) rather
   than year fractions, and bucket labels round to whole months first, so
-  `36m` reads `3y`.
+  `36m` reads `3y`. A CDS-calibrated hazard curve's `bucketed_cs01` keys
+  name the quoted tenor (`bucketed_cs01::ACME-HZD::1y`, `::10y`) instead of
+  the roll-date pillar's month count (`::11m`, `::121m`); a quote on an
+  explicit maturity date keeps its whole-month label.
+- **Optimizer binding limits.** `binding_constraints` (Python
+  `PortfolioOptimizationResult.binding_constraints()`, WASM
+  `portfolioOptimizationResultBindingConstraints`) lists a position held at a
+  declared weight bound, as `<label>[<position_id>].min` or `.max`
+  (`position_limits[BBB].max`; `weight_bounds` when the bound is unlabeled,
+  `candidate_bounds` for a candidate's own bounds). `constraint_slacks`
+  reports every declared bound of a traded position under the same names, and
+  a binding bound is classified by the same slack tolerance as every other
+  limit. Default long-only boxes and held positions report none.
 - **Scenario templates** carry their discount curve on credit shocks, and
   `ScenarioSpec.retarget` (WASM `scenarioSpecRetarget`) maps a template's
   placeholder identifiers to a market's. `HorizonResult.explain()` and

@@ -351,7 +351,7 @@ fn bench_replay_workflows(criterion: &mut Criterion) {
     }
 
     for position_count in book_sizes {
-        let portfolio = bench_common::create_replay_portfolio(position_count);
+        let portfolio = create_attribution_portfolio(position_count);
         for snapshot_count in [20usize, 250] {
             let timeline = replay_timeline(snapshot_count);
             let shape = format!("{position_count}pos_{snapshot_count}snap");

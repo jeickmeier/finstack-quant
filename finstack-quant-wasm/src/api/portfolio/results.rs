@@ -310,7 +310,9 @@ pub fn portfolio_optimization_result_new_position_trades(
 ///
 /// Twin of Python `PortfolioOptimizationResult.binding_constraints` (Rust
 /// `PortfolioOptimizationResult::binding_constraints`): the constraints
-/// whose slack is zero within the solver tolerance.
+/// whose slack is zero within the solver tolerance, including a position held
+/// at a declared weight bound, named `<label>[<positionId>].min` or `.max`
+/// (for example `position_limits[BBB].max`).
 /// @param result - `PortfolioOptimizationResult` object or JSON from `optimizePortfolio`.
 /// @returns `[label, slack]` pairs in slack order; empty for an infeasible solve.
 ///

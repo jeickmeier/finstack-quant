@@ -388,7 +388,7 @@
   ],
   "properties": {
     "binding_constraints": {
-      "description": "Names of the approximately binding constraints (slack ≈ 0), in slack\norder; empty for an infeasible solve.",
+      "description": "Names of the approximately binding constraints (slack ≈ 0), in slack\norder, including any position held at a declared weight bound\n(`position_limits[BBB].max`); empty for an infeasible solve.",
       "items": {
         "type": "string"
       },
@@ -398,7 +398,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/NonFiniteF64Wire"
       },
-      "description": "Constraint slack values (positive = slack, zero ≈ binding); undefined\naverages use the `\"nan\"` sentinel.\n\nKeyed by the constraint's label; an unlabeled metric bound reports as\n`metric_bound[<index>]` (its index in the problem's constraint list),\nthe budget as `budget` and an unlabeled turnover cap as `turnover`.",
+      "description": "Constraint slack values (positive = slack, zero ≈ binding); undefined\naverages use the `\"nan\"` sentinel.\n\nKeyed by the constraint's label; an unlabeled metric bound reports as\n`metric_bound[<index>]` (its index in the problem's constraint list),\nthe budget as `budget` and an unlabeled turnover cap as `turnover`.\nEach declared weight bound of a traded position reports per side as\n`<label>[<position_id>].min` (slack `w - min`) or `.max` (slack\n`max - w`): `<label>` is the `WeightBounds` label (`weight_bounds`\nwhen unlabeled) or `candidate_bounds` for a candidate's own bounds.\nDefault boxes and held positions report none.",
       "type": "object"
     },
     "current_weights": {

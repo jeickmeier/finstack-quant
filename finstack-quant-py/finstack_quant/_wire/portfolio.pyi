@@ -4551,7 +4551,8 @@ class PortfolioOptimizationResultDict(TypedDict):
     binding_constraints: list[str]
     """
     Names of the approximately binding constraints (slack ≈ 0), in slack
-    order; empty for an infeasible solve.
+    order, including any position held at a declared weight bound
+    (`position_limits[BBB].max`); empty for an infeasible solve.
     """
     constraint_slacks: dict[str, NonFiniteF64Wire]
     """
@@ -4561,6 +4562,11 @@ class PortfolioOptimizationResultDict(TypedDict):
     Keyed by the constraint's label; an unlabeled metric bound reports as
     `metric_bound[<index>]` (its index in the problem's constraint list),
     the budget as `budget` and an unlabeled turnover cap as `turnover`.
+    Each declared weight bound of a traded position reports per side as
+    `<label>[<position_id>].min` (slack `w - min`) or `.max` (slack
+    `max - w`): `<label>` is the `WeightBounds` label (`weight_bounds`
+    when unlabeled) or `candidate_bounds` for a candidate's own bounds.
+    Default boxes and held positions report none.
     """
     current_weights: dict[str, float]
     """
@@ -4927,7 +4933,9 @@ class ConstraintWeightBounds(TypedDict):
     `[-0.3, 1.3]` allows leverage and a sign flip, and a cap on a
     negative-PV holding is the range the solver uses. Further matching
     bounds, and a candidate's own `min_weight`/`max_weight`, intersect;
-    an empty intersection is an error naming the position.
+    an empty intersection is an error naming the position. Each side of a
+    traded position reports its slack under `<label>[<position_id>].min`
+    or `.max`, naming the bound that set it (`weight_bounds` unlabeled).
     """
 
     weight_bounds: WeightBounds

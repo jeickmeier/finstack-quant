@@ -69,7 +69,9 @@ pub enum Constraint {
     /// `[-0.3, 1.3]` allows leverage and a sign flip, and a cap on a
     /// negative-PV holding is the range the solver uses. Further matching
     /// bounds, and a candidate's own `min_weight`/`max_weight`, intersect;
-    /// an empty intersection is an error naming the position.
+    /// an empty intersection is an error naming the position. Each side of a
+    /// traded position reports its slack under `<label>[<position_id>].min`
+    /// or `.max`, naming the bound that set it (`weight_bounds` unlabeled).
     WeightBounds {
         /// Human‑readable label for debugging/diagnostics.
         label: Option<String>,

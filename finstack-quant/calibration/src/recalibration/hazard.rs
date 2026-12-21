@@ -444,6 +444,10 @@ pub(crate) fn hazard_spread_risk_buckets(
             quote_id: input.quote.id().as_str().to_string(),
             pillar_date: input.pillar_date,
             pillar_time: input.pillar_time,
+            quote_tenor: match input.quote.pillar() {
+                Pillar::Tenor(tenor) => Some(*tenor),
+                Pillar::Date(_) => None,
+            },
         })
         .collect())
 }

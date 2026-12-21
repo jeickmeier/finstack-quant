@@ -770,3 +770,24 @@ fn source_cache_separates_identity_and_target_dependencies_and_retries_failures(
         "risk-center mode has a distinct result key"
     );
 }
+
+#[test]
+fn tenor_quoted_cds_buckets_are_labelled_by_their_quote_tenor() {
+    // The 1Y to 10Y ISSUER-A quotes of 8 May 2026 mature on CDS roll dates
+    // (the 1Y on 20 Jun 2027), so their curve times are not whole years; the
+    // labels name the quoted tenors.
+    let (_, hazard, _) = source_cache_fixture();
+    let buckets = CachedRecalibrationProvider::default()
+        .hazard_spread_risk_buckets(&hazard)
+        .expect("replay buckets");
+    assert_eq!(
+        buckets[0].pillar_date,
+        finstack_quant_core::dates::Date::from_calendar_date(2027, time::Month::June, 20)
+            .expect("date")
+    );
+    let labels: Vec<_> = buckets
+        .iter()
+        .map(|bucket| bucket.get_metric_label(&buckets))
+        .collect();
+    assert_eq!(labels, ["1y", "3y", "5y", "7y", "10y"]);
+}

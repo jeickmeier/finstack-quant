@@ -643,7 +643,8 @@ pub fn rate_quote_dv01_series(
 /// A pillar's year fraction is rounded to whole months by
 /// [`crate::metrics::format_bucket_label`], so a one-month deposit maturing
 /// 0.093 years out reads `1m` and a ten-year swap 10.016 years out reads
-/// `10y`, the same rule as the quote buckets of `bucketed_cs01`. A pillar
+/// `10y`, the rule `bucketed_cs01` applies to a hazard quote on an explicit
+/// date (a hazard quote quoted as a tenor is labelled by that tenor). A pillar
 /// under half a month, or one whose rounded label another quote of the curve
 /// shares, keeps its exact year fraction (`0.0192y`) so every label stays a
 /// distinct, parseable coordinate.

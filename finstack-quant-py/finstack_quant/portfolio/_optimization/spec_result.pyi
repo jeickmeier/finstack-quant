@@ -1057,10 +1057,17 @@ class PortfolioOptimizationResult(_FactoryOnly):
         """
         Constraint slack values by constraint label.
 
+        A declared weight bound of a traded position reports per side as
+        ``<label>[<position_id>].min`` (slack ``w - min``) or ``.max`` (slack
+        ``max - w``), where ``<label>`` is the ``weight_bounds`` constraint's
+        label (``weight_bounds`` when unlabeled) or ``candidate_bounds`` for a
+        candidate's own bounds. Default boxes and held positions report none.
+
         Returns
         -------
         dict[str, float]
-            Constraint slack values by constraint label.
+            Constraint slack values by constraint label; positive is slack,
+            zero is binding.
 
         Notes
         -----
@@ -1262,7 +1269,9 @@ class PortfolioOptimizationResult(_FactoryOnly):
         Return constraints with near-zero slack as ``(label, slack)`` pairs.
 
         Reads the stored ``binding_constraints`` names of the JSON wire form and
-        looks each slack up in :attr:`constraint_slacks`.
+        looks each slack up in :attr:`constraint_slacks`. A position held at a
+        declared weight bound is listed as ``<label>[<position_id>].min`` or
+        ``.max``, for example ``position_limits[BBB].max``.
 
         Returns
         -------

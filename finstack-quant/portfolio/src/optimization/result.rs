@@ -156,11 +156,17 @@ pub struct PortfolioOptimizationResult {
     /// Keyed by the constraint's label; an unlabeled metric bound reports as
     /// `metric_bound[<index>]` (its index in the problem's constraint list),
     /// the budget as `budget` and an unlabeled turnover cap as `turnover`.
+    /// Each declared weight bound of a traded position reports per side as
+    /// `<label>[<position_id>].min` (slack `w - min`) or `.max` (slack
+    /// `max - w`): `<label>` is the `WeightBounds` label (`weight_bounds`
+    /// when unlabeled) or `candidate_bounds` for a candidate's own bounds.
+    /// Default boxes and held positions report none.
     #[serde(with = "slack_values")]
     #[schemars(with = "IndexMap<String, finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub constraint_slacks: IndexMap<String, f64>,
     /// Names of the approximately binding constraints (slack ≈ 0), in slack
-    /// order; empty for an infeasible solve.
+    /// order, including any position held at a declared weight bound
+    /// (`position_limits[BBB].max`); empty for an infeasible solve.
     pub binding_constraints: Vec<String>,
     /// Positions whose pricing failed, so that their PV came from the PV-only
     /// fallback and they reported no metrics: any metric the problem reads
@@ -227,7 +233,8 @@ impl PortfolioOptimizationResult {
     ///
     /// Reads the stored `binding_constraints` names and looks each one up in
     /// `constraint_slacks`, so the accessor and the JSON wire report the same
-    /// list.
+    /// list. A position held at a declared weight bound is listed as
+    /// `<label>[<position_id>].min` or `.max`.
     ///
     /// # Returns
     ///

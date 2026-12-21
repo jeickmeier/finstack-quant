@@ -6,7 +6,7 @@
 
 use crate::market::conventions::CdsValuationConvention;
 use crate::market::conventions::ids::CdsDocClause;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
     DiscountCurve, HazardCurve, RateCalibrationRecipe,
@@ -210,10 +210,19 @@ pub struct HazardSpreadRiskBucket {
     pub pillar_date: Date,
     /// Pillar time in the hazard curve's day-count convention.
     pub pillar_time: f64,
+    /// Quoted tenor of the market quote (`5Y`) when it was quoted as a
+    /// tenor; `None` for a quote on an explicit maturity date.
+    pub quote_tenor: Option<Tenor>,
 }
 
 impl HazardSpreadRiskBucket {
     /// Return the canonical metric label for this exact replay quote.
+    ///
+    /// A quote quoted as a tenor is labelled by that tenor (`1y`, `5y`,
+    /// `10y`): a CDS pillar sits on a roll date, so its curve time is not a
+    /// whole number of years (a 1Y quote can mature 0.93 years out). A quote
+    /// on an explicit date is labelled by its pillar time rounded to whole
+    /// months. Both go through [`crate::metrics::format_bucket_label`].
     ///
     /// # Arguments
     ///
@@ -221,11 +230,10 @@ impl HazardSpreadRiskBucket {
     ///   curve. Quotes sharing a formatted tenor gain their contractual date
     ///   and quote identifier so distinct risk coordinates remain distinct.
     pub fn get_metric_label(&self, buckets: &[Self]) -> String {
-        use crate::metrics::format_bucket_label;
-        let label = format_bucket_label(self.pillar_time);
+        let label = self.tenor_label();
         if buckets
             .iter()
-            .filter(|bucket| format_bucket_label(bucket.pillar_time) == label)
+            .filter(|bucket| bucket.tenor_label() == label)
             .take(2)
             .count()
             > 1
@@ -234,6 +242,13 @@ impl HazardSpreadRiskBucket {
         } else {
             label.into_owned()
         }
+    }
+
+    fn tenor_label(&self) -> std::borrow::Cow<'static, str> {
+        crate::metrics::format_bucket_label(
+            self.quote_tenor
+                .map_or(self.pillar_time, |tenor| tenor.to_years_approx()),
+        )
     }
 }
 
@@ -378,5 +393,48 @@ mod tests {
                 other => panic!("unexpected provider error for {operation}: {other}"),
             }
         }
+    }
+
+    fn bucket(
+        quote_id: &str,
+        pillar_time: f64,
+        quote_tenor: Option<&str>,
+    ) -> HazardSpreadRiskBucket {
+        HazardSpreadRiskBucket {
+            quote_index: 0,
+            quote_id: quote_id.to_string(),
+            pillar_date: Date::from_calendar_date(2026, time::Month::June, 20).expect("date"),
+            pillar_time,
+            quote_tenor: quote_tenor.map(|tenor| tenor.parse().expect("tenor")),
+        }
+    }
+
+    #[test]
+    fn hazard_bucket_labels_name_the_quote_tenor() {
+        // CDS roll-date pillars 0.93 and 10.08 years out for 1Y and 10Y quotes.
+        let buckets = [
+            bucket("CDS-1Y", 0.93, Some("1Y")),
+            bucket("CDS-6M", 0.43, Some("6M")),
+            bucket("CDS-10Y", 10.08, Some("10Y")),
+            bucket("CDS-DATE", 3.08, None),
+        ];
+        let labels: Vec<_> = buckets
+            .iter()
+            .map(|bucket| bucket.get_metric_label(&buckets))
+            .collect();
+        assert_eq!(labels, ["1y", "6m", "10y", "37m"]);
+    }
+
+    #[test]
+    fn a_tenor_quote_and_a_date_quote_on_one_label_stay_distinct() {
+        let buckets = [
+            bucket("CDS-1Y", 0.93, Some("1Y")),
+            bucket("CDS-DATE", 1.0, None),
+        ];
+        let labels: Vec<_> = buckets
+            .iter()
+            .map(|bucket| bucket.get_metric_label(&buckets))
+            .collect();
+        assert_eq!(labels, ["1y@2026-06-20@CDS-1Y", "1y@2026-06-20@CDS-DATE"]);
     }
 }

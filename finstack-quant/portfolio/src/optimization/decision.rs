@@ -106,10 +106,80 @@ pub(crate) struct DecisionFeatures {
     pub min_weight: f64,
     /// Maximum weight bound.
     pub max_weight: f64,
-    /// Whether `min_weight`/`max_weight` are still the scheme's default box
-    /// for an existing position. The first matching user `WeightBounds`
-    /// replaces a default box; further user bounds intersect with it.
-    pub default_bounds: bool,
+    /// Name of the bound that set `min_weight`: the label of a user
+    /// `WeightBounds` (`weight_bounds` when unlabeled) or `candidate_bounds`
+    /// for a candidate's declared bounds. `None` while the side is still
+    /// the scheme's default box for an existing position.
+    pub min_weight_label: Option<String>,
+    /// Name of the bound that set `max_weight`, under the same rule as
+    /// [`Self::min_weight_label`].
+    pub max_weight_label: Option<String>,
+}
+
+/// Bound name of an unlabeled user `WeightBounds`.
+pub(crate) const WEIGHT_BOUNDS_LABEL: &str = "weight_bounds";
+/// Bound name of a candidate's own declared `min_weight`/`max_weight`.
+pub(crate) const CANDIDATE_BOUNDS_LABEL: &str = "candidate_bounds";
+
+/// One declared weight bound of a free decision variable.
+///
+/// Reported in `constraint_slacks` under `{label}[{position_id}].min` or
+/// `.max`, with slack `w - min` or `max - w`, so a position held at its
+/// bound is classified as binding by the same slack rule as every row.
+pub(crate) struct WeightBoundSlack {
+    /// Index of the decision variable.
+    pub index: usize,
+    /// Reported constraint name.
+    pub name: String,
+    /// The bound's weight.
+    pub bound: f64,
+    /// Whether this is the upper bound.
+    pub is_max: bool,
+}
+
+/// Every declared, finite weight bound of a free decision variable.
+///
+/// Default boxes are not declared limits and are skipped, as are held and
+/// frozen positions, whose weight is pinned to its current value.
+pub(crate) fn weight_bound_slacks(
+    items: &[DecisionItem],
+    features: &[DecisionFeatures],
+) -> Vec<WeightBoundSlack> {
+    let mut bounds = Vec::new();
+    for (index, (item, feat)) in items.iter().zip(features).enumerate() {
+        if item.is_held {
+            continue;
+        }
+        for (label, bound, is_max) in [
+            (&feat.min_weight_label, feat.min_weight, false),
+            (&feat.max_weight_label, feat.max_weight, true),
+        ] {
+            if let Some(label) = label
+                && bound.is_finite()
+            {
+                bounds.push(WeightBoundSlack {
+                    index,
+                    name: format!(
+                        "{label}[{}].{}",
+                        item.position_id,
+                        if is_max { "max" } else { "min" }
+                    ),
+                    bound,
+                    is_max,
+                });
+            }
+        }
+    }
+    bounds
+}
+
+impl DecisionFeatures {
+    /// Whether both sides are still the scheme's default box for an existing
+    /// position. The first matching user `WeightBounds` replaces a default
+    /// box; further user bounds intersect with it.
+    pub(crate) fn has_default_bounds(&self) -> bool {
+        self.min_weight_label.is_none() && self.max_weight_label.is_none()
+    }
 }
 
 fn metrics_to_strings(
@@ -369,7 +439,8 @@ pub(crate) fn build_decision_space(
             attributes: position.attributes.clone(),
             min_weight,
             max_weight,
-            default_bounds: true,
+            min_weight_label: None,
+            max_weight_label: None,
         });
     }
 
@@ -513,7 +584,8 @@ pub(crate) fn build_decision_space(
             attributes: candidate.attributes.clone(),
             min_weight: candidate_min_weight,
             max_weight: candidate.max_weight,
-            default_bounds: false,
+            min_weight_label: Some(CANDIDATE_BOUNDS_LABEL.to_string()),
+            max_weight_label: Some(CANDIDATE_BOUNDS_LABEL.to_string()),
         });
     }
 
