@@ -71,12 +71,14 @@ pub struct ScoringDimension {
 }
 
 impl ScoringDimension {
-    /// Display the optional regression metric as a name or `multiple:<name>`.
+    /// Display the optional regression metric as a field name,
+    /// `multiple:<name>` or `custom:<key>`.
     pub fn x(&self) -> Option<String> {
         self.x_extractor.as_ref().map(ToString::to_string)
     }
 
-    /// Display the dependent metric as a name or `multiple:<name>`.
+    /// Display the dependent metric as a field name, `multiple:<name>` or
+    /// `custom:<key>`.
     pub fn y(&self) -> String {
         self.y_extractor.to_string()
     }
@@ -97,8 +99,9 @@ pub enum MetricExtractor {
 impl fmt::Display for MetricExtractor {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Named(name) | Self::Custom(name) => formatter.write_str(name),
+            Self::Named(name) => formatter.write_str(name),
             Self::Multiple(multiple) => write!(formatter, "multiple:{}", multiple.as_str()),
+            Self::Custom(key) => write!(formatter, "custom:{key}"),
         }
     }
 }
@@ -106,21 +109,45 @@ impl fmt::Display for MetricExtractor {
 impl FromStr for MetricExtractor {
     type Err = String;
 
-    /// Parse `multiple:<name>` as a valuation multiple, a canonical
-    /// [`CompanyMetrics`] field name as a named metric, and any other name as
-    /// a custom metric key.
+    /// Parse a metric reference in one of three explicit forms:
     ///
-    /// A bare multiple identifier such as `"ev_ebitda"` is a custom metric
-    /// key: it reads the company's `custom["ev_ebitda"]` value and does not
-    /// compute the multiple. Write `"multiple:ev_ebitda"` to score the
-    /// multiple computed from the company's inputs.
+    /// - a canonical [`CompanyMetrics`] field name, such as `"leverage"` or
+    ///   `"oas_bp"`, reads that field;
+    /// - `multiple:<name>`, such as `"multiple:ev_ebitda"`, computes the
+    ///   valuation multiple from the company's inputs;
+    /// - `custom:<key>`, such as `"custom:pe"`, reads the company's
+    ///   `custom[<key>]` value.
+    ///
+    /// The parsed value displays in the same form, so it round-trips.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for any other bare name, a bare multiple identifier
+    /// such as `"ev_ebitda"` or `"pe"` included, since it could mean the
+    /// computed multiple or a custom key of that name; for an unknown
+    /// `multiple:` identifier; and for an empty `custom:` key.
     fn from_str(name: &str) -> std::result::Result<Self, Self::Err> {
         if let Some(multiple) = name.strip_prefix("multiple:") {
             multiple.parse().map(Self::Multiple)
+        } else if let Some(key) = name.strip_prefix("custom:") {
+            if key.is_empty() {
+                Err("custom metric key after 'custom:' must not be empty".to_string())
+            } else {
+                Ok(Self::Custom(key.to_string()))
+            }
         } else if CompanyMetrics::is_named_metric(name) {
             Ok(Self::Named(name.to_string()))
         } else {
-            Ok(Self::Custom(name.to_string()))
+            let kind = if name.parse::<Multiple>().is_ok() {
+                "is a valuation multiple name, not a CompanyMetrics field"
+            } else {
+                "is not a CompanyMetrics field"
+            };
+            Err(format!(
+                "metric '{name}' {kind}: write 'multiple:{name}' for the multiple computed \
+                 from the company's inputs, or 'custom:{name}' for the company's custom \
+                 metric of that key"
+            ))
         }
     }
 }

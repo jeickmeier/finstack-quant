@@ -817,7 +817,7 @@ pub(super) fn replay_result() -> Result<Vec<Value>> {
 
 pub(super) fn reconciliation_report() -> Result<Vec<Value>> {
     example(&crate::attribution::ReconciliationReport {
-        total_residual: 0.0,
+        closure_error: 0.0,
         is_reconciled: true,
         tolerance: 0.01,
     })

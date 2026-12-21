@@ -809,7 +809,7 @@ pub fn qualitative_flags_active_default_evidence(
 /// Describe the explanatory metric used by a relative-value scoring dimension.
 ///
 /// @param dimension - Scoring dimension with the optional regression input and required dependent metric (object or JSON).
-/// @returns Metric name or `multiple:<name>`, or undefined when the dimension scores a distribution.
+/// @returns Metric reference as a `CompanyMetrics` field name, `multiple:<name>` or `custom:<key>`, or undefined when the dimension scores a distribution.
 /// @throws If `dimension` cannot be decoded as `ScoringDimension`.
 #[wasm_bindgen(js_name = scoringDimensionX)]
 pub fn scoring_dimension_x(
@@ -825,7 +825,7 @@ pub fn scoring_dimension_x(
 /// Describe the dependent metric used by a relative-value scoring dimension.
 ///
 /// @param dimension - Scoring dimension that selects the dependent metric for relative-value scoring (object or JSON).
-/// @returns Metric name or `multiple:<name>` for the dependent metric.
+/// @returns Dependent metric reference as a `CompanyMetrics` field name, `multiple:<name>` or `custom:<key>`.
 /// @throws If `dimension` cannot be decoded as `ScoringDimension`.
 #[wasm_bindgen(js_name = scoringDimensionY)]
 pub fn scoring_dimension_y(

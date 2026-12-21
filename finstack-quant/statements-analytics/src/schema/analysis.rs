@@ -10,8 +10,8 @@ use crate::analysis::{
     variance_bridge,
 };
 use crate::extensions::{
-    AccountType, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension, CreditScorecardExtension,
-    ScorecardConfig, ScorecardMetric,
+    AccountType, ArticulationCheck, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension,
+    CreditScorecardExtension, ScorecardConfig, ScorecardMetric,
 };
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -285,6 +285,7 @@ fn corkscrew_config() -> CorkscrewConfig {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     }
 }
 

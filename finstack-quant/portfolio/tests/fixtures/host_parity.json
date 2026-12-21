@@ -1077,7 +1077,7 @@
       }
     ],
     "attribution_reconciliation_check": {
-      "total_residual": -2.2737367544323206e-13,
+      "closure_error": -2.2737367544323206e-13,
       "is_reconciled": true,
       "tolerance": 1e-06
     },

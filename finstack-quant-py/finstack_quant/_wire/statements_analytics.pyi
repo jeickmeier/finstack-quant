@@ -213,6 +213,15 @@ AccountType: TypeAlias = _host_AccountType | Literal["asset", "liability", "equi
 Type of balance sheet account.
 """
 
+ArticulationCheck: TypeAlias = Literal["auto", "required", "skip"]
+"""
+Balance-sheet articulation policy for a corkscrew run.
+
+Articulation sums every configured account by type in each period and
+requires Assets = Liabilities + Equity within the tolerance. It only
+means something when the accounts make up the whole balance sheet.
+"""
+
 class BridgeStepDict(TypedDict):
     """
     Single driver contribution entry in a bridge chart.
@@ -418,6 +427,11 @@ class CorkscrewConfigDict(TypedDict):
     accounts: NotRequired[list[CorkscrewAccount]]
     """
     List of balance sheet accounts to validate
+    """
+    articulation: NotRequired[ArticulationCheck]
+    """
+    Whether to check balance-sheet articulation over the configured
+    accounts (default: [`ArticulationCheck::Auto`]).
     """
     fail_on_error: NotRequired[bool]
     """
@@ -6575,6 +6589,7 @@ __all__ = [
     "AccountType",
     "AllNodes",
     "AmountOrScalar",
+    "ArticulationCheck",
     "Attributes",
     "BalanceSheetArticulation",
     "BootstrapParams",

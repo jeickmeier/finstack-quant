@@ -211,7 +211,9 @@ def _credit_loss_and_comps() -> tuple[object, ...]:
         raise AssertionError("The stage-two ECL fixture must produce a measured result")
     peers = [sa.CompanyMetrics(f"P{i}", {"pe": float(10 * i)}) for i in (1, 2, 3)]
     peer_set = sa.PeerSet(sa.CompanyMetrics("SUBJ", {"pe": 30.0}), peers, "ltm")
-    score = sa.score_relative_value(peer_set, [sa.ScoringDimension("pe", "pe", weight=1.0, direction="higher_is_rich")])
+    score = sa.score_relative_value(
+        peer_set, [sa.ScoringDimension("pe", "custom:pe", weight=1.0, direction="higher_is_rich")]
+    )
     return outcome, result, result.buckets[0], score.dimensions[0]
 
 

@@ -90,12 +90,15 @@ pub fn net_in_currency_by_date(
 /// @param market - `core.MarketContext` handle supplying the FX matrix and discount curves.
 /// @param baseCurrency - ISO-4217 reporting currency.
 /// @param asOf - ISO-8601 valuation date for spot FX and the start of each discount interval.
-/// @param discountCurves - Optional `{ currency: curveId }` map; a missing entry uses the ISO code as the curve id.
+/// @param discountCurves - `{ currency: curveId }` map naming each currency's discount curve in `market`.
+///   Every foreign currency with a flow after `asOf`, and `baseCurrency` with it, needs an entry; a
+///   currency code is never taken as a curve id. `{}` suffices when every foreign flow is on or before `asOf`.
 /// @returns Nested `{ isoDate: { kind: Money } }` ladder in the base currency.
 ///
 /// # Errors
 ///
-/// Throws if an input is malformed, an FX rate or discount factor needed for a
+/// Throws if an input is malformed, a currency that needs a discount factor has
+/// no `discountCurves` entry, an FX rate or discount factor needed for a
 /// conversion is missing or invalid, or monetary aggregation fails.
 #[wasm_bindgen(js_name = collapseToBaseByDateKind, unchecked_return_type = "Record<string, Record<string, MoneyValue>>")]
 pub fn collapse_to_base_by_date_kind(
@@ -110,9 +113,9 @@ pub fn collapse_to_base_by_date_kind(
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(
         js_name = "discountCurves",
-        unchecked_optional_param_type = "Record<string, string> | null"
+        unchecked_param_type = "Record<string, string>"
     )]
-    discount_curves: Option<JsValue>,
+    discount_curves: JsValue,
 ) -> Result<JsValue, JsValue> {
     let cashflows: finstack_quant_portfolio::cashflows::PortfolioCashflows =
         serde_json::from_str(&json_text(&cashflows_json, "cashflowsJson")?).map_err(to_js_err)?;
@@ -121,24 +124,12 @@ pub fn collapse_to_base_by_date_kind(
             .parse()
             .map_err(to_js_err)?;
     let as_of = crate::utils::parse_iso_date(&js_string(&as_of, "asOf")?)?;
-    let discount_curves: Option<
-        std::collections::HashMap<
-            finstack_quant_core::currency::Currency,
-            finstack_quant_core::types::CurveId,
-        >,
-    > = match discount_curves.as_ref() {
-        Some(value) if !value.is_undefined() && !value.is_null() => {
-            Some(crate::utils::input::from_js_json(value, "discountCurves")?)
-        }
-        _ => None,
-    };
+    let discount_curves: std::collections::HashMap<
+        finstack_quant_core::currency::Currency,
+        finstack_quant_core::types::CurveId,
+    > = crate::utils::input::from_js_json(&discount_curves, "discountCurves")?;
     let collapsed = cashflows
-        .collapse_to_base_by_date_kind(
-            market.inner(),
-            base_currency,
-            as_of,
-            discount_curves.as_ref(),
-        )
+        .collapse_to_base_by_date_kind(market.inner(), base_currency, as_of, &discount_curves)
         .map_err(to_js_err)?;
     to_js_value(&collapsed)
 }

@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// **Features:**
 /// - Validates period-to-period balance roll-forwards
-/// - Checks balance sheet articulation (Assets = Liabilities + Equity) when
-///   the configured accounts cover both sides: at least one asset and at
-///   least one liability or equity account
+/// - Checks balance sheet articulation (Assets = Liabilities + Equity) as
+///   [`CorkscrewConfig::articulation`] directs: by default when the
+///   configured accounts cover both sides
 /// - Configurable tolerance for rounding differences
 /// - Detailed validation reports with errors and warnings
 pub struct CorkscrewExtension {
@@ -38,6 +38,35 @@ pub struct CorkscrewConfig {
     /// Whether to fail on inconsistencies (default: false)
     #[serde(default)]
     pub fail_on_error: bool,
+
+    /// Whether to check balance-sheet articulation over the configured
+    /// accounts (default: [`ArticulationCheck::Auto`]).
+    #[serde(default)]
+    pub articulation: ArticulationCheck,
+}
+
+/// Balance-sheet articulation policy for a corkscrew run.
+///
+/// Articulation sums every configured account by type in each period and
+/// requires Assets = Liabilities + Equity within the tolerance. It only
+/// means something when the accounts make up the whole balance sheet.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ArticulationCheck {
+    /// Check when the accounts cover both sides of the balance sheet (at
+    /// least one asset and at least one liability or equity account); skip
+    /// a one-sided set such as a single debt roll-forward.
+    #[default]
+    Auto,
+    /// Always check. A one-sided account set is an articulation error:
+    /// returned in strict mode, otherwise reported in `errors` with a
+    /// `Failed` status.
+    Required,
+    /// Never check: for a partial set, such as cash and debt only, whose
+    /// accounts do not make up the whole balance sheet.
+    Skip,
 }
 
 impl Default for CorkscrewConfig {
@@ -46,6 +75,7 @@ impl Default for CorkscrewConfig {
             accounts: Vec::new(),
             tolerance: DEFAULT_CORKSCREW_TOLERANCE,
             fail_on_error: false,
+            articulation: ArticulationCheck::Auto,
         }
     }
 }
@@ -479,10 +509,17 @@ impl CorkscrewExtension {
     /// imbalance across periods. Uses an absolute tolerance matching the
     /// configured rounding threshold.
     ///
-    /// Returns `None` (no articulation check) when the configured accounts
-    /// sit on one side of the balance sheet only, such as a single debt or
-    /// cash roll-forward: such a set cannot balance, so the check would only
+    /// Returns `None` (no articulation check) under
+    /// [`ArticulationCheck::Skip`], for a model without periods, and under
+    /// [`ArticulationCheck::Auto`] when the configured accounts sit on one
+    /// side of the balance sheet only, such as a single debt or cash
+    /// roll-forward: such a set cannot balance, so the check would only
     /// report the accounts' own total.
+    ///
+    /// # Errors
+    ///
+    /// Under [`ArticulationCheck::Required`], a one-sided account set is an
+    /// error rather than a skipped check.
     fn check_articulation(
         &self,
         model: &FinancialModelSpec,
@@ -498,7 +535,20 @@ impl CorkscrewExtension {
             .accounts
             .iter()
             .any(|account| account.account_type != AccountType::Asset);
-        if !has_assets || !has_claims || model.periods.is_empty() {
+        let two_sided = has_assets && has_claims;
+        match config.articulation {
+            ArticulationCheck::Skip => return Ok(None),
+            ArticulationCheck::Auto if !two_sided => return Ok(None),
+            ArticulationCheck::Required if !two_sided => {
+                return Err(finstack_quant_statements::Error::invalid_input(
+                    "articulation is required but the accounts cover one side of the \
+                     balance sheet only: configure at least one asset and at least one \
+                     liability or equity account, or set articulation to 'auto' or 'skip'",
+                ));
+            }
+            ArticulationCheck::Auto | ArticulationCheck::Required => {}
+        }
+        if model.periods.is_empty() {
             return Ok(None);
         }
 

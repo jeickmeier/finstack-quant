@@ -224,8 +224,9 @@ default losses and execution restrictions before trading.
   currency-preserving. `collapse_to_base_by_date_kind` uses spot at `as_of`
   when `payment_date <= as_of`, and the covered-interest-parity forward
   `F(T) = S × DF_from(T) / DF_base(T)` when `payment_date > as_of`. Discount
-  curves come from an optional `Currency → CurveId` map, else
-  `market.get_discount(currency)`; a missing or zero DF fails closed.
+  curves come from a required `Currency → CurveId` map; a currency code is
+  never taken as a curve id. An unmapped currency, a missing curve or a zero
+  DF fails closed.
 - **Multi-currency factor risk.** Factor stress, delta, and full-reprice
   engines price each instrument native, then convert through that (possibly
   bumped) market's spot FX at `as_of`, so FX factors flow through. A missing

@@ -107,7 +107,8 @@
    shifts in the native quote representation: for a future quoted
    as `100−100r`, a positive `h_bp` rate shift subtracts
    `h_bp/100` price points. Preserve the frozen convexity rule.
-   No metadata-selected basis,
+   No metadata-selected basis (superseded for rate DV01: see the
+   2026-12-20 amendment below),
    reinterpretation of a quote as a zero rate, expired shortcut that
    drops rate-sensitive cash, or exact finite bucket-sum claim.
    [White, section 9](https://quant.opengamma.io/Pricing-and-Risk-Management-of-Credit-Default-Swaps-OpenGamma.pdf).
@@ -339,3 +340,11 @@ suites were not run.
 
 Adoption questions and implementation or validation work are tracked in the
 [credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).
+
+## Amendment 2026-12-20: rate DV01 basis follows the calibration recipe
+
+Owner decision of 2026-12-20: the rate DV01 basis may come from the market rather than an explicit selection. When the
+discount curve carries a calibration recipe, CDS, CDS index, tranche, swap, swaption and cap/floor DV01 bump the curve's
+quotes and refit (`rate_quote`); without a recipe, and for instruments whose calculator always shifts zero rates
+(`direct_rate`), the zero-rate shift applies. A portfolio keeps one total per basis and never adds the two; a metric key
+that carries both bases on one curve has no single complete total.

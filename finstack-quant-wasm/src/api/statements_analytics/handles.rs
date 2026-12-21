@@ -215,7 +215,7 @@ pub struct JsCorkscrewExtension {
 impl JsCorkscrewExtension {
     /// Create the extension from its configuration.
     ///
-    /// @param config - `CorkscrewConfig`: the `accounts` to validate, the absolute `tolerance` and `fail_on_error` (object or JSON).
+    /// @param config - `CorkscrewConfig`: the `accounts` to validate, the absolute `tolerance`, `fail_on_error`, and `articulation` (`"auto"` default: check Assets = Liabilities + Equity when the accounts cover both sides; `"skip"`: never, for a partial set such as cash and debt only; `"required"`: always, a one-sided set being an articulation error) (object or JSON).
     /// @returns The configured extension.
     /// @throws Error with kind `validation` if `config` is malformed.
     #[wasm_bindgen(constructor)]
@@ -251,7 +251,7 @@ impl JsCorkscrewExtension {
     /// @param model - `FinancialModelSpec` that produced the results (object or JSON).
     /// @param results - Evaluated `StatementResult` (object or JSON).
     /// @returns `CorkscrewReport`: `status`, `message`, per-account `data`, `warnings` and `errors`.
-    /// @throws Error with kind `validation` if an input is malformed, or strict mode (`fail_on_error`) meets a missing or invalid account, change node or period value.
+    /// @throws Error with kind `validation` if an input is malformed, or strict mode (`fail_on_error`) meets a missing or invalid account, change node or period value, or `articulation: "required"` with accounts on one side of the balance sheet only.
     #[wasm_bindgen(unchecked_return_type = "generated.statements_analytics.CorkscrewReport")]
     pub fn execute(
         &self,

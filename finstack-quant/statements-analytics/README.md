@@ -147,7 +147,7 @@ a submodule.
 | Backtesting | `backtest_forecast`, `ForecastMetrics` |
 | Introspection | `DependencyTracer`, `DependencyTree`, `explain_formula`, `Explanation`, `render_tree_ascii`, `render_tree_detailed` |
 | Reports | `PLSummaryReport`, `CreditAssessment`, `CreditAssessment::to_text` |
-| `extensions` | `CorkscrewExtension` + `CorkscrewConfig`/`CorkscrewReport`/`CorkscrewAccount`/`AccountType`/`CorkscrewStatus`; `CreditScorecardExtension` + `ScorecardConfig`/`ScorecardMetric`/`ScorecardReport`/`ScorecardStatus` |
+| `extensions` | `CorkscrewExtension` + `CorkscrewConfig`/`ArticulationCheck`/`CorkscrewReport`/`CorkscrewAccount`/`AccountType`/`CorkscrewStatus`; `CreditScorecardExtension` + `ScorecardConfig`/`ScorecardMetric`/`ScorecardReport`/`ScorecardStatus` |
 | `templates` | the `roll_forward`, `vintage`, and `real_estate` modules (free functions over `ModelBuilder`) |
 
 Item-level detail is in the rustdoc:

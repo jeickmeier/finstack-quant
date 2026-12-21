@@ -143,9 +143,10 @@ pub(crate) fn spot_fx_to_base(
 /// [`finstack_quant_valuations::instruments::fx::fx_forward::FxForward::market_forward_rate`].
 /// `from` is the cashflow currency.
 ///
-/// Discount curves are resolved from `discount_curves` when that map contains
-/// the currency; otherwise from `market.get_discount(currency.to_string())`.
-/// Missing curves or missing/zero discount factors fail closed.
+/// Discount curves are named explicitly by `discount_curves`; a currency code
+/// is never taken as a curve id. A currency that needs a discount factor and
+/// has no entry in the map, a mapped curve missing from `market`, or a
+/// missing/zero discount factor fails closed.
 ///
 /// # Arguments
 ///
@@ -156,15 +157,17 @@ pub(crate) fn spot_fx_to_base(
 ///   spot; after `as_of` selects the CIP forward.
 /// * `market` - Market context supplying the FX matrix and discount curves.
 /// * `base_currency` - Target reporting currency (`DF_base` in the CIP formula).
-/// * `discount_curves` - Optional `Currency → CurveId` overrides. A missing
-///   map or missing currency entry falls back to the ISO currency code as
-///   the discount-curve identifier. There is no silent fallback to another
-///   curve in the same currency (for example `USD-OIS`).
+/// * `discount_curves` - `Currency → CurveId` map naming the discount curve
+///   of each currency in `market`. Read only for a cross-currency flow paid
+///   after `as_of`, which needs entries for both the cashflow currency and
+///   `base_currency`; there is no fallback to the currency code or to another
+///   curve in the same currency.
 ///
 /// # Errors
 ///
-/// * [`Error::MissingMarketData`] - FX matrix, discount curve, or a usable
-///   discount factor is missing.
+/// * [`Error::MissingMarketData`] - FX matrix, a `discount_curves` entry, the
+///   mapped discount curve, or a usable discount factor is missing; the
+///   message names the currency.
 /// * [`Error::FxConversionFailed`] - The spot pair is not in the FX matrix.
 /// * [`Error::Core`] - Discount-factor evaluation failed for a resolved curve.
 pub fn convert_to_base_forward(
@@ -173,7 +176,7 @@ pub fn convert_to_base_forward(
     payment_date: Date,
     market: &MarketContext,
     base_currency: Currency,
-    discount_curves: Option<&HashMap<Currency, CurveId>>,
+    discount_curves: &HashMap<Currency, CurveId>,
 ) -> Result<Money> {
     if amount.currency() == base_currency {
         return Ok(amount);
@@ -204,13 +207,16 @@ fn discount_factor(
     currency: Currency,
     as_of: Date,
     payment_date: Date,
-    discount_curves: Option<&HashMap<Currency, CurveId>>,
+    discount_curves: &HashMap<Currency, CurveId>,
 ) -> Result<f64> {
-    let mapped = discount_curves.and_then(|map| map.get(&currency));
-    let id = mapped.map_or(currency.as_ref(), CurveId::as_str);
-    let curve = market.get_discount(id).map_err(|_| {
+    let id = discount_curves.get(&currency).ok_or_else(|| {
         Error::MissingMarketData(format!(
-            "no discount curve for {currency} (looked up as '{id}')"
+            "no discount curve given for {currency}: map {currency} to its discount curve id in discount_curves"
+        ))
+    })?;
+    let curve = market.get_discount(id.as_str()).map_err(|_| {
+        Error::MissingMarketData(format!(
+            "discount curve '{id}' given for {currency} is not in the market"
         ))
     })?;
     let df = curve
@@ -342,38 +348,42 @@ mod tests {
     }
 
     #[test]
-    fn forward_fx_uses_iso_code_without_curve_map() {
+    fn forward_fx_rejects_currency_without_explicit_curve() {
         let as_of = date!(2025 - 01 - 01);
         let payment = date!(2026 - 01 - 01);
         let provider = Arc::new(SimpleFxProvider::new());
         provider
             .set_quotes(&[(Currency::JPY, Currency::USD, 0.0067)])
             .expect("test FX quote should be valid");
+        // Curves stored under the bare ISO codes must not be picked up: the
+        // currency code is never a curve id.
         let market = MarketContext::new()
             .insert(flat_discount("JPY", as_of, 0.99))
             .expect("insert market curve")
             .insert(flat_discount("USD", as_of, 0.95))
             .expect("insert market curve")
             .insert_fx(FxMatrix::new(provider, None));
+        let mut curves = HashMap::new();
+        curves.insert(Currency::USD, CurveId::new("USD"));
 
-        let converted = convert_to_base_forward(
+        let err = convert_to_base_forward(
             Money::from((100_i64, Currency::JPY)),
             as_of,
             payment,
             &market,
             Currency::USD,
-            None,
+            &curves,
         )
-        .expect("ISO curve ids should resolve without a map");
+        .expect_err("JPY has no entry in the discount-curve map");
 
-        // Covered interest parity for 100 JPY at the stated one-year discount factors.
-        let expected = 0.6982105263157895;
-        assert!((converted.amount() - expected).abs() < 1e-12);
-        assert_eq!(converted.currency(), Currency::USD);
+        assert!(
+            matches!(&err, Error::MissingMarketData(message) if message.contains("JPY")),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
-    fn forward_fx_uses_explicit_curve_id_without_allocating_iso_fallback() {
+    fn forward_fx_uses_explicit_curve_ids() {
         let as_of = date!(2025 - 01 - 01);
         let payment = date!(2026 - 01 - 01);
         let provider = Arc::new(SimpleFxProvider::new());
@@ -396,7 +406,7 @@ mod tests {
             payment,
             &market,
             Currency::USD,
-            Some(&curves),
+            &curves,
         )
         .expect("explicit curve map should resolve JPY-OIS");
 

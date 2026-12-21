@@ -187,7 +187,7 @@ pub struct ReconciliationReport {
     /// `"-inf"` so the report round-trips.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
     #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
-    pub total_residual: f64,
+    pub closure_error: f64,
     /// Whether the reconciliation passes within tolerance.
     pub is_reconciled: bool,
     /// Tolerance used for the check.
@@ -195,7 +195,7 @@ pub struct ReconciliationReport {
 }
 
 impl finstack_quant_core::wire::NonFiniteFields for ReconciliationReport {
-    const NON_FINITE_FIELDS: &'static [&'static str] = &["total_residual"];
+    const NON_FINITE_FIELDS: &'static [&'static str] = &["closure_error"];
 }
 
 pub(super) struct PositionAttributionData {
@@ -948,15 +948,15 @@ impl PortfolioAttribution {
     ///   for one-cent precision).
     pub fn reconciliation_check(&self, tolerance: f64) -> ReconciliationReport {
         let explained = self.sum_buckets().unwrap_or(f64::NAN);
-        let total_residual = self.total_pnl.amount() - explained;
+        let closure_error = self.total_pnl.amount() - explained;
         // A portfolio aggregated from an invalid constituent cannot be trusted
         // to reconcile, even if the (equally corrupted) buckets happen to net
         // to within tolerance — never report `is_reconciled` in that case.
         let is_reconciled =
-            !self.result_invalid && total_residual.is_finite() && total_residual.abs() <= tolerance;
+            !self.result_invalid && closure_error.is_finite() && closure_error.abs() <= tolerance;
 
         ReconciliationReport {
-            total_residual,
+            closure_error,
             is_reconciled,
             tolerance,
         }

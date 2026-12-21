@@ -409,7 +409,7 @@ impl PortfolioAttribution {
 }
 
 impl ReconciliationReport {
-    /// Export one row with the residual, pass flag and tolerance.
+    /// Export one row with the closure error, pass flag and tolerance.
     ///
     /// # Errors
     ///
@@ -417,7 +417,7 @@ impl ReconciliationReport {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
-                TableColumn::nullable_finite_f64("total_residual", [self.total_residual]),
+                TableColumn::nullable_finite_f64("closure_error", [self.closure_error]),
                 boolean_column("is_reconciled", [self.is_reconciled]),
                 TableColumn::nullable_finite_f64("tolerance", [self.tolerance]),
             ],
@@ -1195,8 +1195,9 @@ impl PortfolioCashflows {
     /// * `market` - Market context supplying FX spot rates and discount curves.
     /// * `base_currency` - Reporting currency into which flows are converted.
     /// * `as_of` - Spot/forward split valuation date.
-    /// * `discount_curves` - Optional map from currency to discount-curve ID;
-    ///   when absent or missing a currency, the ISO currency code is used.
+    /// * `discount_curves` - Map from currency to its discount-curve ID, as
+    ///   for [`PortfolioCashflows::collapse_to_base_by_date_kind`]; a currency
+    ///   code is never taken as a curve id.
     ///
     /// # Errors
     ///
@@ -1206,7 +1207,7 @@ impl PortfolioCashflows {
         market: &MarketContext,
         base_currency: Currency,
         as_of: Date,
-        discount_curves: Option<&HashMap<Currency, CurveId>>,
+        discount_curves: &HashMap<Currency, CurveId>,
     ) -> crate::Result<TableEnvelope> {
         let collapsed =
             self.collapse_to_base_by_date_kind(market, base_currency, as_of, discount_curves)?;

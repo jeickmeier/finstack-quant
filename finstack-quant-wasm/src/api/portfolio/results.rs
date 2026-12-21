@@ -135,7 +135,7 @@ pub fn portfolio_attribution_pct_of_total_by_bucket(
 /// `PortfolioAttribution::reconciliation_check`).
 /// @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
 /// @param tolerance - Largest absolute closure error (total P&L minus every bucket, the `residual` bucket included), in base-currency units, still reported as reconciled.
-/// @returns The `ReconciliationReport`: `total_residual`, `is_reconciled` and the `tolerance` applied.
+/// @returns The `ReconciliationReport`: `closure_error`, `is_reconciled` and the `tolerance` applied.
 ///
 /// # Errors
 ///

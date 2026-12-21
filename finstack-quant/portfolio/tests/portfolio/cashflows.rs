@@ -48,6 +48,14 @@ fn market_with_eurusd_fx(as_of: Date, eurusd: f64) -> MarketContext {
         .insert_fx(FxMatrix::new(provider, None))
 }
 
+/// Explicit map to the curves the EUR/USD fixtures store under the ISO codes.
+fn eur_usd_curve_map() -> HashMap<Currency, CurveId> {
+    HashMap::from([
+        (Currency::EUR, CurveId::new("EUR")),
+        (Currency::USD, CurveId::new("USD")),
+    ])
+}
+
 fn full_cashflow_ladder_fixture() -> PortfolioCashflows {
     let mut by_date: IndexMap<Date, IndexMap<Currency, IndexMap<CFKind, Money>>> = IndexMap::new();
 
@@ -456,7 +464,7 @@ fn full_cashflows_collapse_to_base_by_date_kind_preserves_cfkind() {
     let market = market_with_eurusd_fx(as_of, 1.20);
 
     let by_date_kind = full
-        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, None)
+        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &eur_usd_curve_map())
         .expect("base currency conversion by kind");
 
     let march = by_date_kind
@@ -524,7 +532,7 @@ fn collapse_converts_1y_eur_flow_with_cip_forward() {
     let market = market_with_cip_eurusd(as_of, 1.10, 0.99, 0.95);
 
     let by_date_kind = full
-        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, None)
+        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &eur_usd_curve_map())
         .expect("CIP collapse should succeed when both discount curves exist");
 
     // CIP forward: spot times the foreign/domestic discount-factor ratio.
@@ -543,8 +551,8 @@ fn collapse_uses_spot_for_payment_on_as_of() {
     let market = market_with_cip_eurusd(as_of, 1.10, 0.99, 0.95);
 
     let by_date_kind = full
-        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, None)
-        .expect("same-date collapse should use spot");
+        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &HashMap::new())
+        .expect("same-date collapse should use spot and need no discount curve");
 
     assert_eq!(
         by_date_kind[&as_of][&CFKind::Fixed],
@@ -553,22 +561,18 @@ fn collapse_uses_spot_for_payment_on_as_of() {
 }
 
 #[test]
-fn collapse_errors_when_eur_discount_is_missing() {
+fn collapse_errors_when_eur_has_no_explicit_discount_curve() {
     let as_of = date!(2025 - 01 - 01);
     let payment = date!(2026 - 01 - 01);
     let full = single_kind_flow(payment, Money::from((1_i64, Currency::EUR)), CFKind::Fixed);
-    let provider = Arc::new(SimpleFxProvider::new());
-    provider
-        .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
-        .expect("test FX quote should be valid");
-    let market = MarketContext::new()
-        .insert(flat_discount("USD", as_of, 0.95))
-        .expect("insert market curve")
-        .insert_fx(FxMatrix::new(provider, None));
+    // The market holds a curve under the bare code "EUR"; it must not be
+    // inferred from the currency.
+    let market = market_with_cip_eurusd(as_of, 1.10, 0.99, 0.95);
+    let usd_only = HashMap::from([(Currency::USD, CurveId::new("USD"))]);
 
     let err = full
-        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, None)
-        .expect_err("future EUR flow must fail without an EUR discount curve");
+        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &usd_only)
+        .expect_err("future EUR flow must fail without an explicit EUR discount curve");
     let message = err.to_string();
     assert!(
         message.contains("EUR") && message.to_ascii_lowercase().contains("discount"),
@@ -596,7 +600,7 @@ fn collapse_uses_explicit_discount_curve_ids() {
     curves.insert(Currency::USD, CurveId::new("USD-OIS"));
 
     let by_date_kind = full
-        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, Some(&curves))
+        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &curves)
         .expect("explicit curve-id map should resolve CIP discounts");
 
     // CIP forward: spot times the foreign/domestic discount-factor ratio.

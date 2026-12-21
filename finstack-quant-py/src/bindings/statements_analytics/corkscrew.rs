@@ -4,7 +4,7 @@
 //!
 //! - [`PyAccountType`] — asset / liability / equity classifier (serialized as the snake_case rust enum).
 //! - [`PyCorkscrewAccount`] — single account definition (balance node + change nodes).
-//! - [`PyCorkscrewConfig`] — extension configuration (accounts, tolerance, fail-on-error).
+//! - [`PyCorkscrewConfig`] — extension configuration (accounts, tolerance, fail-on-error, articulation policy).
 //! - [`PyCorkscrewExtension`] — execution entry point against a model + statement results.
 //! - [`PyCorkscrewReport`] — validation report (status, message, structured data, warnings, errors).
 
@@ -118,12 +118,13 @@ pub struct PyCorkscrewConfig {
 impl PyCorkscrewConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._corkscrew", "CorkscrewConfig.__init__")]
     #[new]
-    #[pyo3(signature = (accounts=None, tolerance=None, fail_on_error=None))]
+    #[pyo3(signature = (accounts=None, tolerance=None, fail_on_error=None, articulation=None))]
     fn new(
         accounts: Option<Vec<PyCorkscrewAccount>>,
         tolerance: Option<f64>,
         fail_on_error: Option<bool>,
-    ) -> Self {
+        articulation: Option<&str>,
+    ) -> PyResult<Self> {
         let mut inner = rust_corkscrew::CorkscrewConfig::default();
         if let Some(accounts) = accounts {
             inner.accounts = accounts.into_iter().map(|a| a.inner).collect();
@@ -134,7 +135,10 @@ impl PyCorkscrewConfig {
         if let Some(fail_on_error) = fail_on_error {
             inner.fail_on_error = fail_on_error;
         }
-        Self { inner }
+        if let Some(articulation) = articulation {
+            inner.articulation = parse_label(articulation, "articulation")?;
+        }
+        Ok(Self { inner })
     }
 }
 
@@ -148,6 +152,7 @@ py_getters!(PyCorkscrewConfig("CorkscrewConfig", module = "finstack_quant.statem
         .collect();
     tolerance -> f64 = s.inner.tolerance;
     fail_on_error -> bool = s.inner.fail_on_error;
+    articulation -> PyResult<String> = label(&s.inner.articulation);
 });
 
 serde_repr!(PyCorkscrewConfig, "CorkscrewConfig");

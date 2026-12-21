@@ -19,11 +19,12 @@ class ScoringDimension:
     label : str
         Human-readable label (e.g. ``"Spread vs Leverage"``).
     y : str
-        Dependent metric: a canonical name (``"oas_bp"``), a custom key, or
-        ``"multiple:<name>"`` for a valuation multiple (``"multiple:ev_ebitda"``).
-        A bare multiple name such as ``"ev_ebitda"`` is a custom key: it reads
-        the company's custom ``"ev_ebitda"`` value, not the multiple computed
-        from enterprise value and EBITDA.
+        Dependent metric in one of three forms: a canonical ``CompanyMetrics``
+        field name (``"oas_bp"``); ``"multiple:<name>"`` for the valuation
+        multiple computed from the company's inputs (``"multiple:ev_ebitda"``);
+        or ``"custom:<key>"`` for the company's custom metric of that key
+        (``"custom:pe"``). Any other bare name, a bare multiple name such as
+        ``"ev_ebitda"`` or ``"pe"`` included, is rejected.
     x : str | None
         Optional explanatory metric in the same notation. ``None`` (default)
         scores the dependent metric against its peer distribution.
@@ -39,7 +40,9 @@ class ScoringDimension:
     Raises
     ------
     ValueError
-        If ``direction`` or an extractor name is not recognized.
+        If ``direction`` is not recognized, or ``y`` or ``x`` is neither a
+        ``CompanyMetrics`` field name, ``"multiple:<name>"`` with a known
+        multiple, nor ``"custom:<key>"`` with a non-empty key.
 
     Examples
     --------
@@ -71,26 +74,26 @@ class ScoringDimension:
     @property
     def y(self) -> str:
         """
-        Dependent metric in ``name`` / ``multiple:<name>`` notation.
+        Dependent metric in ``name`` / ``multiple:<name>`` / ``custom:<key>`` notation.
 
         This property does not raise.
 
         Returns
         -------
         str
-            Dependent metric in ``name`` / ``multiple:<name>`` notation.
+            Dependent metric in ``name`` / ``multiple:<name>`` / ``custom:<key>`` notation.
         """
     @property
     def x(self) -> str | None:
         """
-        Optional explanatory metric in ``name`` / ``multiple:<name>`` notation; None for distribution scoring.
+        Optional explanatory metric in ``name`` / ``multiple:<name>`` / ``custom:<key>`` notation; None for distribution scoring.
 
         This property does not raise.
 
         Returns
         -------
         str | None
-            Optional explanatory metric in ``name`` / ``multiple:<name>`` notation; None for distribution scoring.
+            Optional explanatory metric in ``name`` / ``multiple:<name>`` / ``custom:<key>`` notation; None for distribution scoring.
         """
     @property
     def weight(self) -> float:
@@ -1130,7 +1133,7 @@ def score_relative_value(
     >>> peers = [CompanyMetrics(name, {"pe": pe}) for name, pe in [("P1", 10.0), ("P2", 20.0), ("P3", 30.0)]]
     >>> peer_set = PeerSet(CompanyMetrics("SUBJ", {"pe": 30.0}), peers, "ltm")
     >>> score_relative_value(
-    ...     peer_set, [ScoringDimension("pe", "pe", weight=1.0, direction="higher_is_rich")]
+    ...     peer_set, [ScoringDimension("pe", "custom:pe", weight=1.0, direction="higher_is_rich")]
     ... ).composite_score
     -1.0
     """

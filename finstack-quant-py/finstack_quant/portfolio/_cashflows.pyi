@@ -459,7 +459,7 @@ class PortfolioCashflows(_FactoryOnly):
         market: MarketContext,
         base_currency: Currency | str,
         as_of: datetime.date | str,
-        discount_curves: dict[str, str] | None = None,
+        discount_curves: dict[str, str],
     ) -> ArrowTable:
         """
         Collapse the ladder to a base-currency ``(date, kind)``
@@ -478,10 +478,13 @@ class PortfolioCashflows(_FactoryOnly):
         as_of : datetime.date | str
             Spot/forward split date, either a date-like object or an ISO
             8601 string.
-        discount_curves : dict[str, str] | None
-            Optional map of ISO currency code to discount-curve id. A missing
-            map or missing currency uses the ISO code as the curve id
-            (``market.get_discount("EUR")``).
+        discount_curves : dict[str, str]
+            Map of ISO currency code to the id of that currency's discount
+            curve in ``market``, e.g. ``{"EUR": "EUR-OIS", "USD": "USD-OIS"}``.
+            Every foreign currency with a flow after ``as_of``, and
+            ``base_currency`` alongside it, needs an entry; a currency code is
+            never taken as a curve id. ``{}`` suffices when every foreign flow
+            is on or before ``as_of``.
 
         Returns
         -------
@@ -493,12 +496,14 @@ class PortfolioCashflows(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``market`` is not a ``MarketContext``.
+            If ``market`` is not a ``MarketContext``, ``discount_curves`` is
+            not a ``dict`` or one of its curve ids is not a ``str``.
         ValueError
             If the currency, date, or a ``discount_curves`` key is invalid.
         KeyError
-            If an FX rate, discount curve, or discount factor required for
-            base-currency conversion is unavailable.
+            If an FX rate, a ``discount_curves`` entry, the mapped discount
+            curve, or a discount factor required for base-currency conversion
+            is unavailable; the message names the currency.
         """
         ...
 

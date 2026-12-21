@@ -20,6 +20,26 @@
         }
       ]
     },
+    "ArticulationCheck": {
+      "description": "Balance-sheet articulation policy for a corkscrew run.\n\nArticulation sums every configured account by type in each period and\nrequires Assets = Liabilities + Equity within the tolerance. It only\nmeans something when the accounts make up the whole balance sheet.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Check when the accounts cover both sides of the balance sheet (at\nleast one asset and at least one liability or equity account); skip\na one-sided set such as a single debt roll-forward.",
+          "type": "string"
+        },
+        {
+          "const": "required",
+          "description": "Always check. A one-sided account set is an articulation error:\nreturned in strict mode, otherwise reported in `errors` with a\n`Failed` status.",
+          "type": "string"
+        },
+        {
+          "const": "skip",
+          "description": "Never check: for a partial set, such as cash and debt only, whose\naccounts do not make up the whole balance sheet.",
+          "type": "string"
+        }
+      ]
+    },
     "CorkscrewAccount": {
       "additionalProperties": false,
       "description": "Configuration for a single corkscrew account.",
@@ -77,6 +97,7 @@
           "node_id": "debt"
         }
       ],
+      "articulation": "auto",
       "fail_on_error": false,
       "tolerance": 0.01
     }
@@ -89,6 +110,11 @@
         "$ref": "#/$defs/CorkscrewAccount"
       },
       "type": "array"
+    },
+    "articulation": {
+      "$ref": "#/$defs/ArticulationCheck",
+      "default": "auto",
+      "description": "Whether to check balance-sheet articulation over the configured\naccounts (default: [`ArticulationCheck::Auto`])."
     },
     "fail_on_error": {
       "default": false,

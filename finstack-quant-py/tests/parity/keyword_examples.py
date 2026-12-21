@@ -481,7 +481,7 @@ def _portfolio(calls: _Calls) -> None:
     calls(metrics.bucketed_table, "bucketed_dv01")
     flows = p.aggregate_full_cashflows(pf, _market())
     calls(flows.net_in_currency_by_date, "USD")
-    calls(flows.collapse_to_base_by_date_kind, _market(), "USD", AS_OF)
+    calls(flows.collapse_to_base_by_date_kind, _market(), "USD", AS_OF, {"USD": "USD-OIS"})
     candidate = calls(p.CandidatePosition, "C1", "ACME", _bond("B2"), unit="face_value", max_weight=0.5)
     universe = calls(p.TradeUniverse.filtered(p.PositionFilter.all()).with_candidate, candidate)
     obj = p.Objective.maximize(p.MetricExpr.weighted_sum(p.PerPositionMetric.pv_base()))

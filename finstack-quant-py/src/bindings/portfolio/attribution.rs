@@ -32,7 +32,7 @@ wire_methods!(
     module = "finstack_quant.portfolio._attribution"
 );
 py_getters!(PyReconciliationReport("ReconciliationReport", module = "finstack_quant.portfolio._attribution") |s| {
-    total_residual -> f64 = s.inner.total_residual;
+    closure_error -> f64 = s.inner.closure_error;
     is_reconciled -> bool = s.inner.is_reconciled;
     tolerance -> f64 = s.inner.tolerance;
 });

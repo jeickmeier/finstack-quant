@@ -20,6 +20,7 @@ fn test_corkscrew_extension_with_config() {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -51,6 +52,7 @@ fn test_corkscrew_execute_with_empty_accounts() {
         accounts: vec![],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -126,6 +128,7 @@ fn rollforward_break_fails_report_in_strict_mode() {
         }],
         tolerance: 0.01,
         fail_on_error: true,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -160,6 +163,7 @@ fn rollforward_break_warns_in_lenient_mode() {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -202,6 +206,7 @@ fn explicit_beginning_balance_preserves_small_movements() {
         accounts: vec![],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     });
     let account = CorkscrewAccount {
         node_id: "cash".into(),
@@ -241,6 +246,7 @@ fn missing_beginning_balance_period_value_is_hard_error() {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -290,6 +296,7 @@ fn single_period_model_flags_nothing_to_validate() {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -368,6 +375,7 @@ fn articulation_checked_at_every_period() {
         ],
         tolerance: 0.01,
         fail_on_error: true,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -446,6 +454,7 @@ fn test_corkscrew_uses_absolute_tolerance_for_articulation() {
         ],
         tolerance: 0.01,
         fail_on_error: true,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -527,6 +536,7 @@ fn decreases_are_subtracted_from_expected_balance() {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -600,6 +610,7 @@ fn facility_report(beginning_balance_node: Option<&str>) -> CorkscrewReport {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     })
     .execute(&model, &results)
     .expect("extension should execute")
@@ -662,4 +673,124 @@ fn one_sided_accounts_skip_articulation() {
     assert_eq!(report.status, CorkscrewStatus::Success);
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
+}
+
+/// A partial two-sided set over two quarters: cash (asset) 50 then 60 with a
+/// 10 inflow, debt (liability) 200 in both. Both roll-forwards hold, but the
+/// set is not the whole balance sheet: assets − liabilities is −150 in Q1
+/// and −140 in Q2, so an articulation check reports a 150.00 imbalance.
+fn cash_and_debt_report(articulation: ArticulationCheck) -> CorkscrewReport {
+    let quarter = |q| PeriodId::quarter(2024, q).expect("valid period fixture");
+    let series = |values: [f64; 2]| -> Vec<(PeriodId, AmountOrScalar)> {
+        (1..=2)
+            .zip(values)
+            .map(|(q, value)| (quarter(q), AmountOrScalar::scalar(value)))
+            .collect()
+    };
+    let mut model_builder = ModelBuilder::new("cash_and_debt");
+    model_builder
+        .periods("2024Q1..2024Q2", None)
+        .expect("valid periods");
+    model_builder.value("cash", &series([50.0, 60.0]));
+    model_builder.value("cash_inflow", &series([0.0, 10.0]));
+    model_builder.value("debt", &series([200.0, 200.0]));
+    let model = model_builder.build().expect("model should build");
+    let results = Evaluator::new()
+        .evaluate(&model)
+        .expect("evaluation should succeed");
+    let account = |node_id: &str, account_type, changes: Vec<String>| CorkscrewAccount {
+        node_id: node_id.into(),
+        account_type,
+        changes,
+        decreases: vec![],
+        beginning_balance_node: None,
+    };
+    CorkscrewExtension::new(CorkscrewConfig {
+        accounts: vec![
+            account("cash", AccountType::Asset, vec!["cash_inflow".into()]),
+            account("debt", AccountType::Liability, vec![]),
+        ],
+        tolerance: 0.01,
+        fail_on_error: false,
+        articulation,
+    })
+    .execute(&model, &results)
+    .expect("extension should execute")
+}
+
+/// The same partial cash-and-debt set warns under `auto` (it is two-sided)
+/// and is clean under `skip`, so the option is what removes the warning.
+#[test]
+fn skip_articulation_marks_a_partial_two_sided_set() {
+    let auto = cash_and_debt_report(ArticulationCheck::Auto);
+    assert_eq!(
+        auto.warnings,
+        vec!["Balance sheet not articulated. Total imbalance: 150.00".to_string()]
+    );
+
+    let skipped = cash_and_debt_report(ArticulationCheck::Skip);
+    assert_eq!(skipped.status, CorkscrewStatus::Success);
+    assert!(skipped.warnings.is_empty(), "{:?}", skipped.warnings);
+    assert!(skipped.errors.is_empty(), "{:?}", skipped.errors);
+}
+
+/// `required` on a one-sided set (a single liability roll-forward) is an
+/// articulation error: reported with a `Failed` status, or returned in
+/// strict mode. Under `auto` the same set is clean.
+#[test]
+fn required_articulation_rejects_a_one_sided_set() {
+    let (model, results) = facility_model();
+    let config = |articulation, fail_on_error| CorkscrewConfig {
+        accounts: vec![CorkscrewAccount {
+            node_id: "balance_end".into(),
+            account_type: AccountType::Liability,
+            changes: vec!["draws".into()],
+            decreases: vec!["repayments".into()],
+            beginning_balance_node: None,
+        }],
+        tolerance: 0.01,
+        fail_on_error,
+        articulation,
+    };
+
+    let report = CorkscrewExtension::new(config(ArticulationCheck::Required, false))
+        .execute(&model, &results)
+        .expect("non-strict mode reports the error");
+    assert_eq!(report.status, CorkscrewStatus::Failed);
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    assert!(
+        report.errors[0].contains("articulation is required")
+            && report.errors[0].contains("one side"),
+        "{:?}",
+        report.errors
+    );
+
+    let strict = CorkscrewExtension::new(config(ArticulationCheck::Required, true))
+        .execute(&model, &results);
+    assert!(
+        strict.is_err_and(|e| e.to_string().contains("articulation is required")),
+        "strict mode must return the articulation error"
+    );
+
+    let auto = CorkscrewExtension::new(config(ArticulationCheck::Auto, false))
+        .execute(&model, &results)
+        .expect("auto skips a one-sided set");
+    assert_eq!(auto.status, CorkscrewStatus::Success);
+    assert!(auto.errors.is_empty(), "{:?}", auto.errors);
+}
+
+/// The wire field is optional and defaults to `auto`; its values are the
+/// snake_case names and anything else is rejected.
+#[test]
+fn articulation_wire_field_defaults_to_auto() {
+    let omitted: CorkscrewConfig =
+        serde_json::from_str(r#"{"accounts": []}"#).expect("field is optional");
+    assert_eq!(omitted.articulation, ArticulationCheck::Auto);
+    let skip: CorkscrewConfig =
+        serde_json::from_str(r#"{"articulation": "skip"}"#).expect("skip parses");
+    assert_eq!(skip.articulation, ArticulationCheck::Skip);
+    let required: CorkscrewConfig =
+        serde_json::from_str(r#"{"articulation": "required"}"#).expect("required parses");
+    assert_eq!(required.articulation, ArticulationCheck::Required);
+    assert!(serde_json::from_str::<CorkscrewConfig>(r#"{"articulation": "partial"}"#).is_err());
 }

@@ -268,6 +268,7 @@
     "variance"
   ],
   "ArimaSpec": ["d", "horizon", "intercept", "p", "q", "select_p"],
+  "ArticulationCheck": [],
   "AsianFixing": ["multiplier", "step"],
   "AsianMcSettings": ["averaging", "fixings", "history", "time_grid"],
   "AsianOption": [
@@ -2101,7 +2102,7 @@
   "CopulaClass": ["prototype"],
   "CopulaSpec": ["type"],
   "CorkscrewAccount": ["account_type", "beginning_balance_node", "changes", "decreases", "node_id"],
-  "CorkscrewConfig": ["accounts", "fail_on_error", "tolerance"],
+  "CorkscrewConfig": ["accounts", "articulation", "fail_on_error", "tolerance"],
   "CorkscrewReport": ["data", "errors", "message", "status", "warnings"],
   "CorkscrewStatus": [],
   "CorporateAnalysis": ["credit", "equity", "statement"],
@@ -7444,7 +7445,7 @@
   "RecalibrateSpec": ["archive", "min_errors", "schedule_id", "vintages", "window"],
   "Recipient": ["calculation", "id", "recipient_type", "weight"],
   "RecipientType": [],
-  "ReconciliationReport": ["is_reconciled", "tolerance", "total_residual"],
+  "ReconciliationReport": ["closure_error", "is_reconciled", "tolerance"],
   "RecoveryAllocation": [
     "collateral_recovery",
     "deficiency",

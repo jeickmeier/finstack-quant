@@ -838,12 +838,12 @@ fn test_reconciliation_check_passes_for_consistent_attribution() {
     assert!(
         report.is_reconciled,
         "expected reconciliation to pass, residual = {}",
-        report.total_residual
+        report.closure_error
     );
     assert!(
-        report.total_residual.abs() < 1e-10,
+        report.closure_error.abs() < 1e-10,
         "residual should be ~0, got {}",
-        report.total_residual
+        report.closure_error
     );
 }
 
@@ -873,7 +873,7 @@ fn reconciliation_check_includes_cross_factor_pnl() {
 
     let report = portfolio_attr.reconciliation_check(0.01);
     assert!(report.is_reconciled);
-    assert!(report.total_residual.abs() < 1e-10);
+    assert!(report.closure_error.abs() < 1e-10);
 }
 
 #[test]
@@ -907,9 +907,9 @@ fn test_reconciliation_check_fails_when_totals_mismatch() {
         "expected reconciliation to fail for mismatched totals"
     );
     assert!(
-        (report.total_residual - 400.0).abs() < 1e-10,
+        (report.closure_error - 400.0).abs() < 1e-10,
         "residual should be 400.0, got {}",
-        report.total_residual
+        report.closure_error
     );
 }
 
@@ -984,7 +984,7 @@ fn reconciliation_report_round_trips_a_nan_residual() {
     // Buckets that cannot be summed leave a NaN residual; the wire must carry
     // it back as NaN rather than `null`, which no `f64` reads.
     let report = ReconciliationReport {
-        total_residual: f64::NAN,
+        closure_error: f64::NAN,
         is_reconciled: false,
         tolerance: f64::NAN,
     };
@@ -1004,5 +1004,5 @@ fn reconciliation_report_round_trips_a_nan_residual() {
     };
     let json = serde_json::to_string(&report).expect("serialize");
     let decoded: ReconciliationReport = serde_json::from_str(&json).expect("deserialize");
-    assert!(decoded.total_residual.is_nan(), "{json}");
+    assert!(decoded.closure_error.is_nan(), "{json}");
 }

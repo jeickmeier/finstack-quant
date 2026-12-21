@@ -26,13 +26,13 @@ class ReconciliationReport(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.portfolio import ReconciliationReport
-    >>> doc = '{"total_residual": 0.0, "is_reconciled": true, "tolerance": 0.01}'
+    >>> doc = '{"closure_error": 0.0, "is_reconciled": true, "tolerance": 0.01}'
     >>> ReconciliationReport.from_json(doc).is_reconciled
     True
     """
 
     @property
-    def total_residual(self) -> float:
+    def closure_error(self) -> float:
         """
         Closure error: the total minus the sum of every bucket.
 
@@ -57,7 +57,7 @@ class ReconciliationReport(_FactoryOnly):
     @property
     def is_reconciled(self) -> bool:
         """
-        Whether ``abs(total_residual) <= tolerance`` and attribution is valid.
+        Whether ``abs(closure_error) <= tolerance`` and attribution is valid.
 
         Returns
         -------
@@ -79,7 +79,7 @@ class ReconciliationReport(_FactoryOnly):
         Returns
         -------
         float
-            Tolerance in the units of ``total_residual``.
+            Tolerance in the units of ``closure_error``.
 
         Notes
         -----
@@ -91,7 +91,7 @@ class ReconciliationReport(_FactoryOnly):
         """
         Single-row :class:`~finstack_quant.core.table.ArrowTable` view of the report.
 
-        Columns: ``total_residual``, ``is_reconciled``, ``tolerance``.
+        Columns: ``closure_error``, ``is_reconciled``, ``tolerance``.
 
         Returns
         -------
@@ -190,7 +190,7 @@ class ReconciliationReport(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.portfolio import ReconciliationReport
-        >>> doc = '{"total_residual": 0.0, "is_reconciled": true, "tolerance": 0.01}'
+        >>> doc = '{"closure_error": 0.0, "is_reconciled": true, "tolerance": 0.01}'
         >>> ReconciliationReport.from_json(doc).is_reconciled
         True
 
@@ -289,7 +289,7 @@ class PortfolioAttribution(_FactoryOnly):
         Returns
         -------
         ReconciliationReport
-            Typed report with ``total_residual``, ``is_reconciled`` and
+            Typed report with ``closure_error``, ``is_reconciled`` and
             ``tolerance``; ``is_reconciled`` is forced ``False`` when
             ``result_invalid`` is set.
 

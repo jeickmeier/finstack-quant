@@ -129,14 +129,14 @@ impl PyPortfolioCashflows {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.collapse_to_base_by_date_kind")]
-    #[pyo3(signature = (market, base_currency, as_of, discount_curves=None))]
+    #[pyo3(signature = (market, base_currency, as_of, discount_curves))]
     fn collapse_to_base_by_date_kind<'py>(
         &self,
         py: Python<'py>,
         market: PyRef<'py, PyMarketContext>,
         base_currency: &Bound<'py, PyAny>,
         as_of: &Bound<'py, PyAny>,
-        discount_curves: Option<&Bound<'py, PyDict>>,
+        discount_curves: &Bound<'py, PyDict>,
     ) -> PyResult<PyArrowTable> {
         let market = &market.inner;
         let ccy = extract_currency(base_currency)?;
@@ -145,12 +145,7 @@ impl PyPortfolioCashflows {
         let cashflows = &self.inner;
         let table = py
             .detach(|| {
-                cashflows.collapse_to_base_by_date_kind_table(
-                    market,
-                    ccy,
-                    as_of_date,
-                    curves.as_ref(),
-                )
+                cashflows.collapse_to_base_by_date_kind_table(market, ccy, as_of_date, &curves)
             })
             .map_err(portfolio_to_py)?;
         PyArrowTable::from_envelope(&table)
@@ -169,19 +164,14 @@ tabular_methods!(
     module = "finstack_quant.portfolio._cashflows"
 );
 
-fn extract_discount_curve_map(
-    discount_curves: Option<&Bound<'_, PyDict>>,
-) -> PyResult<Option<HashMap<Currency, CurveId>>> {
-    let Some(dict) = discount_curves else {
-        return Ok(None);
-    };
+fn extract_discount_curve_map(dict: &Bound<'_, PyDict>) -> PyResult<HashMap<Currency, CurveId>> {
     let mut map = HashMap::with_capacity(dict.len());
     for (key, value) in dict.iter() {
         let currency = extract_currency(&key)?;
         let curve_id: String = value.extract()?;
         map.insert(currency, CurveId::new(curve_id));
     }
-    Ok(Some(map))
+    Ok(map)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "aggregate_full_cashflows")]

@@ -239,7 +239,7 @@ def call_score_relative_value_with_objects_and_dicts() -> None:
     peers = [CompanyMetrics(f"P{i}", {"pe": float(10 * i)}) for i in (1, 2, 3)]
     typed = score_relative_value(
         PeerSet(CompanyMetrics("SUBJ", {"pe": 30.0}), peers, "ltm"),
-        [ScoringDimension("pe", "pe", weight=1.0, direction="higher_is_rich")],
+        [ScoringDimension("pe", "custom:pe", weight=1.0, direction="higher_is_rich")],
     )
     from_dicts = score_relative_value(
         {

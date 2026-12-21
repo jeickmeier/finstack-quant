@@ -225,7 +225,7 @@ class TestCashflows:
         assert cfs.to_issues_table().num_rows == 0
         net = cfs.net_in_currency_by_date("USD")
         assert net == PortfolioCashflows.from_json(cfs.to_json()).net_in_currency_by_date("USD")
-        frame = cfs.collapse_to_base_by_date_kind(_market(), "USD", AS_OF).to_pandas()
+        frame = cfs.collapse_to_base_by_date_kind(_market(), "USD", AS_OF, {"USD": "USD-OIS"}).to_pandas()
         assert list(frame.columns) == ["date", "kind", "amount", "currency"]
         assert str(frame["amount"].dtype) == "float64"
         # QuantLib US settlement calendar, modified following Jan/Jul 15.
@@ -335,7 +335,7 @@ class TestPerformanceInputs:
 
 class TestReconciliationReport:
     def test_from_json(self) -> None:
-        report = ReconciliationReport.from_json('{"total_residual":0.0,"is_reconciled":true,"tolerance":0.01}')
+        report = ReconciliationReport.from_json('{"closure_error":0.0,"is_reconciled":true,"tolerance":0.01}')
         assert report.is_reconciled
         assert report.tolerance == 0.01
         assert pickle.loads(pickle.dumps(report)).to_json() == report.to_json()  # noqa: S301

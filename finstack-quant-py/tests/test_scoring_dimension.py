@@ -30,3 +30,16 @@ def test_scoring_dimension_requires_weight_and_reads_rust_direction_default() ->
     dimension = ScoringDimension("spread", "oas_bp", weight=0.5)
     assert dimension.weight == 0.5
     assert dimension.direction == "higher_is_cheap"
+
+
+@pytest.mark.parametrize("bare", ["pe", "ev_ebitda", "not_a_field"])
+def test_scoring_dimension_rejects_a_bare_non_field_name(bare: str) -> None:
+    with pytest.raises(ValueError, match=f"'multiple:{bare}'.*'custom:{bare}'"):
+        ScoringDimension("bare", bare, weight=1.0)
+
+
+def test_scoring_dimension_explicit_forms_round_trip() -> None:
+    dimension = ScoringDimension("pe", "custom:pe", "multiple:pe", weight=1.0)
+    assert (dimension.y, dimension.x) == ("custom:pe", "multiple:pe")
+    wire = json.loads(dimension.to_json())
+    assert (wire["y_extractor"], wire["x_extractor"]) == ({"custom": "pe"}, {"multiple": "pe"})

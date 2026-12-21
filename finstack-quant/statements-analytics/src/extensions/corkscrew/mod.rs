@@ -4,10 +4,15 @@
 //! closing across periods.
 //!
 //! Balance-sheet articulation (Assets = Liabilities + Equity over the
-//! configured accounts) is checked only when the accounts cover both sides:
-//! at least one asset and at least one liability or equity account. A
-//! one-sided set, such as a single debt roll-forward, gets the roll-forward
-//! check alone.
+//! configured accounts) follows the `articulation` option:
+//!
+//! - `"auto"` (default) checks it when the accounts cover both sides, at
+//!   least one asset and at least one liability or equity account; a
+//!   one-sided set, such as a single debt roll-forward, gets the roll-forward
+//!   check alone.
+//! - `"skip"` never checks it. Use it for a partial two-sided set, such as
+//!   cash and debt only, that is not the whole balance sheet.
+//! - `"required"` always checks it; a one-sided set is an articulation error.
 //!
 //! # Configuration Schema
 //!
@@ -28,7 +33,8 @@
 //!       "decreases": ["debt_repayment"]
 //!     }
 //!   ],
-//!   "tolerance": 0.01
+//!   "tolerance": 0.01,
+//!   "articulation": "auto"
 //! }
 //! ```
 //!
@@ -43,7 +49,7 @@
 //!
 //! ```no_run
 //! use finstack_quant_statements_analytics::extensions::{
-//!     CorkscrewExtension, CorkscrewConfig, CorkscrewAccount, AccountType,
+//!     CorkscrewExtension, CorkscrewConfig, CorkscrewAccount, AccountType, ArticulationCheck,
 //! };
 //! use finstack_quant_statements::evaluator::{Evaluator, StatementResult};
 //! use finstack_quant_statements::types::FinancialModelSpec;
@@ -63,6 +69,7 @@
 //!     }],
 //!     tolerance: 0.01,
 //!     fail_on_error: false,
+//!     articulation: ArticulationCheck::Auto,
 //! };
 //!
 //! let extension = CorkscrewExtension::new(config);
@@ -78,5 +85,6 @@ mod tests;
 
 #[cfg(test)]
 pub(super) use extension::{
-    AccountType, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension, CorkscrewStatus,
+    AccountType, ArticulationCheck, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension,
+    CorkscrewStatus,
 };

@@ -375,7 +375,9 @@ pub fn add_leveraged_tax_schedule(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::extensions::{AccountType, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension};
+    use crate::extensions::{
+        AccountType, ArticulationCheck, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension,
+    };
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::PeriodId;
     use finstack_quant_core::money::Money;
@@ -473,6 +475,7 @@ mod tests {
             ],
             tolerance: 1e-6,
             fail_on_error: false,
+            articulation: ArticulationCheck::Auto,
         });
         let report = corkscrew.execute(&model, &results).unwrap();
         let validations = report.data["validations"].as_array().unwrap();

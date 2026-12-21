@@ -253,9 +253,9 @@ impl FiAttributionResult {
         ] {
             residual -= exact(term, "displayed effect")?;
         }
-        let total_residual = project(&residual)?;
+        let closure_error = project(&residual)?;
         Ok(ReconciliationReport {
-            total_residual,
+            closure_error,
             is_reconciled: residual.abs() <= exact(tolerance, "reconciliation tolerance")?,
             tolerance,
         })
@@ -980,7 +980,7 @@ mod tests {
 
         // Reconciliation by construction.
         let recon = r.reconciliation_check(1e-10).expect("finite tolerance");
-        assert!(recon.is_reconciled, "residual {}", recon.total_residual);
+        assert!(recon.is_reconciled, "closure error {}", recon.closure_error);
     }
 
     #[test]
@@ -1067,7 +1067,7 @@ mod tests {
         let display = report
             .reconciliation_check(0.0)
             .expect("finite exact residual");
-        assert_eq!(display.total_residual, 0.0);
+        assert_eq!(display.closure_error, 0.0);
         assert!(display.is_reconciled);
     }
 }

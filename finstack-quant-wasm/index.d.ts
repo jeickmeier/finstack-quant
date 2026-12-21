@@ -12404,7 +12404,7 @@ export interface StatementsAnalyticsNamespace {
    * Describe the explanatory metric used by a relative-value scoring dimension.
    *
    * @param dimension - Scoring dimension with the optional regression input and required dependent metric (object or JSON).
-   * @returns Metric name or `multiple:<name>`, or undefined when the dimension scores a distribution.
+   * @returns Metric reference as a `CompanyMetrics` field name, `multiple:<name>` or `custom:<key>`, or undefined when the dimension scores a distribution.
    * @throws If `dimension` cannot be decoded as `ScoringDimension`.
    */
   readonly scoringDimensionX: typeof wasm.scoringDimensionX;
@@ -12412,7 +12412,7 @@ export interface StatementsAnalyticsNamespace {
    * Describe the dependent metric used by a relative-value scoring dimension.
    *
    * @param dimension - Scoring dimension that selects the dependent metric for relative-value scoring (object or JSON).
-   * @returns Metric name or `multiple:<name>` for the dependent metric.
+   * @returns Dependent metric reference as a `CompanyMetrics` field name, `multiple:<name>` or `custom:<key>`.
    * @throws If `dimension` cannot be decoded as `ScoringDimension`.
    */
   readonly scoringDimensionY: typeof wasm.scoringDimensionY;
@@ -13147,12 +13147,15 @@ export interface PortfolioNamespace {
    * @param market - `core.MarketContext` handle supplying the FX matrix and discount curves.
    * @param baseCurrency - ISO-4217 reporting currency.
    * @param asOf - ISO-8601 valuation date for spot FX and the start of each discount interval.
-   * @param discountCurves - Optional `{ currency: curveId }` map; a missing entry uses the ISO code as the curve id.
+   * @param discountCurves - `{ currency: curveId }` map naming each currency's discount curve in `market`.
+   *   Every foreign currency with a flow after `asOf`, and `baseCurrency` with it, needs an entry; a
+   *   currency code is never taken as a curve id. `{}` suffices when every foreign flow is on or before `asOf`.
    * @returns Nested `{ isoDate: { kind: Money } }` ladder in the base currency.
    *
    * # Errors
    *
-   * Throws if an input is malformed, an FX rate or discount factor needed for a
+   * Throws if an input is malformed, a currency that needs a discount factor has
+   * no `discountCurves` entry, an FX rate or discount factor needed for a
    * conversion is missing or invalid, or monetary aggregation fails.
    */
   readonly collapseToBaseByDateKind: typeof wasm.collapseToBaseByDateKind;
@@ -13558,7 +13561,7 @@ export interface PortfolioNamespace {
    * `PortfolioAttribution::reconciliation_check`).
    * @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
    * @param tolerance - Largest absolute closure error (total P&L minus every bucket, the `residual` bucket included), in base-currency units, still reported as reconciled.
-   * @returns The `ReconciliationReport`: `total_residual`, `is_reconciled` and the `tolerance` applied.
+   * @returns The `ReconciliationReport`: `closure_error`, `is_reconciled` and the `tolerance` applied.
    *
    * # Errors
    *

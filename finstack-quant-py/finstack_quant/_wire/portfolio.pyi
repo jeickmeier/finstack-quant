@@ -2607,15 +2607,7 @@ class ReconciliationReportDict(TypedDict):
     Report from reconciling an attribution's effect buckets against its total.
     """
 
-    is_reconciled: bool
-    """
-    Whether the reconciliation passes within tolerance.
-    """
-    tolerance: float
-    """
-    Tolerance used for the check.
-    """
-    total_residual: NonFiniteF64Wire
+    closure_error: NonFiniteF64Wire
     """
     Closure error, total minus the sum of its effect buckets:
     `total_pnl - (factor buckets + residual + fx_translation_pnl)` for P&L
@@ -2628,6 +2620,14 @@ class ReconciliationReportDict(TypedDict):
     `NaN` when the buckets cannot be summed (an overflowing bucket total);
     non-finite values travel as the string sentinels `"nan"`, `"inf"` and
     `"-inf"` so the report round-trips.
+    """
+    is_reconciled: bool
+    """
+    Whether the reconciliation passes within tolerance.
+    """
+    tolerance: float
+    """
+    Tolerance used for the check.
     """
 
 class ReferenceReturn(TypedDict):

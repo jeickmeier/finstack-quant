@@ -919,7 +919,7 @@ test('computed statement analytics properties use the canonical Rust operations'
   assert.equal(sa.scoringDimensionX(dimension), undefined);
   assert.equal(
     sa.scoringDimensionX({ ...dimension, x_extractor: { custom: 'portfolio_metric' } }),
-    'portfolio_metric'
+    'custom:portfolio_metric'
   );
   const config = INPUTS.sensitivity_config;
   assert.equal(sa.sensitivityConfigParameterCount(config), config.parameters.length);

@@ -110,7 +110,7 @@ fn bench_collapse_cashflows_to_base(c: &mut Criterion) {
     let native = aggregate_full_cashflows(&deposit, &market, &Default::default()).expect("native");
     let date = time::macros::date!(2027 - 01 - 01);
     let usd = native
-        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, Some(&discount_curves))
+        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &discount_curves)
         .expect("USD ladder");
     for (kind, eur, dollars) in [
         (CFKind::Fixed, 162_222.222_222_222, 181_857.316_332_726),
@@ -121,7 +121,7 @@ fn bench_collapse_cashflows_to_base(c: &mut Criterion) {
         assert!((usd[&date][&kind].amount() - dollars).abs() < 0.005);
     }
     let collapsed = ladder
-        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, Some(&discount_curves))
+        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &discount_curves)
         .expect("full USD ladder");
     assert!(collapsed[&date].contains_key(&CFKind::Fixed));
     assert!(collapsed[&date].contains_key(&CFKind::Notional));
@@ -132,7 +132,7 @@ fn bench_collapse_cashflows_to_base(c: &mut Criterion) {
                     black_box(&market),
                     black_box(Currency::USD),
                     black_box(as_of),
-                    Some(black_box(&discount_curves)),
+                    black_box(&discount_curves),
                 )
                 .unwrap()
         });

@@ -4206,14 +4206,6 @@ export interface PortfolioValuationOptions {
  */
 export interface ReconciliationReport {
   /**
-   * Whether the reconciliation passes within tolerance.
-   */
-  is_reconciled: boolean;
-  /**
-   * Tolerance used for the check.
-   */
-  tolerance: number;
-  /**
    * Closure error, total minus the sum of its effect buckets:
    * `total_pnl - (factor buckets + residual + fx_translation_pnl)` for P&L
    * attribution, `active_return - (allocation + carry + treasury + spread +
@@ -4226,7 +4218,15 @@ export interface ReconciliationReport {
    * non-finite values travel as the string sentinels `"nan"`, `"inf"` and
    * `"-inf"` so the report round-trips.
    */
-  total_residual: _common.NonFiniteF64Wire;
+  closure_error: _common.NonFiniteF64Wire;
+  /**
+   * Whether the reconciliation passes within tolerance.
+   */
+  is_reconciled: boolean;
+  /**
+   * Tolerance used for the check.
+   */
+  tolerance: number;
   [k: string]: unknown;
 }
 /**

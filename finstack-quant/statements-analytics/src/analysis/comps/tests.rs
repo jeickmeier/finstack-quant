@@ -487,7 +487,7 @@ fn flat_metrics_and_selectors_use_canonical_field_registry() {
         Ok(MetricExtractor::Named(name)) if name == "leverage"
     ));
     assert!(matches!(
-        "custom_signal".parse::<MetricExtractor>(),
+        "custom:custom_signal".parse::<MetricExtractor>(),
         Ok(MetricExtractor::Custom(name)) if name == "custom_signal"
     ));
     assert!(matches!(
@@ -495,10 +495,45 @@ fn flat_metrics_and_selectors_use_canonical_field_registry() {
         Ok(MetricExtractor::Multiple(Multiple::EvEbitda))
     ));
     assert!("multiple:not_real".parse::<MetricExtractor>().is_err());
+    assert!("custom:".parse::<MetricExtractor>().is_err());
     assert_eq!(
         "higher_is_rich".parse::<ScoreDirection>(),
         Ok(ScoreDirection::HigherIsRich)
     );
+}
+
+/// A bare name that is not a `CompanyMetrics` field is ambiguous: a bare
+/// multiple identifier could mean the computed multiple or a custom key of
+/// that name. It is rejected with a message naming both explicit forms.
+#[test]
+fn bare_multiple_or_custom_name_is_rejected_with_both_explicit_forms() {
+    for name in ["ev_ebitda", "pe", "custom_signal"] {
+        let error = name
+            .parse::<MetricExtractor>()
+            .expect_err("a bare non-field name must be rejected");
+        assert!(
+            error.contains(&format!("'multiple:{name}'"))
+                && error.contains(&format!("'custom:{name}'")),
+            "error for '{name}' must name both explicit forms: {error}"
+        );
+    }
+    assert!(
+        "pe".parse::<MetricExtractor>()
+            .expect_err("bare multiple")
+            .contains("valuation multiple name")
+    );
+}
+
+/// Each explicit form displays as it parses, so `ScoringDimension::y()`
+/// feeds back into the parser unchanged.
+#[test]
+fn metric_extractor_display_round_trips_through_parse() {
+    for text in ["leverage", "multiple:pe", "custom:pe"] {
+        let extractor = text
+            .parse::<MetricExtractor>()
+            .expect("explicit form must parse");
+        assert_eq!(extractor.to_string(), text);
+    }
 }
 
 #[test]

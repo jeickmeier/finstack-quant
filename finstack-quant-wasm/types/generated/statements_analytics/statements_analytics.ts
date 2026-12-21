@@ -97,6 +97,14 @@ export type {
  */
 export type AccountType = "asset" | "liability" | "equity";
 /**
+ * Balance-sheet articulation policy for a corkscrew run.
+ *
+ * Articulation sums every configured account by type in each period and
+ * requires Assets = Liabilities + Equity within the tolerance. It only
+ * means something when the accounts make up the whole balance sheet.
+ */
+export type ArticulationCheck = "auto" | "required" | "skip";
+/**
  * Instrument or claim type of a tranche in the debt stack.
  */
 export type DebtInstrumentKind =
@@ -1499,6 +1507,11 @@ export interface CorkscrewConfig {
    * List of balance sheet accounts to validate
    */
   accounts?: CorkscrewAccount[];
+  /**
+   * Whether to check balance-sheet articulation over the configured
+   * accounts (default: [`ArticulationCheck::Auto`]).
+   */
+  articulation?: ArticulationCheck;
   /**
    * Whether to fail on inconsistencies (default: false)
    */

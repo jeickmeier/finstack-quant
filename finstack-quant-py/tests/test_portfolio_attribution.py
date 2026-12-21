@@ -112,7 +112,7 @@ def test_attribute_portfolio_pnl_returns_typed_aggregate_money_and_nested_json()
     report = result.reconciliation_check(1.0e-8)
     assert report.is_reconciled is True
     assert report.tolerance == pytest.approx(1.0e-8)
-    assert abs(float(report.total_residual)) <= 1.0e-8
+    assert abs(float(report.closure_error)) <= 1.0e-8
 
     restored = json.loads(result.to_json())
     assert restored["by_position"] == {key: json.loads(entry.to_json()) for key, entry in by_position.items()}

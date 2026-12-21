@@ -320,9 +320,9 @@ def test_fi_attribution_reconciliation_check_returns_typed_report() -> None:
 
     _assert_contract(report, pf.ReconciliationReport)
     assert report.is_reconciled is expected["is_reconciled"]
-    assert report.total_residual == pytest.approx(expected["total_residual"], abs=1e-15)
+    assert report.closure_error == pytest.approx(expected["closure_error"], abs=1e-15)
     assert report.tolerance == pytest.approx(1e-10)
-    assert _frame_columns(report) == ["total_residual", "is_reconciled", "tolerance"]
+    assert _frame_columns(report) == ["closure_error", "is_reconciled", "tolerance"]
 
 
 # ---------------------------------------------------------------------------

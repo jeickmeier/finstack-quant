@@ -134,7 +134,7 @@ def test_composite_is_the_score_on_the_same_inputs() -> None:
         [
             ScoringDimension("Spread vs Leverage", "oas_bp", "leverage", weight=0.7),
             ScoringDimension("EV/EBITDA", "multiple:ev_ebitda", weight=0.3, direction="higher_is_rich"),
-            ScoringDimension("Nobody has it", "missing", weight=1.0),
+            ScoringDimension("Nobody has it", "custom:missing", weight=1.0),
         ],
     )
 

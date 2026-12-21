@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
@@ -295,13 +295,21 @@ class CorkscrewConfig:
         defaults to ``0.01``.
     fail_on_error : bool
         Whether reconciliation errors abort execution instead of being reported.
+    articulation : str
+        Balance-sheet articulation policy (Assets = Liabilities + Equity over
+        the configured accounts): ``"auto"`` checks it when the accounts cover
+        both sides, ``"skip"`` never checks it (a partial set such as cash and
+        debt only), ``"required"`` always checks it and reports a one-sided
+        set as an articulation error. Defaults to ``"auto"``.
 
     Examples
     --------
     >>> from finstack_quant.statements_analytics import CorkscrewConfig
     >>> config = CorkscrewConfig(tolerance=0.05)
-    >>> (config.accounts, config.tolerance, config.fail_on_error)
-    ([], 0.05, False)
+    >>> (config.accounts, config.tolerance, config.fail_on_error, config.articulation)
+    ([], 0.05, False, 'auto')
+    >>> CorkscrewConfig(articulation="skip").articulation
+    'skip'
 
     """
 
@@ -310,6 +318,7 @@ class CorkscrewConfig:
         accounts: list[CorkscrewAccount] | None = None,
         tolerance: float | None = None,
         fail_on_error: bool | None = None,
+        articulation: Literal["auto", "required", "skip"] | None = None,
     ) -> None:
         """
         Configure account roll-forwards and reconciliation failure policy.
@@ -325,10 +334,22 @@ class CorkscrewConfig:
         fail_on_error : bool | None, optional
             Whether any failed account reconciliation makes execution fail;
             ``None`` uses the Rust default (``False``).
+        articulation : {"auto", "required", "skip"} | None, optional
+            Balance-sheet articulation policy. ``"auto"`` checks
+            Assets = Liabilities + Equity when the accounts include at least
+            one asset and at least one liability or equity account, and skips
+            a one-sided set. ``"skip"`` never checks it; use it for a partial
+            two-sided set, such as cash and debt only, that is not the whole
+            balance sheet. ``"required"`` always checks it; a one-sided set is
+            then an articulation error (in ``errors`` with a ``"failed"``
+            status, or raised when ``fail_on_error`` is set). ``None`` uses the
+            Rust default (``"auto"``).
 
-        Notes
-        -----
-        Construction does not raise; arguments are stored as supplied.
+        Raises
+        ------
+        ValueError
+            If ``articulation`` is not ``"auto"``, ``"required"`` or ``"skip"``.
+            Other arguments are stored as supplied.
         """
         ...
 
@@ -360,6 +381,21 @@ class CorkscrewConfig:
         -------
         float
             Absolute roll-forward tolerance in the balance node's units.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def articulation(self) -> str:
+        """
+        Balance-sheet articulation policy: ``"auto"``, ``"required"`` or ``"skip"``.
+
+        Returns
+        -------
+        str
+            The articulation policy label.
 
         Notes
         -----
@@ -784,7 +820,10 @@ class CorkscrewExtension:
         Raises
         ------
         ValueError
-            If the corkscrew configuration, model, or statement results are invalid.
+            If the corkscrew configuration, model, or statement results are
+            invalid, or, with ``fail_on_error`` set, an account or the
+            balance-sheet articulation fails, ``articulation="required"`` with
+            accounts on one side of the balance sheet only included.
 
         """
         ...

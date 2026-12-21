@@ -972,6 +972,7 @@
             "node_id": "cash"
           }
         ],
+        "articulation": "auto",
         "fail_on_error": false,
         "tolerance": 0.01
       },

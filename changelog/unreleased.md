@@ -104,6 +104,21 @@
   of days in the observation window ending there. The number of required days
   now moves the price; the previous trigger uplift was smaller than a tree
   step, so 10, 20 or 30 days of 30 priced the same.
+- **Comps scoring metrics are explicit.** A `ScoringDimension` metric is a
+  `CompanyMetrics` field, `multiple:<name>` for a computed multiple or
+  `custom:<key>` for a custom metric; a bare name such as `pe` is rejected.
+- **Corkscrew articulation is a choice:** `articulation` is `auto` (check a
+  two-sided account set), `skip` (a partial set such as cash and debt) or
+  `required` (always check; a one-sided set fails).
+- **Cashflow collapse takes explicit discount curves.**
+  `PortfolioCashflows.collapse_to_base_by_date_kind` (WASM
+  `collapseToBaseByDateKind`, Rust `convert_to_base_forward` and
+  `collapse_to_base_by_date_kind_table`) requires the currency-to-curve map.
+  A currency code is no longer taken as a curve id: a currency that needs a
+  discount factor and has no entry is an error naming it.
+- **`ReconciliationReport.total_residual` is renamed `closure_error`**, in
+  Rust, Python, WASM, the wire format and the `to_arrow` column. It is the
+  total minus the sum of every bucket, not the attribution's residual bucket.
 
 ### Notebooks replace the documentation site's lessons
 

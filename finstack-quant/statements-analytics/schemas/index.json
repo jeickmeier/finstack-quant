@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corkscrew_config.schema.json",
-      "bytes": 3488,
+      "bytes": 4863,
       "kind": "input",
       "path": "schemas/statements_analytics/1/corkscrew_config.schema.json",
       "summary": "Configuration for corkscrew analysis.",

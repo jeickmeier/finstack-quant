@@ -8,8 +8,8 @@ use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::AmountOrScalar;
 use finstack_quant_statements_analytics::extensions::{
-    AccountType, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension, CorkscrewStatus,
-    CreditScorecardExtension, ScorecardConfig, ScorecardMetric, ScorecardStatus,
+    AccountType, ArticulationCheck, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension,
+    CorkscrewStatus, CreditScorecardExtension, ScorecardConfig, ScorecardMetric, ScorecardStatus,
 };
 use finstack_quant_statements_analytics::templates::roll_forward;
 
@@ -101,6 +101,7 @@ fn test_corkscrew_extension_with_valid_config() {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -168,6 +169,7 @@ fn test_corkscrew_with_multiple_accounts() {
         ],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
 
     let extension = CorkscrewExtension::new(config);
@@ -236,6 +238,7 @@ fn roll_forward_inventory_pairs_with_corkscrew_decreases() {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
     let extension = CorkscrewExtension::new(paired);
     let report = extension.execute(&model, &results).unwrap();
@@ -263,6 +266,7 @@ fn roll_forward_inventory_pairs_with_corkscrew_decreases() {
         }],
         tolerance: 0.01,
         fail_on_error: false,
+        articulation: ArticulationCheck::Auto,
     };
     let flipped_ext = CorkscrewExtension::new(flipped);
     let flipped_report = flipped_ext.execute(&model, &results).unwrap();

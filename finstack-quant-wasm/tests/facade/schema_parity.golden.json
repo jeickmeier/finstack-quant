@@ -3767,7 +3767,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
             "type_name": "ReconciliationReport",
             "kind": "output",
-            "bytes": 2858
+            "bytes": 2855
           },
           {
             "path": "schemas/portfolio/1/reference_return.schema.json",
@@ -9719,7 +9719,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
             "type_name": "ReconciliationReport",
             "kind": "output",
-            "bytes": 2858
+            "bytes": 2855
           },
           {
             "domain": "portfolio",
@@ -10103,7 +10103,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corkscrew_config.schema.json",
             "type_name": "CorkscrewConfig",
             "kind": "input",
-            "bytes": 3488
+            "bytes": 4863
           },
           {
             "domain": "statements_analytics",

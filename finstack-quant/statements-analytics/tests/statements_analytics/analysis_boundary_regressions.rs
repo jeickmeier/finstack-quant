@@ -194,6 +194,7 @@ fn corkscrew_rejects_nan_in_strict_and_report_modes() {
             accounts,
             tolerance: 0.01,
             fail_on_error: strict,
+            articulation: ArticulationCheck::Auto,
         })
         .execute(&model, &results);
         if strict {

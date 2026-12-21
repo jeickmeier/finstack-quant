@@ -177,9 +177,10 @@ impl PortfolioCashflows {
     /// - `T <= as_of`: spot FX at `as_of`
     /// - `T > as_of`: CIP forward `F(T) = S × DF_from(T) / DF_base(T)`
     ///
-    /// Discount curves come from `discount_curves` when a currency is mapped;
-    /// otherwise from `market.get_discount(currency.to_string())`. Missing
-    /// curves or missing/zero discount factors return an error.
+    /// Discount curves are named explicitly by `discount_curves`; a currency
+    /// code is never taken as a curve id. A currency without an entry, a
+    /// mapped curve missing from `market`, or a missing/zero discount factor
+    /// returns an error naming the currency.
     ///
     /// # Arguments
     ///
@@ -187,8 +188,11 @@ impl PortfolioCashflows {
     /// * `base_currency` - Reporting currency for the collapsed ladder.
     /// * `as_of` - Valuation date for spot FX and as the start of each
     ///   discount-factor interval.
-    /// * `discount_curves` - Optional `Currency → CurveId` map. A missing map
-    ///   or missing currency entry uses the ISO currency code as the curve id.
+    /// * `discount_curves` - `Currency → CurveId` map naming each currency's
+    ///   discount curve in `market`. Every foreign currency with a flow after
+    ///   `as_of`, and `base_currency` alongside it, needs an entry; a ladder
+    ///   whose foreign flows are all on or before `as_of` (spot only) may
+    ///   pass an empty map.
     ///
     /// # Errors
     ///
@@ -199,7 +203,7 @@ impl PortfolioCashflows {
         market: &MarketContext,
         base_currency: Currency,
         as_of: Date,
-        discount_curves: Option<&HashMap<Currency, CurveId>>,
+        discount_curves: &HashMap<Currency, CurveId>,
     ) -> Result<IndexMap<Date, IndexMap<CFKind, Money>>> {
         let mut by_date_base: IndexMap<Date, IndexMap<CFKind, Money>> = IndexMap::new();
 
@@ -432,7 +436,7 @@ fn convert_money_to_base_on_date(
     market: &MarketContext,
     base_currency: Currency,
     as_of: Date,
-    discount_curves: Option<&HashMap<Currency, CurveId>>,
+    discount_curves: &HashMap<Currency, CurveId>,
 ) -> Result<Money> {
     crate::fx::convert_to_base_forward(
         money,

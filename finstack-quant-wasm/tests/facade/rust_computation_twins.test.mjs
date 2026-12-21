@@ -602,14 +602,13 @@ test('portfolio cashflow readers net and collapse the Rust ladder', () => {
     { USD: 'USD-OIS' }
   );
   assert.deepEqual(collapsed['2027-01-15'].notional, { amount: '500000', currency: 'USD' });
-  assert.deepEqual(
+  assert.throws(() =>
     portfolio.collapseToBaseByDateKind(
       ladder,
       core.MarketContext.fromJson(FLAT_USD_MARKET),
       'USD',
       '2024-01-15'
-    ),
-    collapsed
+    )
   );
   assert.throws(
     () => portfolio.netInCurrencyByDate(ladder, 'XYZ'),

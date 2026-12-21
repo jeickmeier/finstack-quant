@@ -70,6 +70,7 @@ use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::pricer::InstrumentType;
 use indexmap::IndexMap;
 use serde_json::json;
+use std::collections::HashMap;
 use std::sync::Arc;
 use time::Duration;
 use time::macros::date;
@@ -366,10 +367,10 @@ fn cashflow_tables_export_events_issues_and_base_collapse() {
     assert_eq!(text(&issues, "message"), ["schedule unavailable"]);
 
     let collapsed = cashflows
-        .collapse_to_base_by_date_kind_table(&market, Currency::USD, base_date(), None)
+        .collapse_to_base_by_date_kind_table(&market, Currency::USD, base_date(), &HashMap::new())
         .expect("collapsed table");
     let keyed = cashflows
-        .collapse_to_base_by_date_kind(&market, Currency::USD, base_date(), None)
+        .collapse_to_base_by_date_kind(&market, Currency::USD, base_date(), &HashMap::new())
         .expect("collapsed");
     let rows: usize = keyed.values().map(IndexMap::len).sum();
     assert_shape(&collapsed, &["date", "kind", "amount", "currency"], rows);
@@ -381,7 +382,12 @@ fn cashflow_tables_export_events_issues_and_base_collapse() {
 
     assert!(
         cashflows
-            .collapse_to_base_by_date_kind_table(&market, Currency::EUR, base_date(), None)
+            .collapse_to_base_by_date_kind_table(
+                &market,
+                Currency::EUR,
+                base_date(),
+                &HashMap::new()
+            )
             .is_err(),
         "collapsing USD flows into EUR without FX must fail"
     );
@@ -641,10 +647,10 @@ fn attribution_tables_export_factor_totals_positions_and_reconciliation() {
 
     let reconciliation = attribution.reconciliation_check(1e-6);
     let table = reconciliation.to_table().expect("reconciliation table");
-    assert_shape(&table, &["total_residual", "is_reconciled", "tolerance"], 1);
+    assert_shape(&table, &["closure_error", "is_reconciled", "tolerance"], 1);
     assert_eq!(
-        opt_float(&table, "total_residual"),
-        finite([reconciliation.total_residual])
+        opt_float(&table, "closure_error"),
+        finite([reconciliation.closure_error])
     );
     assert_eq!(
         opt_bool(&table, "is_reconciled"),

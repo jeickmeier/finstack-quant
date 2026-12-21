@@ -238,7 +238,7 @@ class TestRealFailuresRaiseTheMappedClass:
         """Collapsing USD cashflows into EUR with no FX is a missing FX rate."""
         cashflows = aggregate_full_cashflows(Portfolio.from_json(_portfolio_json()), _usd_market())
         with pytest.raises(KeyError, match=r"(?i)fx") as excinfo:
-            cashflows.collapse_to_base_by_date_kind(_usd_market(), "EUR", AS_OF)
+            cashflows.collapse_to_base_by_date_kind(_usd_market(), "EUR", AS_OF, {})
         assert not isinstance(excinfo.value, PortfolioError)
 
     def test_the_same_market_prices_cleanly_in_the_native_base(self) -> None:
