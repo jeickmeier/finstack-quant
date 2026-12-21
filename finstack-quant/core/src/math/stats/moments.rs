@@ -1019,7 +1019,8 @@ impl CenterScale {
 
     /// Unbiased sample variance in scaled coordinates, before restoring the
     /// squared observation scale. Multiply by the desired frequency before
-    /// restoring the power of two with exponent twice [`Self::exp`].
+    /// restoring the power of two with exponent twice the scaling
+    /// exponent (`exp`).
     /// Returns `None` for fewer than two observations.
     #[must_use]
     pub fn sample_variance_scaled(&self) -> Option<f64> {

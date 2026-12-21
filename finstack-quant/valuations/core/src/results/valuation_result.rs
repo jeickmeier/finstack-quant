@@ -629,6 +629,13 @@ impl ValuationResult {
     /// longest, and otherwise keep insertion order. Components are decoded
     /// with the canonical [`MetricId`] composite-key codec. Canonical key
     /// ingestion prevents aliases between coordinates.
+    ///
+    /// # Arguments
+    ///
+    /// * `base` - The composite base metric whose entries to return, for
+    ///   example `bucketed_dv01` or `bucketed_cs01`; each stored key
+    ///   `<base>::<components...>` contributes one row of decoded components
+    ///   and its value in the metric's own units.
     pub fn metric_series(&self, base: &MetricId) -> Vec<(Vec<String>, f64)> {
         let entries: Vec<(Vec<String>, f64)> = self
             .measures

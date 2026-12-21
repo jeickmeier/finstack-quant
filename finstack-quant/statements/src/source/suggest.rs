@@ -360,7 +360,7 @@ impl Taxonomy {
     /// alias as written (after folding); failing that, the items with an
     /// alias of the same words. Nothing is applied, and
     /// no sign, scale, period or total is proposed: the analyst or agent
-    /// who writes the [`SourceMapping`](crate::source::SourceMapping)
+    /// who writes the [`SourceMapping`]
     /// states those, and the tie-outs judge the result.
     ///
     /// # Arguments
