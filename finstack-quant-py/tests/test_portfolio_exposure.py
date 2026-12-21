@@ -42,7 +42,6 @@ def test_dated_paths_reprice_signed_positions_without_mutating_the_market() -> N
             simulation={
                 "process": {"type": "gbm", "r": 0.08, "q": 0.01, "sigma": 0.0},
                 "initial_state": [100.0],
-                "time_grid": {"type": "times", "times": [0.0, 1.0]},
                 "num_paths": 5,
                 "seed": "42",
                 "antithetic": True,
@@ -55,6 +54,8 @@ def test_dated_paths_reprice_signed_positions_without_mutating_the_market() -> N
     assert restored.to_json() == config.to_json()
     book_result = portfolio_exposure_profile(book, market, FinstackConfig(), restored)
     assert standalone.dates == dates == book_result.dates
+    # The process runs on the dates as ACT/365F year fractions.
+    assert standalone.times == [0.0, 1.0]
     # Zero volatility, one year at 7% continuous net carry. The two
     # exposures cover 100 long shares and 200 short shares in USD.
     assert standalone.epe == pytest.approx([10_000.0, 10_725.081812542165], abs=1e-8)

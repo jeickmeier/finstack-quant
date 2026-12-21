@@ -221,6 +221,61 @@ impl InstrumentCashflowEnvelope {
         )
     }
 
+    /// Sum the flows' undiscounted amounts and present values by kind.
+    ///
+    /// One row per cashflow kind and row currency, in order of first
+    /// appearance in [`flows`](Self::flows). `amount` adds the rows' signed
+    /// amounts, from the holder's perspective, in the row currency before
+    /// discounting, FX and scenario price shocks. `pv` adds the rows' present
+    /// values in the envelope's reporting currency. Model recovery is not a
+    /// flow and is not included; [`total_pv`](Self::total_pv) still counts it.
+    ///
+    /// # Returns
+    ///
+    /// A table with columns `kind`, `currency`, `amount`, `pv` and `count`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an internal error when a total is not finite.
+    pub fn totals_by_kind(&self) -> Result<TableEnvelope> {
+        let mut groups: indexmap::IndexMap<
+            (CFKind, Currency),
+            (NeumaierAccumulator, NeumaierAccumulator, u32),
+        > = indexmap::IndexMap::new();
+        for row in &self.flows {
+            let (amount, pv, count) = groups.entry((row.kind, row.currency)).or_insert((
+                NeumaierAccumulator::new(),
+                NeumaierAccumulator::new(),
+                0,
+            ));
+            amount.add(row.amount)?;
+            pv.add(row.pv)?;
+            *count += 1;
+        }
+        let mut kinds = Vec::with_capacity(groups.len());
+        let mut currencies = Vec::with_capacity(groups.len());
+        let mut amounts = Vec::with_capacity(groups.len());
+        let mut pvs = Vec::with_capacity(groups.len());
+        let mut counts = Vec::with_capacity(groups.len());
+        for ((kind, currency), (amount, pv, count)) in groups {
+            kinds.push(kind.to_string());
+            currencies.push(currency.to_string());
+            amounts.push(amount.get_total()?);
+            pvs.push(pv.get_total()?);
+            counts.push(count);
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("kind", TableColumnData::String(kinds)),
+                TableColumn::new("currency", TableColumnData::String(currencies)),
+                TableColumn::new("amount", TableColumnData::Float64(amounts)),
+                TableColumn::new("pv", TableColumnData::Float64(pvs)),
+                TableColumn::new("count", TableColumnData::UInt32(counts)),
+            ],
+            indexmap::IndexMap::new(),
+        )
+    }
+
     /// Total cash of the selected kinds paid after `start` and up to and
     /// including `end`, undiscounted, in the flows' currency.
     ///
@@ -1105,6 +1160,85 @@ mod tests {
             "reconciles_with_base_value": true,
         }))
         .expect("valid envelope")
+    }
+
+    /// Totals by kind, by hand: the two USD commitment fees add to 17 cash
+    /// and 16.5 PV, the floating flow stands alone, and the EUR fee keeps its
+    /// own row in first-appearance order.
+    #[test]
+    fn totals_by_kind_groups_kind_and_row_currency() {
+        use finstack_quant_core::table::TableColumnData;
+        let flows = envelope(
+            0.0,
+            vec![
+                flow(
+                    "2025-04-15",
+                    "USD",
+                    "commitment_fee",
+                    7.0,
+                    1.0,
+                    Some("7"),
+                    7.0,
+                ),
+                flow(
+                    "2025-07-15",
+                    "USD",
+                    "floating",
+                    100.0,
+                    0.99,
+                    Some("99"),
+                    99.0,
+                ),
+                flow(
+                    "2025-10-15",
+                    "USD",
+                    "commitment_fee",
+                    10.0,
+                    0.95,
+                    Some("9.5"),
+                    9.5,
+                ),
+                flow(
+                    "2025-10-15",
+                    "EUR",
+                    "commitment_fee",
+                    4.0,
+                    1.0,
+                    Some("4"),
+                    4.4,
+                ),
+            ],
+        );
+        let table = flows.totals_by_kind().expect("totals");
+        let column = |name: &str| {
+            &table
+                .columns
+                .iter()
+                .find(|column| column.name == name)
+                .expect("column")
+                .data
+        };
+        assert_eq!(
+            column("kind"),
+            &TableColumnData::String(vec![
+                "commitment_fee".into(),
+                "floating".into(),
+                "commitment_fee".into()
+            ])
+        );
+        assert_eq!(
+            column("currency"),
+            &TableColumnData::String(vec!["USD".into(), "USD".into(), "EUR".into()])
+        );
+        assert_eq!(
+            column("amount"),
+            &TableColumnData::Float64(vec![17.0, 100.0, 4.0])
+        );
+        assert_eq!(
+            column("pv"),
+            &TableColumnData::Float64(vec![16.5, 99.0, 4.4])
+        );
+        assert_eq!(column("count"), &TableColumnData::UInt32(vec![2, 1, 1]));
     }
 
     /// Fees of the selected kinds paid in `(start, end]`, by hand: 10 + 5 on

@@ -2755,6 +2755,7 @@
     "terminal_date"
   ],
   "DcfRateShocks": ["high", "low"],
+  "DcfScenarioResults": [],
   "DcfSensitivityEndpoint": ["level", "status"],
   "DcfSensitivityGridResult": ["axes", "baseline_enterprise_value", "cells"],
   "DcfSensitivityGridSpec": ["terminal_values", "wacc_values"],
@@ -3616,6 +3617,15 @@
   "ExposureCashVm": ["opening_settled", "terms"],
   "ExposureDiagnostics": ["market_roll_failures", "total_time_points", "valuation_failures"],
   "ExposureFactor": ["kind", "state"],
+  "ExposurePathSpec": [
+    "antithetic",
+    "fbm",
+    "initial_state",
+    "num_paths",
+    "process",
+    "scheme",
+    "seed"
+  ],
   "ExposureProfile": [
     "as_of",
     "basis",
@@ -4883,6 +4893,7 @@
   "HierarchyNodeEntry": ["name", "node"],
   "HierarchyTarget": ["path", "tag_filter"],
   "HistoryPanel": ["dates", "spreads"],
+  "HorizonBreakeven": ["result", "shift_bp"],
   "HorizonReport": [
     "attribution",
     "horizon_days",
@@ -8052,6 +8063,7 @@
     "source_rows",
     "units"
   ],
+  "SampleExclusion": ["id", "reason", "source_row"],
   "SampleReason": [],
   "SampleRow": ["available", "entity", "id", "period", "period_end", "revision", "values"],
   "SampleSpec": ["as_of", "data_cutoff", "lag", "lead", "names", "peers", "rows", "units"],
@@ -8730,6 +8742,7 @@
     "portfolio_pnl",
     "position_ids",
     "position_pnls",
+    "scenario_id",
     "scenario_index",
     "weight"
   ],
@@ -8886,6 +8899,14 @@
   ],
   "TradeType": [],
   "TradeUniverse": ["allow_short_candidates", "candidates", "held_filter", "tradeable_filter"],
+  "TradingLiquidity": [
+    "amihud",
+    "avg_daily_volume",
+    "kyle_proxy",
+    "last_close",
+    "observation_days",
+    "roll_spread"
+  ],
   "Tranche": [
     "attach_pct",
     "attributes",

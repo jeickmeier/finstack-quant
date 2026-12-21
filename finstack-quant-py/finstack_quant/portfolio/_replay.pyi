@@ -682,6 +682,30 @@ class ReplayResult(_FactoryOnly):
         """
         ...
 
+    def to_attribution_table(self) -> ArrowTable:
+        """
+        Export the step-over-step factor attribution as an :class:`~finstack_quant.core.table.ArrowTable`.
+
+        One row per step that has an attribution, in date order. The anchor
+        step has none, and neither do steps of a ``"pv_only"`` or
+        ``"pv_and_pnl"`` run or steps whose attribution was skipped, so those
+        runs give an empty table.
+
+        Returns
+        -------
+        ArrowTable
+            Column ``date`` (ISO date of the step), then the columns of
+            :meth:`PortfolioAttribution.to_pandas`: ``currency``,
+            ``total_pnl``, ``carry``, the factor P&L columns, ``residual`` and
+            ``result_invalid``.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        """
+        ...
+
     @property
     def skipped_dates(self) -> list[list[object]]:
         """

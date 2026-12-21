@@ -1442,7 +1442,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sample.schema.json",
-      "bytes": 9898,
+      "bytes": 10511,
       "kind": "output",
       "path": "schemas/econ/1/sample.schema.json",
       "summary": "Selected vintage with original source rows, cell masks, changes and exclusions.",

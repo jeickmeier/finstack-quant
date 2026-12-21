@@ -170,14 +170,32 @@ mod tests {
             "live TRS should emit IR delta"
         );
 
+        // A forward-starting trade struck at its authored initial level is
+        // already long the same 50,000 index units before its start.
         let fwd_as_of = d(2023, Month::December, 1);
         let fwd_sens = trs
             .simm_sensitivities(&simm_market(fwd_as_of), fwd_as_of)
             .expect("fwd simm");
+        let fwd_delta = fwd_sens
+            .equity_delta
+            .get("SPX")
+            .expect("struck forward-start SPX exposure");
         assert!(
-            fwd_sens.equity_delta.is_empty(),
-            "forward-starting TRS should have zero equity delta, got {:?}",
-            fwd_sens.equity_delta
+            (*fwd_delta - 52_500.0).abs() < 500.0,
+            "SPX delta {fwd_delta}"
+        );
+
+        // Without a struck level the first period prices as fully future:
+        // spot cancels from its return and no equity delta is reported.
+        let mut unstruck = trs.clone();
+        unstruck.initial_level = None;
+        let unstruck_sens = unstruck
+            .simm_sensitivities(&simm_market(fwd_as_of), fwd_as_of)
+            .expect("unstruck fwd simm");
+        assert!(
+            unstruck_sens.equity_delta.is_empty(),
+            "unstruck forward-starting TRS should have zero equity delta, got {:?}",
+            unstruck_sens.equity_delta
         );
 
         let expired_as_of = trs

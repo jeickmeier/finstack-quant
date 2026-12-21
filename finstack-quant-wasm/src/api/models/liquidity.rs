@@ -3,7 +3,7 @@
 use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_models::liquidity::{
-    self, AlmgrenChrissModel, KyleLambdaModel, LiquidityProfile, TradeParams,
+    self, AlmgrenChrissModel, KyleLambdaModel, LiquidityProfile, TradeParams, TradingLiquidity,
 };
 use wasm_bindgen::prelude::*;
 
@@ -60,6 +60,47 @@ pub fn days_to_liquidate(
         &liquidity::days_to_liquidate(position_quantity, adv, participation_rate)
             .map_err(to_js_err)?,
     )
+}
+
+/// Read spread, illiquidity and volume measures from a daily close and volume history.
+///
+/// Simple close-to-close returns are paired with the volume of the day they
+/// end on, so the first day's volume enters only the average daily volume.
+/// Amihud uses the cash traded each day (close times volume) and the Kyle
+/// proxy is taken at the last close.
+/// @param closes - Finite positive daily closes in chronological order, currency per share or contract; at least two days.
+/// @param volumes - Strictly positive shares or contracts traded on the same days, aligned with `closes`.
+/// @returns Roll spread, Amihud illiquidity, Kyle proxy, average daily volume, last close and the day count.
+/// @throws For unequal lengths, fewer than two days, a nonpositive or nonfinite price or volume, or an unrepresentable estimate.
+#[wasm_bindgen(js_name = tradingLiquidity, unchecked_return_type = "generated.models.TradingLiquidity")]
+pub fn trading_liquidity(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] closes: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] volumes: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(
+        &liquidity::trading_liquidity(
+            &js_f64_seq(&closes, "closes")?,
+            &js_f64_seq(&volumes, "volumes")?,
+        )
+        .map_err(to_js_err)?,
+    )
+}
+
+/// Shares or contracts a position value buys at the history's last close.
+/// @param liquidity - Measures returned by `tradingLiquidity`, as an object or JSON.
+/// @param value - Finite position value in the close's currency; a negative value gives negative units.
+/// @returns `value / last_close`.
+/// @throws If the measures are malformed or the value is not finite.
+#[wasm_bindgen(js_name = tradingLiquidityUnitsForValue)]
+pub fn trading_liquidity_units_for_value(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.TradingLiquidity | string")]
+    liquidity: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] value: JsValue,
+) -> Result<f64, JsValue> {
+    let liquidity: TradingLiquidity = from_js_json(&liquidity, "liquidity")?;
+    liquidity
+        .units_for_value(js_f64(&value, "value")?)
+        .map_err(to_js_err)
 }
 
 /// Classify finite trading days using the supplied cutoffs.

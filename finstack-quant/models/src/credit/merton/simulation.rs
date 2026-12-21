@@ -93,6 +93,38 @@ impl SimulatedPaths {
             .collect()
     }
 
+    /// Cross-sectional statistics of the asset value at every grid time.
+    ///
+    /// One row per time over all paths, factor `asset_value`, with the
+    /// columns and running semantics of
+    /// [`crate::monte_carlo::simulate::path_statistics`]; the last row's
+    /// `mean` is the mean terminal asset value.
+    ///
+    /// # Arguments
+    ///
+    /// * `quantiles` - Probabilities in `[0, 1]` of the cross-sectional
+    ///   quantiles to add, each as a column `q` plus its percentage
+    ///   (`0.25` gives `q25`). May be empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a quantile outside `[0, 1]` or repeated.
+    pub fn statistics(
+        &self,
+        quantiles: &[f64],
+    ) -> Result<finstack_quant_core::table::TableEnvelope> {
+        crate::monte_carlo::simulate::path_statistics(
+            &crate::monte_carlo::simulate::PathGrid {
+                values: &self.asset_values,
+                observed: None,
+                paths: self.num_paths,
+                times: &self.times,
+                factor_names: &["asset_value".to_string()],
+            },
+            quantiles,
+        )
+    }
+
     /// Return one asset value by path and time-grid index.
     #[must_use]
     pub fn get(&self, path_idx: usize, time_idx: usize) -> Option<f64> {
@@ -463,6 +495,38 @@ fn reserve_values(len: usize) -> Result<Vec<f64>> {
 #[cfg(test)]
 mod tests {
     use super::super::{AssetDynamics, MertonBarrierType, MertonModel};
+
+    /// Two fixed paths, 100 -> 110 and 100 -> 90: the terminal mean is 100,
+    /// the terminal median 100 and nothing goes below zero.
+    #[test]
+    fn statistics_summarize_asset_values_by_time() {
+        use finstack_quant_core::table::TableColumnData;
+        let paths: super::SimulatedPaths = serde_json::from_value(serde_json::json!({
+            "times": [0.0, 1.0],
+            "asset_values": [100.0, 110.0, 100.0, 90.0],
+            "num_paths": 2,
+            "num_steps": 1
+        }))
+        .expect("paths");
+        let table = paths.statistics(&[0.5]).expect("statistics");
+        let column = |name: &str| table.column(name).expect(name).data.clone();
+        assert_eq!(
+            column("factor"),
+            TableColumnData::String(vec!["asset_value".into(), "asset_value".into()])
+        );
+        assert_eq!(
+            column("mean"),
+            TableColumnData::NullableFloat64(vec![Some(100.0), Some(100.0)])
+        );
+        assert_eq!(
+            column("q50"),
+            TableColumnData::NullableFloat64(vec![Some(100.0), Some(100.0)])
+        );
+        assert_eq!(
+            column("min_to_date"),
+            TableColumnData::NullableFloat64(vec![Some(100.0), Some(90.0)])
+        );
+    }
 
     #[test]
     fn simulate_paths_is_reproducible_per_seed() {

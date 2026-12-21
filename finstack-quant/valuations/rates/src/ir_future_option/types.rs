@@ -35,6 +35,42 @@ impl InterestRateFutureOption {
         })
     }
 
+    /// The same option with its stored futures price moved for a parallel
+    /// rate shift.
+    ///
+    /// A futures option stores the futures price as a contract term, so a
+    /// curve shift does not reach it. This moves that price by the contract's
+    /// own `underlying_price_change_per_bp` for each basis point of the shift
+    /// (for a SOFR future, -0.01 price points per +1 bp), keeping strike,
+    /// expiry and every other term.
+    ///
+    /// # Arguments
+    ///
+    /// * `shift_bp` - Parallel rate shift in basis points; positive is a rise.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the terms carry no
+    /// `underlying_price_change_per_bp`, the shift is not finite, or the moved
+    /// terms fail validation.
+    pub fn rate_shifted(&self, shift_bp: f64) -> finstack_quant_core::Result<Self> {
+        let price_change = self.terms.underlying_price_change_per_bp.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "InterestRateFutureOption rate shift requires underlying_price_change_per_bp"
+                    .to_string(),
+            )
+        })?;
+        if !shift_bp.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "InterestRateFutureOption rate shift must be finite, got {shift_bp}"
+            )));
+        }
+        let mut shifted = self.clone();
+        shifted.terms.futures_price += price_change * shift_bp;
+        shifted.terms.validate()?;
+        Ok(shifted)
+    }
+
     /// PV change for a one-basis-point increase in the mapped underlying rate.
     ///
     /// The calculation combines the option's futures-price delta channel with
@@ -121,6 +157,24 @@ mod tests {
         assert_eq!(option.terms.underlying, "OTC-CUSTOM-RATE-FUTURE");
         assert_eq!(option.terms.contracts, 2.5);
         assert_eq!(option.terms.multiplier, 2_500.0);
+    }
+
+    /// The example option prices a future at its stored price with -0.01
+    /// price points per bp: a +50 bp shift lowers the price by 0.50 and a
+    /// -25 bp shift raises it by 0.25, other terms unchanged.
+    #[test]
+    fn rate_shift_moves_the_stored_futures_price_by_the_contract_rate() {
+        let option = InterestRateFutureOption::example().expect("example");
+        let base = option.terms.futures_price;
+        let up = option.rate_shifted(50.0).expect("shift up");
+        assert!((up.terms.futures_price - (base - 0.50)).abs() < 1e-12);
+        let down = option.rate_shifted(-25.0).expect("shift down");
+        assert!((down.terms.futures_price - (base + 0.25)).abs() < 1e-12);
+        assert_eq!(up.terms.strike, option.terms.strike);
+        assert!(option.rate_shifted(f64::NAN).is_err());
+        let mut unmapped = option;
+        unmapped.terms.underlying_price_change_per_bp = None;
+        assert!(unmapped.rate_shifted(1.0).is_err());
     }
 
     #[test]

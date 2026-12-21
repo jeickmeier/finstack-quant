@@ -318,6 +318,112 @@ pub struct WeightedImpairedEclResult {
     pub outcomes: Vec<ImpairedEclOutcome>,
 }
 
+impl WeightedImpairedEclResult {
+    /// Export one row per recovery scenario in caller order, including
+    /// zero-weight and unavailable scenarios.
+    ///
+    /// Columns: `scenario`, `weight` (the scenario probability as a decimal
+    /// float), `status` (`measured`, `zero_weight` or `unavailable`),
+    /// `recovery_date` (ISO date), `recovery_amount`, `present_value_recovery`
+    /// and `allowance` (the scenario measured alone), `weighted_allowance`
+    /// (its contribution: zero for a zero weight), `reason` (why an
+    /// unavailable scenario was not measured) and `currency`. Amounts are
+    /// exact decimal strings in the exposure currency, null where the
+    /// scenario was not measured, as in [`ImpairedEclResult::to_table`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a weight cannot be read as a finite number or the
+    /// columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.outcomes;
+        let currency = self.exposure.carrying_amount.currency();
+        let weights = rows
+            .iter()
+            .map(|row| {
+                row.weight.0.to_f64().ok_or_else(|| {
+                    Error::Validation(format!(
+                        "Impaired scenario '{}' weight is not finite",
+                        row.id
+                    ))
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        fn measured(row: &ImpairedEclOutcome) -> Option<&ImpairedEclResult> {
+            match &row.measurement {
+                ImpairedEclMeasurement::Measured { result, .. } => Some(result.as_ref()),
+                _ => None,
+            }
+        }
+        let amount = |name: &str, read: fn(&ImpairedEclResult) -> Money| {
+            TableColumn::nullable_string(
+                name,
+                rows.iter().map(|row| {
+                    measured(row).map(|result| read(result).amount_decimal().to_string())
+                }),
+            )
+        };
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "scenario",
+                    TableColumnData::String(rows.iter().map(|row| row.id.clone()).collect()),
+                ),
+                TableColumn::new("weight", TableColumnData::Float64(weights)),
+                TableColumn::new(
+                    "status",
+                    TableColumnData::String(
+                        rows.iter()
+                            .map(|row| {
+                                match row.measurement {
+                                    ImpairedEclMeasurement::Measured { .. } => "measured",
+                                    ImpairedEclMeasurement::ZeroWeight => "zero_weight",
+                                    ImpairedEclMeasurement::Unavailable { .. } => "unavailable",
+                                }
+                                .to_owned()
+                            })
+                            .collect(),
+                    ),
+                ),
+                TableColumn::nullable_string(
+                    "recovery_date",
+                    rows.iter()
+                        .map(|row| measured(row).map(|result| result.recovery.date.to_string())),
+                ),
+                amount("recovery_amount", |result| result.recovery.amount),
+                amount("present_value_recovery", |result| {
+                    result.present_value_recovery
+                }),
+                amount("allowance", |result| result.allowance),
+                TableColumn::nullable_string(
+                    "weighted_allowance",
+                    rows.iter().map(|row| match &row.measurement {
+                        ImpairedEclMeasurement::Measured {
+                            weighted_allowance, ..
+                        } => Some(weighted_allowance.amount_decimal().to_string()),
+                        ImpairedEclMeasurement::ZeroWeight => {
+                            Some(Money::zero(currency).amount_decimal().to_string())
+                        }
+                        ImpairedEclMeasurement::Unavailable { .. } => None,
+                    }),
+                ),
+                TableColumn::nullable_string(
+                    "reason",
+                    rows.iter().map(|row| match &row.measurement {
+                        ImpairedEclMeasurement::Unavailable { reason } => Some(reason.clone()),
+                        _ => None,
+                    }),
+                ),
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::String(vec![currency.to_string(); rows.len()]),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 /// Weight credit-impaired allowances under one dated carrying and discount policy.
 ///
 /// # Arguments
@@ -431,6 +537,38 @@ mod tests {
             partial.outcomes[2].measurement,
             ImpairedEclMeasurement::ZeroWeight
         ));
+        let table = partial.to_table().unwrap();
+        let column = |name: &str| table.column(name).unwrap().data.clone();
+        assert_eq!(
+            column("status"),
+            TableColumnData::String(vec![
+                "measured".into(),
+                "unavailable".into(),
+                "zero_weight".into()
+            ])
+        );
+        assert_eq!(
+            column("weight"),
+            TableColumnData::Float64(vec![0.7, 0.3, 0.0])
+        );
+        let text = |money: Money| Some(money.amount_decimal().to_string());
+        assert_eq!(
+            column("weighted_allowance"),
+            // 0.7 x 20 keeps the weight's one decimal place.
+            TableColumnData::NullableString(vec![Some("14.0".into()), None, text(usd(0))])
+        );
+        assert_eq!(
+            column("allowance"),
+            TableColumnData::NullableString(vec![text(usd(20)), None, None])
+        );
+        assert_eq!(
+            column("reason"),
+            TableColumnData::NullableString(vec![
+                None,
+                Some("missing approved dated recovery evidence".into()),
+                None
+            ])
+        );
         let stress = scenario("stress", Decimal::new(3, 1), Some(evidence(20)));
         let measured = compute_impaired_ecl_weighted(&exposure, &[base, stress, bad_zero]).unwrap();
         assert_eq!(measured.allowance, Some(usd(38)));

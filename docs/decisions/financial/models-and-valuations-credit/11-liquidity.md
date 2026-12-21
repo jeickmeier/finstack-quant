@@ -1,5 +1,14 @@
 # MODELS-AND-VALUATIONS-CREDIT-11: Liquidity estimators, execution impact and liquidity VaR
 
+> **Amended 2026-12-21 (owner: "fix the work arounds").** `trading_liquidity`
+> reads the three estimators from one daily close and volume history: simple
+> close-to-close returns (core `simple_returns`), each paired with the volume
+> of the day it ends on; Amihud's cash turnover is that day's close times its
+> volume; the Kyle proxy is taken at the last close; average daily volume is
+> the mean over every day of the history. The estimator definitions below are
+> unchanged. Python's `days_to_liquidate` returns a typed `LiquidationHorizon`
+> with the same `finite` / `no_capacity` split.
+
 - Decision status: **Accepted — complete checked liquidity and execution estimates package, 2026-11-12**.
 - Implementation status: Current behavior observed below. The accepted contract requires Rust, host and example reconciliation.
 - Validation status: Source, selected tests and primary references inspected. Independent arithmetic examples evaluated. Production, host and empirical qualification remain pending.

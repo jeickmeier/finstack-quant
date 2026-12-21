@@ -6,6 +6,7 @@ from finstack_quant._wire.models import PathRequest
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule as _CashFlowSchedule
+from finstack_quant.cashflows.builder import FixedCouponSpec, FloatingCouponSpec
 import datetime
 from typing import Any, Literal
 import pandas as pd
@@ -973,6 +974,57 @@ class Bond(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def fixed_coupon(self) -> FixedCouponSpec | None:
+        """
+        Fixed coupon terms: rate, schedule and cash/PIK type.
+
+        Present for a fixed-coupon bond and for an amortizing bond over a
+        fixed base; read the frequency and day count from its ``schedule``.
+
+        Returns
+        -------
+        FixedCouponSpec | None
+            The coupon terms, or ``None`` for floating and step-up coupons.
+
+        Notes
+        -----
+        This accessor does not raise; it returns a copy of the stored terms.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.valuations.instruments import Bond
+        >>> bond = Bond.fixed("NOTE", Money(1_000_000, "USD"), 0.0425, "2024-03-15", "2028-03-15", "none", "USD-OIS")
+        >>> coupon = bond.fixed_coupon
+        >>> float(coupon.rate), str(coupon.schedule.frequency), str(coupon.schedule.day_count)
+        (0.0425, '6M', '30_360')
+        """
+        ...
+    @property
+    def floating_coupon(self) -> FloatingCouponSpec | None:
+        """
+        Floating coupon terms: index, spread, reset rules and schedule.
+
+        Present for a floating-rate note and for an amortizing bond over a
+        floating base.
+
+        Returns
+        -------
+        FloatingCouponSpec | None
+            The coupon terms, or ``None`` for fixed and step-up coupons.
+
+        Notes
+        -----
+        This accessor does not raise; it returns a copy of the stored terms.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import Bond
+        >>> Bond.example_floating().floating_coupon is not None
+        True
         """
         ...
     @property

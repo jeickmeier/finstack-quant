@@ -160,9 +160,77 @@ tabular_methods!(
     module = "finstack_quant.scenarios._horizon"
 );
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonBreakeven")]
+#[pyclass(name = "HorizonBreakeven", module = "finstack_quant.scenarios", frozen)]
+pub(crate) struct PyHorizonBreakeven {
+    inner: finstack_quant_scenarios::HorizonBreakeven,
+}
+
+py_getters!(PyHorizonBreakeven("HorizonBreakeven", module = "finstack_quant.scenarios._horizon") |s| {
+    shift_bp -> f64 = s.inner.shift_bp;
+    result -> PyHorizonResult = PyHorizonResult {
+        inner: s.inner.result.clone(),
+    };
+});
+
+#[pymethods]
+impl PyHorizonBreakeven {
+    fn __repr__(&self) -> String {
+        format!("HorizonBreakeven(shift_bp={:.6})", self.inner.shift_bp)
+    }
+}
+
+wire_methods!(
+    PyHorizonBreakeven,
+    finstack_quant_scenarios::HorizonBreakeven,
+    "HorizonBreakeven",
+    module = "finstack_quant.scenarios._horizon"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "horizon_breakeven")]
+#[pyfunction]
+#[pyo3(signature = (instrument, market, as_of, scenario, shift, config = None, calendar_id = None))]
+pub(crate) fn horizon_breakeven<'py>(
+    instrument: &Bound<'py, PyAny>,
+    market: PyRef<'py, PyMarketContext>,
+    as_of: &Bound<'py, PyAny>,
+    scenario: PyRef<'py, PyScenarioSpec>,
+    shift: PyRef<'py, super::operation_spec::PyOperationSpec>,
+    config: Option<PyRef<'py, PyFinstackConfig>>,
+    calendar_id: Option<&str>,
+) -> PyResult<PyHorizonBreakeven> {
+    let py = instrument.py();
+    let instrument = extract_instrument(instrument)?;
+    let date = crate::bindings::date_utils::py_to_date(as_of)?;
+    let config = config.map(|config| config.inner.clone());
+    let (market, scenario, shift) = (&market.inner, &scenario.inner, &shift.inner);
+    let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
+        std::sync::Arc::from(
+            instrument
+                .into_parsed(None, None)
+                .map_err(core_to_py)?
+                .into_boxed(),
+        );
+    py.detach(|| {
+        finstack_quant_scenarios::horizon_breakeven(
+            &instrument,
+            market,
+            date,
+            scenario,
+            shift,
+            config,
+            calendar_id,
+        )
+    })
+    .map(|inner| PyHorizonBreakeven { inner })
+    .map_err(scenarios_to_py)
+}
+
 /// Register horizon functions on the scenarios submodule.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyHorizonResult>()?;
+    m.add_class::<PyHorizonBreakeven>()?;
     m.add_function(pyo3::wrap_pyfunction!(compute_horizon_return, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(horizon_breakeven, m)?)?;
     Ok(())
 }

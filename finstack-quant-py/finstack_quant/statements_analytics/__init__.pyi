@@ -127,7 +127,10 @@ from finstack_quant.statements_analytics._credit_context import (
 )
 from finstack_quant.statements_analytics._review import (
     credit_downside as credit_downside,
+    credit_downside_table as credit_downside_table,
     financial_review as financial_review,
+    financial_review_table as financial_review_table,
+    financial_review_variance_table as financial_review_variance_table,
 )
 from finstack_quant.statements_analytics._scoring import (
     CreditScoringModel as CreditScoringModel,
@@ -153,6 +156,8 @@ from finstack_quant.statements_analytics._valuation.inputs import (
     CorporateDcfRequest as CorporateDcfRequest,
     evaluate_dcf as evaluate_dcf,
     evaluate_dcf_from_results as evaluate_dcf_from_results,
+    DcfScenarioResults as DcfScenarioResults,
+    evaluate_dcf_scenarios as evaluate_dcf_scenarios,
 )
 from finstack_quant.statements_analytics._valuation.sensitivity import (
     CorporateValuationResult as CorporateValuationResult,
@@ -349,6 +354,7 @@ __all__ = [
     "compute_multiple",
     "credit_assessment",
     "credit_downside",
+    "credit_downside_table",
     "StatementCovenantSpec",
     "StatementCovenantAssessment",
     "StatementCovenantForecast",
@@ -368,6 +374,8 @@ __all__ = [
     "DcfDistributionResult",
     "evaluate_dcf_monte_carlo",
     "evaluate_dcf",
+    "evaluate_dcf_scenarios",
+    "DcfScenarioResults",
     "LboEarnings",
     "LboDebtFunding",
     "LboFunding",
@@ -379,6 +387,8 @@ __all__ = [
     "evaluate_scenario_set",
     "explain_formula",
     "financial_review",
+    "financial_review_table",
+    "financial_review_variance_table",
     "generate_tornado_entries",
     "goal_seek",
     "peer_stats",

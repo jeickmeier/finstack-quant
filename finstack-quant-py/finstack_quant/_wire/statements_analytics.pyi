@@ -32,6 +32,7 @@ from finstack_quant.statements_analytics import DcfDistributionResult as _host_D
 from finstack_quant.statements_analytics import DcfInputs as _host_DcfInputs
 from finstack_quant.statements_analytics import DcfOptions as _host_DcfOptions
 from finstack_quant.statements_analytics import DcfProjection as _host_DcfProjection
+from finstack_quant.statements_analytics import DcfScenarioResults as _host_DcfScenarioResults
 from finstack_quant.statements_analytics import DcfSensitivityEndpoint as _host_DcfSensitivityEndpoint
 from finstack_quant.statements_analytics import DcfSensitivityGridResult as _host_DcfSensitivityGridResult
 from finstack_quant.statements_analytics import DcfSensitivityGridSpec as _host_DcfSensitivityGridSpec
@@ -4317,6 +4318,11 @@ class DcfProjectionDict(TypedDict):
     Terminal value is discounted to the same cut on its own ACT/365.25 tenor.
     """
 
+DcfScenarioResults: TypeAlias = _host_DcfScenarioResults | dict[str, CorporateValuationResult]
+"""
+Corporate DCF valuation of every scenario in a `ScenarioSet`, keyed by scenario name.
+"""
+
 class DcfSensitivityGridResultDict(TypedDict):
     """
     Rectangular enterprise-value results and unavailable endpoints.
@@ -6709,6 +6715,7 @@ __all__ = [
     "DcfPeriodRow",
     "DcfProjection",
     "DcfRateShocks",
+    "DcfScenarioResults",
     "DcfSensitivityEndpoint",
     "DcfSensitivityGridResult",
     "DcfSensitivityGridSpec",

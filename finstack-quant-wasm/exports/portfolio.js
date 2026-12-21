@@ -68,6 +68,7 @@ export const portfolio = {
   twrrModifiedDietz: wasm.twrrModifiedDietz,
   twrrLinked: wasm.twrrLinked,
   mwrXirr: wasm.mwrXirr,
+  mwrXirrFromPeriod: wasm.mwrXirrFromPeriod,
   aggregateMetrics: wasm.aggregateMetrics,
   portfolioResultNew: wasm.portfolioResultNew,
   portfolioMetricsSeries: wasm.portfolioMetricsSeries,

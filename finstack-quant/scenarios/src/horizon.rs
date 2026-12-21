@@ -110,6 +110,101 @@ pub fn compute_horizon_return(
     analyzer.compute(instrument, market, as_of, scenario)
 }
 
+/// Breakeven of a horizon return against one parallel curve move.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HorizonBreakeven {
+    /// Size of the parallel move, in basis points, at which the horizon P&L is
+    /// zero: the carry over the horizon exactly offsets the move.
+    pub shift_bp: f64,
+    /// The horizon result at the breakeven move (its total P&L is zero within
+    /// the solver tolerance).
+    pub result: HorizonResult,
+}
+
+/// Find the parallel curve move that makes an instrument's horizon P&L zero.
+///
+/// Appends `shift`, with its size replaced by the trial size, to the
+/// operations of `scenario` and solves for the size at which the horizon P&L
+/// of [`compute_horizon_return`] is zero. A `par_cds` shift moves the CDS
+/// quotes and recalibrates the hazard curve, so the breakeven is a spread
+/// widening on the quote basis. The P&L, not the return, is solved, so the
+/// solve also works on a negative mark.
+///
+/// # Arguments
+///
+/// * `instrument` - Instrument held over the horizon.
+/// * `market` - Opening market snapshot.
+/// * `as_of` - Opening valuation date.
+/// * `scenario` - The horizon without the move, usually a
+///   [`OperationSpec::TimeRollForward`] holding period plus any other fixed
+///   moves; it must not already contain `shift`.
+/// * `shift` - A [`OperationSpec::CurveParallelBp`] naming the curve to move.
+///   Its `bp` is the far end of the search: the breakeven is sought between
+///   0 bp and `bp` (for example 200 bp for a widening up to 200 bp, or
+///   -200 bp for a tightening).
+/// * `config` - Numerical and rounding policy. `None` uses
+///   [`FinstackConfig::default`].
+/// * `calendar_id` - Built-in holiday calendar for business-day roll
+///   adjustment. `None` uses weekends only.
+///
+/// # Errors
+///
+/// Returns a validation error when `shift` is not a nonzero
+/// `CurveParallelBp`, a solver error when the horizon P&L does not change sign
+/// between 0 bp and `bp` (no breakeven in the range), and propagates every
+/// error of [`compute_horizon_return`].
+pub fn horizon_breakeven(
+    instrument: &Arc<dyn Instrument>,
+    market: &MarketContext,
+    as_of: Date,
+    scenario: &ScenarioSpec,
+    shift: &OperationSpec,
+    config: Option<FinstackConfig>,
+    calendar_id: Option<&str>,
+) -> crate::Result<HorizonBreakeven> {
+    let OperationSpec::CurveParallelBp { bp: far_bp, .. } = shift else {
+        return Err(crate::Error::Validation(format!(
+            "horizon_breakeven solves a curve_parallel_bp shift, got {}",
+            shift.kind()
+        )));
+    };
+    if !far_bp.is_finite() || *far_bp == 0.0 {
+        return Err(crate::Error::Validation(
+            "the shift's bp is the far end of the breakeven search and must be finite and nonzero"
+                .into(),
+        ));
+    }
+    let mut analyzer =
+        HorizonAnalysis::new(AttributionMethod::default(), config.unwrap_or_default());
+    if let Some(calendar_id) = calendar_id {
+        analyzer = analyzer.with_calendar_id(calendar_id);
+    }
+    let at = |shift_bp: f64| -> crate::Result<HorizonResult> {
+        let mut trial = scenario.clone();
+        let mut operation = shift.clone();
+        if let OperationSpec::CurveParallelBp { bp, .. } = &mut operation {
+            *bp = shift_bp;
+        }
+        trial.operations.push(operation);
+        analyzer.compute(instrument, market, as_of, &trial)
+    };
+    let solver = finstack_quant_core::math::solver::BrentSolver::new(1e-6, 100)?;
+    let shift_bp = solver.solve_in_bracket(
+        |shift_bp| {
+            at(shift_bp)
+                .map(|result| result.attribution.total_pnl.amount())
+                .map_err(finstack_quant_core::Error::from)
+        },
+        0.0,
+        *far_bp,
+    )?;
+    Ok(HorizonBreakeven {
+        shift_bp,
+        result: at(shift_bp)?,
+    })
+}
+
 /// Horizon total return analyzer.
 ///
 /// Composes scenario application with P&L attribution.  Construct with an

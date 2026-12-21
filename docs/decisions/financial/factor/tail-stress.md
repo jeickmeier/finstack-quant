@@ -1,5 +1,14 @@
 # FACTOR-009: Historical tail stress attribution
 
+> **Amended 2026-12-21 (owner: "fix the work arounds").** A historical
+> `PositionRiskSource` may carry one nonblank label per scenario column
+> (`scenario_ids`, the same count as the scenarios); each tail scenario then
+> carries its label as `scenario_id`, and `historical_risk_source` fills the
+> labels from the batch's scenario ids. `StressAttribution::to_scenario_table`
+> lists `scenario_index`, `scenario_id`, `weight` and `portfolio_pnl` before
+> the position columns. Labels identify scenarios; they do not change tail
+> selection, weights or ordering.
+
 **Decision status:** Accepted 2026-11-17 for shared fractional tail attribution, scenario evidence and signed summaries.
 
 **Implementation status:** Whole-scenario stress details and summaries are implemented. Shared fractional weights, stable scenario identities and gain-tail semantics remain pending.

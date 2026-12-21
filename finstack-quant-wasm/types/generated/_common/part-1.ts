@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FbmSpec, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProcessSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SchemeSpec, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TimeGridSpec, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
 
 /**
  * European swaption instrument
@@ -5225,13 +5225,16 @@ export interface EquityTotalReturnSwap {
    */
   id: Id;
   /**
-   * Optional first-period start level.
+   * Optional struck first-period start level, agreed at trade.
    *
-   * Pricing uses this only when the first period is in progress and no
-   * matching entry exists in `past_fixings`. Future periods use live spot.
-   * When omitted, a first period starting on the valuation date prices as
-   * fully future (spot cancels from its return), so PV and `delta` do not
-   * move with spot until the start level is recorded; it is never
+   * Pricing uses this for the first period when no matching entry exists
+   * in `past_fixings`, whether that period is in progress or still forward
+   * starting: a struck first period returns the forward level at its end
+   * over this level, so PV and `delta` move with spot before the start.
+   * Later periods start at their own reset levels. When omitted, a first
+   * period that has not started (or starts on the valuation date) prices
+   * as fully future (spot cancels from its return), so PV and `delta` do
+   * not move with spot until the start level is recorded; it is never
    * defaulted to the live spot.
    */
   initial_level?: number | null;
@@ -11975,50 +11978,6 @@ export interface RunMetadata {
    * Whether the run used the parallel execution path.
    */
   use_parallel: boolean;
-}
-/**
- * Complete, serializable description of one path simulation.
- */
-export interface PathSimulationSpec {
-  /**
-   * Emit an antithetic partner after each path, driven by the negated
-   * normal draws of the same stream.
-   */
-  antithetic?: boolean;
-  /**
-   * Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
-   * omitted selects `volterra`, the generator the pricers use. Setting it
-   * for any other process is a validation error.
-   */
-  fbm?: FbmSpec | null;
-  /**
-   * State at time zero, in the layout documented on the [`ProcessSpec`]
-   * variant. Heston and rough Heston take only spot here and use their
-   * own `v0` for the starting variance.
-   */
-  initial_state: number[];
-  /**
-   * Number of independent random streams, in `1..=100_000`. Each stream
-   * yields one path, or two when `antithetic` is set.
-   */
-  num_paths: number;
-  /**
-   * Process and parameters.
-   */
-  process: ProcessSpec;
-  /**
-   * Discretization scheme; defaults to the process's canonical scheme.
-   */
-  scheme?: SchemeSpec;
-  /**
-   * Root seed of the Philox generator. The same spec always reproduces the
-   * same paths bit for bit.
-   */
-  seed: SeedWire;
-  /**
-   * Simulation dates.
-   */
-  time_grid: TimeGridSpec;
 }
 /**
  * A concrete period with start/end dates and actual/forecast flag.

@@ -1,6 +1,8 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/statements/taxonomy.rs``."""
 
 from __future__ import annotations
+
+from finstack_quant.core.table import ArrowTable
 from collections.abc import Mapping, Sequence
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.statements._source import SourceTable
@@ -280,3 +282,42 @@ class Taxonomy(_FactoryOnly):
             The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
+
+def suggestions_table(rows: list[dict[str, object]]) -> ArrowTable:
+    """Tabulate the suggestions of :meth:`Taxonomy.suggest`: one row per entry.
+
+    Wraps Rust ``source::suggestions_table``.
+
+    Parameters
+    ----------
+    rows : list[dict[str, object]]
+        The list :meth:`Taxonomy.suggest` returns.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``section``, ``source`` (label as reported), ``occurrence``
+        and ``row`` (counted from 1), ``status`` (``"exact"``,
+        ``"repeated"``, ``"ranked"`` or ``"none"``), ``to`` (the proposed
+        item, null unless ``"exact"``), ``candidates`` (candidate item ids
+        best first, joined by ``", "``; empty without one), and ``score`` and
+        ``alias`` of the best candidate (null without one).
+
+    Raises
+    ------
+    ValueError
+        If ``rows`` is not a list of suggestions.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements import SourceTable, Taxonomy, suggestions_table
+    >>> source = SourceTable.from_rows(
+    ...     "income",
+    ...     ["FY2024"],
+    ...     [("Revenues, net", [1200.0]), ("Goodwill", [50.0])],
+    ... )
+    >>> table = suggestions_table(Taxonomy.load("corporate").suggest(source)).to_pandas()
+    >>> table[["source", "status"]].values.tolist(), table["to"][0], bool(table["to"].isna()[1])
+    ([['Revenues, net', 'exact'], ['Goodwill', 'none']], 'revenue', True)
+    """
+    ...

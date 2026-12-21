@@ -580,6 +580,27 @@ pub fn cash_amount(
     to_js_value(&total)
 }
 
+/// Sum a cashflow envelope's flows by kind and row currency.
+///
+/// Free-function twin of Python `InstrumentCashflowEnvelope.totals_by_kind` (Rust
+/// `InstrumentCashflowEnvelope::totals_by_kind`). `amount` adds the signed, undiscounted
+/// row amounts in the row currency; `pv` adds the row PVs in the reporting currency.
+/// Model recovery is not a flow and is not included.
+/// @param envelope - `InstrumentCashflowEnvelope` returned by `instrumentCashflows`, as an object or JSON.
+/// @returns `TableEnvelope` with columns `kind`, `currency`, `amount`, `pv` and `count`, one row per kind and row currency in first-appearance order.
+/// @throws Error - Throws a `validation` error if `envelope` is malformed, or an internal error if a total is not finite.
+#[wasm_bindgen(js_name = totalsByKind, unchecked_return_type = "TableEnvelope")]
+pub fn totals_by_kind(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.valuations.InstrumentCashflowEnvelope | string"
+    )]
+    envelope: JsValue,
+) -> Result<JsValue, JsValue> {
+    let envelope: finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope =
+        crate::utils::input::from_js_json(&envelope, "envelope")?;
+    to_js_value(&envelope.totals_by_kind().map_err(to_js_err)?)
+}
+
 /// Calendar-year ladders of a cashflow envelope, one per row currency.
 ///
 /// Free-function twin of Python `InstrumentCashflowEnvelope.calendar_year_ladder_by_currency`

@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from html import escape
 from itertools import count
-from math import inf, isfinite
+from math import inf, isfinite, isnan
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -202,6 +202,23 @@ def style(
     return view
 
 
+def _divisors(frame: pd.DataFrame, scale: float | Mapping[str | int, float] | None) -> dict[Hashable, float]:
+    """Map each scaled column label to its positive display divisor."""
+    if scale is None:
+        return {}
+    if isinstance(scale, Mapping):
+        divisors: dict[Hashable, float] = {}
+        for label, divisor in scale.items():
+            if label not in frame.columns:
+                raise KeyError(label)
+            divisors[label] = divisor
+    else:
+        divisors = dict.fromkeys(frame.columns, scale)
+    if not all(isinstance(d, int | float) and isfinite(d) and d > 0 for d in divisors.values()):
+        raise ValueError("Display scale divisors must be positive and finite.")
+    return divisors
+
+
 def show(
     frame: pd.DataFrame,
     *,
@@ -210,6 +227,7 @@ def show(
     float_format: Callable[[float], str] | None = None,
     formatters: Mapping[str | int, Callable[[Any], str]] | None = None,
     na_rep: str = "—",
+    scale: float | Mapping[str | int, float] | None = None,
 ) -> None:
     """Display a house-styled DataFrame in a notebook or write plain text in a script.
 
@@ -230,13 +248,23 @@ def show(
         precedence over float_format. Labels absent from a slice are ignored.
     na_rep : str
         Text to display for missing values. Defaults to an em dash.
+    scale : float, mapping or None
+        Positive display divisor for amounts, such as ``1e6`` to read every
+        numeric cell in millions, or a mapping from column labels to divisors
+        to scale only those columns. Cells are divided before
+        ``formatters`` or ``float_format`` apply; the frame stays unchanged.
+        Text and boolean cells are not scaled. State the unit, such as
+        "USD m", in the caption or column label. Omit to show values as given.
 
     Raises:
     ------
     ImportError
         If the tables dependencies are missing in an interactive session.
+    KeyError
+        If a ``scale`` mapping names a column absent from the frame.
     ValueError
-        If a formatting function rejects a cell value.
+        If a formatting function rejects a cell value or a divisor is not
+        positive and finite.
 
     Examples:
     --------
@@ -246,15 +274,14 @@ def show(
     >>> tables.show(weights, index=False, float_format="{:.0%}".format)  # doctest: +NORMALIZE_WHITESPACE
     Weight
        25%
+    >>> amounts = pd.DataFrame({"Revenue": [2_500_000.0], "Margin": [0.31]})
+    >>> tables.show(amounts, index=False, scale={"Revenue": 1e6}, float_format="{:,.2f}".format)
+    Revenue  Margin
+       2.50    0.31
     """
-    text = frame.to_string(index=index, header=header, float_format=float_format, formatters=formatters, na_rep=na_rep)
-    ipython = sys.modules.get("IPython")
-    if ipython is None or ipython.get_ipython() is None:
-        sys.stdout.write(text + "\n")
-        return
-
-    from IPython.display import display
     from pandas.api.types import is_float, is_integer
+
+    divisors = _divisors(frame, scale)
 
     # Transposed reports can mix labels, integers and floats in one column.
     def format_value(value: Any) -> str:
@@ -268,12 +295,39 @@ def show(
             return f"{value:,}"
         return value if isinstance(value, str) else escape(str(value))
 
+    def scaled(base: Callable[[Any], str], divisor: float) -> Callable[[Any], str]:
+        def show_scaled(value: Any) -> str:
+            if is_float(value) and isnan(value):
+                return na_rep
+            return base(value / divisor) if is_float(value) or is_integer(value) else base(value)
+
+        return show_scaled
+
+    given = dict(formatters or {})
+    # Keys are column labels, which pandas types as Hashable but its
+    # `to_string` stub narrows to `str | int`.
+    text_formats: dict[Any, Callable[[Any], str]] = given | {
+        label: scaled(given.get(label, format_value), d) for label, d in divisors.items()
+    }
+    text = frame.to_string(
+        index=index, header=header, float_format=float_format, formatters=text_formats or None, na_rep=na_rep
+    )
+    ipython = sys.modules.get("IPython")
+    if ipython is None or ipython.get_ipython() is None:
+        sys.stdout.write(text + "\n")
+        return
+
+    from IPython.display import display
+
     view = _table(frame)
     if not index:
         view.hide(axis="index")
     if not header:
         view.hide(axis="columns")
-    formats = {label: (formatters or {}).get(label, format_value) for label in frame.columns}
+    formats = {}
+    for label in frame.columns:
+        base = given.get(label, format_value)
+        formats[label] = scaled(base, divisors[label]) if label in divisors else base
     view.format(formats, escape="html", na_rep=escape(na_rep))
     # Stable across notebook replays and distinct even inside a loop.
     html = view.to_html(table_uuid=f"finstack_{next(_TABLE_IDS)}")

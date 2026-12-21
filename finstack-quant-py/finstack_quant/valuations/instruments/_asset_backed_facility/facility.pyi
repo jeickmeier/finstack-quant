@@ -1676,6 +1676,38 @@ class FacilityProjection(_FactoryOnly):
             If a date cannot be converted or two flows on one date differ in currency.
         """
         ...
+    def totals(self) -> ArrowTable:
+        """
+        Total of every amount column of :meth:`to_arrow` over the projection.
+
+        Returns
+        -------
+        ArrowTable
+            One row with columns ``interest``, ``principal``,
+            ``commitment_fee``, ``draw``, ``lender_total`` and ``residual``:
+            undiscounted sums in the facility currency. Draws are lender
+            advances and enter ``lender_total`` as negative amounts.
+
+        Raises
+        ------
+        ValueError
+            If any facility, residual, fee or draw amount has a different
+            currency from the facility.
+        RuntimeError
+            If a total is not finite.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant.valuations.instruments import AssetBackedFacility
+        >>> facility = AssetBackedFacility.example()
+        >>> as_of = facility.closing_date
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+        >>> totals = facility.project(market, as_of).totals().to_pandas()
+        >>> list(totals.columns)
+        ['interest', 'principal', 'commitment_fee', 'draw', 'lender_total', 'residual']
+        """
+        ...
     @property
     def diagnostics(self) -> SimulationDiagnostics:
         """

@@ -139,6 +139,16 @@ impl PyPortfolioValuation {
             })
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.to_entity_table")]
+    #[pyo3(text_signature = "($self)")]
+    fn to_entity_table(&self) -> PyResult<PyArrowTable> {
+        let table = self
+            .inner
+            .to_entity_table()
+            .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._valuation", "PortfolioValuation.get_entity_value")]
     #[pyo3(text_signature = "($self, entity_id)")]
     fn get_entity_value(&self, entity_id: &str) -> Option<PyMoney> {

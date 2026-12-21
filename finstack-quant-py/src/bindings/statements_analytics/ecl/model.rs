@@ -318,6 +318,14 @@ wire_methods!(
     module = "finstack_quant.statements_analytics._ecl.model"
 );
 
+#[pymethods]
+impl PyWeightedEclResult {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.model", "WeightedEclResult.to_scenarios_table")]
+    fn to_scenarios_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_scenarios_table().map_err(core_to_py)?)
+    }
+}
+
 impl PyWeightedEclResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_table().map_err(core_to_py)?;

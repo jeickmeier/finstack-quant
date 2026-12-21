@@ -153,3 +153,74 @@ def signals_table(fit: EvaluateSignalsFit) -> ArrowTable:
     0
     """
     ...
+
+def predictive_table(fit: PredictiveFit) -> ArrowTable:
+    """Tabulate the walk-forward forecasts of a predictive test: one row per origin.
+
+    Parameters
+    ----------
+    fit : PredictiveFit
+        Result of :func:`predictive`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``origin`` and ``target`` (periods of the last known return and
+        of the window's last return), ``training`` (fully observed training
+        outcomes), ``forecast`` (direct OLS prediction), ``benchmark``
+        (expanding historical mean) and ``actual`` (realized sum), all in
+        additive return units, oldest origin first.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``PredictiveFit`` schema.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("predictive_spec.schema.json"))["examples"][0]
+    >>> fit = econ.predictive(spec)
+    >>> table = econ.predictive_table(fit).to_pandas()
+    >>> list(table.columns) == ["origin", "target", "training", "forecast", "benchmark", "actual"]
+    True
+    >>> len(table) == len(fit["forecasts"])
+    True
+    """
+    ...
+
+def event_study_table(fit: EventStudyFit) -> ArrowTable:
+    """Tabulate an event study: one row per announcement.
+
+    Parameters
+    ----------
+    fit : EventStudyFit
+        Result of :func:`event_study`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``issuer``, ``session`` (first affected session), ``overlaps``
+        (another window of the issuer intersects this one), ``alpha`` and
+        ``beta`` (market-model intercept and slope), ``car`` (cumulative
+        abnormal return, decimal) and ``unavailable`` (why the event is outside
+        the mean), in asset and announcement input order. Absent estimates
+        are null.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``EventStudyFit`` schema.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("event_study_spec.schema.json"))["examples"][0]
+    >>> fit = econ.event_study(spec)
+    >>> table = econ.event_study_table(fit).to_pandas()
+    >>> table["issuer"].tolist() == [event["issuer"] for event in fit["events"]]
+    True
+    """
+    ...

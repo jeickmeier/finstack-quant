@@ -214,3 +214,31 @@ test('missing index tenor leaves the forecast unchanged', () => {
   assert.equal(warning.kind, 'rate_binding_failed');
   assert.match(warning.reason, /requires index_tenor metadata/);
 });
+
+test('horizon breakeven zeroes the horizon P&L on a rate rise', () => {
+  const { instrument, market, as_of } = JSON.parse(
+    readFileSync(
+      new URL('../../../finstack-quant-py/tests/data/scenarios_wasm_parity.json', import.meta.url)
+    )
+  ).horizon;
+  const hold = {
+    id: 'hold_1m',
+    operations: [
+      { kind: 'time_roll_forward', period: '1M', apply_shocks: true, roll_mode: 'calendar_days' },
+    ],
+  };
+  const shift = {
+    kind: 'curve_parallel_bp',
+    curve_kind: 'discount',
+    curve_id: 'USD-OIS',
+    bp: 1000,
+  };
+  const breakeven = scenarios.horizonBreakeven(instrument, market, as_of, hold, shift);
+  // The same hold with +25 bp still earns (deposit annualization above), so the root lies above 25 bp.
+  assert.ok(breakeven.shift_bp > 25 && breakeven.shift_bp < 1000, `${breakeven.shift_bp}`);
+  // Solver tolerance 1e-6 bp on a USD 1m deposit with well under USD 100 per bp.
+  assert.ok(Math.abs(Number(breakeven.result.attribution.total_pnl.amount)) < 1e-3);
+  assert.throws(() =>
+    scenarios.horizonBreakeven(instrument, market, as_of, hold, { ...shift, bp: -1000 })
+  );
+});

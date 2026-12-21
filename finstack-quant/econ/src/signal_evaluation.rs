@@ -141,53 +141,16 @@ impl EvaluateSignalsFit {
         let rows: Vec<_> = self
             .horizons
             .iter()
-            .flat_map(|horizon| {
-                horizon
-                    .study
-                    .delays
-                    .iter()
-                    .map(move |delay| (horizon.horizon, delay))
-            })
+            .flat_map(|h| h.study.delays.iter().map(move |d| (h.horizon, d)))
             .collect();
-        let int =
-            |name: &str, values: Vec<i64>| TableColumn::new(name, TableColumnData::Int64(values));
-        let float = |name: &str, values: Vec<Option<f64>>| {
-            TableColumn::new(name, TableColumnData::NullableFloat64(values))
-        };
-        let quantile = |delay: &crate::signals::SignalDelay, top: bool| {
-            let pick = if top {
-                delay.quantiles.last()
-            } else {
-                delay.quantiles.first()
-            };
-            pick.and_then(|mean| mean.mean)
-        };
-        TableEnvelope::new(
-            vec![
-                int("horizon", rows.iter().map(|(h, _)| *h as i64).collect()),
-                int("delay", rows.iter().map(|(_, d)| d.delay as i64).collect()),
-                int(
-                    "dates",
-                    rows.iter().map(|(_, d)| d.spread.n_dates as i64).collect(),
-                ),
-                float("ic", rows.iter().map(|(_, d)| d.ic.mean).collect()),
-                float(
-                    "rank_ic",
-                    rows.iter().map(|(_, d)| d.rank_ic.mean).collect(),
-                ),
-                float(
-                    "bottom",
-                    rows.iter().map(|(_, d)| quantile(d, false)).collect(),
-                ),
-                float("top", rows.iter().map(|(_, d)| quantile(d, true)).collect()),
-                float("spread", rows.iter().map(|(_, d)| d.spread.mean).collect()),
-                float(
-                    "spread_p_value",
-                    rows.iter().map(|(_, d)| d.spread.p_value).collect(),
-                ),
-            ],
-            Default::default(),
-        )
+        let mut columns = vec![TableColumn::new(
+            "horizon",
+            TableColumnData::Int64(rows.iter().map(|(h, _)| *h as i64).collect()),
+        )];
+        columns.extend(crate::tables::delay_columns(
+            &rows.iter().map(|(_, d)| *d).collect::<Vec<_>>(),
+        ));
+        TableEnvelope::new(columns, Default::default())
     }
 }
 

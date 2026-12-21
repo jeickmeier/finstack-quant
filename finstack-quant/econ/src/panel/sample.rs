@@ -69,6 +69,18 @@ pub enum SampleReason {
     MissingCurrent,
 }
 
+/// One input release left out of a dated sample.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SampleExclusion {
+    /// Zero-based index of the release in the input rows.
+    pub source_row: usize,
+    /// Source identifier of the release.
+    pub id: String,
+    /// Why the release is not in the sample.
+    pub reason: SampleReason,
+}
+
 /// Selected vintage, audit trail and exact-period transformations.
 /// All matrices are indexed by selected row, then by column.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -94,8 +106,9 @@ pub struct Sample {
     pub source_rows: Vec<usize>,
     /// Zero-based selected position of each input row, or null for exclusions.
     pub positions: Vec<Option<usize>>,
-    /// One reason per excluded input row, null for each selected input row.
-    pub exclusions: Vec<Option<SampleReason>>,
+    /// Input releases left out of the sample, in input order, each with its
+    /// source identifier and reason.
+    pub exclusions: Vec<SampleExclusion>,
     /// True for observed primary cells, including genuine zero values.
     pub present: Vec<Vec<bool>>,
     /// Values at the exact period t − lag, within the same entity.
@@ -142,7 +155,7 @@ pub fn sample(spec: &SampleSpec) -> Result<Sample> {
         let row = &spec.rows[i];
         (row.entity.as_str(), row.period, row.available)
     });
-    let mut exclusions = vec![None; order.len()];
+    let mut reasons = vec![None; order.len()];
     let mut source_rows: Vec<usize> = Vec::new();
     let mut previous: Option<&SampleRow> = None;
     for i in order {
@@ -151,7 +164,7 @@ pub fn sample(spec: &SampleSpec) -> Result<Sample> {
             validate_order(prior, row)?;
         }
         previous = Some(row);
-        exclusions[i] = if !peers.contains(row.entity.as_str()) {
+        reasons[i] = if !peers.contains(row.entity.as_str()) {
             Some(SampleReason::OutsidePeers)
         } else if row.period_end > spec.data_cutoff {
             Some(SampleReason::AfterDataCutoff)
@@ -161,7 +174,7 @@ pub fn sample(spec: &SampleSpec) -> Result<Sample> {
             if let Some(&old) = source_rows.last() {
                 let prior = &spec.rows[old];
                 if prior.entity == row.entity && prior.period == row.period {
-                    exclusions[old] = Some(SampleReason::Superseded);
+                    reasons[old] = Some(SampleReason::Superseded);
                     source_rows.pop();
                 }
             }
@@ -177,6 +190,17 @@ pub fn sample(spec: &SampleSpec) -> Result<Sample> {
         positions[i] = Some(position);
         rows.push(spec.rows[i].clone());
     }
+    let exclusions = reasons
+        .into_iter()
+        .enumerate()
+        .filter_map(|(source_row, reason)| {
+            reason.map(|reason| SampleExclusion {
+                source_row,
+                id: spec.rows[source_row].id.clone(),
+                reason,
+            })
+        })
+        .collect();
     let mut result = Sample {
         names: spec.names.clone(),
         units: spec.units.clone(),
@@ -420,20 +444,23 @@ mod tests {
         assert_eq!(replay.differences, original.differences);
         assert_eq!(replay.leads, original.leads);
         assert_eq!(
-            replay.exclusions,
+            replay
+                .exclusions
+                .iter()
+                .map(|e| (e.source_row, e.reason))
+                .collect::<Vec<_>>(),
             [
-                None,
-                None,
-                Some(SampleReason::NotReleased),
-                Some(SampleReason::AfterDataCutoff),
-                Some(SampleReason::OutsidePeers)
+                (2, SampleReason::NotReleased),
+                (3, SampleReason::AfterDataCutoff),
+                (4, SampleReason::OutsidePeers)
             ]
         );
         spec.as_of = 33;
         let updated = sample(&spec).expect("revised report");
         assert_eq!(updated.source_rows, [2, 0]);
         assert_eq!(updated.positions, [Some(1), None, Some(0), None, None]);
-        assert_eq!(updated.exclusions[1], Some(SampleReason::Superseded));
+        assert_eq!(updated.exclusions[0].source_row, 1);
+        assert_eq!(updated.exclusions[0].reason, SampleReason::Superseded);
         assert_eq!(updated.rows[0].id, "restatement");
         assert_eq!(updated.differences[1], [Some(4.)]);
         spec.rows.reverse();
@@ -508,7 +535,13 @@ mod tests {
         let empty = sample(&spec).expect("no data available yet");
         assert!(empty.rows.is_empty());
         assert_eq!(empty.positions, [None; 3]);
-        assert_eq!(empty.exclusions, [Some(SampleReason::NotReleased); 3]);
+        assert!(
+            empty
+                .exclusions
+                .iter()
+                .all(|e| e.reason == SampleReason::NotReleased)
+        );
+        assert_eq!(empty.exclusions.len(), 3);
     }
 
     #[test]

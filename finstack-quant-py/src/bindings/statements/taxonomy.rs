@@ -75,8 +75,23 @@ impl PyTaxonomy {
     }
 }
 
+#[doc = pydoc!("finstack_quant.statements._taxonomy", "suggestions_table")]
+#[pyfunction]
+#[pyo3(text_signature = "(rows)")]
+fn suggestions_table(
+    py: Python<'_>,
+    rows: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let rows: Vec<finstack_quant_statements::source::RowSuggestion> =
+        crate::bindings::json_bridge::py_to_serde(py, rows, "rows")?;
+    let table =
+        finstack_quant_statements::source::suggestions_table(&rows).map_err(statements_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+}
+
 /// Register taxonomy classes.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTaxonomy>()?;
+    m.add_function(pyo3::wrap_pyfunction!(suggestions_table, m)?)?;
     Ok(())
 }

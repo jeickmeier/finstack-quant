@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
+from finstack_quant.core.table import ArrowTable
 
 from .._closed_form import HestonParams, OptionContractParams
-from finstack_quant.models.monte_carlo._results import MonteCarloResult, PathSummary
+from finstack_quant.models.monte_carlo._results import MoneyEstimate, MonteCarloResult, PathSummary
 from finstack_quant._wire.models import HestonMcSettings, PathSimulationSpec
 
 def simulate_paths(spec: PathSimulationSpec) -> PathSummary:
@@ -162,6 +164,57 @@ def simulate_paths(spec: PathSimulationSpec) -> PathSummary:
     ... })
     >>> (heston.num_simulated_paths, heston.factor_names)
     (6, ['spot', 'variance'])
+    """
+    ...
+
+def estimate_panel(estimates: Sequence[MoneyEstimate], reference: float | None = None) -> ArrowTable:
+    """
+    Summarize repeated runs of one Monte Carlo price, grouped by path count.
+
+    Answers "does four times the paths halve the error?": for each path count
+    it compares the error the pricer reports (``mean_stderr``) with the actual
+    spread of the separate runs' estimates (``estimate_std_dev``) and, against
+    a reference price, their root-mean-square error. Runs at one path count
+    should differ only in their seed.
+
+    Parameters
+    ----------
+    estimates : Sequence[MoneyEstimate]
+        Estimates of the same price from separate runs (a result's
+        ``estimate``), all in one currency. Groups follow the first
+        appearance of each ``num_paths``.
+    reference : float or None
+        Exact price in the estimates' currency units, such as a closed-form
+        value. ``None`` leaves the error columns null.
+
+    Returns
+    -------
+    ArrowTable
+        One row per path count with columns ``num_paths``, ``runs``,
+        ``mean_estimate``, ``mean_stderr`` (null when a run lacks a standard
+        error), ``estimate_std_dev`` (sample deviation across runs, null for
+        one run), ``mean_error`` and ``rms_error`` (estimate less
+        ``reference``).
+
+    Raises
+    ------
+    ValueError
+        If ``estimates`` is empty, mixes currencies, or ``reference`` is not
+        finite.
+    TypeError
+        If an estimate is not a :class:`MoneyEstimate`.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.monte_carlo import EuropeanPricer, estimate_panel
+    >>> market = dict(
+    ...     spot=100, strike=100, rate=0.04, dividend_yield=0.0, volatility=0.25, time_to_expiry=1.0, option_type="call"
+    ... )
+    >>> grid = {"type": "times", "times": [0.0, 1.0]}
+    >>> runs = [EuropeanPricer(n, seed).price_gbm(market, grid).estimate for n in (256, 1024) for seed in range(4)]
+    >>> panel = estimate_panel(runs).to_pandas()
+    >>> panel["num_paths"].tolist(), panel["runs"].tolist()
+    ([256, 1024], [4, 4])
     """
     ...
 

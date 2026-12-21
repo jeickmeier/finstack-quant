@@ -304,3 +304,68 @@ pub fn compute_horizon_return(
         attribution_buckets: result.attribution.pct_of_total_by_bucket(),
     })
 }
+
+/// Find the parallel curve move that makes an instrument's horizon P&L zero.
+///
+/// Adds `shift`, with its size replaced by the trial size, to the operations
+/// of the scenario and solves (Brent, to 1e-6 bp) for the size at which the
+/// horizon P&L of `computeHorizonReturn` is zero. A `par_cds` shift moves the
+/// CDS quotes and recalibrates the hazard curve, so the breakeven is a spread
+/// widening on the quote basis. The P&L, not the return, is solved.
+/// @param instrumentJson - Canonical `finstack_quant.instrument/1` envelope.
+/// @param marketJson - JSON-serialized `MarketContext`.
+/// @param asOf - Opening valuation date (ISO 8601).
+/// @param scenarioJson - The horizon without the move, usually a `time_roll_forward` holding period, as a `ScenarioSpec` object or JSON.
+/// @param shiftJson - A `curve_parallel_bp` operation naming the curve to move; its `bp` is the far end of the search (the breakeven is sought between 0 bp and `bp`).
+/// @param configJson - Optional FinstackConfig JSON; omit to use defaults.
+/// @param calendarId - Optional built-in holiday calendar for business-day roll adjustment; omit for weekends only.
+/// @returns `shift_bp`, the breakeven size in basis points, and `result`, the horizon result there.
+/// @throws For malformed inputs, a shift that is not a nonzero `curve_parallel_bp`, no sign change of the horizon P&L between 0 bp and `bp`, an unknown calendar, missing market data, or pricing failures.
+#[wasm_bindgen(
+    js_name = horizonBreakeven,
+    unchecked_return_type = "generated.scenarios.HorizonBreakeven"
+)]
+pub fn horizon_breakeven(
+    #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
+    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    #[wasm_bindgen(js_name = "scenarioJson", unchecked_param_type = "JsonInput")]
+    scenario_json: JsValue,
+    #[wasm_bindgen(js_name = "shiftJson", unchecked_param_type = "OperationSpec | string")]
+    shift_json: JsValue,
+    #[wasm_bindgen(js_name = "configJson", unchecked_optional_param_type = "JsonInput")]
+    config_json: Option<JsValue>,
+    #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
+    calendar_id: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
+    let market_json: &str = &json_text(&market_json, "marketJson")?;
+    let as_of: &str = &js_string(&as_of, "asOf")?;
+    let scenario = scenario_spec(&scenario_json, "scenarioJson")?;
+    let shift: finstack_quant_scenarios::OperationSpec =
+        crate::utils::input::from_js_json(&shift_json, "shiftJson")?;
+    let config = parse_config(config_json.as_ref())?;
+    let calendar_id = js_opt_string(calendar_id.as_ref(), "calendarId")?;
+    let boxed = finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
+        instrument_json,
+        None,
+        None,
+    )
+    .map_err(to_js_err)?;
+    let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
+        std::sync::Arc::from(boxed.into_boxed());
+    let market = load_market_text(market_json)?;
+    let date = parse_iso_date(as_of)?;
+    let breakeven = finstack_quant_scenarios::horizon_breakeven(
+        &instrument,
+        &market,
+        date,
+        &scenario,
+        &shift,
+        config,
+        calendar_id.as_deref(),
+    )
+    .map_err(to_js_err)?;
+    crate::utils::to_js_value(&breakeven)
+}

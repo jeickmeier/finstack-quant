@@ -193,9 +193,11 @@ impl StressAttribution {
 
     /// Return one row per tail scenario and one P&L column per position.
     ///
-    /// The leading columns are the original scenario index and its weight.
-    /// Subsequent columns keep the parent position order. P&L values use the
-    /// input P&L's monetary units.
+    /// The leading columns are the original scenario index, its label
+    /// (`scenario_id`, null when the source carried no labels), its tail
+    /// weight and the portfolio P&L. Subsequent columns keep the parent
+    /// position order. P&L values use the input P&L's monetary units. Rows
+    /// run worst first.
     ///
     /// # Errors
     ///
@@ -211,14 +213,32 @@ impl StressAttribution {
                     .map_err(|error| Error::Validation(format!("scenario_index overflow: {error}")))
             })
             .collect::<Result<Vec<_>>>()?;
-        let mut columns = Vec::with_capacity(self.position_ids.len() + 2);
+        let mut columns = Vec::with_capacity(self.position_ids.len() + 4);
         columns.push(TableColumn::new(
             "scenario_index",
             TableColumnData::Int64(scenario_indices),
         ));
         columns.push(TableColumn::new(
+            "scenario_id",
+            TableColumnData::NullableString(
+                self.tail_scenarios
+                    .iter()
+                    .map(|row| row.scenario_id.clone())
+                    .collect(),
+            ),
+        ));
+        columns.push(TableColumn::new(
             "weight",
             TableColumnData::Float64(self.tail_scenarios.iter().map(|row| row.weight).collect()),
+        ));
+        columns.push(TableColumn::new(
+            "portfolio_pnl",
+            TableColumnData::Float64(
+                self.tail_scenarios
+                    .iter()
+                    .map(|row| row.portfolio_pnl)
+                    .collect(),
+            ),
         ));
         for (i, position_id) in self.position_ids.iter().enumerate() {
             let data = self
@@ -293,6 +313,11 @@ pub struct TailScenarioBreakdown {
     /// Scenario index in the original history.
     pub scenario_index: usize,
 
+    /// Label of the scenario in the original history (for example its date),
+    /// when the historical source carried scenario labels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario_id: Option<String>,
+
     /// Observation weight in `(0, 1]`. Ties at the boundary share the remaining mass.
     #[schemars(range(max = 1.0), extend("exclusiveMinimum" = 0.0))]
     pub weight: f64,
@@ -316,6 +341,8 @@ pub struct TailScenarioBreakdown {
 #[serde(deny_unknown_fields)]
 struct TailScenarioBreakdownWire {
     scenario_index: usize,
+    #[serde(default)]
+    scenario_id: Option<String>,
     weight: f64,
     portfolio_pnl: f64,
     position_pnls: Vec<f64>,
@@ -328,6 +355,7 @@ impl TryFrom<TailScenarioBreakdownWire> for TailScenarioBreakdown {
     fn try_from(wire: TailScenarioBreakdownWire) -> Result<Self> {
         let scenario = Self {
             scenario_index: wire.scenario_index,
+            scenario_id: wire.scenario_id,
             weight: wire.weight,
             portfolio_pnl: wire.portfolio_pnl,
             position_pnls: wire.position_pnls,
@@ -435,11 +463,12 @@ pub fn build_stress_attribution(
 ) -> finstack_quant_core::Result<StressAttribution> {
     let prepared =
         PreparedHistoricalScenarios::prepare(position_ids, position_pnls, n_scenarios, confidence)?;
-    Ok(build_stress_attribution_prepared(&prepared))
+    Ok(build_stress_attribution_prepared(&prepared, None))
 }
 
 pub(super) fn build_stress_attribution_prepared(
     prepared: &PreparedHistoricalScenarios<'_>,
+    scenario_ids: Option<&[String]>,
 ) -> StressAttribution {
     let position_ids = prepared.position_ids;
     let position_pnls = prepared.position_pnls;
@@ -477,6 +506,7 @@ pub(super) fn build_stress_attribution_prepared(
         // result instead of cloned into every tail scenario.
         tail_scenarios.push(TailScenarioBreakdown {
             scenario_index,
+            scenario_id: scenario_ids.and_then(|ids| ids.get(scenario_index).cloned()),
             weight,
             portfolio_pnl,
             position_pnls: row.to_vec(),

@@ -40,9 +40,11 @@ fn nearest_correlation_repairs_near_psd_input() {
     ];
     let out = nearest_correlation(JsValue::from(good), JsValue::from(3), None, None)
         .expect("good matrix should project");
-    assert_eq!(out.len(), 9);
-    for (value, expected) in out
+    let rows: Vec<Vec<f64>> = serde_wasm_bindgen::from_value(out).expect("rows");
+    assert_eq!(rows.len(), 3);
+    for (value, expected) in rows
         .iter()
+        .flatten()
         .zip([1.0, 0.5, 0.3, 0.5, 1.0, 0.4, 0.3, 0.4, 1.0])
     {
         assert!((value - expected).abs() < 1e-9);

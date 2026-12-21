@@ -9487,9 +9487,10 @@ export interface Sample {
    */
   differences: (number | null)[][];
   /**
-   * One reason per excluded input row, null for each selected input row.
+   * Input releases left out of the sample, in input order, each with its
+   * source identifier and reason.
    */
-  exclusions: (SampleReason | null)[];
+  exclusions: SampleExclusion[];
   /**
    * Periods back for lags and changes.
    */
@@ -9542,6 +9543,23 @@ export interface Sample {
    * Units of the primary cells, lags, leads and differences.
    */
   units: string[];
+}
+/**
+ * One input release left out of a dated sample.
+ */
+export interface SampleExclusion {
+  /**
+   * Source identifier of the release.
+   */
+  id: string;
+  /**
+   * Why the release is not in the sample.
+   */
+  reason: SampleReason;
+  /**
+   * Zero-based index of the release in the input rows.
+   */
+  source_row: number;
 }
 /**
  * One complete release of all columns for a single entity and period.

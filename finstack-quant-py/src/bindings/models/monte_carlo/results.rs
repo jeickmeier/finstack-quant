@@ -97,6 +97,16 @@ impl PyPathSummary {
             .map_err(crate::errors::core_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.statistics")]
+    #[pyo3(text_signature = "($self, quantiles)")]
+    fn statistics(&self, quantiles: Vec<f64>) -> PyResult<PyArrowTable> {
+        let table = self
+            .inner
+            .statistics(&quantiles)
+            .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "PathSummary(paths={}, points={}, factors={:?})",
@@ -201,7 +211,7 @@ wire_methods!(
     frozen
 )]
 pub struct PyMoneyEstimate {
-    inner: MoneyEstimate,
+    pub(super) inner: MoneyEstimate,
 }
 
 impl PyMoneyEstimate {

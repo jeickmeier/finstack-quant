@@ -178,6 +178,19 @@ impl PyReplayResult {
     }
 }
 
+#[pymethods]
+impl PyReplayResult {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._replay", "ReplayResult.to_attribution_table")]
+    #[pyo3(text_signature = "($self)")]
+    fn to_attribution_table(&self) -> PyResult<PyArrowTable> {
+        let table = self
+            .inner
+            .to_attribution_table()
+            .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+}
+
 tabular_methods!(
     PyReplayResult,
     "ReplayResult",

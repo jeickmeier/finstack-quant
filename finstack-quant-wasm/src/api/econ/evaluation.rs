@@ -15,7 +15,7 @@ pub(super) fn keyed_result(value: &impl serde::Serialize) -> Result<JsValue, JsV
 
 /// Select the latest available revision per entity and period and compute exact-period changes.
 /// @param spec - Named columns, matching units, peers, positive lag and lead distances, and complete row revisions. Use signed days since 1970-01-01 for period ends, release dates and inclusive cutoffs. Periods are integer ordinals. Missing cells are null.
-/// @returns Selected rows, zero-based source positions and exclusions, presence masks, lags, leads, differences and reasons for unavailable cells. Missing periods remain gaps.
+/// @returns Selected rows, zero-based source positions, the left-out releases in input order as `{ source_row, id, reason }`, presence masks, lags, leads, differences and reasons for unavailable cells. Missing periods remain gaps.
 /// @throws Error - Throws for invalid labels, dates, revision order, dimensions or distances, duplicate keys, nonfinite values or arithmetic overflow.
 #[wasm_bindgen(js_name = sample, unchecked_return_type = "generated.econ.Sample")]
 pub fn sample(
@@ -176,4 +176,77 @@ pub fn evaluate_events(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.EventEvaluationSpec")] spec: JsValue,
 ) -> Result<JsValue, JsValue> {
     keyed_result(&econ::evaluate_events(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Tabulate conditional VAR driver means: one row per path and fiscal quarter.
+///
+/// Free-function twin of Python `econ.conditional_var_table` (Rust `ConditionalVarFit::to_table`).
+/// @param fit - `ConditionalVarFit` returned by `conditionalVar`.
+/// @returns `TableEnvelope` with columns `path` (scenario name, `"base"` first), `period` (fiscal quarter ordinal from each path's `first`) and one column per driver label holding its mean in original units; rows run in path order, then ascending quarter.
+/// @throws Error - Throws if `fit` does not match the `ConditionalVarFit` schema, the paths disagree on drivers, a path's means are not whole quarters, or a driver is named `path` or `period`.
+#[wasm_bindgen(js_name = conditionalVarTable, unchecked_return_type = "TableEnvelope")]
+pub fn conditional_var_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ConditionalVarFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::ConditionalVarFit::to_table)
+}
+
+/// Tabulate an ARDL simulation: one row per simulated forecast quarter.
+///
+/// Free-function twin of Python `econ.ardl_simulation_table` (Rust `ArdlSimulation::to_table`).
+/// @param simulation - `ArdlSimulation` returned by `simulateArdl`.
+/// @returns `TableEnvelope` with columns `period`, `p10`, `p50` and `p90` (simulated percentiles in target units, `null` when a replication failed), `negative_frequency` (share of draws below zero), `replications` and `successful`.
+/// @throws Error - Throws if `simulation` does not match the `ArdlSimulation` schema.
+#[wasm_bindgen(js_name = ardlSimulationTable, unchecked_return_type = "TableEnvelope")]
+pub fn ardl_simulation_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ArdlSimulation")] simulation: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&simulation, "simulation", econ::ArdlSimulation::to_table)
+}
+
+/// Tabulate forecast accuracy: one row per comparison summary and model.
+///
+/// Free-function twin of Python `econ.forecast_scores_table` (Rust `ForecastEvaluation::to_scores_table`).
+/// @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`.
+/// @returns `TableEnvelope` with columns `issuer`, `target`, `unit`, `slot`, `scenario`, `horizon`, `matched`, `model`, `bias` (mean forecast minus actual), `mae`, `rmse` (target units) and `coverage` (`null` without intervals); rows follow the summaries, then model order.
+/// @throws Error - Throws if `evaluation` does not match the `ForecastEvaluation` schema.
+#[wasm_bindgen(js_name = forecastScoresTable, unchecked_return_type = "TableEnvelope")]
+pub fn forecast_scores_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ForecastEvaluation")] evaluation: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(
+        &evaluation,
+        "evaluation",
+        econ::ForecastEvaluation::to_scores_table,
+    )
+}
+
+/// Tabulate forecast errors: one row per scheduled comparison and model.
+///
+/// Free-function twin of Python `econ.forecast_errors_table` (Rust `ForecastEvaluation::to_errors_table`).
+/// @param evaluation - `ForecastEvaluation` returned by `evaluateForecasts`.
+/// @returns `TableEnvelope` with columns `schedule`, `issuer`, `target`, `period`, `horizon`, `model`, `error` (prediction minus the actual chosen by the release policy, target units; `null` when not scored), `reason`, `actual` (scored actual id) and `exclusion` (`null` when scored).
+/// @throws Error - Throws if `evaluation` does not match the `ForecastEvaluation` schema.
+#[wasm_bindgen(js_name = forecastErrorsTable, unchecked_return_type = "TableEnvelope")]
+pub fn forecast_errors_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ForecastEvaluation")] evaluation: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(
+        &evaluation,
+        "evaluation",
+        econ::ForecastEvaluation::to_errors_table,
+    )
+}
+
+/// Tabulate review outcomes of an event evaluation: one row per group and selection rule.
+///
+/// Free-function twin of Python `econ.event_reviews_table` (Rust `EventEvaluation::to_table`).
+/// @param evaluation - `EventEvaluation` returned by `evaluateEvents`.
+/// @returns `TableEnvelope` with columns `dimension` (`overall`, `segment`, `vintage` or `grade`), `group` (`all` for overall), `rule` (`model`, `policy` or `overridden`), `reviewed`, `hits`, `false_alerts`, `missed`, `precision`, `recall` and `mean_lead_days` (`null` without hits).
+/// @throws Error - Throws if `evaluation` does not match the `EventEvaluation` schema.
+#[wasm_bindgen(js_name = eventReviewsTable, unchecked_return_type = "TableEnvelope")]
+pub fn event_reviews_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.EventEvaluation")] evaluation: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&evaluation, "evaluation", econ::EventEvaluation::to_table)
 }

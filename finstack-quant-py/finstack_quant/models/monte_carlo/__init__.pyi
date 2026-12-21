@@ -35,6 +35,7 @@ from finstack_quant.models.monte_carlo._results import (
     PathSummary as PathSummary,
 )
 from finstack_quant.models.monte_carlo._engine import (
+    estimate_panel as estimate_panel,
     price_heston as price_heston,
     simulate_paths as simulate_paths,
 )
@@ -61,6 +62,7 @@ __all__ = [
     "MonteCarloResult",
     "PathDependentPricer",
     "PathSummary",
+    "estimate_panel",
     "finite_diff_delta",
     "finite_diff_gamma",
     "price_heston",

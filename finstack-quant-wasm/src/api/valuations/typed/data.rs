@@ -412,6 +412,21 @@ pub fn facility_projection_lender_cashflows(
     to_js_value(&cashflows)
 }
 
+/// Total every amount column of an asset-backed facility projection.
+///
+/// Free-function twin of Python `FacilityProjection.totals` (Rust `FacilityProjection::totals`).
+/// @param projection - Facility projection object or JSON text containing the projected payments, fees and draws.
+/// @returns `TableEnvelope` with one row and columns `interest`, `principal`, `commitment_fee`, `draw`, `lender_total` and `residual`: undiscounted sums in the facility currency.
+/// @throws Error - Throws for malformed projection data, mixed currencies, or a total that is not finite.
+#[wasm_bindgen(js_name = facilityProjectionTotals, unchecked_return_type = "TableEnvelope")]
+pub fn facility_projection_totals(
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.FacilityProjection | string")]
+    projection: JsValue,
+) -> Result<JsValue, JsValue> {
+    let projection: FacilityProjection = from_js_json(&projection, "projection")?;
+    to_js_value(&projection.totals().map_err(to_js_err)?)
+}
+
 /// Create a fixed-rate bond pool asset (mirrors Rust `PoolAsset::fixed_rate_bond`).
 /// @param id - Asset identifier, unique within the pool.
 /// @param balance - Current balance as a `Money` plain object.

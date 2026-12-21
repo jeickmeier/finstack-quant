@@ -347,6 +347,26 @@ class TailScenarioBreakdown(_FactoryOnly):
         ...
 
     @property
+    def scenario_id(self) -> str | None:
+        """
+        Label of the scenario in the source history, such as its date.
+
+        Returns
+        -------
+        str | None
+            The ``scenario_ids`` entry of the historical
+            :class:`PositionRiskSource` for this scenario (the scenario id
+            when the source came from
+            :func:`finstack_quant.portfolio.historical_risk_source`);
+            ``None`` when the source carried no labels.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def portfolio_pnl(self) -> float:
         """
         Portfolio P&L for this tail scenario.
@@ -783,21 +803,24 @@ class StressAttribution(_FactoryOnly):
         """
         Export the tail scenario x position P&L matrix as an :class:`~finstack_quant.core.table.ArrowTable`.
 
-        Each row starts with the original ``scenario_index`` and fractional
-        observation ``weight``. Subsequent columns contain portfolio-currency
-        P&L in :attr:`position_ids` order. Losses are negative.
+        Rows run worst first. Each row starts with the original
+        ``scenario_index``, its label ``scenario_id`` (null when the source
+        carried no labels), the fractional observation ``weight`` and the
+        ``portfolio_pnl``. Subsequent columns contain portfolio-currency P&L in
+        :attr:`position_ids` order. Losses are negative.
 
         Returns
         -------
         ArrowTable
-            One row per tail scenario with ``scenario_index`` and ``weight`` followed by one
+            One row per tail scenario with ``scenario_index``,
+            ``scenario_id``, ``weight`` and ``portfolio_pnl`` followed by one
             column per entry of :attr:`position_ids`.
 
         Raises
         ------
         ValueError
-            If a position identifier conflicts with a table column such as
-            ``weight`` or ``scenario_index``, or an index exceeds the signed
+            If a position identifier conflicts with a leading column such as
+            ``weight`` or ``portfolio_pnl``, or an index exceeds the signed
             64-bit range.
         """
         ...

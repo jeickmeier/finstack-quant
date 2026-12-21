@@ -612,4 +612,31 @@ impl FacilityProjection {
         ));
         TableEnvelope::new(columns, Default::default())
     }
+
+    /// Total of every [`Self::to_table`] amount column over the projection.
+    ///
+    /// One row with columns interest, principal, commitment_fee, draw,
+    /// lender_total and residual: undiscounted sums in the facility currency,
+    /// with draws (lender advances) negative inside `lender_total` as in the
+    /// dated table.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Self::to_table`] currency errors, or an internal error
+    /// when a total is not finite.
+    pub fn totals(&self) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let dated = self.to_table()?;
+        let mut columns = Vec::with_capacity(dated.columns.len());
+        for column in dated.columns {
+            if let TableColumnData::Float64(values) = column.data {
+                let total = finstack_quant_core::math::summation::neumaier_sum(values)?;
+                columns.push(TableColumn::new(
+                    column.name,
+                    TableColumnData::Float64(vec![total]),
+                ));
+            }
+        }
+        TableEnvelope::new(columns, Default::default())
+    }
 }

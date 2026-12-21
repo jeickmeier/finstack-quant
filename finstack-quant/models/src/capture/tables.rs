@@ -28,6 +28,10 @@ fn optional_indices(name: &str, values: impl Iterator<Item = Option<usize>>) -> 
     Ok(Column::new(name, Data::NullableInt64(cells)))
 }
 
+fn over_budget_count() -> Error {
+    Error::Validation("captured path count exceeds u32".into())
+}
+
 fn floats(name: &str, values: impl Iterator<Item = f64>) -> Column {
     Column::new(name, Data::Float64(values.collect()))
 }
@@ -71,6 +75,143 @@ fn grid(path: &CapturedPath, simulation: bool) -> (&[f64], &[f64]) {
 }
 
 impl PathDataset {
+    /// Cross-sectional statistics of every captured coordinate at every knot.
+    ///
+    /// Paths that stopped before the horizon (for example on early exercise)
+    /// count only at the knots they reached; each row's `count` says how many
+    /// paths it reads. Columns and running semantics are those of
+    /// [`crate::monte_carlo::simulate::path_statistics`].
+    ///
+    /// # Arguments
+    ///
+    /// * `quantiles` - Probabilities in `[0, 1]` of the cross-sectional
+    ///   quantiles to add, each as a column `q` plus its percentage
+    ///   (`0.25` gives `q25`). May be empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when states were not retained, two paths
+    /// disagree on the times of a shared knot, the projection exceeds the
+    /// workspace limit, or a quantile is outside `[0, 1]` or repeated.
+    pub fn statistics(&self, quantiles: &[f64]) -> Result<TableEnvelope> {
+        let (values, observed, _) = self.dense()?;
+        let longest = self
+            .paths
+            .iter()
+            .max_by_key(|path| path.times.len())
+            .map(|path| path.times.as_slice())
+            .unwrap_or_default();
+        if self
+            .paths
+            .iter()
+            .any(|path| !longest.starts_with(&path.times))
+        {
+            return Err(Error::Validation(
+                "captured paths do not share one knot grid".into(),
+            ));
+        }
+        let names: Vec<String> = self.factors.iter().map(|f| f.name.clone()).collect();
+        crate::monte_carlo::simulate::path_statistics(
+            &crate::monte_carlo::simulate::PathGrid {
+                values: &values,
+                observed: Some(&observed),
+                paths: self.paths.len(),
+                times: longest,
+                factor_names: &names,
+            },
+            quantiles,
+        )
+    }
+
+    /// Summarize each per-path outcome over the retained paths.
+    ///
+    /// One row per outcome in the order of [`Self::outcomes_table`]: `pv`,
+    /// `settlement`, `draw_option_cost`, `control`, `termination_step`, then
+    /// the named product outcomes. A path counts for an outcome when it
+    /// records one, so the `termination_step` count is the number of paths
+    /// that stopped before the horizon (such as early exercise) and
+    /// `zero_count` of `settlement` the number that paid nothing.
+    ///
+    /// # Returns
+    ///
+    /// A table with columns `outcome`, `count`, `mean`, `std_dev` (sample;
+    /// null below two values), `min`, `max`, `zero_count` and `share_zero`
+    /// (of `count`). Statistics of an outcome no path records are null.
+    ///
+    /// # Errors
+    ///
+    /// Returns the non-finite errors of the core statistics.
+    pub fn outcome_statistics(&self) -> Result<TableEnvelope> {
+        let rows = &self.paths;
+        let mut series: Vec<(String, Vec<f64>)> = vec![
+            ("pv".into(), rows.iter().map(|p| p.pv).collect()),
+            (
+                "settlement".into(),
+                rows.iter().filter_map(|p| p.settlement).collect(),
+            ),
+            (
+                "draw_option_cost".into(),
+                rows.iter().filter_map(|p| p.draw_option_cost).collect(),
+            ),
+            (
+                "control".into(),
+                rows.iter().filter_map(|p| p.control).collect(),
+            ),
+            (
+                "termination_step".into(),
+                rows.iter()
+                    .filter_map(|p| p.termination_step.map(|step| step as f64))
+                    .collect(),
+            ),
+        ];
+        let names = rows
+            .iter()
+            .flat_map(|p| p.outcomes.keys())
+            .collect::<BTreeSet<_>>();
+        for name in names {
+            series.push((
+                name.clone(),
+                rows.iter()
+                    .filter_map(|p| p.outcomes.get(name).copied())
+                    .collect(),
+            ));
+        }
+        let mut outcome = Vec::with_capacity(series.len());
+        let mut count = Vec::with_capacity(series.len());
+        let mut mean = Vec::with_capacity(series.len());
+        let mut std_dev = Vec::with_capacity(series.len());
+        let mut min = Vec::with_capacity(series.len());
+        let mut max = Vec::with_capacity(series.len());
+        let mut zero_count = Vec::with_capacity(series.len());
+        let mut share_zero = Vec::with_capacity(series.len());
+        for (name, values) in series {
+            let (m, var) = finstack_quant_core::math::stats::mean_var(&values)?;
+            let zeros = values.iter().filter(|v| **v == 0.0).count();
+            let n = values.len();
+            outcome.push(name);
+            count.push(u32::try_from(n).map_err(|_| over_budget_count())?);
+            mean.push(m);
+            std_dev.push(var.map(f64::sqrt));
+            min.push(values.iter().copied().reduce(f64::min));
+            max.push(values.iter().copied().reduce(f64::max));
+            zero_count.push(u32::try_from(zeros).map_err(|_| over_budget_count())?);
+            share_zero.push((n > 0).then(|| zeros as f64 / n as f64));
+        }
+        TableEnvelope::new(
+            vec![
+                Column::new("outcome", Data::String(outcome)),
+                Column::new("count", Data::UInt32(count)),
+                Column::new("mean", Data::NullableFloat64(mean)),
+                Column::new("std_dev", Data::NullableFloat64(std_dev)),
+                Column::new("min", Data::NullableFloat64(min)),
+                Column::new("max", Data::NullableFloat64(max)),
+                Column::new("zero_count", Data::UInt32(zero_count)),
+                Column::new("share_zero", Data::NullableFloat64(share_zero)),
+            ],
+            Default::default(),
+        )
+    }
+
     fn table(&self, source: &str, columns: Vec<Column>) -> Result<TableEnvelope> {
         let mut meta = TableEnvelope::metadata_with_layout("long", source);
         meta.insert("model".into(), self.model.clone().into());
@@ -497,6 +638,72 @@ mod tests {
 
     fn data<'a>(table: &'a TableEnvelope, name: &str) -> &'a Data {
         &table.column(name).expect("column exists").data
+    }
+
+    /// Three paths on knots 0, 0.25 and 1: path 3 stops after 0.25 with a
+    /// zero PV and a zero rebate, the others reach 11.5 and PV 1.48. By hand:
+    /// two paths reach the last knot (mean spot 11.5), one PV in three is
+    /// zero, and one path terminated early.
+    #[test]
+    fn captured_statistics_count_only_reached_knots_and_recorded_outcomes() -> Result<()> {
+        let mut recorder = PathRecorder::new(
+            PathRequest::sample(3, 17),
+            10,
+            Currency::USD,
+            "one_factor",
+            &["spot"],
+        )?;
+        for id in [2, 3, 5] {
+            let mut p = CapturedPath::new(id);
+            p.point(0., &[10.], None);
+            p.point(0.25, &[11.], None);
+            if id == 3 {
+                p.termination_step = Some(1);
+                p.outcomes.insert("rebate".into(), 0.0);
+            } else {
+                p.point(1., &[11.5], None);
+                p.pv = 1.48;
+            }
+            recorder.push(p);
+        }
+        let paths = recorder.finish().paths.expect("paths");
+        let stats = paths.statistics(&[])?;
+        assert_eq!(data(&stats, "time"), &Data::Float64(vec![0., 0.25, 1.]));
+        assert_eq!(data(&stats, "count"), &Data::UInt32(vec![3, 3, 2]));
+        assert_eq!(
+            data(&stats, "mean"),
+            &Data::NullableFloat64(vec![Some(10.), Some(11.), Some(11.5)])
+        );
+        let outcomes = paths.outcome_statistics()?;
+        assert_eq!(
+            data(&outcomes, "outcome"),
+            &Data::String(
+                [
+                    "pv",
+                    "settlement",
+                    "draw_option_cost",
+                    "control",
+                    "termination_step",
+                    "rebate"
+                ]
+                .map(String::from)
+                .to_vec()
+            )
+        );
+        assert_eq!(
+            data(&outcomes, "count"),
+            &Data::UInt32(vec![3, 0, 0, 0, 1, 1])
+        );
+        assert_eq!(
+            data(&outcomes, "zero_count"),
+            &Data::UInt32(vec![1, 0, 0, 0, 0, 1])
+        );
+        let Data::NullableFloat64(share) = data(&outcomes, "share_zero") else {
+            panic!("share_zero");
+        };
+        assert!((share[0].expect("pv") - 1.0 / 3.0).abs() < 1e-15);
+        assert_eq!(share[1], None);
+        Ok(())
     }
 
     #[test]

@@ -14,7 +14,7 @@ use finstack_quant_core::types::{CurveId, PriceId};
 use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::xva::types::{ExposureBasis, ExposureDiagnostics, ExposureProfile};
 use finstack_quant_models::monte_carlo::simulate::{
-    PathSimulationSpec, TimeGridSpec, simulate_paths,
+    FbmSpec, PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
 };
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec, TimeRollMode,
@@ -364,10 +364,62 @@ pub struct ExposureSimulationConfig {
     /// Observation calendar dates, including the portfolio valuation date.
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
-    /// Process initialized against the held market. Its explicit grid must equal
-    /// the ACT/365 Fixed observation dates. Unmapped state channels remain
-    /// internal to the process, such as variance driving the equity spot.
-    pub simulation: PathSimulationSpec,
+    /// Process initialized against the held market. It runs on the
+    /// observation dates, as ACT/365 Fixed year fractions from the first date.
+    /// Unmapped state channels remain internal to the process, such as
+    /// variance driving the equity spot.
+    pub simulation: ExposurePathSpec,
+}
+
+/// Process, random streams and starting state of an exposure simulation.
+///
+/// The time grid is not authored: the exposure engine simulates on its
+/// observation dates, as ACT/365 Fixed year fractions from the first date.
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExposurePathSpec {
+    /// Process and parameters.
+    pub process: ProcessSpec,
+    /// Discretization scheme; defaults to the process's canonical scheme.
+    #[serde(default)]
+    pub scheme: SchemeSpec,
+    /// State at the valuation date, in the layout documented on the
+    /// [`ProcessSpec`] variant. Mapped spot components must equal the
+    /// opening market levels.
+    pub initial_state: Vec<f64>,
+    /// Number of independent random streams, in `1..=100_000`. Each stream
+    /// yields one path, or two when `antithetic` is set.
+    pub num_paths: usize,
+    /// Root seed of the Philox generator. The same spec always reproduces the
+    /// same paths bit for bit.
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
+    pub seed: u64,
+    /// Emit an antithetic partner after each path, driven by the negated
+    /// normal draws of the same stream.
+    #[serde(default)]
+    pub antithetic: bool,
+    /// Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
+    /// omitted selects `volterra`. Setting it for any other process is a
+    /// validation error.
+    #[serde(default)]
+    pub fbm: Option<FbmSpec>,
+}
+
+impl ExposurePathSpec {
+    /// Full simulation on explicit year-fraction times.
+    fn on_times(&self, times: Vec<f64>) -> PathSimulationSpec {
+        PathSimulationSpec {
+            process: self.process.clone(),
+            scheme: self.scheme,
+            initial_state: self.initial_state.clone(),
+            time_grid: TimeGridSpec::Times { times },
+            num_paths: self.num_paths,
+            seed: self.seed,
+            antithetic: self.antithetic,
+            fbm: self.fbm,
+        }
+    }
 }
 
 fn agreement(left: f64, right: f64) -> bool {
@@ -385,6 +437,36 @@ fn monetary_spot(market: &MarketContext, id: &PriceId) -> Result<f64> {
         )));
     }
     Ok(level)
+}
+
+/// Instrument-held observations a path step crosses, recorded on the path.
+///
+/// Each position's instrument records the levels its own resets or
+/// observations need over `[old_date, date)` at the path market as it stands
+/// at `old_date` (for example an equity total-return swap's period-start
+/// level). Returns the replacement positions, or `None` when no instrument
+/// changed.
+fn observe_crossed_levels(
+    portfolio: &Portfolio,
+    market: &MarketContext,
+    old_date: Date,
+    date: Date,
+) -> Result<Option<Vec<crate::position::Position>>> {
+    let mut positions = None::<Vec<crate::position::Position>>;
+    for (index, position) in portfolio.positions().iter().enumerate() {
+        let instrument = &position.instrument;
+        if let Some(rolled) = instrument.horizon_observed_state(
+            market,
+            old_date,
+            date,
+            instrument.default_model(),
+            false,
+        )? {
+            let updated = positions.get_or_insert_with(|| portfolio.positions().to_vec());
+            updated[index].instrument = rolled.into();
+        }
+    }
+    Ok(positions)
 }
 
 /// Roll one path market from `old_date` to `date` and apply the step's factor moves.
@@ -461,7 +543,12 @@ fn roll_market(
 /// decimal rates on its selected curve, on top of its deterministic roll.
 /// A floating reset crossed between two path dates fixes at the forward
 /// projected on that path's market at the earlier date; published and
-/// earlier-fixed observations keep their recorded values.
+/// earlier-fixed observations keep their recorded values. Likewise an
+/// instrument-held observation crossed between two path dates (an equity
+/// total-return swap's reset level, a variance swap's close) records the
+/// path's level at the earlier date and stays with that path.
+/// The process runs on the observation dates as ACT/365 Fixed year
+/// fractions from the valuation date.
 /// Spot states are absolute levels and must match the initial market.
 ///
 /// # Arguments
@@ -492,21 +579,6 @@ pub fn portfolio_exposure_profile(
         .iter()
         .map(|date| (*date - portfolio.as_of).whole_days() as f64 / 365.0)
         .collect();
-    let TimeGridSpec::Times { times: authored } = &spec.simulation.time_grid else {
-        return Err(Error::invalid_input(
-            "Exposure simulation requires explicit times on the dated grid",
-        ));
-    };
-    if authored.len() != times.len()
-        || authored
-            .iter()
-            .zip(&times)
-            .any(|(&left, &right)| !agreement(left, right))
-    {
-        return Err(Error::invalid_input(
-            "Exposure simulation times must match the ACT/365 Fixed observation grid",
-        ));
-    }
     let admitted: BTreeSet<_> = spec.position_ids.iter().map(String::as_str).collect();
     let actual: BTreeSet<_> = portfolio
         .positions()
@@ -538,7 +610,7 @@ pub fn portfolio_exposure_profile(
             )
         })
         .transpose()?;
-    let simulated = simulate_paths(&spec.simulation)?;
+    let simulated = simulate_paths(&spec.simulation.on_times(times.clone()))?;
     let mut targets = BTreeSet::new();
     if spec.factors.is_empty() {
         return Err(Error::invalid_input(
@@ -565,6 +637,7 @@ pub fn portfolio_exposure_profile(
     let stride = dates.len() * simulated.dim;
     for path in simulated.values.chunks_exact(stride) {
         let mut path_market = market.clone();
+        let mut path_book = portfolio.clone();
         let mut path_vm = cash_vm.as_ref().map(PathCashVm::new);
         for (index, ((state, &date), sum)) in path
             .chunks_exact(simulated.dim)
@@ -584,18 +657,23 @@ pub fn portfolio_exposure_profile(
                     .iter()
                     .map(|factor| factor.operation(&path_market, date, previous, state))
                     .collect::<Result<Vec<_>>>()?;
+                let observed =
+                    observe_crossed_levels(&path_book, &path_market, dates[index - 1], date)?;
                 roll_market(
                     &mut path_market,
-                    portfolio,
+                    &path_book,
                     dates[index - 1],
                     date,
                     shocks,
                     &engine,
                 )?;
+                if let Some(positions) = observed {
+                    path_book.set_positions(positions)?;
+                }
                 for factor in &spec.factors {
                     factor.check_state(&path_market, date, state)?;
                 }
-                value_portfolio_at(portfolio, &path_market, pricing, &options, date)?
+                value_portfolio_at(&path_book, &path_market, pricing, &options, date)?
                     .total_base_currency
             };
             let net = match &mut path_vm {
@@ -739,13 +817,12 @@ mod tests {
                 state: 0,
                 price_id: "STOCK-SPOT".into(),
             }],
-            simulation: PathSimulationSpec {
+            simulation: ExposurePathSpec {
                 process: ProcessSpec::Gbm(
                     GbmParams::new(0.05, 0.0, 0.0).expect("deterministic drift"),
                 ),
                 scheme: SchemeSpec::Default,
                 initial_state: vec![100.0],
-                time_grid: TimeGridSpec::Times { times },
                 num_paths: 4,
                 seed: 12,
                 antithetic: true,
@@ -756,6 +833,8 @@ mod tests {
         let pricing = FinstackConfig::default();
         let profile =
             portfolio_exposure_profile(&book, &market, &pricing, &spec).expect("dated path prices");
+        // The process runs on the observation dates as ACT/365F year fractions.
+        assert_eq!(profile.times, times);
         assert_eq!(profile.epe, vec![0.0; 3]);
         assert_eq!(profile.mtm_values[0], -200.0);
         // Deterministic 5% continuous drift, two shares short.
@@ -820,15 +899,12 @@ mod tests {
                 base: Currency::EUR,
                 quote: Currency::USD,
             }],
-            simulation: PathSimulationSpec {
+            simulation: ExposurePathSpec {
                 process: ProcessSpec::Gbm(
                     GbmParams::new(0.10, 0.0, 0.0).expect("deterministic drift"),
                 ),
                 scheme: SchemeSpec::Default,
                 initial_state: vec![1.2],
-                time_grid: TimeGridSpec::Times {
-                    times: vec![0.0, 1.0],
-                },
                 num_paths: 2,
                 seed: 42,
                 antithetic: false,
@@ -888,16 +964,13 @@ mod tests {
                 curve_id: "discount".into(),
                 discount_curve_id: None,
             }],
-            simulation: PathSimulationSpec {
+            simulation: ExposurePathSpec {
                 process: ProcessSpec::Gbm(
                     GbmParams::new(0.22314355131420976, 0., 0.)
                         .expect("deterministic annual increase from 4% to 5%"),
                 ),
                 scheme: SchemeSpec::Default,
                 initial_state: vec![0.04],
-                time_grid: TimeGridSpec::Times {
-                    times: vec![0.0, 1.0],
-                },
                 num_paths: 2,
                 seed: 42,
                 antithetic: false,
@@ -979,20 +1052,11 @@ mod tests {
             netting_set: NettingSetId::bilateral("rates-dealer", "scope"),
             netting_source_id: "admitted-swap-fixture".into(),
             factors: vec![factor],
-            simulation: PathSimulationSpec {
+            simulation: ExposurePathSpec {
                 // Zero drift and volatility: every step moves the rate by 0 bp.
                 process: ProcessSpec::Gbm(GbmParams::new(0.0, 0.0, 0.0).expect("constant rate")),
                 scheme: SchemeSpec::Default,
                 initial_state: vec![0.04],
-                // ACT/365F at days 0, 152, 1,867 and 2,009.
-                time_grid: TimeGridSpec::Times {
-                    times: vec![
-                        0.0,
-                        0.41643835616438357,
-                        5.115068493150685,
-                        5.504109589041096,
-                    ],
-                },
                 num_paths: 2,
                 seed: 7,
                 antithetic: false,
@@ -1107,5 +1171,91 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn equity_trs_resets_crossed_on_a_path_record_the_path_level() {
+        use finstack_quant_core::dates::{DayCount, Tenor};
+        use finstack_quant_core::market_data::scalars::{
+            ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+        };
+        use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+        use finstack_quant_valuations::instruments::equity::equity_trs::EquityTotalReturnSwap;
+
+        // Receive the USD 5m SPX total return struck at 100 from 2024-01-01,
+        // quarterly resets with no payment lag, zero financing spread, no
+        // dividends and zero rates, so only the price return is valued.
+        let mut trs = EquityTotalReturnSwap::example().expect("example TRS");
+        trs.underlying.div_yield_id = None;
+        trs.initial_level = Some(100.0);
+        trs.financing_leg.spread_bp = rust_decimal::Decimal::ZERO;
+        let as_of = date!(2024 - 01 - 02);
+        // Days 0, 87 and 91: the 2024-04-01 reset falls between the last two.
+        let dates = vec![as_of, date!(2024 - 03 - 29), date!(2024 - 04 - 02)];
+        let discount =
+            DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("zero OIS");
+        let forward =
+            ForwardCurve::from_discount_curve("USD-SOFR-3M", &discount, Some(Tenor::quarterly()));
+        let market = MarketContext::new()
+            .insert(discount)
+            .expect("discount")
+            .insert(forward)
+            .expect("forward")
+            .insert_price(
+                "SPX-SPOT",
+                MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+            )
+            .insert_series(
+                ScalarTimeSeries::new(
+                    "FIXING:USD-SOFR-3M",
+                    (1..=7)
+                        .rev()
+                        .map(|days| (as_of - time::Duration::days(days), 0.0))
+                        .collect(),
+                    None,
+                    SeriesInterpolation::Step,
+                    SeriesExtrapolation::Error,
+                )
+                .expect("published fixings"),
+            );
+        let spec = ExposureSimulationConfig {
+            dates,
+            position_ids: vec![trs.id().to_string()],
+            cash_vm: None,
+            netting_set: NettingSetId::bilateral("equity-dealer", "scope"),
+            netting_source_id: "admitted-trs-fixture".into(),
+            factors: vec![ExposureFactor::Equity {
+                state: 0,
+                price_id: "SPX-SPOT".into(),
+            }],
+            simulation: ExposurePathSpec {
+                // Zero volatility and drift ln(1.1) * 365 / 87: spot is 110
+                // on day 87 and 110 * 1.1^(4/87) on day 91 on every path.
+                process: ProcessSpec::Gbm(
+                    GbmParams::new(0.3998645474549264, 0.0, 0.0).expect("deterministic drift"),
+                ),
+                scheme: SchemeSpec::Default,
+                initial_state: vec![100.0],
+                num_paths: 2,
+                seed: 3,
+                antithetic: false,
+                fbm: None,
+            },
+        };
+        let profile = instrument_exposure_profile(
+            &trs,
+            Currency::USD,
+            &market,
+            &FinstackConfig::default(),
+            &spec,
+        )
+        .expect("the crossed reset records the path level");
+        // Day 87: 10% of USD 5m on the struck first period. Day 91: the first
+        // period paid on 2024-04-01, and the second period is struck at the
+        // day-87 path level 110, so its return is 1.1^(4/87) - 1 of USD 5m.
+        let expected = [0.0, 500_000.0, 21_958.462_863_711_502];
+        for (value, expected) in profile.mtm_values.iter().zip(expected) {
+            assert!((value - expected).abs() < 1e-6, "{value} vs {expected}");
+        }
     }
 }

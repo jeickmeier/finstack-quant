@@ -6503,6 +6503,60 @@ export type ObservationCutoff =
       through: DateWire;
     };
 /**
+ * Identifier for a Gregorian period like `2025Q1` or a fiscal period like
+ * `FY2025W53`.
+ */
+export type PeriodId = string;
+/**
+ * Calendar context that bounds and steps period identifiers.
+ *
+ * An unprefixed identifier belongs to `Gregorian`, an `FY` identifier to
+ * `Fiscal(config)`. A [`PeriodPlan`] retains its calendar once; operations
+ * that resolve or step an identifier take this context explicitly (record
+ * CORE-CONVENTIONS-014 #4).
+ */
+export type PeriodCalendar =
+  | "gregorian"
+  | {
+      fiscal: FiscalConfig;
+    };
+/**
+ * Period frequency type.
+ *
+ * Defines the frequency of periodic schedules (cashflow rolls, return-series
+ * resampling, statement reporting). Two different yearly counts exist:
+ * [`PeriodKind::annualization_factor`] is the conventional statistical
+ * factor for explicitly selected observations (daily trading 252), and
+ * [`PeriodKind::slots_per_year`] is the calendar partition count, defined
+ * only for the month-block kinds (record CORE-CONVENTIONS-014 #9).
+ *
+ * Parses only the canonical snake_case wire values via [`std::str::FromStr`]:
+ * `daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.
+ * Aliases, whitespace padding and case variants are rejected.
+ *
+ * Ordering is daily, weekly, monthly, quarterly, semi-annual, annual. It is a
+ * deterministic key order, not a chronology.
+ */
+export type PeriodKind = "daily" | "quarterly" | "monthly" | "weekly" | "semi_annual" | "annual";
+/**
+ * Source of a per-position residual variance contribution.
+ *
+ * Distinguishes residuals derived from a credit factor model (where the
+ * idiosyncratic adder is calibrated per issuer) from generic / unattributed
+ * residual sources used by other decomposers.
+ */
+export type ResidualContributionSource =
+  | {
+      /**
+       * Issuer whose idiosyncratic vol drives this residual contribution.
+       */
+      issuer_id: string;
+      kind: "from_credit_model";
+    }
+  | {
+      kind: "other";
+    };
+/**
  * Stochastic process to simulate, with its parameters.
  *
  * Serialized as an internally tagged object: `{"type": "gbm", "r": 0.03, ...}`.
@@ -6820,87 +6874,6 @@ export type ProcessSpec =
       [k: string]: unknown;
     });
 /**
- * Time-discretization scheme used to advance the process.
- */
-export type SchemeSpec = "default" | "euler" | "log_euler" | "milstein";
-/**
- * Simulation dates, as year fractions from the simulation start.
- */
-export type TimeGridSpec =
-  | {
-      /**
-       * Finite positive horizon in years.
-       */
-      expiry: number;
-      /**
-       * Positive number of steps.
-       */
-      num_steps: number;
-      type: "uniform";
-    }
-  | {
-      /**
-       * Strictly increasing finite times in years, starting at exactly
-       * `0.0`, with at least two entries.
-       */
-      times: number[];
-      type: "times";
-    };
-/**
- * Identifier for a Gregorian period like `2025Q1` or a fiscal period like
- * `FY2025W53`.
- */
-export type PeriodId = string;
-/**
- * Calendar context that bounds and steps period identifiers.
- *
- * An unprefixed identifier belongs to `Gregorian`, an `FY` identifier to
- * `Fiscal(config)`. A [`PeriodPlan`] retains its calendar once; operations
- * that resolve or step an identifier take this context explicitly (record
- * CORE-CONVENTIONS-014 #4).
- */
-export type PeriodCalendar =
-  | "gregorian"
-  | {
-      fiscal: FiscalConfig;
-    };
-/**
- * Period frequency type.
- *
- * Defines the frequency of periodic schedules (cashflow rolls, return-series
- * resampling, statement reporting). Two different yearly counts exist:
- * [`PeriodKind::annualization_factor`] is the conventional statistical
- * factor for explicitly selected observations (daily trading 252), and
- * [`PeriodKind::slots_per_year`] is the calendar partition count, defined
- * only for the month-block kinds (record CORE-CONVENTIONS-014 #9).
- *
- * Parses only the canonical snake_case wire values via [`std::str::FromStr`]:
- * `daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.
- * Aliases, whitespace padding and case variants are rejected.
- *
- * Ordering is daily, weekly, monthly, quarterly, semi-annual, annual. It is a
- * deterministic key order, not a chronology.
- */
-export type PeriodKind = "daily" | "quarterly" | "monthly" | "weekly" | "semi_annual" | "annual";
-/**
- * Source of a per-position residual variance contribution.
- *
- * Distinguishes residuals derived from a credit factor model (where the
- * idiosyncratic adder is calibrated per issuer) from generic / unattributed
- * residual sources used by other decomposers.
- */
-export type ResidualContributionSource =
-  | {
-      /**
-       * Issuer whose idiosyncratic vol drives this residual contribution.
-       */
-      issuer_id: string;
-      kind: "from_credit_model";
-    }
-  | {
-      kind: "other";
-    };
-/**
  * Why part of a position's risk is not in a decomposition.
  */
 export type UnmodelledReason =
@@ -6928,6 +6901,10 @@ export type UnmodelledReason =
         issuer_id?: string | null;
       };
     };
+/**
+ * Time-discretization scheme used to advance the process.
+ */
+export type SchemeSpec = "default" | "euler" | "log_euler" | "milstein";
 /**
  * Risk classes for SIMM categorization.
  */

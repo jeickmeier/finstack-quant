@@ -16,6 +16,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements_analytics._checks import CreditPolicy, ThreeStatementPolicy
 from finstack_quant.statements_analytics._analysis.results import TornadoEntry
+from finstack_quant.statements_analytics._analysis.config import ScenarioSet
 from finstack_quant.statements_analytics._valuation.corporate import wacc
 from finstack_quant.statements_analytics._valuation.sensitivity import CorporateValuationResult
 
@@ -1416,6 +1417,238 @@ def evaluate_dcf_from_results(
     ...     ),
     ... )
     >>> abs(evaluate_dcf_from_results(model, results, request).enterprise_value.amount - 1249.779108681931) < 1e-7
+    True
+    """
+    ...
+
+class DcfScenarioResults(_FactoryOnly):
+    """Corporate DCF valuation of every scenario of a :class:`ScenarioSet`.
+
+    Returned by :func:`evaluate_dcf_scenarios`; scenarios keep the set's
+    order.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.statements import ModelBuilder
+    >>> from finstack_quant.statements_analytics import CorporateDcfRequest, DcfInputs, DcfProjection, ScenarioSet
+    >>> from finstack_quant.statements_analytics import StatementValuationCut, TerminalFcffBasis, TerminalValueSpec
+    >>> from finstack_quant.statements_analytics import evaluate_dcf_scenarios
+    >>> builder = ModelBuilder("qualified-dcf")
+    >>> _ = builder.periods("2025..2025")
+    >>> _ = builder.source_snapshot("forecast-2024-12-31")
+    >>> _ = builder.currency("USD")
+    >>> _ = builder.value_money("ufcf", [("2025", Money(100, "USD"))])
+    >>> request = CorporateDcfRequest(
+    ...     cut=StatementValuationCut("2024-12-31", "2024-12-31", "USD"),
+    ...     inputs=DcfInputs(wacc=0.10, terminal_value=TerminalValueSpec.gordon_growth(0.02), net_debt_override=50.0),
+    ...     projection=DcfProjection(
+    ...         terminal_date="2026-01-01", normalized_annual_fcff=TerminalFcffBasis.authored(Money(100, "USD"))
+    ...     ),
+    ... )
+    >>> scenarios = ScenarioSet({"base": {}, "upside": {"ufcf": Money(120, "USD")}})
+    >>> results = evaluate_dcf_scenarios(builder.build(), scenarios, request)
+    >>> results.to_pandas()["scenario"].tolist()
+    ['base', 'upside']
+    """
+
+    def to_arrow(self) -> ArrowTable:
+        """Export one row per scenario as an Arrow table.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``scenario``, ``enterprise_value``, ``terminal_value_pv``,
+            ``net_debt``, ``other_equity_claims``, ``valuation_discount``,
+            ``equity_value`` (floats in the model currency),
+            ``equity_value_per_share`` (null without a share count), ``wacc``
+            (annually compounded decimal) and ``currency``.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export one row per scenario as a pandas DataFrame.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``scenario``, ``enterprise_value``, ``terminal_value_pv``,
+            ``net_debt``, ``other_equity_claims``, ``valuation_discount``,
+            ``equity_value`` (floats in the model currency),
+            ``equity_value_per_share`` (null without a share count), ``wacc``
+            (annually compounded decimal) and ``currency``.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        ImportError
+            If the requested DataFrame or PyArrow package is unavailable.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export one row per scenario as a Polars DataFrame.
+
+        Returns
+        -------
+        polars.DataFrame
+            Columns ``scenario``, ``enterprise_value``, ``terminal_value_pv``,
+            ``net_debt``, ``other_equity_claims``, ``valuation_discount``,
+            ``equity_value`` (floats in the model currency),
+            ``equity_value_per_share`` (null without a share count), ``wacc``
+            (annually compounded decimal) and ``currency``.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        ImportError
+            If the requested DataFrame or PyArrow package is unavailable.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export one row per scenario as a PyArrow table.
+
+        Returns
+        -------
+        pyarrow.Table
+            Columns ``scenario``, ``enterprise_value``, ``terminal_value_pv``,
+            ``net_debt``, ``other_equity_claims``, ``valuation_discount``,
+            ``equity_value`` (floats in the model currency),
+            ``equity_value_per_share`` (null without a share count), ``wacc``
+            (annually compounded decimal) and ``currency``.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        ImportError
+            If the requested DataFrame or PyArrow package is unavailable.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the scenario valuations in the canonical Rust wire format.
+
+        Returns
+        -------
+        str
+            JSON object mapping scenario name to its valuation, accepted by
+            :meth:`from_json`.
+
+        Raises
+        ------
+        ValueError
+            If a field cannot be represented in the JSON wire format.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DcfScenarioResults:
+        """Load scenario valuations from the canonical Rust wire format.
+
+        Parameters
+        ----------
+        json : str
+            JSON object mapping scenario name to a ``CorporateValuationResult``.
+
+        Returns
+        -------
+        DcfScenarioResults
+            The value decoded from the wire record.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or does not match the schema.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import DcfScenarioResults
+        >>> len(DcfScenarioResults.from_json("{}").to_pandas())
+        0
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Reconstruct this record for pickle using its canonical JSON."""
+        ...
+
+def evaluate_dcf_scenarios(
+    model: FinancialModelSpec,
+    scenario_set: ScenarioSet,
+    request: CorporateDcfRequest,
+    market: MarketContext | None = None,
+) -> DcfScenarioResults:
+    """Value every scenario of a set with one corporate DCF request.
+
+    Each scenario is the base model with its merged overrides applied (value,
+    per-period and forecast overrides along its parent chain, as in
+    :func:`evaluate_scenario_set`), valued by :func:`evaluate_dcf` at the
+    request's cut. A scenario with market shocks is valued on ``market`` with
+    its parallel rate shocks applied.
+
+    Parameters
+    ----------
+    model : FinancialModelSpec
+        Model with a source snapshot and dated publication metadata, as
+        :func:`evaluate_dcf` requires.
+    scenario_set : ScenarioSet
+        Named scenarios; must not be empty.
+    request : CorporateDcfRequest
+        Valuation date, information cutoff, currency and valuation terms
+        shared by every scenario.
+    market : MarketContext or None
+        Market inputs for capital-structure-linked nodes; required when a
+        scenario carries market shocks.
+
+    Returns
+    -------
+    DcfScenarioResults
+        Each scenario's valuation in set order; ``to_pandas()`` gives one row
+        per scenario.
+
+    Raises
+    ------
+    ValueError
+        For an empty set, an invalid parent chain or market shock, market
+        shocks without a market, or any error of :func:`evaluate_dcf` for a
+        scenario.
+    KeyError
+        If a required model observation cannot be read.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.statements import ModelBuilder
+    >>> from finstack_quant.statements_analytics import CorporateDcfRequest, DcfInputs, DcfProjection, ScenarioSet
+    >>> from finstack_quant.statements_analytics import StatementValuationCut, TerminalFcffBasis, TerminalValueSpec
+    >>> from finstack_quant.statements_analytics import evaluate_dcf_scenarios
+    >>> builder = ModelBuilder("qualified-dcf")
+    >>> _ = builder.periods("2025..2025")
+    >>> _ = builder.source_snapshot("forecast-2024-12-31")
+    >>> _ = builder.currency("USD")
+    >>> _ = builder.value_money("ufcf", [("2025", Money(100, "USD"))])
+    >>> request = CorporateDcfRequest(
+    ...     cut=StatementValuationCut("2024-12-31", "2024-12-31", "USD"),
+    ...     inputs=DcfInputs(wacc=0.10, terminal_value=TerminalValueSpec.gordon_growth(0.02), net_debt_override=50.0),
+    ...     projection=DcfProjection(
+    ...         terminal_date="2026-01-01", normalized_annual_fcff=TerminalFcffBasis.authored(Money(100, "USD"))
+    ...     ),
+    ... )
+    >>> scenarios = ScenarioSet({"base": {}, "upside": {"ufcf": Money(120, "USD")}})
+    >>> results = evaluate_dcf_scenarios(builder.build(), scenarios, request)
+    >>> table = results.to_pandas()
+    >>> table["scenario"].tolist()
+    ['base', 'upside']
+    >>> bool(table["equity_value"].iloc[1] > table["equity_value"].iloc[0])
     True
     """
     ...

@@ -44,3 +44,21 @@ pub(super) fn predictive<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     estimate(py, spec, "PredictiveSpec", econ::predictive)
 }
+
+#[doc = pydoc!("finstack_quant.econ._markets", "predictive_table")]
+#[pyfunction]
+pub(super) fn predictive_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "PredictiveFit", econ::PredictiveFit::to_table)
+}
+
+#[doc = pydoc!("finstack_quant.econ._markets", "event_study_table")]
+#[pyfunction]
+pub(super) fn event_study_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "EventStudyFit", econ::EventStudyFit::to_table)
+}

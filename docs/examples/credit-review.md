@@ -44,9 +44,9 @@ assert forecasts["summaries"][0]["scores"]["management"]["bias"] == 6_000_000
 watchlist = econ.evaluate_events(case["evaluate_events"])
 stress = statements_analytics.credit_downside(case["credit_downside"])
 ticket = portfolio.credit_allocation(case["credit_allocation"])
-assert filings["as_of"] == watchlist["as_of"] == stress["as_of"] == ticket["as_of"]
-assert stress["base"]["expected_loss"] == ticket["before"]["expected_loss"]
-print(ticket["position_id"], ticket["amount"], ticket["binding_limits"])
+assert filings["as_of"] == watchlist["as_of"] == stress["as_of"] == ticket.as_of.isoformat()
+assert stress["base"]["expected_loss"] == ticket.before["expected_loss"]
+print(ticket.position_id, ticket.amount, ticket.binding_limits)
 ```
 
 ### Preserve the information cutoff

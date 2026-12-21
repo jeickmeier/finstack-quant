@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from typing import Any, TypeVar
 import numpy as np
@@ -678,6 +678,62 @@ class PathDataset(_FactoryOnly):
         ------
         ValueError
             If the numerical payload cannot be represented.
+        """
+        ...
+
+    def statistics(self, quantiles: Sequence[float]) -> ArrowTable:
+        """Cross-sectional statistics of every captured coordinate at every knot.
+
+        Paths that stopped before the horizon (for example on early exercise)
+        count only at the knots they reached; each row's ``count`` says how
+        many paths it reads. The running columns read the paths up to and
+        including each knot, as in
+        :meth:`finstack_quant.models.monte_carlo.PathSummary.statistics`.
+
+        Parameters
+        ----------
+        quantiles : Sequence[float]
+            Probabilities in ``[0, 1]`` of the cross-sectional quantiles to
+            add, each as a column ``q`` plus its percentage (``0.25`` gives
+            ``q25``). Pass an empty sequence for none.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``factor``, ``time``, ``count`` (paths observed), ``mean``, ``std_dev`` (sample, null below two paths), ``min``, ``max``, ``share_below_zero``, ``min_to_date``, ``share_below_zero_to_date`` and one column per quantile.
+
+        Raises
+        ------
+        ValueError
+            If states were not retained, two paths disagree on the times of a
+            shared knot, the projection exceeds the workspace limit, or a
+            quantile is outside ``[0, 1]`` or repeated.
+        """
+        ...
+
+    def outcome_statistics(self) -> ArrowTable:
+        """Summarize each per-path outcome over the retained paths.
+
+        One row per outcome in the order of :meth:`outcomes_table`: ``pv``,
+        ``settlement``, ``draw_option_cost``, ``control``,
+        ``termination_step``, then the named product outcomes. A path counts
+        for an outcome when it records one, so the ``termination_step`` count
+        is the number of paths that stopped before the horizon (such as early
+        exercise) and the ``settlement`` ``zero_count`` the number that paid
+        nothing.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``outcome``, ``count``, ``mean``, ``std_dev`` (sample,
+            null below two values), ``min``, ``max``, ``zero_count`` and
+            ``share_zero`` (of ``count``). Statistics of an outcome no path
+            records are null.
+
+        Raises
+        ------
+        ValueError
+            If an outcome is not finite.
         """
         ...
 

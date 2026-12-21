@@ -26,7 +26,7 @@ import pytest
 from finstack_quant import finstack_quant
 from finstack_quant.core.dates import StubKind
 from finstack_quant.models.factor.risk import StressAttribution
-from finstack_quant.models.liquidity import ExecutionTrajectory, ImpactEstimate, LvarBangiaScalar
+from finstack_quant.models.liquidity import ExecutionTrajectory, ImpactEstimate, LiquidationHorizon, LvarBangiaScalar
 from tests.pickle_statement_fixtures import statement_pickle_values
 from tests.pickle_value_fixtures import EXTRA_PICKLE_FACTORIES, RESULT_GETTERS
 
@@ -55,7 +55,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _VALUE_OPERATIONS = ("__eq__", "__lt__", "__le__", "__gt__", "__ge__", "__hash__", "to_json", "from_json")
 # Computed liquidity outputs require their original inputs to establish financial
 # consistency. Their export-only contract is tested in test_models_liquidity.
-_OUTPUT_ONLY = frozenset({ExecutionTrajectory, ImpactEstimate, LvarBangiaScalar})
+_OUTPUT_ONLY = frozenset({ExecutionTrajectory, ImpactEstimate, LiquidationHorizon, LvarBangiaScalar})
 
 
 def _value_classes() -> dict[str, type]:

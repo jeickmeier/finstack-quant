@@ -542,6 +542,7 @@ public = [
     "MonteCarloResult",
     "PathDependentPricer",
     "PathSummary",
+    "estimate_panel",
     "finite_diff_delta",
     "finite_diff_gamma",
     "price_heston",
@@ -557,9 +558,11 @@ public = [
     "ExecutionTrajectory",
     "ImpactEstimate",
     "KyleLambdaModel",
+    "LiquidationHorizon",
     "LiquidityProfile",
     "LvarBangiaScalar",
     "TradeParams",
+    "TradingLiquidity",
     "amihud_illiquidity",
     "days_to_liquidate",
     "kyle_volume_proxy",
@@ -567,6 +570,7 @@ public = [
     "lvar_bangia",
     "lvar_bangia_from_return_var",
     "roll_effective_spread",
+    "trading_liquidity",
 ]
 
 [crates.models.module_symbols.rates]
@@ -1381,9 +1385,12 @@ public = [
     "Taxonomy",
     "WaterfallSpec",
     "merge_into_results",
+    "normalization_adjustments_table",
+    "normalization_table",
     "normalize",
     "parse_and_compile",
     "parse_formula",
+    "suggestions_table",
     "taxonomy_checks",
 ]
 
@@ -1459,6 +1466,7 @@ public = [
     "LboRequest",
     "LboResult",
     "DcfDistributionResult",
+    "DcfScenarioResults",
     "DcfInputs",
     "DcfOptions",
     "DcfProjection",
@@ -1566,16 +1574,20 @@ public = [
     "compute_multiple",
     "credit_assessment",
     "credit_downside",
+    "credit_downside_table",
     "dcf_sensitivity_grid",
     "dcf_sensitivity_on_results",
     "evaluate_credit_context",
     "evaluate_lbo",
     "evaluate_dcf",
+    "evaluate_dcf_scenarios",
     "evaluate_dcf_from_results",
     "evaluate_dcf_monte_carlo",
     "evaluate_scenario_set",
     "explain_formula",
     "financial_review",
+    "financial_review_table",
+    "financial_review_variance_table",
     "forecast_statement_covenants",
     "generate_tornado_entries",
     "goal_seek",
@@ -1777,6 +1789,18 @@ public = [
     "spa_test",
     "splice_drivers",
     "nowcast_table",
+    "ardl_simulation_table",
+    "conditional_var_table",
+    "event_reviews_table",
+    "event_study_table",
+    "fama_macbeth_table",
+    "forecast_errors_table",
+    "forecast_scores_table",
+    "predictive_table",
+    "reversion_table",
+    "signal_study_table",
+    "variance_ratio_table",
+    "vecm_table",
     "spread_study",
     "survival",
     "threshold",
@@ -1840,6 +1864,7 @@ public = [
     "BrinsonPeriodResult",
     "CandidatePosition",
     "CarinoLinkedAttribution",
+    "CreditAllocation",
     "Constraint",
     "ContractLimitExceededError",
     "ContractValidationError",
@@ -1945,6 +1970,7 @@ public = [
     "grid_attribution",
     "grid_carino_link",
     "mwr_xirr",
+    "mwr_xirr_from_period",
     "optimize_portfolio",
     "portfolio_frtb_sensitivities",
     "portfolio_exposure_profile",
@@ -2104,6 +2130,7 @@ public = [
     "hazard_rates",
     "holdings",
     "horizon_returns",
+    "horizon_sweep",
     "im_breakdown",
     "im_profile",
     "impulse_response",
@@ -2136,6 +2163,7 @@ public = [
     "pca_scree",
     "peer_multiples",
     "period_returns",
+    "pik_toggle",
     "pnl_detail",
     "pnl_distribution",
     "pnl_ladder",
@@ -2160,6 +2188,7 @@ public = [
     "property_cashflows",
     "property_coverage",
     "quantile_calibration",
+    "quantile_fan",
     "quantile_returns",
     "recovery_waterfall",
     "regime_probability",
@@ -2226,6 +2255,7 @@ public = [
     "ApplicationResult",
     "CurveKind",
     "HierarchyTarget",
+    "HorizonBreakeven",
     "HorizonResult",
     "OperationSpec",
     "RateBindingSpec",
@@ -2240,6 +2270,7 @@ public = [
     "compose_scenarios",
     "parallel_bp_many",
     "compute_horizon_return",
+    "horizon_breakeven",
     "list_builtin_template_metadata",
     "validate_scenario_spec_json",
 ]
@@ -2362,6 +2393,21 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 [parity.rust_names]
 "finstack_quant.econ.nowcast_table" = "Python econ results are plain dicts; the free function converts the dict to Rust NowcastFit and calls NowcastFit::to_table."
 "finstack_quant.econ.signals_table" = "Python econ results are plain dicts; the free function converts the dict to Rust EvaluateSignalsFit and calls EvaluateSignalsFit::to_table."
+"finstack_quant.econ.ardl_simulation_table" = "Python econ results are plain dicts; the free function converts the dict to Rust ArdlSimulation and calls ArdlSimulation::to_table."
+"finstack_quant.econ.conditional_var_table" = "Python econ results are plain dicts; the free function converts the dict to Rust ConditionalVarFit and calls ConditionalVarFit::to_table."
+"finstack_quant.econ.event_reviews_table" = "Python econ results are plain dicts; the free function converts the dict to Rust EventEvaluation and calls EventEvaluation::to_table."
+"finstack_quant.econ.event_study_table" = "Python econ results are plain dicts; the free function converts the dict to Rust EventStudyFit and calls EventStudyFit::to_table."
+"finstack_quant.econ.fama_macbeth_table" = "Python econ results are plain dicts; the free function converts the dict to Rust FamaMacBethFit and calls FamaMacBethFit::to_table."
+"finstack_quant.econ.forecast_errors_table" = "Python econ results are plain dicts; the free function converts the dict to Rust ForecastEvaluation and calls ForecastEvaluation::to_errors_table."
+"finstack_quant.econ.forecast_scores_table" = "Python econ results are plain dicts; the free function converts the dict to Rust ForecastEvaluation and calls ForecastEvaluation::to_scores_table."
+"finstack_quant.econ.predictive_table" = "Python econ results are plain dicts; the free function converts the dict to Rust PredictiveFit and calls PredictiveFit::to_table."
+"finstack_quant.econ.reversion_table" = "Python econ results are plain dicts; the free function converts the dict to Rust ReversionReport and calls ReversionReport::to_table."
+"finstack_quant.econ.signal_study_table" = "Python econ results are plain dicts; the free function converts the dict to Rust SignalStudy and calls SignalStudy::to_table."
+"finstack_quant.econ.variance_ratio_table" = "Python econ results are plain dicts; the free function converts the dict to Rust VarianceRatioTest and calls VarianceRatioTest::to_table."
+"finstack_quant.econ.vecm_table" = "Python econ results are plain dicts; the free function converts the dict to Rust VecmFit and calls VecmFit::to_table."
+"finstack_quant.statements_analytics.financial_review_table" = "Python reviews are plain dicts; the free function converts the dict to Rust FinancialReview and calls FinancialReview::to_table."
+"finstack_quant.statements_analytics.financial_review_variance_table" = "Python reviews are plain dicts; the free function converts the dict to Rust FinancialReview and calls FinancialReview::to_variance_table."
+"finstack_quant.statements_analytics.credit_downside_table" = "Python downside results are plain dicts; the free function converts the dict to Rust CreditDownside and calls CreditDownside::to_table."
 "finstack_quant.statements.StatementResult.to_arrow_dated" = "Arrow export of Rust StatementResult::to_table_dated, named like the Python to_arrow exits of to_table_long / to_table_wide."
 "finstack_quant.calibration.CalibrationReport.solver_max_iterations" = "The report prefixes the effective solver option exposed by Rust SolverConfig::max_iterations."
 "finstack_quant.calibration.CalibrationReport.solver_tolerance" = "The report prefixes the effective solver option exposed by Rust SolverConfig::tolerance."
@@ -2669,14 +2715,14 @@ js = "models.factor.schema"
 [parity.modules."finstack_quant.models.liquidity"]
 js = "models.liquidity"
 constructors = { LiquidityProfile = "models.liquidity.liquidityProfile", TradeParams = "models.liquidity.tradeParams" }
-types = { ExecutionTrajectory = "ExecutionTrajectory", ImpactEstimate = "ImpactEstimate", LiquidityProfile = "LiquidityProfile", LvarBangiaScalar = "LvarBangiaScalar", TradeParams = "TradeParams" }
+types = { ExecutionTrajectory = "ExecutionTrajectory", ImpactEstimate = "ImpactEstimate", LiquidationHorizon = "LiquidationHorizon", LiquidityProfile = "LiquidityProfile", LvarBangiaScalar = "LvarBangiaScalar", TradeParams = "TradeParams", TradingLiquidity = "TradingLiquidity" }
 
 [parity.modules."finstack_quant.models.capture"]
 js = "models.capture"
 types = { PathDataset = "PathDataset", PricingCapture = "PricingCapture", TreeDataset = "TreeDataset" }
 
 [parity.members."finstack_quant.models.capture.PathDataset"]
-renames = { simulation_table = { js = "models.capture.pathSimulationTable", reason = "Rust projection of the schema-generated PathDataset simulation grid" }, points_table = { js = "models.capture.pathPointsTable", reason = "Rust projection of the schema-generated PathDataset value" }, outcomes_table = { js = "models.capture.pathOutcomesTable", reason = "Rust projection of the schema-generated PathDataset value" }, events_table = { js = "models.capture.pathEventsTable", reason = "Rust projection of the schema-generated PathDataset value" }, cashflows_table = { js = "models.capture.pathCashflowsTable", reason = "Rust projection of the schema-generated PathDataset value" }, path = { js = "models.capture.path", reason = "Rust projection of the schema-generated PathDataset value" }, is_complete = { js = "models.capture.pathIsComplete", reason = "Rust projection of the schema-generated PathDataset value" }, terminal_values = { js = "models.capture.pathTerminalValues", reason = "Rust projection of the schema-generated PathDataset value" } }
+renames = { simulation_table = { js = "models.capture.pathSimulationTable", reason = "Rust projection of the schema-generated PathDataset simulation grid" }, points_table = { js = "models.capture.pathPointsTable", reason = "Rust projection of the schema-generated PathDataset value" }, outcomes_table = { js = "models.capture.pathOutcomesTable", reason = "Rust projection of the schema-generated PathDataset value" }, events_table = { js = "models.capture.pathEventsTable", reason = "Rust projection of the schema-generated PathDataset value" }, cashflows_table = { js = "models.capture.pathCashflowsTable", reason = "Rust projection of the schema-generated PathDataset value" }, path = { js = "models.capture.path", reason = "Rust projection of the schema-generated PathDataset value" }, is_complete = { js = "models.capture.pathIsComplete", reason = "Rust projection of the schema-generated PathDataset value" }, terminal_values = { js = "models.capture.pathTerminalValues", reason = "Rust projection of the schema-generated PathDataset value" }, statistics = { js = "models.capture.pathDatasetStatistics", reason = "Rust projection of the schema-generated PathDataset value" }, outcome_statistics = { js = "models.capture.pathOutcomeStatistics", reason = "Rust projection of the schema-generated PathDataset value" } }
 excluded = { to_numpy = "numpy", mask = "numpy" }
 
 [parity.members."finstack_quant.models.capture.TreeDataset"]
@@ -2714,7 +2760,7 @@ excluded = { revalue_affected = "in-memory-state" }
 # Error classes: WASM throws `FinstackError` for portfolio failures and one
 # `ContractValidationError` (told apart by `code` and the `report` diagnostics)
 # for every persisted-contract failure, so the Python subclasses map to those.
-types = { FiAttributionConfig = "FiAttributionConfig", FiPositionSnapshot = "FiPositionSnapshot", FiQuote = "FiQuote", FiQuoteLeg = "FiQuoteLeg", FiReportingBasis = "FiReportingBasis", CsrQuoteClassification = "CsrQuoteClassification", CsrQuoteSource = "CsrQuoteSource", CsrQuoteDelta = "CsrQuoteDelta", ExposureCashVm = "ExposureCashVm", ExposureSimulationConfig = "ExposureSimulationConfig", PortfolioFrtbConfig = "PortfolioFrtbConfig", PortfolioFrtbSensitivitiesResult = "PortfolioFrtbSensitivitiesResult", GirrQuoteTarget = "GirrQuoteTarget", GirrQuoteDelta = "GirrQuoteDelta", ScenarioAttributionView = "ScenarioAttributionView", BrinsonPeriodResult = "BrinsonPeriodResult", CandidatePosition = "CandidatePosition", CarinoLinkedAttribution = "CarinoLinkedAttribution", Constraint = "Constraint", ContractLimitExceededError = "ContractValidationError", ContractValidationError = "ContractValidationError", CreditVolReport = "CreditVolReport", DurationCellTable = "DurationCellTable", ExcessReturnResult = "ExcessReturnResult", FactorAssignmentReport = "FactorAssignmentReport", FactorBrinsonResult = "FactorBrinsonResult", FactorContributionDelta = "FactorContributionDelta", FactorPnlProfile = "FactorPnlProfile", FiAttributionResult = "FiAttributionResult", FiCarinoLinkedResult = "FiCarinoLinkedResult", GridAttributionResult = "GridAttributionResult", GridCarinoLinkedResult = "GridCarinoLinkedResult", Inequality = "Inequality", LevelVolContribution = "LevelVolContribution", LinkedReturn = "LinkedReturn", MalformedContractSchemaError = "ContractValidationError", MaterializationReport = "MaterializationReport", MetricExpr = "MetricExpr", MissingContractVersionError = "ContractValidationError", MissingMetricPolicy = "MissingMetricPolicy", NettingSetMargin = "NettingSetMargin", Objective = "Objective", OptimizationStatus = "OptimizationStatus", PerPositionMetric = "PerPositionMetric", PortfolioAttribution = "PortfolioAttribution", PortfolioCashflowPositionSummary = "PortfolioCashflowPositionSummary", PortfolioCashflows = "PortfolioCashflows", PortfolioError = "FinstackError", PortfolioMarginResult = "PortfolioMarginResult", PortfolioMetrics = "PortfolioMetrics", PortfolioOptimizationResult = "PortfolioOptimizationResult", PortfolioOptimizationSpec = "PortfolioOptimizationSpec", PortfolioPrimitiveExposureReport = "PortfolioPrimitiveExposureReport", PortfolioResult = "PortfolioResult", PortfolioValuation = "PortfolioValuation", PositionAssignment = "PositionAssignment", PositionFilter = "PositionFilter", PositionValue = "PositionValue", PositionVolContribution = "PositionVolContribution", ReconciliationReport = "ReconciliationReport", ReplayConfig = "ReplayConfig", ReplayResult = "ReplayResult", ReplayStep = "ReplayStep", ReplaySummary = "ReplaySummary", ScenarioPnl = "ScenarioPnl", ScenarioPnlBatchItem = "ScenarioPnlBatchItem", ScenarioRevalueView = "ScenarioRevalueView", StressPnl = "StressPnl", StressResult = "StressResult", TradeDirection = "TradeDirection", TradeSpec = "TradeSpec", TradeType = "TradeType", TradeUniverse = "TradeUniverse", UnmatchedEntry = "UnmatchedEntry", UnsupportedContractVersionError = "ContractValidationError", StrategyAllocationInput = "StrategyAllocationInput", WeightAllocationSpec = "WeightAllocationSpec", WeightAllocationResult = "WeightAllocationResult", WeightingScheme = "WeightingScheme", WhatIfResult = "WhatIfResult" }
+types = { FiAttributionConfig = "FiAttributionConfig", FiPositionSnapshot = "FiPositionSnapshot", FiQuote = "FiQuote", FiQuoteLeg = "FiQuoteLeg", FiReportingBasis = "FiReportingBasis", CsrQuoteClassification = "CsrQuoteClassification", CsrQuoteSource = "CsrQuoteSource", CsrQuoteDelta = "CsrQuoteDelta", ExposureCashVm = "ExposureCashVm", ExposureSimulationConfig = "ExposureSimulationConfig", PortfolioFrtbConfig = "PortfolioFrtbConfig", PortfolioFrtbSensitivitiesResult = "PortfolioFrtbSensitivitiesResult", GirrQuoteTarget = "GirrQuoteTarget", GirrQuoteDelta = "GirrQuoteDelta", ScenarioAttributionView = "ScenarioAttributionView", BrinsonPeriodResult = "BrinsonPeriodResult", CandidatePosition = "CandidatePosition", CarinoLinkedAttribution = "CarinoLinkedAttribution", Constraint = "Constraint", CreditAllocation = "CreditAllocation", ContractLimitExceededError = "ContractValidationError", ContractValidationError = "ContractValidationError", CreditVolReport = "CreditVolReport", DurationCellTable = "DurationCellTable", ExcessReturnResult = "ExcessReturnResult", FactorAssignmentReport = "FactorAssignmentReport", FactorBrinsonResult = "FactorBrinsonResult", FactorContributionDelta = "FactorContributionDelta", FactorPnlProfile = "FactorPnlProfile", FiAttributionResult = "FiAttributionResult", FiCarinoLinkedResult = "FiCarinoLinkedResult", GridAttributionResult = "GridAttributionResult", GridCarinoLinkedResult = "GridCarinoLinkedResult", Inequality = "Inequality", LevelVolContribution = "LevelVolContribution", LinkedReturn = "LinkedReturn", MalformedContractSchemaError = "ContractValidationError", MaterializationReport = "MaterializationReport", MetricExpr = "MetricExpr", MissingContractVersionError = "ContractValidationError", MissingMetricPolicy = "MissingMetricPolicy", NettingSetMargin = "NettingSetMargin", Objective = "Objective", OptimizationStatus = "OptimizationStatus", PerPositionMetric = "PerPositionMetric", PortfolioAttribution = "PortfolioAttribution", PortfolioCashflowPositionSummary = "PortfolioCashflowPositionSummary", PortfolioCashflows = "PortfolioCashflows", PortfolioError = "FinstackError", PortfolioMarginResult = "PortfolioMarginResult", PortfolioMetrics = "PortfolioMetrics", PortfolioOptimizationResult = "PortfolioOptimizationResult", PortfolioOptimizationSpec = "PortfolioOptimizationSpec", PortfolioPrimitiveExposureReport = "PortfolioPrimitiveExposureReport", PortfolioResult = "PortfolioResult", PortfolioValuation = "PortfolioValuation", PositionAssignment = "PositionAssignment", PositionFilter = "PositionFilter", PositionValue = "PositionValue", PositionVolContribution = "PositionVolContribution", ReconciliationReport = "ReconciliationReport", ReplayConfig = "ReplayConfig", ReplayResult = "ReplayResult", ReplayStep = "ReplayStep", ReplaySummary = "ReplaySummary", ScenarioPnl = "ScenarioPnl", ScenarioPnlBatchItem = "ScenarioPnlBatchItem", ScenarioRevalueView = "ScenarioRevalueView", StressPnl = "StressPnl", StressResult = "StressResult", TradeDirection = "TradeDirection", TradeSpec = "TradeSpec", TradeType = "TradeType", TradeUniverse = "TradeUniverse", UnmatchedEntry = "UnmatchedEntry", UnsupportedContractVersionError = "ContractValidationError", StrategyAllocationInput = "StrategyAllocationInput", WeightAllocationSpec = "WeightAllocationSpec", WeightAllocationResult = "WeightAllocationResult", WeightingScheme = "WeightingScheme", WhatIfResult = "WhatIfResult" }
 
 [parity.modules."finstack_quant.portfolio.schema"]
 js = "portfolio.schema"
@@ -2799,6 +2845,7 @@ gamma_ladder = "pure-python"
 hazard_rates = "pure-python"
 holdings = "pure-python"
 horizon_returns = "pure-python"
+horizon_sweep = "pure-python"
 im_breakdown = "pure-python"
 im_profile = "pure-python"
 impulse_response = "pure-python"
@@ -2831,6 +2878,7 @@ pca_loadings = "pure-python"
 pca_scree = "pure-python"
 peer_multiples = "pure-python"
 period_returns = "pure-python"
+pik_toggle = "pure-python"
 pnl_detail = "pure-python"
 pnl_distribution = "pure-python"
 pnl_ladder = "pure-python"
@@ -2855,6 +2903,7 @@ projected_fixings = "pure-python"
 property_cashflows = "pure-python"
 property_coverage = "pure-python"
 quantile_calibration = "pure-python"
+quantile_fan = "pure-python"
 quantile_returns = "pure-python"
 recovery_waterfall = "pure-python"
 regime_probability = "pure-python"
@@ -2912,7 +2961,7 @@ style = "pure-python"
 
 [parity.modules."finstack_quant.scenarios"]
 js = "scenarios"
-types = { ApplicationReport = "ApplicationReport", ApplicationResult = "ApplicationEnvelope", CurveKind = "CurveKind", HierarchyTarget = "HierarchyTarget", HorizonResult = "HorizonResult", OperationSpec = "OperationSpec", RateBindingSpec = "RateBindingSpec", ScenarioSpec = "ScenarioSpec", ScenarioValidationReport = "ScenarioValidationReport", TemplateMetadata = "TemplateMetadata", TenorMatchMode = "TenorMatchMode", TimeRollMode = "TimeRollMode" }
+types = { ApplicationReport = "ApplicationReport", ApplicationResult = "ApplicationEnvelope", CurveKind = "CurveKind", HierarchyTarget = "HierarchyTarget", HorizonBreakeven = "HorizonBreakeven", HorizonResult = "HorizonResult", OperationSpec = "OperationSpec", RateBindingSpec = "RateBindingSpec", ScenarioSpec = "ScenarioSpec", ScenarioValidationReport = "ScenarioValidationReport", TemplateMetadata = "TemplateMetadata", TenorMatchMode = "TenorMatchMode", TimeRollMode = "TimeRollMode" }
 constructors = { ScenarioSpec = "scenarios.parseScenarioSpec" }
 
 [parity.modules."finstack_quant.scenarios.schema"]
@@ -2932,7 +2981,7 @@ js = "statements.schema"
 [parity.modules."finstack_quant.statements_analytics"]
 js = "statements_analytics"
 renames = { PLSummaryReport = { js = "statements_analytics.plSummaryReport", reason = "the Rust PLSummaryReport borrows the statement result, so it is not a WASM handle; plSummaryReport returns its to_table TableEnvelope and plSummaryReportText its text rendering" } }
-types = { CeclConfig = "CeclConfig", CeclResult = "CeclResult", EclConfig = "EclConfig", GoalSeekSpec = "GoalSeekSpec", CovenantCushionRow = "CovenantCushionRow", LeveragedTaxNodes = "LeveragedTaxNodes", RecoveryWaterfallReport = "RecoveryWaterfallReport", WorkingCapitalNodes = "WorkingCapitalNodes", ImpairedEclScenario = "ImpairedEclScenario", WeightedImpairedEclResult = "WeightedImpairedEclResult", ImpairedExposure = "ImpairedExposure", RecoveryEvidence = "RecoveryEvidence", ImpairedEclResult = "ImpairedEclResult", StatementCovenantSpec = "StatementCovenantSpec", StatementCovenantAssessment = "StatementCovenantAssessment", StatementCovenantForecast = "StatementCovenantForecast", CreditScoringModel = "CreditScoringModel", CreditContextReport = "CreditContextReport", CreditContextSpec = "CreditContextSpec", CreditMeasureRow = "CreditMeasureRow", LboRequest = "LboRequest", LboResult = "LboResult", LboEarnings = "LboEarnings", LboDebtFunding = "LboDebtFunding", LboFunding = "LboFunding", LboFundingResult = "LboFundingResult", LboExitBridge = "LboExitBridge", EclScenario = "EclScenario", EclScenarioOutcome = "EclScenarioOutcome", CorporateDcfRequest = "CorporateDcfRequest", StatementValuationCut = "StatementValuationCut", DcfProjection = "DcfProjection", TerminalFcffBasis = "TerminalFcffBasis", DcfInputs = "DcfInputs", DcfOptions = "DcfOptions", DcfSensitivityGridSpec = "DcfSensitivityGridSpec", DcfSensitivityGridResult = "DcfSensitivityGridResult", DcfDistributionResult = "DcfDistributionResult", AccountType = "AccountType", BridgeChart = "BridgeChart", BridgeStep = "BridgeStep", CapitalStructureSummary = "CapitalStructureSummary", CapitalStructureTranche = "CapitalStructureTranche", CompanyMetrics = "CompanyMetrics", CorkscrewAccount = "CorkscrewAccount", CorkscrewConfig = "CorkscrewConfig", CorkscrewReport = "CorkscrewReport", CorporateAnalysis = "CorporateAnalysis", CorporateValuationResult = "CorporateValuationResult", CreditAssessment = "CreditAssessment", CreditAssessmentPoint = "CreditAssessmentPoint", CreditPolicy = "CreditPolicy", DcfSensitivityEndpoint = "DcfSensitivityEndpoint", DcfSensitivityPair = "DcfSensitivityPair", DcfShockReport = "DcfShockReport", DependencyTree = "DependencyTree", DimensionScore = "DimensionScore", EclBucket = "EclBucket", EclResult = "EclResult", EquityBridge = "EquityBridge", Explanation = "Explanation", ExplanationStep = "ExplanationStep", Exposure = "Exposure", ForecastMetrics = "ForecastMetrics", FreeRentWindowSpec = "FreeRentWindowSpec", GoalSeekResult = "GoalSeekResult", LboCheckPolicies = "LboCheckPolicies", LeaseGrowthConvention = "LeaseGrowthConvention", LeaseSpec = "LeaseSpec", ManagementFeeBase = "ManagementFeeBase", ManagementFeeSpec = "ManagementFeeSpec", MaturityWallBucket = "MaturityWallBucket", ParameterSpec = "ParameterSpec", PeerFilter = "PeerFilter", PeerSet = "PeerSet", PeerStats = "PeerStats", PropertyTemplateNodes = "PropertyTemplateNodes", QualitativeFlags = "QualitativeFlags", RegressionResult = "RegressionResult", RelativeValueCompany = "RelativeValueCompany", RelativeValueDimension = "RelativeValueDimension", RelativeValueMultiple = "RelativeValueMultiple", RelativeValuePoint = "RelativeValuePoint", RelativeValueReport = "RelativeValueReport", RelativeValueResult = "RelativeValueResult", RenewalSpec = "RenewalSpec", RentRollOutputNodes = "RentRollOutputNodes", RentStepSpec = "RentStepSpec", ScenarioDiff = "ScenarioDiff", ScenarioResults = "ScenarioResults", ScenarioSet = "ScenarioSet", ScorecardConfig = "ScorecardConfig", ScorecardMetric = "ScorecardMetric", ScorecardReport = "ScorecardReport", ScoringDimension = "ScoringDimension", SensitivityConfig = "SensitivityConfig", SensitivityResult = "SensitivityResult", Stage = "Stage", StageResult = "StageResult", StagingConfig = "StagingConfig", TerminalValueSpec = "TerminalValueSpec", ThreeStatementPolicy = "ThreeStatementPolicy", TornadoEntry = "TornadoEntry", ValuationDiscounts = "ValuationDiscounts", VarianceConfig = "VarianceConfig", VarianceReport = "VarianceReport", VarianceRow = "VarianceRow", WeightedEclResult = "WeightedEclResult", WaccInputs = "WaccInputs"}
+types = { CeclConfig = "CeclConfig", CeclResult = "CeclResult", EclConfig = "EclConfig", GoalSeekSpec = "GoalSeekSpec", CovenantCushionRow = "CovenantCushionRow", LeveragedTaxNodes = "LeveragedTaxNodes", RecoveryWaterfallReport = "RecoveryWaterfallReport", WorkingCapitalNodes = "WorkingCapitalNodes", ImpairedEclScenario = "ImpairedEclScenario", WeightedImpairedEclResult = "WeightedImpairedEclResult", ImpairedExposure = "ImpairedExposure", RecoveryEvidence = "RecoveryEvidence", ImpairedEclResult = "ImpairedEclResult", StatementCovenantSpec = "StatementCovenantSpec", StatementCovenantAssessment = "StatementCovenantAssessment", StatementCovenantForecast = "StatementCovenantForecast", CreditScoringModel = "CreditScoringModel", CreditContextReport = "CreditContextReport", CreditContextSpec = "CreditContextSpec", CreditMeasureRow = "CreditMeasureRow", LboRequest = "LboRequest", LboResult = "LboResult", LboEarnings = "LboEarnings", LboDebtFunding = "LboDebtFunding", LboFunding = "LboFunding", LboFundingResult = "LboFundingResult", LboExitBridge = "LboExitBridge", EclScenario = "EclScenario", EclScenarioOutcome = "EclScenarioOutcome", CorporateDcfRequest = "CorporateDcfRequest", StatementValuationCut = "StatementValuationCut", DcfProjection = "DcfProjection", TerminalFcffBasis = "TerminalFcffBasis", DcfInputs = "DcfInputs", DcfOptions = "DcfOptions", DcfSensitivityGridSpec = "DcfSensitivityGridSpec", DcfSensitivityGridResult = "DcfSensitivityGridResult", DcfDistributionResult = "DcfDistributionResult", DcfScenarioResults = "DcfScenarioResults", AccountType = "AccountType", BridgeChart = "BridgeChart", BridgeStep = "BridgeStep", CapitalStructureSummary = "CapitalStructureSummary", CapitalStructureTranche = "CapitalStructureTranche", CompanyMetrics = "CompanyMetrics", CorkscrewAccount = "CorkscrewAccount", CorkscrewConfig = "CorkscrewConfig", CorkscrewReport = "CorkscrewReport", CorporateAnalysis = "CorporateAnalysis", CorporateValuationResult = "CorporateValuationResult", CreditAssessment = "CreditAssessment", CreditAssessmentPoint = "CreditAssessmentPoint", CreditPolicy = "CreditPolicy", DcfSensitivityEndpoint = "DcfSensitivityEndpoint", DcfSensitivityPair = "DcfSensitivityPair", DcfShockReport = "DcfShockReport", DependencyTree = "DependencyTree", DimensionScore = "DimensionScore", EclBucket = "EclBucket", EclResult = "EclResult", EquityBridge = "EquityBridge", Explanation = "Explanation", ExplanationStep = "ExplanationStep", Exposure = "Exposure", ForecastMetrics = "ForecastMetrics", FreeRentWindowSpec = "FreeRentWindowSpec", GoalSeekResult = "GoalSeekResult", LboCheckPolicies = "LboCheckPolicies", LeaseGrowthConvention = "LeaseGrowthConvention", LeaseSpec = "LeaseSpec", ManagementFeeBase = "ManagementFeeBase", ManagementFeeSpec = "ManagementFeeSpec", MaturityWallBucket = "MaturityWallBucket", ParameterSpec = "ParameterSpec", PeerFilter = "PeerFilter", PeerSet = "PeerSet", PeerStats = "PeerStats", PropertyTemplateNodes = "PropertyTemplateNodes", QualitativeFlags = "QualitativeFlags", RegressionResult = "RegressionResult", RelativeValueCompany = "RelativeValueCompany", RelativeValueDimension = "RelativeValueDimension", RelativeValueMultiple = "RelativeValueMultiple", RelativeValuePoint = "RelativeValuePoint", RelativeValueReport = "RelativeValueReport", RelativeValueResult = "RelativeValueResult", RenewalSpec = "RenewalSpec", RentRollOutputNodes = "RentRollOutputNodes", RentStepSpec = "RentStepSpec", ScenarioDiff = "ScenarioDiff", ScenarioResults = "ScenarioResults", ScenarioSet = "ScenarioSet", ScorecardConfig = "ScorecardConfig", ScorecardMetric = "ScorecardMetric", ScorecardReport = "ScorecardReport", ScoringDimension = "ScoringDimension", SensitivityConfig = "SensitivityConfig", SensitivityResult = "SensitivityResult", Stage = "Stage", StageResult = "StageResult", StagingConfig = "StagingConfig", TerminalValueSpec = "TerminalValueSpec", ThreeStatementPolicy = "ThreeStatementPolicy", TornadoEntry = "TornadoEntry", ValuationDiscounts = "ValuationDiscounts", VarianceConfig = "VarianceConfig", VarianceReport = "VarianceReport", VarianceRow = "VarianceRow", WeightedEclResult = "WeightedEclResult", WaccInputs = "WaccInputs"}
 constructors = { GoalSeekSpec = "statements_analytics.goalSeekSpec", DcfInputs = "statements_analytics.dcfInputs", DcfOptions = "statements_analytics.dcfOptions", DcfSensitivityGridSpec = "statements_analytics.dcfSensitivityGridSpec" }
 
 [parity.modules."finstack_quant.valuations"]
@@ -3038,7 +3087,7 @@ excluded = { fixed_quantity = "literal", notional_weighted = "literal" }
 renames = { change_from = { js = "valuations.instruments.convertibleSpotLadderChangeFrom", reason = "WASM ladders are plain objects; the Rust ConvertibleSpotLadder::change_from method is a free function taking both ladders" } }
 
 [parity.members."finstack_quant.valuations.instruments.InstrumentCashflowEnvelope"]
-renames = { cash_amount = { js = "valuations.instruments.cashAmount", reason = "WASM cashflow envelopes are plain objects; the Rust InstrumentCashflowEnvelope::cash_amount method is a free function taking the object" }, native_pv_by_period = { js = "valuations.instruments.nativePvByPeriod", reason = "WASM cashflow envelopes are plain objects and the reporting method takes the envelope as a free-function argument" }, calendar_year_ladder_by_currency = { js = "valuations.instruments.calendarYearLadderByCurrency", reason = "WASM cashflow envelopes are plain objects; the Rust InstrumentCashflowEnvelope::calendar_year_ladder_by_currency method is a free function taking the object" } }
+renames = { cash_amount = { js = "valuations.instruments.cashAmount", reason = "WASM cashflow envelopes are plain objects; the Rust InstrumentCashflowEnvelope::cash_amount method is a free function taking the object" }, native_pv_by_period = { js = "valuations.instruments.nativePvByPeriod", reason = "WASM cashflow envelopes are plain objects and the reporting method takes the envelope as a free-function argument" }, calendar_year_ladder_by_currency = { js = "valuations.instruments.calendarYearLadderByCurrency", reason = "WASM cashflow envelopes are plain objects; the Rust InstrumentCashflowEnvelope::calendar_year_ladder_by_currency method is a free function taking the object" }, totals_by_kind = { js = "valuations.instruments.totalsByKind", reason = "WASM cashflow envelopes are plain objects; the Rust InstrumentCashflowEnvelope::totals_by_kind method is a free function taking the object" } }
 
 [parity.members."finstack_quant.valuations.instruments.SimulationDiagnostics"]
 excluded = { coverage_tests_table = "arrow" }
@@ -3106,6 +3155,8 @@ statementCovenantForecastTable = "twin of Python StatementCovenantForecast.to_ar
 relativeValueReportTable = "twin of Python RelativeValueReport.to_arrow / to_pandas (WASM reports are plain objects, so Rust RelativeValueReport::to_table is a function taking it)"
 scenarioComparisonTable = "twin of Python ScenarioResults.to_arrow / to_pandas (WASM scenario results are plain objects, so Rust ScenarioResults::to_comparison_table is a function taking them)"
 impairedEclResultTable = "twin of Python ImpairedEclResult.to_arrow / to_pandas (WASM results are plain objects, so Rust ImpairedEclResult::to_table is a function taking the result)"
+weightedImpairedEclResultTable = "twin of Python WeightedImpairedEclResult.to_arrow / to_pandas (WASM results are plain objects, so Rust WeightedImpairedEclResult::to_table is a function taking the result)"
+dcfScenarioResultsTable = "twin of Python DcfScenarioResults.to_arrow / to_pandas (WASM scenario valuations are plain objects, so Rust DcfScenarioResults::to_table is a function taking them)"
 dcfShockReportToTable = "twin of Python DcfShockReport.to_arrow and related Arrow exits; the Rust method is a WASM function accepting the report object"
 
 [parity.members."finstack_quant.analytics.Performance"]
@@ -3388,6 +3439,12 @@ liquidation_value = { js = "models.credit.lgd.collateralPieceLiquidationValue", 
 [parity.members."finstack_quant.models.credit.recovery_waterfall.RecoveryClaim".renames]
 total_claim = { js = "models.credit.recoveryWaterfall.recoveryClaimTotalClaim", reason = "free-function twin of the Rust method behind the Python property: the type crosses the boundary as a plain object" }
 
+[parity.members."finstack_quant.models.liquidity.LiquidationHorizon"]
+excluded = { days = "literal" }
+
+[parity.members."finstack_quant.models.liquidity.TradingLiquidity".renames]
+units_for_value = { js = "models.liquidity.tradingLiquidityUnitsForValue", reason = "WASM liquidity measures are plain objects; the Rust TradingLiquidity::units_for_value method is a free function taking the object" }
+
 [parity.members."finstack_quant.models.liquidity.LiquidityProfile".renames]
 mid = { js = "models.liquidity.liquidityProfileMid", reason = "The Rust midpoint is computed from the bid and ask in the plain TypeScript profile." }
 half_spread = { js = "models.liquidity.liquidityProfileHalfSpread", reason = "free-function twin of the Rust method behind the Python property: the type crosses the boundary as a plain object" }
@@ -3423,7 +3480,7 @@ excluded = { from_name = "literal", name = "literal" }
 renames = { values = { js = "features.timeSeriesOpValues", reason = "WASM TimeSeriesOp is its snake_case name; the Rust TimeSeriesOp::names list is a free function" }, param_keys = { js = "features.timeSeriesOpParamKeys", reason = "Rust TimeSeriesOp::param_keys takes the operation label carried by the TypeScript value" } }
 
 [parity.members."finstack_quant.scenarios.ApplicationReport"]
-excluded = { to_carry_table = "arrow", to_changes_table = "arrow", to_shocks_table = "arrow" }
+excluded = { to_carry_table = "arrow", to_changes_table = "arrow", to_shocks_table = "arrow", to_warnings_table = "arrow" }
 renames = { effective_as_of = { js = "scenarios.applicationReportEffectiveAsOf", reason = "WASM application reports are plain objects; the Rust ApplicationReport::effective_as_of method is a free function taking the object" }, warning_count = { js = "scenarios.applicationReportWarningCount", reason = "Rust ApplicationReport::warning_count counts the warnings in the wire report" } }
 
 [parity.members."finstack_quant.scenarios.CurveKind"]
@@ -3571,6 +3628,9 @@ renames = { from_universe = { js = "statements_analytics.peerSetFromUniverse", r
 [parity.members."finstack_quant.statements_analytics.RenewalSpec"]
 renames = { validate = { js = "statements_analytics.validateRenewalSpecJson", reason = "WASM renewal specs are plain objects; the Rust RenewalSpec::validate method runs inside the JSON validation function" } }
 
+[parity.members."finstack_quant.statements_analytics.WeightedEclResult"]
+renames = { to_scenarios_table = { js = "statements_analytics.weightedEclResultScenariosTable", reason = "WASM ECL results are plain objects; the Rust WeightedEclResult::to_scenarios_table export is a free function taking the result" } }
+
 [parity.members."finstack_quant.statements_analytics.ScenarioResults"]
 renames = { get = { js = "statements_analytics.scenarioResultsGet", reason = "WASM scenario results are plain objects; the per-scenario lookup is a free function taking the object" }, names = { js = "statements_analytics.scenarioResultsNames", reason = "reads original JSON text to preserve numeric scenario key order" } }
 
@@ -3594,6 +3654,15 @@ excluded = { gordon_growth = "literal", exit_multiple = "literal", h_model = "li
 [parity.members."finstack_quant.portfolio.ScenarioPnl"]
 excluded = { currency = "literal" }
 renames = { total_return = { js = "portfolio.scenarioPnlTotalReturn", reason = "WASM ScenarioPnl values are plain objects; the Rust ScenarioPnl::total_return method is a free function taking the object" } }
+
+[parity.members."finstack_quant.portfolio.ScenarioPnlBatchItem"]
+excluded = { concat = "arrow", concat_warnings = "arrow" }
+
+[parity.members."finstack_quant.portfolio.ReplayResult"]
+excluded = { to_attribution_table = "arrow" }
+
+[parity.members."finstack_quant.portfolio.CreditAllocation"]
+excluded = { to_book_table = "arrow", to_position_table = "arrow" }
 
 [parity.members."finstack_quant.portfolio.PortfolioMarginResult"]
 excluded = { by_netting_set = "literal" }
@@ -3645,7 +3714,7 @@ excluded = { to_position_table = "arrow" }
 renames = { explain = { js = "portfolio.portfolioAttributionExplainText", reason = "WASM results are plain objects; the Rust PortfolioAttribution::explain method is a free function taking the object" }, explained_pct_of_total = { js = "portfolio.portfolioAttributionExplainedPctOfTotal", reason = "WASM results are plain objects; the Rust PortfolioAttribution::explained_pct_of_total method is a free function taking the object" }, pct_of_total = { js = "portfolio.portfolioAttributionPctOfTotal", reason = "WASM results are plain objects; the Rust PortfolioAttribution::pct_of_total method is a free function taking the object" }, pct_of_total_by_bucket = { js = "portfolio.portfolioAttributionPctOfTotalByBucket", reason = "WASM results are plain objects; the Rust PortfolioAttribution::pct_of_total_by_bucket method is a free function taking the object" }, reconciliation_check = { js = "portfolio.portfolioAttributionReconciliationCheck", reason = "WASM results are plain objects; the Rust PortfolioAttribution::reconciliation_check method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.PortfolioCashflows"]
-excluded = { to_issues_table = "arrow" }
+excluded = { to_issues_table = "arrow", to_position_table = "arrow" }
 renames = { collapse_to_base_by_date_kind = { js = "portfolio.collapseToBaseByDateKind", reason = "WASM results are plain objects; the Rust PortfolioCashflows::collapse_to_base_by_date_kind method is a free function taking the object" }, net_in_currency_by_date = { js = "portfolio.netInCurrencyByDate", reason = "WASM results are plain objects; the Rust PortfolioCashflows::net_in_currency_by_date method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.PortfolioMetrics"]
@@ -3660,7 +3729,7 @@ renames = { binding_constraints = { js = "portfolio.portfolioOptimizationResultB
 excluded = { portfolio_spec = "literal", with_constraint = "literal", with_label = "literal", with_missing_metric_policy = "literal", with_objective = "literal", with_trade_universe = "literal", with_weighting = "literal" }
 
 [parity.members."finstack_quant.portfolio.PortfolioValuation"]
-excluded = { base_currency = "literal", total_value = "literal" }
+excluded = { base_currency = "literal", total_value = "literal", to_entity_table = "arrow" }
 renames = { get_entity_value = { js = "portfolio.portfolioValuationGetEntityValue", reason = "WASM results are plain objects; the Rust PortfolioValuation::get_entity_value method is a free function taking the object" }, get_position_value = { js = "portfolio.portfolioValuationGetPositionValue", reason = "WASM results are plain objects; the Rust PortfolioValuation::get_position_value method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.CreditVolReport"]
@@ -3788,7 +3857,7 @@ excluded = { to_metric_scores_table = "arrow" }
 excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.models.monte_carlo.PathSummary"]
-renames = { strong_error = { js = "models.monteCarlo.strongError", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
+renames = { strong_error = { js = "models.monteCarlo.strongError", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, statistics = { js = "models.monteCarlo.pathStatistics", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
 excluded = { to_numpy = "numpy", terminal_values = "numpy" }
 
 [parity.members."finstack_quant.models.credit.SimulatedPaths"]
@@ -3857,7 +3926,7 @@ ohlson_o = "literal"
 renames = { net_proceeds_fraction = { js = "valuations.instruments.liquidationSpecNetProceedsFraction", reason = "The WASM free function evaluates the Rust operation on a LiquidationSpec wire value" } }
 
 [parity.members."finstack_quant.valuations.instruments.FacilityProjection"]
-renames = { lender_cashflows = { js = "valuations.instruments.facilityProjectionLenderCashflows", reason = "The WASM free function evaluates the Rust operation on a FacilityProjection wire value" } }
+renames = { lender_cashflows = { js = "valuations.instruments.facilityProjectionLenderCashflows", reason = "The WASM free function evaluates the Rust operation on a FacilityProjection wire value" }, totals = { js = "valuations.instruments.facilityProjectionTotals", reason = "The WASM free function evaluates the Rust operation on a FacilityProjection wire value" } }
 
 # Counts are the lengths of the returned aggregates and paths arrays.
 [parity.members."finstack_quant.valuations.composite.CompositeExposureReport"]

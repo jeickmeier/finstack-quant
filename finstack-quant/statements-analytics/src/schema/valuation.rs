@@ -12,6 +12,7 @@ use crate::analysis::{
     dcf_sensitivity_on_results, evaluate_dcf_from_results, evaluate_dcf_monte_carlo, evaluate_lbo,
     run_corporate_analysis, wacc,
 };
+use crate::analysis::{ScenarioDefinition, ScenarioSet, evaluate_dcf_scenarios};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
@@ -147,6 +148,29 @@ pub(super) fn dcf_distribution_result_examples() -> Result<Vec<Value>> {
     let distribution: DcfDistributionResult =
         evaluate_dcf_monte_carlo(&model, &results, &paths, &request)?;
     example(&distribution)
+}
+
+/// The DCF run valued as authored (`base`) and with its `ufcf` forecast
+/// raised to 120 USD (`upside`).
+pub(super) fn dcf_scenario_results_examples() -> Result<Vec<Value>> {
+    let (model, _, request) = dcf_run()?;
+    let mut upside = ScenarioDefinition::default();
+    upside.overrides.insert(
+        "ufcf".to_owned(),
+        finstack_quant_statements::types::AmountOrScalar::Amount(Money::from((
+            120_i64,
+            Currency::USD,
+        ))),
+    );
+    let scenarios = ScenarioSet {
+        scenarios: [
+            ("base".to_owned(), ScenarioDefinition::default()),
+            ("upside".to_owned(), upside),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    example(&evaluate_dcf_scenarios(&model, &scenarios, &request, None)?)
 }
 
 /// A 60/40 equity/debt mix at 10% equity cost and 6% pre-tax debt cost.

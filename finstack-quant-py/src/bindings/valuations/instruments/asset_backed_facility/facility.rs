@@ -204,6 +204,16 @@ impl PyFacilityProjection {
     }
 }
 
+#[pymethods]
+impl PyFacilityProjection {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._asset_backed_facility.facility", "FacilityProjection.totals")]
+    #[pyo3(text_signature = "($self)")]
+    fn totals(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+        let table = self.inner.totals().map_err(core_to_py)?;
+        crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+    }
+}
+
 crate::bindings::macros::tabular_methods!(
     PyFacilityProjection,
     "FacilityProjection",

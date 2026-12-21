@@ -1575,7 +1575,7 @@ def nearest_correlation(
     n: int,
     max_iter: int | None = None,
     tol: float | None = None,
-) -> list[float]:
+) -> list[list[float]]:
     """
     Nearest correlation matrix (Higham 2002) for a near-PSD input.
 
@@ -1606,8 +1606,8 @@ def nearest_correlation(
 
     Returns
     -------
-    list[float]
-        Flattened row-major ``n x n`` correlation matrix.
+    list[list[float]]
+        The ``n x n`` correlation matrix as ``n`` rows of ``n`` entries.
 
     Raises
     ------
@@ -1627,6 +1627,8 @@ def nearest_correlation(
     --------
     >>> from finstack_quant.models.correlation import nearest_correlation, validate_correlation_matrix
     >>> matrix = nearest_correlation([1.0, 1.01, 1.01, 1.0], 2)
+    >>> len(matrix), len(matrix[0])
+    (2, 2)
     >>> validate_correlation_matrix(matrix, 2) is None
     True
 
@@ -1635,7 +1637,7 @@ def nearest_correlation(
 
 def cholesky_correlation(
     matrix: Sequence[float] | Sequence[Sequence[float]], n: int, pivot_tolerance: float
-) -> list[float]:
+) -> list[list[float]]:
     """
     Pivoted Cholesky decomposition of a symmetric covariance or correlation matrix.
 
@@ -1659,8 +1661,8 @@ def cholesky_correlation(
 
     Returns
     -------
-    list[float]
-        Factor matrix ``L`` as a flat list (row-major, original variable
+    list[list[float]]
+        Factor matrix ``L`` as ``n`` rows of ``n`` entries (original variable
         order) whose product with its transpose approximates the input. Because of pivoting, the
         unpermuted factor is **not** guaranteed to be lower triangular — it
         may contain non-zero entries above the diagonal. The effective
@@ -1686,7 +1688,7 @@ def cholesky_correlation(
     >>> from finstack_quant.models.correlation import cholesky_correlation
     >>> factor = cholesky_correlation([1.0, 0.3, 0.3, 1.0], 2, 0.0)
     >>> import numpy as np
-    >>> np.testing.assert_allclose(factor, [1.0, 0.0, 0.3, 0.9539392014169457], rtol=0, atol=1e-12)
+    >>> np.testing.assert_allclose(factor, [[1.0, 0.0], [0.3, 0.9539392014169457]], rtol=0, atol=1e-12)
 
     """
     ...

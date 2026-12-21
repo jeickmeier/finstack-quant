@@ -35,7 +35,11 @@ export function checkCreditReview({ econ, statements_analytics: financials, port
   equal('decision date', review.as_of, '2026-02-15');
   equal('quarters', review.quarters.length, 4);
   equal('sample rows', sample.rows.length, 4);
-  equal('March restatement', sample.exclusions[4], 'not_released');
+  equal(
+    'March restatement',
+    sample.exclusions.find((e) => e.source_row === 4)?.reason,
+    'not_released'
+  );
   // Page 4 management accounts available by February 15, before restatement.
   const quarters = ['2025Q1', '2025Q2', '2025Q3', '2025Q4'];
   const ebitda = [20_000_000, 24_000_000, 26_000_000, 30_000_000];

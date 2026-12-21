@@ -11,11 +11,16 @@ import numpy as np
 import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, HazardCurve, MarketContext, ScalarTimeSeries
+from finstack_quant.core.money import Money
+from finstack_quant.models.credit import MertonModel, ToggleExerciseModel
 from finstack_quant.reporting import plots
 from finstack_quant.valuations.instruments import (
     Bond,
     BondWorkoutLadder,
     ConvertibleBond,
+    MertonMcConfig,
+    PikMode,
+    PikSchedule,
     PriceExtras,
     TermLoan,
     bond_breakeven_ladder,
@@ -235,3 +240,30 @@ def test_convertible_ladder_keeps_position_values_separate_from_ratios() -> None
         ratio = plots.convertible_ladder(ladder, measure=key, ax=Figure().subplots())
         assert isinstance(ratio.yaxis.get_major_formatter(), PercentFormatter)
         assert ratio.lines[0].get_ydata() == pytest.approx([getattr(r, key) for r in rows])
+
+
+def test_pik_toggle_plots_engine_shares_in_ascending_sweep_order() -> None:
+    bond = Bond.fixed("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
+    runs = {
+        assets: bond.price_merton_mc(
+            MertonMcConfig(MertonModel(assets, 0.25, 80.0, 0.04), 0.4)
+            .steps_per_year(4)
+            .pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
+            .toggle_model(ToggleExerciseModel.threshold("leverage", 0.8, "above")),
+            0.04,
+            "2025-01-15",
+        )
+        for assets in (180.0, 90.0)
+    }
+    ax = plots.pik_toggle(runs, currency="USD", ax=Figure().subplots())
+    pik, default = ax.lines
+    assert pik.get_xdata().tolist() == [90.0, 180.0]
+    assert pik.get_ydata().tolist() == [runs[90.0].average_pik_fraction, runs[180.0].average_pik_fraction]
+    assert default.get_ydata().tolist() == [
+        runs[90.0].path_statistics.default_rate,
+        runs[180.0].path_statistics.default_rate,
+    ]
+    assert ax.get_xlabel() == "Firm asset value (USD)"
+    assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
+    with pytest.raises(ValueError, match="toggle run"):
+        plots.pik_toggle({}, ax=Figure().subplots())

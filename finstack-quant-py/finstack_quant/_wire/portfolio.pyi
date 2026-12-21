@@ -9,6 +9,7 @@ from __future__ import annotations
 from finstack_quant.portfolio import BrinsonPeriodResult as _host_BrinsonPeriodResult
 from finstack_quant.portfolio import CarinoLinkedAttribution as _host_CarinoLinkedAttribution
 from finstack_quant.portfolio import Constraint as _host_Constraint
+from finstack_quant.portfolio import CreditAllocation as _host_CreditAllocation
 from finstack_quant.portfolio import CreditVolReport as _host_CreditVolReport
 from finstack_quant.portfolio import CsrQuoteClassification as _host_CsrQuoteClassification
 from finstack_quant.portfolio import CsrQuoteDelta as _host_CsrQuoteDelta
@@ -156,7 +157,6 @@ from finstack_quant._wire._common import (
     NettingSetId as NettingSetId,
     NonFiniteF64Wire as NonFiniteF64Wire,
     NonFiniteSentinel as NonFiniteSentinel,
-    PathSimulationSpec as PathSimulationSpec,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PnlAttribution as PnlAttribution,
     PositionFactorContribution as PositionFactorContribution,
@@ -190,7 +190,6 @@ from finstack_quant._wire._common import (
     SimmSensitivitiesJson as SimmSensitivitiesJson,
     SourceLine as SourceLine,
     TaylorAttributionConfig as TaylorAttributionConfig,
-    TimeGridSpec as TimeGridSpec,
     ToleranceConfig as ToleranceConfig,
     UnmodelledReason as UnmodelledReason,
     UnmodelledRisk as UnmodelledRisk,
@@ -1012,6 +1011,50 @@ ExposureFactor: TypeAlias = ExposureFactorRate | ExposureFactorFx | ExposureFact
 Mapping from an admitted simulation state component to an exact market target.
 """
 
+class ExposurePathSpec(TypedDict):
+    """
+    Process, random streams and starting state of an exposure simulation.
+
+    The time grid is not authored: the exposure engine simulates on its
+    observation dates, as ACT/365 Fixed year fractions from the first date.
+    """
+
+    antithetic: NotRequired[bool]
+    """
+    Emit an antithetic partner after each path, driven by the negated
+    normal draws of the same stream.
+    """
+    fbm: NotRequired[FbmSpec | None]
+    """
+    Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
+    omitted selects `volterra`. Setting it for any other process is a
+    validation error.
+    """
+    initial_state: list[float]
+    """
+    State at the valuation date, in the layout documented on the
+    [`ProcessSpec`] variant. Mapped spot components must equal the
+    opening market levels.
+    """
+    num_paths: int
+    """
+    Number of independent random streams, in `1..=100_000`. Each stream
+    yields one path, or two when `antithetic` is set.
+    """
+    process: ProcessSpec
+    """
+    Process and parameters.
+    """
+    scheme: NotRequired[SchemeSpec]
+    """
+    Discretization scheme; defaults to the process's canonical scheme.
+    """
+    seed: SeedWire
+    """
+    Root seed of the Philox generator. The same spec always reproduces the
+    same paths bit for bit.
+    """
+
 class ExposureSimulationConfigDict(TypedDict):
     """
     Dated simulated market states, factor mappings, legal scope and optional cash collateral.
@@ -1042,11 +1085,12 @@ class ExposureSimulationConfigDict(TypedDict):
     """
     Exact position IDs in that netting record, qualified as one eligible set.
     """
-    simulation: PathSimulationSpec
+    simulation: ExposurePathSpec
     """
-    Process initialized against the held market. Its explicit grid must equal
-    the ACT/365 Fixed observation dates. Unmapped state channels remain
-    internal to the process, such as variance driving the equity spot.
+    Process initialized against the held market. It runs on the
+    observation dates, as ACT/365 Fixed year fractions from the first date.
+    Unmapped state channels remain internal to the process, such as
+    variance driving the equity spot.
     """
 
 class FactorBrinsonContribution(TypedDict):
@@ -4223,7 +4267,7 @@ class CarinoLinkedAttributionDict(TypedDict):
     Geometrically compounded portfolio return `∏_t (1 + r_p,t) − 1`.
     """
 
-class CreditAllocation(TypedDict):
+class CreditAllocationDict(TypedDict):
     """
     Single credit ticket and independently checked post-trade balances.
     """
@@ -5074,6 +5118,8 @@ BrinsonPeriodResult: TypeAlias = _host_BrinsonPeriodResult | BrinsonPeriodResult
 
 CarinoLinkedAttribution: TypeAlias = _host_CarinoLinkedAttribution | CarinoLinkedAttributionDict
 
+CreditAllocation: TypeAlias = _host_CreditAllocation | CreditAllocationDict
+
 CreditVolReport: TypeAlias = _host_CreditVolReport | CreditVolReportDict
 
 CsrQuoteClassification: TypeAlias = _host_CsrQuoteClassification | CsrQuoteClassificationDict
@@ -5277,6 +5323,7 @@ __all__ = [
     "ExecutionPolicy",
     "ExposureCashVm",
     "ExposureFactor",
+    "ExposurePathSpec",
     "ExposureSimulationConfig",
     "FactorAssignmentReport",
     "FactorBrinsonContribution",
@@ -5365,7 +5412,6 @@ __all__ = [
     "Objective",
     "OptimizationStatus",
     "OrdinaryDeltaStatus",
-    "PathSimulationSpec",
     "PerPositionMetric",
     "PercentageMaterializedPositionWire",
     "PercentagePositionUnitWire",
@@ -5457,7 +5503,6 @@ __all__ = [
     "StressPnl",
     "StressResult",
     "TaylorAttributionConfig",
-    "TimeGridSpec",
     "ToleranceConfig",
     "TradeDirection",
     "TradeSpec",

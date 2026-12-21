@@ -360,7 +360,8 @@ def portfolio_loss(
     Axes
         Path counts or exceedance shares on a log scale, so the tail stays
         visible, with vertical VaR and ES markers labelled at the result's
-        confidence. Amount ticks carry thousands separators and read in
+        confidence. The exceedance legend sits to the right of the panel,
+        clear of the curves. Amount ticks carry thousands separators and read in
         millions or billions from one million, as the axis label states.
 
     Raises:
@@ -422,6 +423,10 @@ def portfolio_loss(
         for point in attachments:
             ax.axvline(point * notional, color=_MUTED, linestyle=":", linewidth=1)
     _legend(ax)
+    if kind == "exceedance" and (legend := ax.get_legend()) is not None:
+        # Exceedance curves fill the panel from the top left, so the legend sits beside it.
+        legend.set_loc("upper left")
+        legend.set_bbox_to_anchor((1.02, 1.0))
     return ax
 
 
@@ -605,8 +610,10 @@ def stress_heatmap(stress: StressAttribution, *, unit: str = "P&L", ax: Axes | N
     ----------
     stress : StressAttribution
         Engine-selected tail scenarios in reported order. Cells show unweighted
-        signed position P&L. Row labels include the original zero-based scenario
-        index and the engine's weight in observation equivalents, including ties.
+        signed position P&L. Each row reads the tail scenario's ``scenario_id``
+        (such as its date, when the historical source carried ``scenario_ids``)
+        or else its original zero-based index, with the engine's weight in
+        observation equivalents, including ties.
     unit : str, default "P&L"
         Native units to label the signed cells, for example "USD". Values are
         displayed without conversion.
@@ -640,7 +647,9 @@ def stress_heatmap(stress: StressAttribution, *, unit: str = "P&L", ax: Axes | N
     if not scenarios or not positions:
         raise ValueError("Stress attribution requires positions and tail scenarios")
     values = [row.position_pnls for row in scenarios]
-    labels = [f"{row.scenario_index}  ({row.weight:.3g})" for row in scenarios]
+    rows = [
+        f"{row.scenario_index if row.scenario_id is None else row.scenario_id}  ({row.weight:.3g})" for row in scenarios
+    ]
     limit = max(abs(v) for row in values for v in row)
     ax = _axes(
         ax,
@@ -648,4 +657,4 @@ def stress_heatmap(stress: StressAttribution, *, unit: str = "P&L", ax: Axes | N
         xlabel="Position",
         ylabel="Scenario (weight)",
     )
-    return _heatmap(ax, values, positions, labels, limit=limit, fmt=".3g")
+    return _heatmap(ax, values, positions, rows, limit=limit, fmt=".3g")

@@ -338,6 +338,49 @@ class HazardCurve:
         """
         ...
 
+    def rate_change_table(self, moved: HazardCurve, times: Sequence[float]) -> ArrowTable:
+        """
+        Tabulate how far ``moved``'s hazard rates sit from this curve's, in basis points.
+
+        Each time is measured from each curve's own base date. The hazard rate
+        is the instantaneous default intensity of :meth:`hazard_rate`; it steps
+        at the curve knots, so two curves whose knots differ compare rates on
+        either side of a step.
+
+        Parameters
+        ----------
+        moved : HazardCurve
+            The curve to compare against this one, for example a refit after a
+            spread change or the next day's curve.
+        times : Sequence[float]
+            Strictly increasing, non-negative times in years on each curve's
+            day count.
+
+        Returns
+        -------
+        ArrowTable
+            One row per time with columns ``t`` and ``hazard_rate_change_bp``:
+            ``moved`` less this curve, in basis points of annual intensity.
+
+        Raises
+        ------
+        TypeError
+            If ``moved`` is not a :class:`HazardCurve` or a time is not a real number.
+        ValueError
+            If a time is not finite, non-negative and later than the one before,
+            or either curve cannot be evaluated.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import HazardCurve
+        >>> before = HazardCurve.flat("ACME", "2025-01-15", 0.02, 0.4, "act_365f")
+        >>> after = HazardCurve.flat("ACME", "2025-01-15", 0.021, 0.4, "act_365f")
+        >>> table = before.rate_change_table(after, [1.0, 5.0]).to_pandas()
+        >>> [round(bp, 6) for bp in table["hazard_rate_change_bp"]]
+        [10.0, 10.0]
+        """
+        ...
+
     def survival_at_dates(self, dates: Sequence[DateLike]) -> list[float]:
         """
         Survival probabilities on several dates.

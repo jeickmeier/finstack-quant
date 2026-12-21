@@ -6,7 +6,7 @@ read-only and export to JSON, Arrow, pandas and Polars.
 Examples
 --------
 >>> from finstack_quant.models.liquidity import days_to_liquidate
->>> days_to_liquidate(1_000_000, 250_000, 0.20)["days"]
+>>> days_to_liquidate(1_000_000, 250_000, 0.20).days
 20.0
 """
 
@@ -18,7 +18,7 @@ import pandas as pd
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.models import LiquidationHorizon, SpreadVolatility
+from finstack_quant._wire.models import SpreadVolatility
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 
 __all__ = [
@@ -26,9 +26,11 @@ __all__ = [
     "ExecutionTrajectory",
     "ImpactEstimate",
     "KyleLambdaModel",
+    "LiquidationHorizon",
     "LiquidityProfile",
     "LvarBangiaScalar",
     "TradeParams",
+    "TradingLiquidity",
     "amihud_illiquidity",
     "days_to_liquidate",
     "kyle_volume_proxy",
@@ -36,6 +38,7 @@ __all__ = [
     "lvar_bangia",
     "lvar_bangia_from_return_var",
     "roll_effective_spread",
+    "trading_liquidity",
 ]
 
 class LiquidityProfile:
@@ -919,6 +922,345 @@ class ExecutionTrajectory(_FactoryOnly):
         ...
     def __repr__(self) -> str: ...
 
+class LiquidationHorizon(_FactoryOnly):
+    """Unwind time of a position at a fixed share of average daily volume.
+
+    Returned by :func:`days_to_liquidate`. ``kind`` is ``"finite"`` with
+    fractional trading ``days``, or ``"no_capacity"`` when a nonzero position
+    cannot trade at zero volume or zero participation (``days`` is ``None``).
+
+    Examples
+    --------
+    >>> from finstack_quant.models.liquidity import days_to_liquidate
+    >>> horizon = days_to_liquidate(1_000_000, 250_000, 0.20)
+    >>> (horizon.kind, horizon.days)
+    ('finite', 20.0)
+    """
+
+    @property
+    def kind(self) -> str:
+        """
+        Whether the position can be sold at the given capacity.
+
+        Returns
+        -------
+        str
+            ``"finite"`` or ``"no_capacity"``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def days(self) -> float | None:
+        """
+        Fractional trading days to sell the position.
+
+        Returns
+        -------
+        float | None
+            Absolute quantity divided by ADV times the participation rate;
+            ``0.0`` for a zero position and ``None`` when ``kind`` is
+            ``"no_capacity"``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Export the canonical wire form.
+
+        Returns
+        -------
+        str
+            ``{"kind": "finite", "days": ...}`` or ``{"kind": "no_capacity"}``.
+
+        Raises
+        ------
+        ValueError
+            If JSON serialization fails.
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
+    def __repr__(self) -> str: ...
+
+class TradingLiquidity(_FactoryOnly):
+    """Liquidity measures of one instrument from its daily closes and volumes.
+
+    Returned by :func:`trading_liquidity`. Prices are in the instrument's
+    currency per share or contract and volumes in shares or contracts.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.liquidity import trading_liquidity
+    >>> history = trading_liquidity([4.0, 5.0, 2.5, 5.0], [10.0, 20.0, 40.0, 20.0])
+    >>> (history.observation_days, history.last_close)
+    (4, 5.0)
+    """
+
+    @property
+    def observation_days(self) -> int:
+        """
+        Number of daily observations (closes) in the history.
+
+        Returns
+        -------
+        int
+            Count of days, one more than the number of returns.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def last_close(self) -> float:
+        """
+        Last close, the reference price of the Kyle proxy.
+
+        Returns
+        -------
+        float
+            Currency per share or contract.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def avg_daily_volume(self) -> float:
+        """
+        Mean shares or contracts traded per day over every day of the history.
+
+        Returns
+        -------
+        float
+            Average daily volume, the ``adv`` of :func:`days_to_liquidate`.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def roll_spread(self) -> float | None:
+        """
+        Roll's estimate of the full relative bid-ask spread.
+
+        Returns
+        -------
+        float | None
+            Decimal fraction of the price (see :func:`roll_effective_spread`);
+            ``None`` when adjacent returns are not negatively correlated.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def amihud(self) -> float | None:
+        """
+        Amihud illiquidity: mean absolute return per unit of cash traded.
+
+        Returns
+        -------
+        float | None
+            Inverse currency (see :func:`amihud_illiquidity`), with cash traded
+            the close times the volume of each day.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def kyle_proxy(self) -> float | None:
+        """
+        Kyle volume proxy at the last close.
+
+        Returns
+        -------
+        float | None
+            Currency per share squared (see :func:`kyle_volume_proxy`).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def units_for_value(self, value: float) -> float:
+        """Shares or contracts a position value buys at the last close.
+
+        Parameters
+        ----------
+        value : float
+            Finite position value in the close's currency; a negative value
+            (a short) gives negative units.
+
+        Returns
+        -------
+        float
+            ``value / last_close``.
+
+        Raises
+        ------
+        TypeError
+            If ``value`` is Boolean or nonnumeric.
+        ValueError
+            If ``value`` is not finite.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.liquidity import trading_liquidity
+        >>> trading_liquidity([4.0, 5.0], [10.0, 20.0]).units_for_value(50.0)
+        10.0
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Return a single-row :class:`~finstack_quant.core.table.ArrowTable` of the measures.
+
+        Returns
+        -------
+        ArrowTable
+            One row with columns ``observation_days``, ``last_close``,
+            ``avg_daily_volume``, ``roll_spread``, ``amihud``, ``kyle_proxy``.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be converted to the Arrow table form.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Return a single-row ``pandas.DataFrame`` of the measures (lazily imports ``pandas``).
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row with the columns of :meth:`to_arrow`.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be converted to the tabular form.
+        ImportError
+            If pandas is not installed in the environment.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Return a single-row ``polars.DataFrame`` of the measures (lazily imports ``polars``).
+
+        Returns
+        -------
+        polars.DataFrame
+            One row with the columns of :meth:`to_arrow`.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be converted to the tabular form.
+        ImportError
+            If polars is not installed in the environment.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Return a single-row ``pyarrow.Table`` of the measures (lazily imports ``pyarrow``).
+
+        Returns
+        -------
+        pyarrow.Table
+            One row with the columns of :meth:`to_arrow`.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be converted to the tabular form.
+        ImportError
+            If pyarrow is not installed in the environment.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the trading liquidity measures to its canonical JSON wire document.
+
+        Returns
+        -------
+        str
+            JSON document with the observation window, last close, average daily volume and the Roll, Amihud and Kyle measures (``null`` when undefined).
+
+        Raises
+        ------
+        ValueError
+            If JSON serialization fails.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> TradingLiquidity:
+        """Deserialize a trading liquidity measures produced by :meth:`to_json` or the WASM API.
+
+        Parameters
+        ----------
+        json : str
+            JSON wire document of a ``TradingLiquidity``.
+
+        Returns
+        -------
+        TradingLiquidity
+            The reconstructed trading liquidity measures.
+
+        Raises
+        ------
+        ValueError
+            If *json* does not match the ``TradingLiquidity`` schema.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.liquidity import TradingLiquidity, trading_liquidity
+        >>> history = trading_liquidity([4.0, 5.0, 2.5, 5.0], [10.0, 20.0, 40.0, 20.0])
+        >>> TradingLiquidity.from_json(history.to_json()) == history
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Reconstruct this value for ``pickle`` through its canonical JSON form.
+
+        Returns
+        -------
+        tuple[Any, tuple[str]]
+            The ``from_json`` reconstruction callable and its JSON payload.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails or the JSON payload cannot reconstruct the value.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
+    def __eq__(self, other: object) -> bool: ...
+    def __repr__(self) -> str: ...
+
 class LvarBangiaScalar(_FactoryOnly):
     """Bangia liquidity-adjusted VaR for one position (loss sign convention).
 
@@ -1587,8 +1929,9 @@ def days_to_liquidate(
     Returns
     -------
     LiquidationHorizon
-        A tagged dictionary with ``kind="finite"`` and fractional ``days``
-        or ``kind="no_capacity"`` for nonzero quantity at zero capacity.
+        ``kind="finite"`` with fractional :attr:`~LiquidationHorizon.days`, or
+        ``kind="no_capacity"`` (``days`` is ``None``) for a nonzero quantity at
+        zero capacity.
 
     Raises
     ------
@@ -1602,10 +1945,52 @@ def days_to_liquidate(
     Examples
     --------
     >>> from finstack_quant.models.liquidity import days_to_liquidate
-    >>> days_to_liquidate(1_000_000, 250_000, 0.20)["days"]
+    >>> days_to_liquidate(1_000_000, 250_000, 0.20).days
     20.0
-    >>> days_to_liquidate(1, 0, 0.20)["kind"]
+    >>> days_to_liquidate(1, 0, 0.20).kind
     'no_capacity'
+    """
+    ...
+
+def trading_liquidity(closes: Sequence[float], volumes: Sequence[float]) -> TradingLiquidity:
+    """Read spread, illiquidity and volume measures from a daily close and volume history.
+
+    Simple close-to-close returns are paired with the volume of the day they
+    end on, so the first day's volume enters only the average daily volume.
+    Amihud uses the cash traded each day (close times volume), and the Kyle
+    proxy is taken at the last close.
+
+    Parameters
+    ----------
+    closes : Sequence[float]
+        Finite positive daily closing prices in chronological order, in
+        currency per share or contract; at least two days.
+    volumes : Sequence[float]
+        Strictly positive shares or contracts traded on the same days,
+        aligned with ``closes``.
+
+    Returns
+    -------
+    TradingLiquidity
+        Roll spread, Amihud illiquidity, Kyle proxy, average daily volume,
+        last close and the number of days.
+
+    Raises
+    ------
+    TypeError
+        If an observation is Boolean or nonnumeric.
+    ValueError
+        If the series differ in length, hold fewer than two days, or contain
+        a nonpositive or nonfinite price or volume.
+    RuntimeError
+        If an estimate cannot be represented.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.liquidity import trading_liquidity
+    >>> history = trading_liquidity([4.0, 5.0, 2.5, 5.0], [10.0, 20.0, 40.0, 20.0])
+    >>> (history.avg_daily_volume, round(history.kyle_proxy, 12))
+    (22.5, 0.125)
     """
     ...
 

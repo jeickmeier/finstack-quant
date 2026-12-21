@@ -117,6 +117,11 @@ pub enum PositionRiskSource {
             deserialize_with = "deserialize_finite"
         )]
         pnls: Vec<Vec<f64>>,
+        /// Optional label for each scenario column, such as its date, in the
+        /// column order of `pnls`. Carried onto the tail scenarios of the
+        /// stress attribution; omitted leaves them unlabeled.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scenario_ids: Option<Vec<String>>,
     },
 }
 
@@ -131,7 +136,7 @@ impl PositionRiskSource {
                 weights.check_finite("weights")?;
                 covariance.check_finite("covariance")
             }
-            Self::Historical { pnls } => pnls.check_finite("pnls"),
+            Self::Historical { pnls, .. } => pnls.check_finite("pnls"),
         }
     }
 
@@ -167,14 +172,49 @@ impl PositionRiskSource {
     ///
     /// * `pnls` - One row of signed reporting-currency P&L per position,
     ///   with a common column order across scenarios.
+    /// * `scenario_ids` - Optional nonblank label per scenario column (for
+    ///   example its date), in the column order of `pnls`; the stress
+    ///   attribution carries it onto each tail scenario. `None` leaves the
+    ///   tail scenarios identified by index only.
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite P&L before the source can be serialized.
-    pub fn historical(pnls: Vec<Vec<f64>>) -> finstack_quant_core::Result<Self> {
-        let source = Self::Historical { pnls };
+    /// Rejects nonfinite P&L before the source can be serialized, and labels
+    /// that are blank or whose count differs from the scenario count of the
+    /// first P&L row.
+    pub fn historical(
+        pnls: Vec<Vec<f64>>,
+        scenario_ids: Option<Vec<String>>,
+    ) -> finstack_quant_core::Result<Self> {
+        let source = Self::Historical { pnls, scenario_ids };
         source.check_finite()?;
+        source.check_scenario_ids()?;
         Ok(source)
+    }
+
+    fn check_scenario_ids(&self) -> finstack_quant_core::Result<()> {
+        let Self::Historical {
+            pnls,
+            scenario_ids: Some(scenario_ids),
+        } = self
+        else {
+            return Ok(());
+        };
+        if scenario_ids.iter().any(|id| id.trim().is_empty()) {
+            return Err(finstack_quant_core::Error::Validation(
+                "scenario_ids must not be blank".into(),
+            ));
+        }
+        if let Some(row) = pnls.first()
+            && row.len() != scenario_ids.len()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "scenario_ids has {} labels but the P&L rows have {} scenarios",
+                scenario_ids.len(),
+                row.len(),
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -383,12 +423,13 @@ pub fn position_risk_report(
             )?;
             (decomposition, None)
         }
-        PositionRiskSource::Historical { pnls } => {
+        PositionRiskSource::Historical { pnls, scenario_ids } => {
+            request.source.check_scenario_ids()?;
             let (flat, n_scenarios) = flatten_position_pnls(pnls, ids.len())?;
             let prepared =
                 PreparedHistoricalScenarios::prepare(ids, &flat, n_scenarios, request.confidence)?;
             let decomposition = historical_var_decomposition_prepared(&prepared)?;
-            let stress = build_stress_attribution_prepared(&prepared);
+            let stress = build_stress_attribution_prepared(&prepared, scenario_ids.as_deref());
             (decomposition, Some(stress))
         }
     };
@@ -459,7 +500,10 @@ mod tests {
         let report = position_risk_report(&PositionRiskRequest {
             position_ids: ids(),
             confidence: 0.8,
-            source: PositionRiskSource::Historical { pnls },
+            source: PositionRiskSource::Historical {
+                pnls,
+                scenario_ids: None,
+            },
             budget: None,
         })?;
         // Worst two rows are -6 and -1, the second tied at the boundary.
@@ -470,6 +514,64 @@ mod tests {
         assert_eq!(stress.tail_mass, 2.);
         assert!(report.budget.is_none());
         Ok(())
+    }
+
+    #[test]
+    fn historical_labels_name_the_tail_scenarios() -> finstack_quant_core::Result<()> {
+        let pnls = vec![
+            vec![-5.0, 1.0, 2.0, -1.0, 0.5, 3.0, -2.0, 1.5, -0.5, 2.5],
+            vec![-1.0, 0.5, -3.0, 1.0, 0.2, -0.5, 1.0, -2.0, 0.5, 1.0],
+        ];
+        let labels: Vec<String> = (0..10).map(|day| format!("day-{day}")).collect();
+        let report = position_risk_report(&PositionRiskRequest {
+            position_ids: ids(),
+            confidence: 0.8,
+            source: PositionRiskSource::historical(pnls, Some(labels))?,
+            budget: None,
+        })?;
+        let stress = report.stress.expect("historical stress");
+        // Scenario 0 (-6) is the worst; scenarios 2 and 6 tie at -1 and share the boundary.
+        let mut named: Vec<_> = stress
+            .tail_scenarios
+            .iter()
+            .map(|row| (row.scenario_index, row.scenario_id.clone()))
+            .collect();
+        named.sort();
+        assert_eq!(
+            named,
+            vec![
+                (0, Some("day-0".to_string())),
+                (2, Some("day-2".to_string())),
+                (6, Some("day-6".to_string())),
+            ]
+        );
+        let table = stress.to_scenario_table()?;
+        let names: Vec<_> = table.columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "scenario_index",
+                "scenario_id",
+                "weight",
+                "portfolio_pnl",
+                "A",
+                "B"
+            ]
+        );
+        let first = table.column("portfolio_pnl").expect("portfolio_pnl");
+        assert_eq!(
+            first.data,
+            finstack_quant_core::table::TableColumnData::Float64(vec![-6.0, -1.0, -1.0])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn historical_labels_must_match_the_scenarios() {
+        let pnls = vec![vec![-1.0, 2.0, 0.5]];
+        assert!(PositionRiskSource::historical(pnls.clone(), Some(vec!["a".into()])).is_err());
+        let blank = vec!["a".into(), " ".into(), "c".into()];
+        assert!(PositionRiskSource::historical(pnls, Some(blank)).is_err());
     }
 
     #[test]
@@ -491,6 +593,7 @@ mod tests {
             },
             PositionRiskSource::Historical {
                 pnls: vec![vec![-1.0; 10]; 2],
+                scenario_ids: None,
             },
         ] {
             for budget in [
@@ -524,7 +627,7 @@ mod tests {
 
     #[test]
     fn blank_ids_are_rejected_at_request_and_report_boundaries() {
-        let source = PositionRiskSource::historical(vec![vec![0.0; 20]]).unwrap();
+        let source = PositionRiskSource::historical(vec![vec![0.0; 20]], None).unwrap();
         for id in ["", " \t"] {
             let positions = vec![id.to_string()];
             assert!(
@@ -544,7 +647,7 @@ mod tests {
     fn historical_report_with_budget() -> finstack_quant_core::Result<PositionRiskReport> {
         let request = PositionRiskRequest::new(
             ids(),
-            PositionRiskSource::historical(vec![vec![-1.0; 20], vec![-2.0; 20]])?,
+            PositionRiskSource::historical(vec![vec![-1.0; 20], vec![-2.0; 20]], None)?,
             0.9,
             Some(PositionRiskBudget::new(vec![0.5; 2], 1.2)?),
         )?;
@@ -608,11 +711,12 @@ mod tests {
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(PositionRiskSource::parametric(vec![invalid], vec![vec![1.0]], false).is_err());
             assert!(PositionRiskSource::parametric(vec![1.0], vec![vec![invalid]], false).is_err());
-            assert!(PositionRiskSource::historical(vec![vec![invalid]]).is_err());
+            assert!(PositionRiskSource::historical(vec![vec![invalid]], None).is_err());
             assert!(PositionRiskBudget::new(vec![invalid], 1.2).is_err());
             assert!(PositionRiskBudget::new(vec![1.0], invalid).is_err());
             let source = PositionRiskSource::Historical {
                 pnls: vec![vec![0.0; 10]; 2],
+                scenario_ids: None,
             };
             assert!(PositionRiskRequest::new(ids(), source.clone(), invalid, None).is_err());
             let mut request = PositionRiskRequest {
@@ -631,6 +735,7 @@ mod tests {
             request.budget = None;
             request.source = PositionRiskSource::Historical {
                 pnls: vec![vec![invalid]],
+                scenario_ids: None,
             };
             assert!(serde_json::to_string(&request).is_err());
         }

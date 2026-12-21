@@ -1572,8 +1572,13 @@ class CapitalStructureCashflows(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Columns ``period``, ``flow_type``, ``value`` (float view),
-            ``amount`` (the exact amount as decimal text) and ``currency``.
+            Columns ``instrument`` (always ``"__total__"``), ``period``,
+            ``flow_type``, ``value`` (float view), ``amount`` (the exact
+            amount as decimal text) and ``currency``. ``flow_type`` takes the
+            names of :meth:`to_arrow`; in a period where a waterfall ran they
+            are followed by the waterfall's uses of cash,
+            ``available_cash``, ``equity_distribution`` and
+            ``retained_cash``, in the waterfall's currency.
 
         Raises
         ------

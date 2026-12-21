@@ -245,6 +245,19 @@ wire_methods!(
     module = "finstack_quant.statements_analytics._ecl.impaired"
 );
 
+impl PyWeightedImpairedEclResult {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+}
+
+tabular_methods!(
+    PyWeightedImpairedEclResult,
+    "WeightedImpairedEclResult",
+    module = "finstack_quant.statements_analytics._ecl.impaired"
+);
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._ecl.impaired", "compute_impaired_ecl_weighted")]
 #[pyfunction]
 pub(super) fn compute_impaired_ecl_weighted(

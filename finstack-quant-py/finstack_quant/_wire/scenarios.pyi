@@ -7,6 +7,7 @@ Names listed in ``__all__`` are Rust type names.
 from __future__ import annotations
 
 from finstack_quant.scenarios import HierarchyTarget as _host_HierarchyTarget
+from finstack_quant.scenarios import HorizonBreakeven as _host_HorizonBreakeven
 from finstack_quant.scenarios import HorizonResult as _host_HorizonResult
 from finstack_quant.scenarios import OperationSpec as _host_OperationSpec
 from finstack_quant.scenarios import RateBindingSpec as _host_RateBindingSpec
@@ -539,7 +540,10 @@ scenario so registries can expose coarse filtering and search.
 
 class HorizonResultDict(TypedDict):
     """
-    Horizon total return: factor-decomposed P&L with scenario context.
+    Result of a horizon total return computation.
+
+    Wraps a [`PnlAttribution`] with scenario context and convenience
+    accessors for total return percentage and annualized return.
     """
 
     attribution: PnlAttribution
@@ -1158,6 +1162,22 @@ both resolve the target date via [`finstack_quant_core::dates::Tenor`] and are
 additive modulo the chosen business-day convention.
 """
 
+class HorizonBreakevenDict(TypedDict):
+    """
+    Parallel curve move, in basis points, at which a horizon P&L is zero, with the result there.
+    """
+
+    result: HorizonResult
+    """
+    The horizon result at the breakeven move (its total P&L is zero within
+    the solver tolerance).
+    """
+    shift_bp: float
+    """
+    Size of the parallel move, in basis points, at which the horizon P&L is
+    zero: the carry over the horizon exactly offsets the move.
+    """
+
 class OperationSpecCurveNodeBp(TypedDict):
     """
     Node-specific additive rate shifts in basis points.
@@ -1551,6 +1571,8 @@ class ScenarioSpecDict(TypedDict):
 
 HierarchyTarget: TypeAlias = _host_HierarchyTarget | HierarchyTargetDict
 
+HorizonBreakeven: TypeAlias = _host_HorizonBreakeven | HorizonBreakevenDict
+
 HorizonResult: TypeAlias = _host_HorizonResult | HorizonResultDict
 
 RateBindingSpec: TypeAlias = _host_RateBindingSpec | RateBindingSpecDict
@@ -1804,6 +1826,7 @@ __all__ = [
     "FxVarianceSwap",
     "HedgeSwap",
     "HierarchyTarget",
+    "HorizonBreakeven",
     "HorizonResult",
     "HorizonSummary",
     "Id",

@@ -54,6 +54,7 @@ mod signals;
 mod structural_change;
 mod survival;
 mod switching;
+mod tables;
 mod volatility;
 
 pub(crate) use checks::{
@@ -154,7 +155,7 @@ pub use migration::{
     predict_migration,
 };
 pub use panel::dependence::{PanelDependence, PanelPair, panel_dependence};
-pub use panel::sample::{Sample, SampleReason, SampleRow, SampleSpec, sample};
+pub use panel::sample::{Sample, SampleExclusion, SampleReason, SampleRow, SampleSpec, sample};
 pub use panel::{FeFit, FeSpec, PanelIndex, PanelSummary, fixed_effects};
 pub use persistence::{
     HalfLifeInterval, HalfLifeSpec, KpssBound, KpssRegression, KpssSpec, KpssTest, OuFit,

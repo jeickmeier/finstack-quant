@@ -220,6 +220,18 @@ pub enum LiquidationHorizon {
     NoCapacity,
 }
 
+impl LiquidationHorizon {
+    /// Fractional trading days of a finite horizon; `None` when the position
+    /// cannot trade at the given capacity.
+    #[must_use]
+    pub fn days(&self) -> Option<f64> {
+        match self {
+            Self::Finite { days } => Some(*days),
+            Self::NoCapacity => None,
+        }
+    }
+}
+
 /// Estimate unwind time using a constant fraction of average daily volume.
 ///
 /// # Arguments

@@ -165,3 +165,23 @@ def test_show_keeps_small_calibration_residuals_visible(notebook_outputs: list[d
     assert ">-2.500000e-13</td>" in html
     assert ">9,500.25</td>" in html
     assert ">1,240</td>" in html
+
+
+def test_show_scales_amounts_in_text_and_notebook_views(notebook_outputs: list[dict[str, str]]) -> None:
+    frame = pd.DataFrame({"Item": ["Revenue"], "Amount": [2_500_000.0], "Margin": [0.31]})
+    tables.show(frame, index=False, scale={"Amount": 1e6}, float_format="{:,.2f}".format)
+    bundle = notebook_outputs[0]
+    for output in (bundle["text/html"], bundle["text/plain"]):
+        assert "2.50" in output
+        assert "0.31" in output
+        assert "2,500,000" not in output
+    with pytest.raises(KeyError):
+        tables.show(frame, scale={"Missing": 1e6})
+    with pytest.raises(ValueError, match="positive"):
+        tables.show(frame, scale=0.0)
+
+
+def test_show_scales_every_numeric_cell_when_given_one_divisor(capsys: pytest.CaptureFixture[str]) -> None:
+    frame = pd.DataFrame({"2025": [12_000_000.0, None], "Label": ["EBITDA", "Capex"]})
+    tables.show(frame, index=False, scale=1e6, float_format="{:,.0f}".format, na_rep="--")
+    assert capsys.readouterr().out.split() == ["2025", "Label", "12", "EBITDA", "--", "Capex"]

@@ -326,10 +326,8 @@ def test_zero_target_breach_reports_infinite_utilization_everywhere() -> None:
 def test_days_to_liquidate_uses_rust_share_space_keywords() -> None:
     from finstack_quant.models.liquidity import days_to_liquidate
 
-    assert days_to_liquidate(position_quantity=1000.0, adv=100.0, participation_rate=0.1) == {
-        "kind": "finite",
-        "days": 100.0,
-    }
+    horizon = days_to_liquidate(position_quantity=1000.0, adv=100.0, participation_rate=0.1)
+    assert (horizon.kind, horizon.days) == ("finite", 100.0)
 
 
 # Minor (g): NumPy column-mismatch message no longer claims "row 0"

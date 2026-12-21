@@ -524,6 +524,67 @@ pub(super) fn evaluate_dcf<'py>(
     Ok(PyCorporateValuationResult { inner })
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "DcfScenarioResults")]
+#[pyclass(
+    name = "DcfScenarioResults",
+    module = "finstack_quant.statements_analytics",
+    from_py_object,
+    frozen
+)]
+#[derive(Clone)]
+pub struct PyDcfScenarioResults {
+    pub(crate) inner: finstack_quant_statements_analytics::analysis::DcfScenarioResults,
+}
+
+serde_repr!(PyDcfScenarioResults, "DcfScenarioResults");
+
+wire_methods!(
+    PyDcfScenarioResults,
+    finstack_quant_statements_analytics::analysis::DcfScenarioResults,
+    "DcfScenarioResults",
+    module = "finstack_quant.statements_analytics._valuation.inputs"
+);
+
+impl PyDcfScenarioResults {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+        let table = self.inner.to_table().map_err(statements_to_py)?;
+        crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+    }
+}
+
+crate::bindings::macros::tabular_methods!(
+    PyDcfScenarioResults,
+    "DcfScenarioResults",
+    module = "finstack_quant.statements_analytics._valuation.inputs"
+);
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "evaluate_dcf_scenarios")]
+#[pyfunction]
+#[pyo3(signature = (model, scenario_set, request, market=None))]
+pub(super) fn evaluate_dcf_scenarios<'py>(
+    py: Python<'py>,
+    model: PyRef<'py, PyFinancialModelSpec>,
+    scenario_set: PyRef<'py, crate::bindings::statements_analytics::analysis::PyScenarioSet>,
+    request: &PyCorporateDcfRequest,
+    market: Option<PyRef<'py, PyMarketContext>>,
+) -> PyResult<PyDcfScenarioResults> {
+    let model = &model.inner;
+    let scenario_set = &scenario_set.inner;
+    let request = &request.inner;
+    let market = market.as_ref().map(|market| &market.inner);
+    let inner = py
+        .detach(move || {
+            finstack_quant_statements_analytics::analysis::evaluate_dcf_scenarios(
+                model,
+                scenario_set,
+                request,
+                market,
+            )
+        })
+        .map_err(statements_to_py)?;
+    Ok(PyDcfScenarioResults { inner })
+}
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._valuation.inputs", "evaluate_dcf_from_results")]
 #[pyfunction]
 pub(super) fn evaluate_dcf_from_results<'py>(

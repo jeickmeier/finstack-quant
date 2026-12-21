@@ -404,6 +404,36 @@ class ApplicationReport(_FactoryOnly):
         """
         ...
 
+    def to_warnings_table(self) -> ArrowTable:
+        """
+        Export the nonfatal warnings as an :class:`~finstack_quant.core.table.ArrowTable`, one row per warning.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``kind`` (the warning's tag, such as
+            ``"unresolved_target"`` or ``"tenor_extrapolated"``), ``target``
+            (the identifier the warning is about: the equity, curve, surface,
+            statement node or instrument; null when it names no single object)
+            and ``message`` (the warning's text), in the order the warnings
+            were emitted. Empty when the scenario applied cleanly.
+
+        Raises
+        ------
+        ValueError
+            If the warning rows cannot be serialized into an Arrow table.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario
+        >>> spec = ScenarioSpec("s", [OperationSpec.equity_price_pct(["RTY"], -10.0)])
+        >>> rows = apply_scenario(spec, MarketContext(), "2025-01-15").report.to_warnings_table().to_pandas()
+        >>> rows[["kind", "target"]].values.tolist()
+        [['unresolved_target', 'RTY']]
+        """
+        ...
+
     def effective_as_of(self, as_of: object) -> datetime.date:
         """
         The valuation date that holds after this scenario.

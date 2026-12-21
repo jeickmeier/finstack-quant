@@ -416,6 +416,60 @@ pub fn mwr_xirr(cashflows: &[DatedCashflow]) -> finstack_quant_core::Result<f64>
         .collect();
     finstack_quant_core::cashflow::xirr(&flows)
 }
+/// Money-weighted return of one period written from the portfolio's books.
+///
+/// Takes the same input as [`twrr_modified_dietz`] and solves the investors'
+/// XIRR of it: the beginning market value is paid in at `start`, each
+/// external flow is paid in (a contribution) or taken out (a withdrawal) on
+/// its date, and the ending market value is taken out at `end`, as if the
+/// investors cashed out. The signs are flipped here, so the period's
+/// cashflows keep the Dietz convention (contribution positive).
+///
+/// # Arguments
+///
+/// * `period` - Dated period with its beginning and ending market values and
+///   signed external flows in the Dietz convention (positive = contribution
+///   into the portfolio), each dated within `(start, end]`.
+///
+/// # Errors
+///
+/// Returns [`finstack_quant_core::Error::Validation`] when `end` is not after
+/// `start` or a flow is dated outside `(start, end]`, and every error of
+/// [`mwr_xirr`] for the resulting investor cashflows.
+pub fn mwr_xirr_from_period(period: &TwrrPeriod) -> finstack_quant_core::Result<f64> {
+    use finstack_quant_core::Error;
+    if period.end <= period.start {
+        return Err(Error::Validation(format!(
+            "Money-weighted period end ({}) must be after its start ({})",
+            period.end, period.start
+        )));
+    }
+    if let Some(flow) = period
+        .cashflows
+        .iter()
+        .find(|flow| flow.date <= period.start || flow.date > period.end)
+    {
+        return Err(Error::Validation(format!(
+            "Cashflow on {} lies outside the period ({}, {}]",
+            flow.date, period.start, period.end
+        )));
+    }
+    let mut flows = Vec::with_capacity(period.cashflows.len() + 2);
+    flows.push(DatedCashflow {
+        date: period.start,
+        amount: -period.beginning_market_value,
+    });
+    flows.extend(period.cashflows.iter().map(|flow| DatedCashflow {
+        date: flow.date,
+        amount: -flow.amount,
+    }));
+    flows.push(DatedCashflow {
+        date: period.end,
+        amount: period.ending_market_value,
+    });
+    mwr_xirr(&flows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -449,6 +503,71 @@ mod tests {
             (r - expected).abs() < 1e-12,
             "Modified-Dietz result {r}, expected {expected}"
         );
+    }
+
+    /// One year with no flows: the money-weighted return is the simple
+    /// return, 110 / 100 - 1 = 0.10, on the 365-day XIRR basis
+    /// (2023-01-01 to 2024-01-01 is 365 days).
+    #[test]
+    fn mwr_from_period_without_flows_is_simple_return() {
+        let period = TwrrPeriod {
+            start: date!(2023 - 01 - 01),
+            end: date!(2024 - 01 - 01),
+            beginning_market_value: 100.0,
+            ending_market_value: 110.0,
+            cashflows: Vec::new(),
+        };
+        let r = mwr_xirr_from_period(&period).expect("rate");
+        assert!((r - 0.10).abs() < 1e-10, "{r}");
+    }
+
+    /// The period form flips the Dietz signs: it equals `mwr_xirr` on the
+    /// investor stream written by hand (-100 at start, -50 contribution,
+    /// +170 at end).
+    #[test]
+    fn mwr_from_period_matches_investor_stream() {
+        let period = TwrrPeriod {
+            start: date!(2023 - 01 - 01),
+            end: date!(2024 - 01 - 01),
+            beginning_market_value: 100.0,
+            ending_market_value: 170.0,
+            cashflows: vec![DietzFlow {
+                date: date!(2023 - 07 - 01),
+                amount: 50.0,
+            }],
+        };
+        let investor = [
+            DatedCashflow {
+                date: date!(2023 - 01 - 01),
+                amount: -100.0,
+            },
+            DatedCashflow {
+                date: date!(2023 - 07 - 01),
+                amount: -50.0,
+            },
+            DatedCashflow {
+                date: date!(2024 - 01 - 01),
+                amount: 170.0,
+            },
+        ];
+        let from_period = mwr_xirr_from_period(&period).expect("rate");
+        let direct = mwr_xirr(&investor).expect("rate");
+        assert_eq!(from_period.to_bits(), direct.to_bits());
+    }
+
+    #[test]
+    fn mwr_from_period_rejects_flow_on_start() {
+        let period = TwrrPeriod {
+            start: date!(2023 - 01 - 01),
+            end: date!(2024 - 01 - 01),
+            beginning_market_value: 100.0,
+            ending_market_value: 170.0,
+            cashflows: vec![DietzFlow {
+                date: date!(2023 - 01 - 01),
+                amount: 50.0,
+            }],
+        };
+        assert!(mwr_xirr_from_period(&period).is_err());
     }
 
     /// Zero-flow sanity: Modified-Dietz reduces to the simple return.

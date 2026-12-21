@@ -12,7 +12,7 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_scenarios::{
     ApplicationReport, CurveKind, ExecutionContext, HorizonResult, OperationSpec, Result,
-    ScenarioEngine, ScenarioSpec, TimeRollMode, compute_horizon_return,
+    ScenarioEngine, ScenarioSpec, TimeRollMode, compute_horizon_return, horizon_breakeven,
 };
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
@@ -1027,4 +1027,70 @@ fn display_reconciles_cross_factor_to_total() {
         assert!(text.contains(line), "missing {line:?} in:\n{text}");
     }
     assert!(!text.contains("Vol:"), "zero buckets stay hidden:\n{text}");
+}
+
+#[test]
+fn breakeven_rate_move_zeroes_the_horizon_pnl() -> Result<()> {
+    let as_of = date!(2025 - 01 - 15);
+    let instrument = test_bond(as_of)?;
+    let market = test_market(as_of)?;
+    let hold = ScenarioSpec {
+        id: "hold".into(),
+        name: None,
+        description: None,
+        operations: vec![OperationSpec::TimeRollForward {
+            period: "1M".into(),
+            apply_shocks: true,
+            roll_mode: TimeRollMode::BusinessDays,
+        }],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let shift = |bp: f64| OperationSpec::CurveParallelBp {
+        curve_kind: CurveKind::Discount,
+        curve_id: "USD-OIS".into(),
+        discount_curve_id: None,
+        bp,
+    };
+
+    // One month of carry against a rate rise: the same hold with +50 bp loses
+    // (combined_time_roll_and_shock), so the breakeven lies between 0 and 50 bp.
+    let breakeven =
+        horizon_breakeven(&instrument, &market, as_of, &hold, &shift(50.0), None, None)?;
+    assert!(
+        breakeven.shift_bp > 0.0 && breakeven.shift_bp < 50.0,
+        "{}",
+        breakeven.shift_bp
+    );
+    assert!(
+        breakeven.result.attribution.total_pnl.amount().abs() < 1e-6,
+        "{}",
+        breakeven.result.attribution.total_pnl
+    );
+    assert_eq!(breakeven.result.horizon_days, Some(33));
+
+    // A falling rate only adds to the carry: no breakeven below zero.
+    assert!(
+        horizon_breakeven(
+            &instrument,
+            &market,
+            as_of,
+            &hold,
+            &shift(-50.0),
+            None,
+            None
+        )
+        .is_err()
+    );
+    // Only a parallel curve move can be solved for.
+    let roll = OperationSpec::TimeRollForward {
+        period: "1M".into(),
+        apply_shocks: true,
+        roll_mode: TimeRollMode::BusinessDays,
+    };
+    assert!(horizon_breakeven(&instrument, &market, as_of, &hold, &roll, None, None).is_err());
+    assert!(
+        horizon_breakeven(&instrument, &market, as_of, &hold, &shift(0.0), None, None).is_err()
+    );
+    Ok(())
 }

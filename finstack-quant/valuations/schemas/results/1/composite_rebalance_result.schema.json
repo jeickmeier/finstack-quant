@@ -10701,7 +10701,7 @@
           "description": "Unique instrument identifier."
         },
         "initial_level": {
-          "description": "Optional first-period start level.\n\nPricing uses this only when the first period is in progress and no\nmatching entry exists in `past_fixings`. Future periods use live spot.\nWhen omitted, a first period starting on the valuation date prices as\nfully future (spot cancels from its return), so PV and `delta` do not\nmove with spot until the start level is recorded; it is never\ndefaulted to the live spot.",
+          "description": "Optional struck first-period start level, agreed at trade.\n\nPricing uses this for the first period when no matching entry exists\nin `past_fixings`, whether that period is in progress or still forward\nstarting: a struck first period returns the forward level at its end\nover this level, so PV and `delta` move with spot before the start.\nLater periods start at their own reset levels. When omitted, a first\nperiod that has not started (or starts on the valuation date) prices\nas fully future (spot cancels from its return), so PV and `delta` do\nnot move with spot until the start level is recorded; it is never\ndefaulted to the live spot.",
           "format": "double",
           "type": [
             "number",

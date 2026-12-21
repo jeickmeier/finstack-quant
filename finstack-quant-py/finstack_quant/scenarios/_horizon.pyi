@@ -15,6 +15,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.scenarios._engine import ApplicationReport
 from finstack_quant.scenarios._spec import ScenarioSpec
+from finstack_quant.scenarios._operation_spec.spec import OperationSpec
 
 class HorizonResult(_FactoryOnly):
     """
@@ -382,6 +383,207 @@ class HorizonResult(_FactoryOnly):
             The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
+
+class HorizonBreakeven(_FactoryOnly):
+    """
+    The parallel curve move at which a horizon return breaks even.
+
+    Returned by :func:`horizon_breakeven`.
+
+    Examples
+    --------
+    >>> import datetime
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec, horizon_breakeven
+    >>> from finstack_quant.valuations.instruments import Bond
+    >>> as_of = datetime.date(2025, 1, 15)
+    >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+    >>> bond = Bond.fixed("NOTE", Money(1_000_000, "USD"), 0.05, as_of, datetime.date(2030, 1, 15), "none", "USD-OIS")
+    >>> hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
+    >>> rise = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)
+    >>> breakeven = horizon_breakeven(bond, market, as_of, hold, rise)
+    >>> 0.0 < breakeven.shift_bp < 200.0
+    True
+    """
+
+    @property
+    def shift_bp(self) -> float:
+        """
+        Size of the move, in basis points, at which the horizon P&L is zero.
+
+        Returns
+        -------
+        float
+            Basis points, between 0 and the ``bp`` of the searched shift: the
+            spread widening (or rate rise) that the carry over the horizon
+            just pays for.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def result(self) -> HorizonResult:
+        """
+        The horizon result at the breakeven move.
+
+        Returns
+        -------
+        HorizonResult
+            Its ``attribution.total_pnl`` is zero within the solver tolerance;
+            carry and the move's P&L offset each other.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize the horizon breakeven to its canonical JSON wire document.
+
+        Returns
+        -------
+        str
+            JSON object with ``shift_bp`` and the canonical ``HorizonResult`` at the breakeven move under ``result``.
+
+        Raises
+        ------
+        ValueError
+            If JSON serialization fails.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> HorizonBreakeven:
+        """Deserialize a horizon breakeven produced by :meth:`to_json` or the WASM API.
+
+        Parameters
+        ----------
+        json : str
+            JSON wire document of a ``HorizonBreakeven``.
+
+        Returns
+        -------
+        HorizonBreakeven
+            The reconstructed horizon breakeven.
+
+        Raises
+        ------
+        ValueError
+            If *json* does not match the ``HorizonBreakeven`` schema.
+
+        Examples
+        --------
+        >>> import datetime
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.scenarios import HorizonBreakeven, OperationSpec, ScenarioSpec, horizon_breakeven
+        >>> from finstack_quant.valuations.instruments import Bond
+        >>> as_of = datetime.date(2025, 1, 15)
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+        >>> bond = Bond.fixed(
+        ...     "NOTE", Money(1_000_000, "USD"), 0.05, as_of, datetime.date(2030, 1, 15), "none", "USD-OIS"
+        ... )
+        >>> hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
+        >>> rise = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)
+        >>> breakeven = horizon_breakeven(bond, market, as_of, hold, rise)
+        >>> HorizonBreakeven.from_json(breakeven.to_json()).shift_bp == breakeven.shift_bp
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Reconstruct this value for ``pickle`` through its canonical JSON form.
+
+        Returns
+        -------
+        tuple[Any, tuple[str]]
+            The ``from_json`` reconstruction callable and its JSON payload.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails or the JSON payload cannot reconstruct the value.
+        """
+        ...
+
+    def __repr__(self) -> str: ...
+
+def horizon_breakeven(
+    instrument: _InstrumentInput,
+    market: MarketContext,
+    as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+    scenario: ScenarioSpec,
+    shift: OperationSpec,
+    config: FinstackConfig | None = None,
+    calendar_id: str | None = None,
+) -> HorizonBreakeven:
+    """
+    Find the parallel curve move that makes an instrument's horizon P&L zero.
+
+    Adds ``shift``, with its size replaced by the trial size, to the
+    operations of ``scenario`` and solves (Brent, to 1e-6 bp) for the size at
+    which the horizon P&L of :func:`compute_horizon_return` is zero. A
+    ``"par_cds"`` shift moves the CDS quotes and recalibrates the hazard
+    curve, so the breakeven is a spread widening on the quote basis; a
+    ``"discount"`` shift gives a rate breakeven. The P&L, not the return, is
+    solved, so a negative mark works too.
+
+    Parameters
+    ----------
+    instrument : _InstrumentInput
+        Typed instrument or a canonical v1 instrument envelope dict.
+    market : MarketContext
+        Opening market; never mutated.
+    as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
+        Opening valuation date (ISO 8601 accepted).
+    scenario : ScenarioSpec
+        The horizon without the move: usually a ``time_roll_forward``
+        holding period plus any fixed moves. It must not already contain the
+        shift.
+    shift : OperationSpec
+        A :meth:`OperationSpec.curve_parallel_bp` naming the curve to move. Its
+        ``bp`` is the far end of the search: the breakeven is sought between
+        0 bp and ``bp`` (for example ``200.0`` for a widening of up to 200 bp,
+        ``-200.0`` for a tightening).
+    config : FinstackConfig | None, default None
+        Library configuration; ``None`` uses the default.
+    calendar_id : str, optional
+        Holiday calendar for business-day roll adjustment; defaults to
+        weekends only.
+
+    Returns
+    -------
+    HorizonBreakeven
+        The breakeven size in basis points and the horizon result there.
+
+    Raises
+    ------
+    ValueError
+        If an input fails to parse or ``shift`` is not a nonzero
+        ``curve_parallel_bp``.
+    KeyError
+        If ``calendar_id`` is unknown or the scenario names missing market data.
+    RuntimeError
+        If the horizon P&L does not change sign between 0 bp and ``bp`` (no
+        breakeven in the range), or pricing or attribution fails.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.scenarios import OperationSpec, compose_scenarios, horizon_breakeven
+    >>> shift = OperationSpec.curve_parallel_bp("par_cds", "ACME-HZD", 200.0, "USD-OIS")
+    >>> try:
+    ...     horizon_breakeven({}, MarketContext(), "2025-01-15", compose_scenarios([]), shift)
+    ... except ValueError as exc:
+    ...     print(str(exc).split(":")[0])
+    Validation error
+    """
+    ...
 
 def compute_horizon_return(
     instrument: _InstrumentInput,

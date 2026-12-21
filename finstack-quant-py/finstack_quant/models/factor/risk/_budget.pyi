@@ -298,7 +298,7 @@ class PositionBudgetEntry(_FactoryOnly):
         Export this budget entry as a single-row :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns: ``position_id``, ``actual_component_var``,
-        ``target_component_var``, ``utilization``, ``excess``.
+        ``target_component_var``, ``utilization``, ``excess``, ``breach``.
 
         Returns
         -------
@@ -317,7 +317,7 @@ class PositionBudgetEntry(_FactoryOnly):
         Export this budget entry as a single-row pandas ``DataFrame`` (lazily imports ``pandas``).
 
         Columns: ``position_id``, ``actual_component_var``,
-        ``target_component_var``, ``utilization``, ``excess``.
+        ``target_component_var``, ``utilization``, ``excess``, ``breach``.
 
         Returns
         -------
@@ -339,7 +339,7 @@ class PositionBudgetEntry(_FactoryOnly):
         Export this budget entry as a single-row Polars ``DataFrame`` (lazily imports ``polars``).
 
         Columns: ``position_id``, ``actual_component_var``,
-        ``target_component_var``, ``utilization``, ``excess``.
+        ``target_component_var``, ``utilization``, ``excess``, ``breach``.
 
         Returns
         -------
@@ -360,7 +360,7 @@ class PositionBudgetEntry(_FactoryOnly):
         Export this budget entry as a single-row ``pyarrow.Table`` (lazily imports ``pyarrow``).
 
         Columns: ``position_id``, ``actual_component_var``,
-        ``target_component_var``, ``utilization``, ``excess``.
+        ``target_component_var``, ``utilization``, ``excess``, ``breach``.
 
         Returns
         -------
@@ -513,7 +513,7 @@ class RiskBudgetResult(_FactoryOnly):
 
         Columns: ``position_id``, ``actual_component_var``,
         ``target_component_var``, ``utilization`` (ratio, not percentage),
-        ``excess``.
+        ``excess``, ``breach`` (utilization above the threshold).
 
         Returns
         -------

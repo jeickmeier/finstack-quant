@@ -196,3 +196,29 @@ pub fn fama_macbeth(
             .map_err(to_js_err)?,
     )
 }
+
+/// Tabulate a signal decay profile: one row per entry delay.
+///
+/// Free-function twin of Python `econ.signal_study_table` (Rust `SignalStudy::to_table`).
+/// @param study - `SignalStudy` returned by `signalStudy`.
+/// @returns `TableEnvelope` with columns `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; absent estimates are `null`.
+/// @throws Error - Throws if `study` does not match the `SignalStudy` schema.
+#[wasm_bindgen(js_name = signalStudyTable, unchecked_return_type = "TableEnvelope")]
+pub fn signal_study_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.SignalStudy")] study: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&study, "study", econ::SignalStudy::to_table)
+}
+
+/// Tabulate Fama-MacBeth mean coefficients: one row per entry delay and coefficient.
+///
+/// Free-function twin of Python `econ.fama_macbeth_table` (Rust `FamaMacBethFit::to_table`).
+/// @param fit - `FamaMacBethFit` returned by `famaMacbeth`.
+/// @returns `TableEnvelope` with columns `delay`, `name` (intercept first), `mean` (premium in decimal return per predictor unit), `std_error`, `statistic`, `p_value`, `lower`, `upper` and `dates`; absent estimates are `null`.
+/// @throws Error - Throws if `fit` does not match the `FamaMacBethFit` schema.
+#[wasm_bindgen(js_name = famaMacbethTable, unchecked_return_type = "TableEnvelope")]
+pub fn fama_macbeth_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.FamaMacBethFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::FamaMacBethFit::to_table)
+}

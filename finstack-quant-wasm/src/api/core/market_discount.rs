@@ -383,6 +383,30 @@ impl JsDiscountCurve {
         crate::utils::to_js_value(&table)
     }
 
+    /// Tabulate how far `moved` sits from this curve, in basis points.
+    ///
+    /// Each maturity is measured from each curve's own base date.
+    ///
+    /// @param moved - The curve to compare against this one, for example a refit after a quote change.
+    /// @param times - Strictly increasing, positive maturities in years on each curve's day count.
+    /// @param compounding - Convention in which the zero rates are quoted: a typed value from compoundingPeriodic or a Rust label such as "continuous".
+    /// @returns `TableEnvelope` with columns `t`, `zero_rate_change_bp` and `forward_rate_change_bp`: `moved` less this curve in basis points; forwards run from the previous row, continuously compounded.
+    /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for maturities that are not finite, positive and increasing, or an unknown compounding label.
+    #[wasm_bindgen(js_name = rateChangeTable, unchecked_return_type = "TableEnvelope")]
+    pub fn rate_change_table(
+        &self,
+        moved: &JsDiscountCurve,
+        #[wasm_bindgen(unchecked_param_type = "NumericArray")] times: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let times = js_f64_seq(&times, "times")?;
+        let table = self
+            .inner
+            .rate_change_table(&moved.inner, &times, js_compounding(&compounding)?)
+            .map_err(to_js_err)?;
+        crate::utils::to_js_value(&table)
+    }
+
     /// Forward discount factor between two dates, `df(toDate) / df(fromDate)`
     /// (Rust `DiscountCurve::df_between_dates`).
     ///

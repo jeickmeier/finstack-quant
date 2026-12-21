@@ -73,6 +73,7 @@ use crate::{
     liquidity::LiquidityTier,
     liquidity::LvarBangiaScalar,
     liquidity::TradeParams,
+    liquidity::TradingLiquidity,
     monte_carlo::estimate::Estimate,
     monte_carlo::greeks::finite_diff::FiniteDiffEstimate,
     monte_carlo::greeks::gbm_european::GbmEuropeanFdSpec,
@@ -985,6 +986,14 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Input parameters for a market impact calculation."
     )
     .with_examples(risk::trade_params),
+    finstack_quant_core::schema_artifact!(
+        TradingLiquidity,
+        "models",
+        "trading_liquidity",
+        Output,
+        "Spread, illiquidity and volume measures read from a daily close and volume history."
+    )
+    .with_examples(risk::trading_liquidity),
     finstack_quant_core::schema_artifact!(
         TrancheLossStatistics,
         "models",

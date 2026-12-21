@@ -9194,82 +9194,22 @@ class RiskReplaySpec(TypedDict):
     twelve for GARCH and zero or more for an external evaluation warm-up.
     """
 
-class Sample(TypedDict):
+class SampleExclusion(TypedDict):
     """
-    Selected vintage with original source rows, cell masks, changes and exclusions.
+    One input release left out of a dated sample.
     """
 
-    as_of: int
+    id: str
     """
-    Inclusive release cutoff, in whole days since 1970-01-01.
+    Source identifier of the release.
     """
-    data_cutoff: int
+    reason: SampleReason
     """
-    Inclusive data cutoff, in whole days since 1970-01-01.
+    Why the release is not in the sample.
     """
-    difference_reasons: list[list[SampleReason | None]]
+    source_row: int
     """
-    Missing current value takes precedence over the missing lag reason.
-    """
-    differences: list[list[float | None]]
-    """
-    Current minus lagged value in the original column units.
-    """
-    exclusions: list[SampleReason | None]
-    """
-    One reason per excluded input row, null for each selected input row.
-    """
-    lag: int
-    """
-    Periods back for lags and changes.
-    """
-    lag_reasons: list[list[SampleReason | None]]
-    """
-    Null where the lag is present, otherwise the reason it is unavailable.
-    """
-    lags: list[list[float | None]]
-    """
-    Values at the exact period t − lag, within the same entity.
-    """
-    lead: int
-    """
-    Periods ahead for leads.
-    """
-    lead_reasons: list[list[SampleReason | None]]
-    """
-    Null where the lead is present, otherwise the reason it is unavailable.
-    """
-    leads: list[list[float | None]]
-    """
-    Values at the exact period t + lead, within the same entity.
-    """
-    names: list[str]
-    """
-    Column labels in the order supplied.
-    """
-    peers: list[str]
-    """
-    Frozen cohort in caller order, including entities with no eligible row.
-    """
-    positions: list[int | None]
-    """
-    Zero-based selected position of each input row, or null for exclusions.
-    """
-    present: list[list[bool]]
-    """
-    True for observed primary cells, including genuine zero values.
-    """
-    rows: list[SampleRow]
-    """
-    Latest eligible releases sorted by entity string then numeric period.
-    """
-    source_rows: list[int]
-    """
-    Zero-based input index of each selected row.
-    """
-    units: list[str]
-    """
-    Units of the primary cells, lags, leads and differences.
+    Zero-based index of the release in the input rows.
     """
 
 class SignalDelay(TypedDict):
@@ -10290,6 +10230,85 @@ class PredictMigrationSpec(TypedDict):
     Future exposures in training units, one row per consecutive quarter from step one.
     """
 
+class Sample(TypedDict):
+    """
+    Selected vintage with original source rows, cell masks, changes and exclusions.
+    """
+
+    as_of: int
+    """
+    Inclusive release cutoff, in whole days since 1970-01-01.
+    """
+    data_cutoff: int
+    """
+    Inclusive data cutoff, in whole days since 1970-01-01.
+    """
+    difference_reasons: list[list[SampleReason | None]]
+    """
+    Missing current value takes precedence over the missing lag reason.
+    """
+    differences: list[list[float | None]]
+    """
+    Current minus lagged value in the original column units.
+    """
+    exclusions: list[SampleExclusion]
+    """
+    Input releases left out of the sample, in input order, each with its
+    source identifier and reason.
+    """
+    lag: int
+    """
+    Periods back for lags and changes.
+    """
+    lag_reasons: list[list[SampleReason | None]]
+    """
+    Null where the lag is present, otherwise the reason it is unavailable.
+    """
+    lags: list[list[float | None]]
+    """
+    Values at the exact period t − lag, within the same entity.
+    """
+    lead: int
+    """
+    Periods ahead for leads.
+    """
+    lead_reasons: list[list[SampleReason | None]]
+    """
+    Null where the lead is present, otherwise the reason it is unavailable.
+    """
+    leads: list[list[float | None]]
+    """
+    Values at the exact period t + lead, within the same entity.
+    """
+    names: list[str]
+    """
+    Column labels in the order supplied.
+    """
+    peers: list[str]
+    """
+    Frozen cohort in caller order, including entities with no eligible row.
+    """
+    positions: list[int | None]
+    """
+    Zero-based selected position of each input row, or null for exclusions.
+    """
+    present: list[list[bool]]
+    """
+    True for observed primary cells, including genuine zero values.
+    """
+    rows: list[SampleRow]
+    """
+    Latest eligible releases sorted by entity string then numeric period.
+    """
+    source_rows: list[int]
+    """
+    Zero-based input index of each selected row.
+    """
+    units: list[str]
+    """
+    Units of the primary cells, lags, leads and differences.
+    """
+
 class SignalHorizon(TypedDict):
     """
     Signal evidence over one holding period, using all available decisions at that horizon.
@@ -10721,6 +10740,7 @@ __all__ = [
     "RollingFit",
     "RollingSpec",
     "Sample",
+    "SampleExclusion",
     "SampleReason",
     "SampleRow",
     "SampleSpec",

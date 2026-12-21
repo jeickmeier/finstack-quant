@@ -3687,3 +3687,142 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **econ:** `EvaluateSignalsFit::to_table` (Python `econ.signals_table`, WASM
   `signalsTable`) and `NowcastFit::to_table` (Python `econ.nowcast_table`, WASM
   `nowcastTable`) tabulate signal evaluations by horizon and delay and nowcasts by target.
+- **reporting (Python):** `plots.ecl_profile` and `plots.ecl_scenarios` label amounts with
+  the result's `currency` instead of "base currency".
+- **reporting (Python):** `plots.payoff_distribution(paths, outcome=..., estimate=...)`
+  draws any per-path outcome column (such as `draw_option_cost`) with the run's estimate,
+  and reads amounts in millions or billions from one million.
+- **reporting (Python):** `plots.forward_curve` and `plots.survival_curve` take `label=`
+  for overlays; `plots.state_distribution(percent=True)` labels decimal states in percent;
+  `plots.stress_heatmap` names tail rows by their `scenario_id` (such as a date) when the
+  source carried one;
+  the `plots.portfolio_loss` exceedance legend sits beside the panel.
+- **reporting (Python):** new `plots.pik_toggle` (PIK share and default rate across a sweep
+  of `Bond.price_merton_mc` results), `plots.horizon_sweep` (total return across a sweep of
+  `compute_horizon_return` results, to read a breakeven) and `plots.quantile_fan`
+  (median and quantile band by period, overlaying scenarios with reference levels).
+- **reporting (Python):** `tables.show(scale=...)` divides displayed amounts by one divisor
+  or per-column divisors, such as `1e6` for millions, in the text and notebook views.
+- **scenarios:** `ApplicationReport.to_warnings_table()` lists the nonfatal warnings, one row
+  each, with `kind`, `target` (the equity, curve, surface, node or instrument; null when none)
+  and `message`; Rust `Warning::kind()` and `Warning::target()` give the same two values.
+- **portfolio:** `ReplayResult.to_attribution_table()` lists the step-over-step factor
+  attribution of a `full_attribution` replay, one dated row per step that has one.
+- **portfolio:** `PortfolioValuation.to_entity_table()` (entity subtotals in base currency) and
+  `PortfolioCashflows.to_position_table()` (schedule representation and event count per
+  position) replace reading the `by_entity` and `position_summaries` dictionaries.
+- **portfolio:** `ScenarioPnlBatchItem.concat(items)` tabulates a `scenario_pnl` batch, one row
+  per scenario with `scenario_id`, the book `total`, `warning_count` and one P&L column per
+  position; `ScenarioPnlBatchItem.concat_warnings(items)` lists the batch's warnings with their
+  `scenario_id`.
+- **factor (breaking wire):** a historical `PositionRiskSource` takes optional
+  `scenario_ids` (Python `PositionRiskSource.historical(pnls, scenario_ids=...)`, WASM
+  `positionRiskSourceHistorical(pnls, scenarioIds)`; Rust `historical` gains the argument),
+  and `portfolio.historical_risk_source` fills them from the batch's scenario ids. Each tail
+  scenario of the stress attribution carries its `scenario_id`, and
+  `StressAttribution.to_scenario_table()` gains `scenario_id` and `portfolio_pnl` columns: the
+  order is `scenario_index`, `scenario_id`, `weight`, `portfolio_pnl`, then the positions.
+- **models (breaking, Python):** `days_to_liquidate` returns a typed `LiquidationHorizon` with
+  `kind` and `days` (`None` without capacity) instead of a dictionary.
+- **models:** `trading_liquidity(closes, volumes)` (WASM `tradingLiquidity`) reads the Roll
+  spread, Amihud illiquidity, Kyle proxy, average daily volume and last close from a daily
+  price and volume history, pairing each simple return with its day's volume;
+  `TradingLiquidity.units_for_value(value)` (WASM `tradingLiquidityUnitsForValue`) converts a
+  position value to shares at the last close. Core gains `math::stats::simple_returns`.
+- **scenarios:** `horizon_breakeven(instrument, market, as_of, scenario, shift)` (WASM
+  `horizonBreakeven`) solves for the size of a `curve_parallel_bp` move, between 0 and the
+  shift's `bp`, at which the horizon P&L is zero; on a `par_cds` curve that is the spread
+  widening on the CDS-quote basis, with recalibration. Returns `HorizonBreakeven` with
+  `shift_bp` and the `result` there.
+- **portfolio (breaking, Python):** `credit_allocation` returns a typed `CreditAllocation`
+  (attributes for the decision; `before`, `after` and `alternatives` as dictionaries) whose
+  `to_pandas()` lists the selected ticket and the alternatives, `to_book_table()` the book
+  totals before and after, and `to_position_table()` each facility's contribution and room
+  under the parent, sector and rating caps.
+- **statements:** `normalization_table(walk)` and `normalization_adjustments_table(walk)`
+  (WASM `normalizationTable`, `normalizationAdjustmentsTable`) tabulate a whole
+  normalization bridge: one row per period (reported, applied, haircut, adjusted) and one
+  row per applied add-back across every period.
+- **statements:** `CapitalStructureCashflows.to_totals_table()` now follows each period's
+  totals with the waterfall's uses of cash, `available_cash`, `equity_distribution` and
+  `retained_cash`, in a period where a waterfall ran (more rows than before).
+- **statements:** `suggestions_table(rows)` (WASM `suggestionsTable`) tabulates
+  `Taxonomy.suggest` with the best candidates joined and the best score and alias.
+- **statements analytics:** `evaluate_dcf_scenarios(model, scenario_set, request, market)`
+  (WASM `evaluateDcfScenarios`) values every scenario of a `ScenarioSet` with one DCF
+  request and returns `DcfScenarioResults` (new schema `dcf_scenario_results`) with
+  `to_pandas()` (WASM `dcfScenarioResultsTable`); `evaluate_scenario_set` shares its
+  scenario preparation.
+- **statements analytics:** `WeightedEclResult.to_scenarios_table()` (WASM
+  `weightedEclResultScenariosTable`) gives one row per scenario (weight, status, allowance
+  alone, weighted contribution); `WeightedImpairedEclResult.to_pandas()` / `to_arrow()`
+  (WASM `weightedImpairedEclResultTable`) does the same for Stage 3 recovery scenarios.
+- **statements analytics:** `financial_review_table`, `financial_review_variance_table`
+  and `credit_downside_table` (WASM `financialReviewTable`, `financialReviewVarianceTable`,
+  `creditDownsideTable`) tabulate review quarters (with free cash flow and peer margin
+  quartiles), plan and prior-period gaps with the sales bridge, and downside paths with
+  their tests, expected loss and estate recovery.
+- **portfolio:** `mwr_xirr_from_period(period)` (WASM `mwrXirrFromPeriod`) solves the
+  investors' money-weighted return of the same `TwrrPeriod` Modified Dietz takes, flipping
+  the signs inside.
+- **equity (behaviour change):** an `EquityTotalReturnSwap` with an authored `initial_level`
+  is struck before its first period starts: a forward-starting trade now carries the
+  struck return (PV, `delta` and the SIMM equity sensitivity move with spot) instead of
+  pricing as fully future. An omitted `initial_level` still leaves an unstarted first
+  period spot-neutral. Dividend pass-through of a struck forward-start period runs from
+  its start.
+- **portfolio (defect fixed):** `portfolio_exposure_profile` records instrument-held
+  observations each path crosses (an equity TRS reset level, a variance-swap close) at
+  the path's level on the earlier grid date, so seasoned resets no longer fail with "no
+  observed level is available".
+- **portfolio (breaking wire):** `ExposureSimulationConfig.simulation` is an
+  `ExposurePathSpec` without `time_grid`; the process runs on `dates` as ACT/365F year
+  fractions from the valuation date.
+- **core:** `DiscountCurve::rate_change_table(moved, times, compounding)` and
+  `HazardCurve::rate_change_table(moved, times)` (Python `rate_change_table`, WASM
+  `rateChangeTable`) tabulate zero, forward and hazard rate changes between two curves in bp.
+- **valuations:** `InstrumentCashflowEnvelope::totals_by_kind` (Python `totals_by_kind`,
+  WASM `valuations.instruments.totalsByKind`) sums amount and PV per cashflow kind and
+  currency.
+- **structured credit:** `FacilityProjection::totals` (Python `totals`, WASM
+  `facilityProjectionTotals`) totals every projection column (interest, principal, fees,
+  draws, lender total, residual).
+- **fixed income:** `Bond::fixed_coupon` / `Bond::floating_coupon` (Python `fixed_coupon`,
+  `floating_coupon`; WASM `fixedCoupon`, `floatingCoupon`) return the typed coupon terms,
+  including the base of an amortizing bond.
+- **models:** `PathSummary::statistics(quantiles)` (Python `statistics`, WASM
+  `models.monteCarlo.pathStatistics`) tabulates mean, deviation, extremes, quantiles and
+  the share below zero per factor and time, with running lows and the share of paths that
+  ever went below zero.
+- **models (breaking):** `nearest_correlation` and `cholesky_correlation` (WASM
+  `nearestCorrelation`, `choleskyCorrelation`) return the matrix as rows in both hosts, and
+  WASM matrix inputs also take rows.
+- **models:** `PathDataset::statistics(quantiles)` and `PathDataset::outcome_statistics()`
+  (Python same names; WASM `models.capture.pathDatasetStatistics`, `pathOutcomeStatistics`)
+  summarize captured paths, counting early-terminated paths only at the knots they reach,
+  and each outcome's count, mean, extremes and zero share; Merton
+  `SimulatedPaths::statistics` (WASM method `statistics`) gives the same table for asset
+  values. All share one engine, `monte_carlo::simulate::path_statistics`, which adds a
+  `count` column.
+- **models:** `estimate_panel(estimates, reference)` (Python `models.monte_carlo.estimate_panel`,
+  WASM `models.monteCarlo.estimatePanel`) groups separate Monte Carlo runs by path count:
+  mean reported standard error, spread of the estimates and RMS error against a reference.
+- **rates:** `InterestRateFutureOption::rate_shifted(shift_bp)` (Python `rate_shifted`,
+  WASM `rateShifted`) moves the stored futures price by the contract's price change per
+  bp for a parallel rate shift.
+- **econ:** table views of econometric results, each a Rust `to_table` with a Python
+  free function and WASM twin: `ConditionalVarFit::to_table` (`conditional_var_table`,
+  `conditionalVarTable`: driver means per path and quarter), `ArdlSimulation::to_table`
+  (`ardl_simulation_table`: P10/P50/P90 per quarter), `ForecastEvaluation::to_scores_table`
+  and `to_errors_table` (`forecast_scores_table`, `forecast_errors_table`),
+  `EventEvaluation::to_table` (`event_reviews_table`), `VecmFit::to_table` (`vecm_table`),
+  `VarianceRatioTest::to_table` (`variance_ratio_table`), `ReversionReport::to_table`
+  (`reversion_table`), `SignalStudy::to_table` (`signal_study_table`),
+  `FamaMacBethFit::to_table` (`fama_macbeth_table`), `PredictiveFit::to_table`
+  (`predictive_table`) and `EventStudyFit::to_table` (`event_study_table`).
+- **econ (breaking wire):** `Sample.exclusions` lists only the left-out releases, in input
+  order, as `SampleExclusion { source_row, id, reason }` instead of one nullable reason
+  per input row.
+- **factor:** the risk-budget tables (`RiskBudgetResult.to_pandas()`,
+  `PositionBudgetEntry.to_pandas()`) gain a `breach` column, true where utilization is above
+  the budget's threshold.

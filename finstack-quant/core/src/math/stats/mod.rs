@@ -89,7 +89,9 @@ pub use ranks::{
     RankedOrder, TieGroup, closed_rank, closed_rank_bucket, count_less_and_equal, midrank,
     midrank_bucket, open_percentile,
 };
-pub use realized::{RealizedVarMethod, log_returns, realized_variance, realized_variance_ohlc};
+pub use realized::{
+    RealizedVarMethod, log_returns, realized_variance, realized_variance_ohlc, simple_returns,
+};
 pub use risk_ratios::{
     ScaledRatioOutcome, downside_deviation_and_ratio, downside_deviation_scaled,
     downside_risk_ratio, excess_risk_ratio, excess_risk_ratio_with_error, scaled_mean_excess,

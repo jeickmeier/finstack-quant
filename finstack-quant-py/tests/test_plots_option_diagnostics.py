@@ -216,3 +216,31 @@ def test_fx_delta_smile_follows_native_put_to_call_pillars_and_expiry_order(wing
         with pytest.raises(ValueError, match="quoted expiries"):
             plots.fx_delta_smile(surface, expiries=expiries, ax=ax)
     assert len(ax.lines) == 2
+
+
+def test_payoff_distribution_draws_another_outcome_column_with_the_run_estimate() -> None:
+    market = {
+        "spot": 100,
+        "strike": 110,
+        "rate": 0.05,
+        "dividend_yield": 0.0,
+        "volatility": 0.2,
+        "time_to_expiry": 1.0,
+        "option_type": "put",
+    }
+    result = EuropeanPricer(80, 42).price_gbm(
+        market,
+        {"type": "uniform", "expiry": 1.0, "num_steps": 8},
+        capture={"mode": "sample", "count": 24, "seed": "17"},
+    )
+    paths = result.capture.paths
+    ax = Figure().subplots()
+    assert plots.payoff_distribution(paths, outcome="settlement", estimate=7.5, bins=6, ax=ax) is ax
+    assert sum(bar.get_height() for bar in ax.patches) == 24
+    assert ax.get_xlabel().startswith("Settlement (USD")
+    np.testing.assert_array_equal(ax.lines[0].get_xdata(), [7.5, 7.5])
+    assert ax.get_legend_handles_labels()[1] == ["Run estimate"]
+    with pytest.raises(ValueError, match="draw_option_cost"):
+        plots.payoff_distribution(paths, outcome="draw_option_cost", ax=ax)
+    with pytest.raises(ValueError, match="outcome column"):
+        plots.payoff_distribution(paths, outcome="carry", ax=ax)

@@ -643,9 +643,7 @@ def _correlation_cases() -> dict[str, Callable[[], Any]]:
             ),
             list(correlation.LatentMultiFactor.uncorrelated(2, [0.2, 0.3]).correlation_matrix),
         ],
-        "correlation.cholesky_correlation": lambda: list(
-            correlation.cholesky_correlation([1.0, 0.5, 0.5, 1.0], 2, 0.0)
-        ),
+        "correlation.cholesky_correlation": lambda: correlation.cholesky_correlation([1.0, 0.5, 0.5, 1.0], 2, 0.0),
         "correlation.simulate_portfolio_loss": lambda: [
             loss(correlation.simulate_portfolio_loss(exposures(), config())),
             loss(
@@ -716,8 +714,8 @@ def _liquidity_cases() -> dict[str, Callable[[], Any]]:
             _profile().spread,
             _profile().relative_spread,
             _profile().half_spread,
-            liquidity.days_to_liquidate(-1.0, 0.0, 0.1),
-            liquidity.days_to_liquidate(1.0, 100.0, 0.5),
+            _json(liquidity.days_to_liquidate(-1.0, 0.0, 0.1)),
+            _json(liquidity.days_to_liquidate(1.0, 100.0, 0.5)),
             liquidity.liquidity_tier(2.0, (2.0, 5.0, 20.0, 60.0)),
             _json(liquidity.lvar_bangia(-1000.0, -100_000.0, 0.02)),
             _json(liquidity.lvar_bangia(0.0, 100.0, 0.02)),

@@ -92,8 +92,8 @@ pub use introspection::{
 };
 pub use reports::{CreditAssessment, CreditAssessmentPoint, PLSummaryReport, credit_assessment};
 pub use scenarios::scenario_set::{
-    MarketRateShock, ScenarioDefinition, ScenarioDiff, ScenarioResults, ScenarioSet,
-    evaluate_scenario_set, scenario_diff,
+    DcfScenarioResults, MarketRateShock, ScenarioDefinition, ScenarioDiff, ScenarioResults,
+    ScenarioSet, evaluate_dcf_scenarios, evaluate_scenario_set, scenario_diff,
 };
 pub use scenarios::sensitivity::{generate_tornado_entries, run_sensitivity};
 pub use scenarios::types::{

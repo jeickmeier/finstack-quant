@@ -15,7 +15,18 @@ from collections import Counter, defaultdict
 from math import nan
 from typing import TYPE_CHECKING
 
-from ._style import _COBALT, _INK, _MUTED, _SECONDARY, _axes, _integer_ticks, _legend, _percent
+from ._style import (
+    _COBALT,
+    _INK,
+    _MUTED,
+    _SECONDARY,
+    _axes,
+    _integer_ticks,
+    _legend,
+    _money_axis,
+    _percent,
+    _scale,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -302,8 +313,15 @@ def exercise_values(tree: TreeDataset, *, step: int, ax: Axes | None = None) -> 
     return ax
 
 
-def payoff_distribution(paths: PathDataset, *, bins: int = 30, ax: Axes | None = None) -> Axes:
-    """Show the distribution of discounted payoffs across retained pricing paths.
+def payoff_distribution(
+    paths: PathDataset,
+    *,
+    outcome: str = "pv",
+    estimate: float | None = None,
+    bins: int = 30,
+    ax: Axes | None = None,
+) -> Axes:
+    """Show the distribution of one per-path outcome across retained pricing paths.
 
     Parameters
     ----------
@@ -311,6 +329,16 @@ def payoff_distribution(paths: PathDataset, *, bins: int = 30, ax: Axes | None =
         A pricing run's ``capture.paths`` including discounted ``pv`` outcomes.
         Each physical path gets one observation, including both antithetic
         legs. Sampling and early termination follow the native capture.
+    outcome : str
+        Column of ``paths.outcomes_table()`` to plot, such as ``"pv"`` (the
+        default) or a product-specific amount like ``"draw_option_cost"``.
+        Amounts are in ``paths.currency``; the axis reads in millions or
+        billions from one million.
+    estimate : float or None
+        The run's reported estimate for this outcome, such as
+        ``result.draw_option_cost.amount``, drawn as a dashed line. Omit to
+        draw the retained-path median the capture records for ``"pv"``, or
+        no line for another outcome.
     bins : int
         Positive number of equal-width histogram bins. Defaults to 30.
     ax : Axes or None
@@ -319,13 +347,15 @@ def payoff_distribution(paths: PathDataset, *, bins: int = 30, ax: Axes | None =
     Returns:
     -------
     Axes
-        Physical counts by discounted value in the reported currency and
-        pricing basis, with the retained-path median when supplied.
+        Physical counts by outcome amount in the reported currency and
+        pricing basis, with the estimate or the retained PV median.
 
     Raises:
     ------
     ValueError
-        If bins is nonpositive or the capture has no exportable path outcomes.
+        If bins is nonpositive, the capture has no exportable path outcomes,
+        or ``outcome`` is not one of its outcome columns or is missing on a
+        retained path.
     TypeError
         If bins is not an integer.
     ImportError
@@ -347,19 +377,30 @@ def payoff_distribution(paths: PathDataset, *, bins: int = 30, ax: Axes | None =
     """
     if bins < 1:
         raise ValueError("Use a positive bin count.")
-    values = paths.outcomes_table().to_dict()["pv"]
+    columns = paths.outcomes_table().to_dict()
+    if outcome not in columns:
+        raise ValueError(f"Choose an outcome column among {sorted(columns)}")
+    values = columns[outcome]
     if not values:
         raise ValueError("The capture contains no retained outcomes.")
+    if any(value is None for value in values):
+        raise ValueError(f"The capture does not record {outcome!r} on every retained path.")
     basis = f" · {paths.basis.replace('_', ' ')}" if paths.basis else ""
+    factor, suffix = _scale(values)
+    name = "Present value" if outcome == "pv" else outcome.replace("_", " ").capitalize()
     ax = _axes(
         ax,
-        title=f"Discounted payoffs · {len(values):,} of {paths.num_paths_total:,} paths",
-        xlabel=f"Present value ({paths.currency}{basis})",
+        title=f"{name} · {len(values):,} of {paths.num_paths_total:,} paths",
+        xlabel=f"{name} ({paths.currency}{suffix}{basis})",
         ylabel="Physical paths",
     )
+    _money_axis(ax, factor, axis="x")
     ax.hist(values, bins=bins, rwidth=0.94, alpha=0.85)
     summary = paths.distribution
-    if summary is not None:
+    if estimate is not None:
+        ax.axvline(estimate, color=_INK, linestyle="--", label="Run estimate")
+        _legend(ax)
+    elif outcome == "pv" and summary is not None:
         ax.axvline(summary["median"], color=_INK, linestyle="--", label="Retained median")
         _legend(ax)
     return ax

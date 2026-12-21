@@ -151,6 +151,48 @@ pub fn strong_error(
         .map_err(to_js_err)
 }
 
+/// Cross-sectional statistics of every factor at every simulation time.
+///
+/// Twin of the Rust and Python `PathSummary.statistics`. One row per factor and
+/// time; `min_to_date` and `share_below_zero_to_date` read the paths up to and
+/// including each time, so a factor's last row covers the whole simulation.
+/// @param paths - `PathSummary` object or JSON returned by `simulatePaths`.
+/// @param quantiles - Probabilities in `[0, 1]` of the cross-sectional quantiles to add, each as a column `q` plus its percentage (`0.25` gives `q25`); may be empty.
+/// @returns `TableEnvelope` with columns `factor`, `time`, `count` (paths observed), `mean`, `std_dev` (sample; null with one stored path), `min`, `max`, `share_below_zero`, `min_to_date`, `share_below_zero_to_date` and one column per quantile.
+/// @throws Error - Throws a `validation` error if the summary is malformed, a quantile is outside `[0, 1]` or repeated, or a value is not finite.
+#[wasm_bindgen(js_name = pathStatistics, unchecked_return_type = "TableEnvelope")]
+pub fn path_statistics(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.PathSummary | string")] paths: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] quantiles: JsValue,
+) -> Result<JsValue, JsValue> {
+    let paths: finstack_quant_models::monte_carlo::simulate::PathSummary =
+        from_js_json(&paths, "paths")?;
+    let quantiles = crate::utils::input::js_f64_seq(&quantiles, "quantiles")?;
+    to_js_value(&paths.statistics(&quantiles).map_err(to_js_err)?)
+}
+
+/// Summarize repeated runs of one Monte Carlo price, grouped by path count.
+///
+/// Twin of Python `estimate_panel`. Compares the reported standard error with the spread of separate runs' estimates and, against a reference, their RMS error.
+/// @param estimates - `MoneyEstimate` objects (a pricing result's `estimate`) from separate runs of the same price, in one currency.
+/// @param reference - Exact price in the estimates' currency units; omit to leave the error columns null.
+/// @returns `TableEnvelope` with one row per path count and columns `num_paths`, `runs`, `mean_estimate`, `mean_stderr`, `estimate_std_dev`, `mean_error` and `rms_error`.
+/// @throws Error - Throws a `validation` error for no estimates, mixed currencies or a non-finite reference.
+#[wasm_bindgen(js_name = estimatePanel, unchecked_return_type = "TableEnvelope")]
+pub fn estimate_panel(
+    #[wasm_bindgen(unchecked_param_type = "readonly generated.models.MoneyEstimate[]")]
+    estimates: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "number")] reference: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let reference = crate::utils::input::js_opt_f64(reference.as_ref(), "reference")?;
+    let estimates: Vec<finstack_quant_models::monte_carlo::results::MoneyEstimate> =
+        from_js_json(&estimates, "estimates")?;
+    to_js_value(
+        &finstack_quant_models::monte_carlo::results::estimate_panel(&estimates, reference)
+            .map_err(to_js_err)?,
+    )
+}
+
 /// Relative standard error of a Monte Carlo money estimate, `stderr / |mean|`.
 ///
 /// Twin of the Rust and Python `MoneyEstimate.relative_stderr`.

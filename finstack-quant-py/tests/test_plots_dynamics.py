@@ -6,6 +6,7 @@ import json
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.ticker import PercentFormatter
 import numpy as np
 import pytest
 
@@ -147,3 +148,17 @@ def test_unavailable_data_and_off_grid_events_never_get_a_false_state(captured: 
         plots.simulated_paths(captured, count=True, ax=ax)
     assert not ax.get_title()
     assert not ax.has_data()
+
+
+def test_state_distribution_reads_decimal_states_in_percent() -> None:
+    spec = {
+        "process": {"type": "gbm", "r": 0.04, "q": 0.0, "sigma": 0.2},
+        "initial_state": [0.05],
+        "time_grid": {"type": "times", "times": [0.0, 1.0]},
+        "num_paths": 20,
+        "seed": "7",
+    }
+    ax = plots.state_distribution(simulate_paths(spec), percent=True, ax=Figure().subplots())
+    assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
+    plain = plots.state_distribution(simulate_paths(spec), ax=Figure().subplots())
+    assert not isinstance(plain.yaxis.get_major_formatter(), PercentFormatter)

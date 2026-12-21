@@ -74,6 +74,12 @@ impl PyApplicationReport {
         PyArrowTable::from_envelope(&table)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.to_warnings_table")]
+    fn to_warnings_table(&self) -> PyResult<PyArrowTable> {
+        let table = self.inner.to_warnings_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._engine", "ApplicationReport.to_carry_table")]
     fn to_carry_table(&self) -> PyResult<PyArrowTable> {
         let table = self.inner.to_carry_table().map_err(core_to_py)?;

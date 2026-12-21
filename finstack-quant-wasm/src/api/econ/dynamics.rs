@@ -138,3 +138,16 @@ pub fn vecm(
 ) -> Result<JsValue, JsValue> {
     to_js_value(&econ::vecm(&specification(&spec)?).map_err(to_js_err)?)
 }
+
+/// Tabulate VECM level forecasts: one row per step ahead.
+///
+/// Free-function twin of Python `econ.vecm_table` (Rust `VecmFit::to_table`).
+/// @param fit - `VecmFit` returned by `vecm`.
+/// @returns `TableEnvelope` with columns `step` (from one) and one column per series label holding the forecast level in original units; no rows when the forecast is withheld.
+/// @throws Error - Throws if `fit` does not match the `VecmFit` schema, the forecasts are not whole rows of the series, or a series is named `step`.
+#[wasm_bindgen(js_name = vecmTable, unchecked_return_type = "TableEnvelope")]
+pub fn vecm_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.VecmFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::VecmFit::to_table)
+}

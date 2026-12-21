@@ -43,14 +43,19 @@ pub fn position_risk_source_parametric(
 
 /// Prepare a historical source. The report checks matrix dimensions and tail coverage.
 /// @param pnls - Signed reporting-currency scenario P&Ls, one row per position.
+/// @param scenarioIds - Optional nonblank label per scenario column (for example its date), in the column order of `pnls`; the stress attribution carries it onto each tail scenario as `scenario_id`. Omit to identify tail scenarios by index only.
 /// @returns The historical position risk source with finite observations.
-/// @throws TypeError for malformed inputs and FinstackError for invalid numeric observations.
+/// @throws TypeError for malformed inputs and FinstackError for invalid numeric observations, a blank label, or a label count that differs from the scenario count.
 #[wasm_bindgen(js_name = positionRiskSourceHistorical, unchecked_return_type = "generated.models.PositionRiskSource")]
 pub fn position_risk_source_historical(
     #[wasm_bindgen(unchecked_param_type = "NumericArray[]")] pnls: JsValue,
+    #[wasm_bindgen(js_name = scenarioIds, unchecked_optional_param_type = "readonly string[]")]
+    scenario_ids: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let source =
-        PositionRiskSource::historical(js_f64_matrix(&pnls, "pnls")?).map_err(to_js_err)?;
+    let scenario_ids =
+        crate::utils::input::js_opt_string_seq(scenario_ids.as_ref(), "scenarioIds")?;
+    let source = PositionRiskSource::historical(js_f64_matrix(&pnls, "pnls")?, scenario_ids)
+        .map_err(to_js_err)?;
     to_js_value(&source)
 }
 

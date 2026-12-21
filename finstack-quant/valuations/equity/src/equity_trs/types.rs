@@ -100,13 +100,16 @@ pub struct EquityTotalReturnSwap {
     /// Trade side: `receive` receives the total-return leg and pays financing;
     /// `pay` pays the total return and receives financing.
     pub side: PayReceive,
-    /// Optional first-period start level.
+    /// Optional struck first-period start level, agreed at trade.
     ///
-    /// Pricing uses this only when the first period is in progress and no
-    /// matching entry exists in `past_fixings`. Future periods use live spot.
-    /// When omitted, a first period starting on the valuation date prices as
-    /// fully future (spot cancels from its return), so PV and `delta` do not
-    /// move with spot until the start level is recorded; it is never
+    /// Pricing uses this for the first period when no matching entry exists
+    /// in `past_fixings`, whether that period is in progress or still forward
+    /// starting: a struck first period returns the forward level at its end
+    /// over this level, so PV and `delta` move with spot before the start.
+    /// Later periods start at their own reset levels. When omitted, a first
+    /// period that has not started (or starts on the valuation date) prices
+    /// as fully future (spot cancels from its return), so PV and `delta` do
+    /// not move with spot until the start level is recorded; it is never
     /// defaulted to the live spot.
     pub initial_level: Option<f64>,
     /// Observed underlying levels at contractual reset boundaries.

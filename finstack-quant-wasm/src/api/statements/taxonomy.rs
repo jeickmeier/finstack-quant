@@ -133,3 +133,29 @@ pub fn taxonomy_with_aliases(
     taxonomy.validate().map_err(to_js_err)?;
     to_js_value(&taxonomy.with_aliases(&aliases).map_err(to_js_err)?)
 }
+
+/// Tabulate the suggestions of `taxonomySuggest`: one row per entry.
+///
+/// Free-function twin of Python `suggestions_table` (Rust
+/// `source::suggestions_table`).
+/// @param rows - `RowSuggestion[]` returned by `taxonomySuggest` (array or JSON).
+/// @returns `TableEnvelope` with columns `section`, `source`, `occurrence`, `row`, `status`, `to` (null unless `exact`), `candidates` (candidate item ids best first, joined by `", "`) and `score` and `alias` of the best candidate (null without one).
+/// @throws Error with kind `validation` if `rows` is not an array of suggestions.
+/// @example
+/// ```typescript
+/// import { statements } from "finstack-quant-wasm";
+/// const source = statements.sourceTableFromRows("income", ["FY2024"], [["Revenues, net", [1200]]]);
+/// const rows = statements.taxonomySuggest(statements.taxonomyLoad("corporate"), source);
+/// const table = statements.suggestionsTable(rows);
+/// console.log(table.columns.map((column) => column.name)[0]); // "section"
+/// ```
+#[wasm_bindgen(js_name = suggestionsTable, unchecked_return_type = "TableEnvelope")]
+pub fn suggestions_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.RowSuggestion[] | string")]
+    rows: JsValue,
+) -> Result<JsValue, JsValue> {
+    let rows: Vec<finstack_quant_statements::source::RowSuggestion> = from_js_json(&rows, "rows")?;
+    crate::utils::to_js_table_numeric(
+        &finstack_quant_statements::source::suggestions_table(&rows).map_err(to_js_err)?,
+    )
+}

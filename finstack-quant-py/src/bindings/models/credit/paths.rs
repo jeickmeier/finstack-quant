@@ -48,6 +48,12 @@ impl PySimulatedPaths {
         self.inner.path(path_idx).map(<[f64]>::to_vec)
     }
 
+    #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.statistics")]
+    #[pyo3(text_signature = "($self, quantiles)")]
+    fn statistics(&self, quantiles: Vec<f64>) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.statistics(&quantiles).map_err(core_to_py)?)
+    }
+
     #[doc = pydoc!("finstack_quant.models.credit._paths", "SimulatedPaths.to_nested")]
     fn to_nested(&self) -> Vec<Vec<f64>> {
         self.inner.to_nested()

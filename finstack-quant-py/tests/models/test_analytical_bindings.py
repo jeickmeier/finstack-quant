@@ -226,8 +226,9 @@ def test_spot_iv_round_trip() -> None:
 def test_nearest_correlation_passes_through_valid_matrix() -> None:
     m = [1.0, 0.5, 0.3, 0.5, 1.0, 0.4, 0.3, 0.4, 1.0]
     out = nearest_correlation(m, 3)
-    assert len(out) == 9
-    assert out == pytest.approx(m, abs=1e-9)
+    assert len(out) == 3
+    for row, expected in zip(out, (m[0:3], m[3:6], m[6:9]), strict=True):
+        assert row == pytest.approx(expected, abs=1e-9)
 
 
 def test_nearest_correlation_rejects_bad_diagonal() -> None:

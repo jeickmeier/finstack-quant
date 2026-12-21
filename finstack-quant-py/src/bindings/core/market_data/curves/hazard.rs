@@ -162,6 +162,24 @@ impl PyHazardCurve {
         }
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.rate_change_table")]
+    #[pyo3(text_signature = "($self, moved, times)")]
+    fn rate_change_table(
+        &self,
+        moved: PyRef<'_, PyHazardCurve>,
+        times: Vec<Bound<'_, PyAny>>,
+    ) -> PyResult<PyArrowTable> {
+        let times = times
+            .iter()
+            .map(|t| extract_real_f64(t, "times"))
+            .collect::<PyResult<Vec<_>>>()?;
+        let table = self
+            .inner
+            .rate_change_table(&moved.inner, &times)
+            .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.survival_at_dates")]
     #[pyo3(text_signature = "($self, dates)")]
     fn survival_at_dates(&self, dates: Vec<Bound<'_, PyAny>>) -> PyResult<Vec<f64>> {

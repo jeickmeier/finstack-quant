@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, cast
 
 from finstack_quant.reporting._theme import _ADVERSE_TEXT
 
-from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _axes, _date_ticks, _legend, _percent
+from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _axes, _date_ticks, _legend, _money_axis, _percent, _scale
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
         BondQuoteSet,
         BondWorkoutLadder,
         ConvertibleSpotLadder,
+        MertonMcResult,
     )
 
 _YIELDS = {
@@ -553,5 +554,89 @@ def convertible_ladder(ladder: ConvertibleSpotLadder, *, measure: str = "price",
         _percent(ax)
     if spots[0] <= ladder.market_spot <= spots[-1]:
         ax.axvline(ladder.market_spot, color=_MUTED, linestyle=":", label="Market spot")
+    _legend(ax)
+    return ax
+
+
+def pik_toggle(
+    runs: Mapping[float, MertonMcResult],
+    *,
+    xlabel: str = "Firm asset value",
+    currency: str | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Compare how often a toggle bond pays in kind with how often its issuer defaults across a sweep.
+
+    Parameters
+    ----------
+    runs : mapping of float to MertonMcResult
+        Swept input mapped to the ``Bond.price_merton_mc`` result priced with
+        it, for example firm asset value to the run with that asset value.
+        Each point plots the engine's ``average_pik_fraction`` (share of
+        coupon decisions paid in kind) and ``path_statistics.default_rate``
+        as given. Keys are drawn in ascending order.
+    xlabel : str
+        Name of the swept input for the horizontal axis. Defaults to
+        ``"Firm asset value"``.
+    currency : str or None
+        Currency code when the swept input is an amount, such as ``"USD"``.
+        The axis then reads with thousands separators, in millions or
+        billions from one million. Omit for a unitless input.
+    ax : Axes or None
+        Destination axes. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Two decimal shares on a percentage scale. The PIK share counts coupon
+        decisions; it is not a default probability.
+
+    Raises:
+    ------
+    ValueError
+        If ``runs`` is empty.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.models.credit import MertonModel, ToggleExerciseModel
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.valuations.instruments import Bond, MertonMcConfig, PikMode, PikSchedule
+    >>> bond = Bond.fixed("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
+    >>> runs = {
+    ...     assets: bond.price_merton_mc(
+    ...         MertonMcConfig(MertonModel(assets, 0.25, 80.0, 0.04), 0.4)
+    ...         .steps_per_year(4)
+    ...         .pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
+    ...         .toggle_model(ToggleExerciseModel.threshold("leverage", 0.8, "above")),
+    ...         0.04,
+    ...         "2025-01-15",
+    ...     )
+    ...     for assets in (90.0, 180.0)
+    ... }
+    >>> ax = plots.pik_toggle(runs, currency="USD", ax=Figure().subplots())
+    >>> [line.get_label() for line in ax.lines]
+    ['Coupons paid in kind', 'Paths that default']
+    """
+    if not runs:
+        raise ValueError("Supply at least one toggle run.")
+    keys = sorted(runs)
+    factor, suffix = _scale(keys) if currency else (1.0, "")
+    label = f"{xlabel} ({currency}{suffix})" if currency else xlabel
+    ax = _axes(ax, title="PIK toggle exercise and default", xlabel=label, ylabel="Share")
+    if currency:
+        _money_axis(ax, factor, axis="x")
+    ax.plot(keys, [runs[k].average_pik_fraction for k in keys], marker="o", label="Coupons paid in kind")
+    ax.plot(
+        keys,
+        [runs[k].path_statistics.default_rate for k in keys],
+        marker="o",
+        color=_ADVERSE,
+        label="Paths that default",
+    )
+    _percent(ax)
     _legend(ax)
     return ax

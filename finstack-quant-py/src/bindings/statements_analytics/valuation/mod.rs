@@ -37,6 +37,8 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDcfSensitivityGridSpec>()?;
     m.add_class::<PyDcfSensitivityGridResult>()?;
     m.add_function(pyo3::wrap_pyfunction!(evaluate_dcf, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(inputs::evaluate_dcf_scenarios, m)?)?;
+    m.add_class::<inputs::PyDcfScenarioResults>()?;
     m.add_function(pyo3::wrap_pyfunction!(evaluate_dcf_from_results, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(dcf_sensitivity_grid, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(dcf_sensitivity_on_results, m)?)?;

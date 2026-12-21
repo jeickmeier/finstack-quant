@@ -18,7 +18,7 @@ use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::liquidity::{
     self, AlmgrenChrissModel, ExecutionTrajectory, ImpactEstimate, KyleLambdaModel,
-    LiquidityProfile, LvarBangiaScalar, TradeParams,
+    LiquidationHorizon, LiquidityProfile, LvarBangiaScalar, TradeParams, TradingLiquidity,
 };
 use pyo3::prelude::*;
 
@@ -453,17 +453,115 @@ fn amihud_illiquidity(
         .map_err(core_to_py)
 }
 
+#[doc = pydoc!("finstack_quant.models.liquidity", "LiquidationHorizon")]
+#[pyclass(
+    name = "LiquidationHorizon",
+    module = "finstack_quant.models.liquidity",
+    frozen,
+    eq
+)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PyLiquidationHorizon {
+    pub(crate) inner: LiquidationHorizon,
+}
+
+serde_repr!(PyLiquidationHorizon, "LiquidationHorizon");
+
+py_getters!(PyLiquidationHorizon("LiquidationHorizon", module = "finstack_quant.models.liquidity") |s| {
+    kind -> &'static str = match s.inner {
+        LiquidationHorizon::Finite { .. } => "finite",
+        LiquidationHorizon::NoCapacity => "no_capacity",
+    };
+    days -> Option<f64> = s.inner.days();
+});
+
+#[pymethods]
+impl PyLiquidationHorizon {
+    #[doc = pydoc!("finstack_quant.models.liquidity","LiquidationHorizon.to_json")]
+    fn to_json(&self) -> PyResult<String> {
+        crate::bindings::json_bridge::serialize_json_with_context(
+            &self.inner,
+            "failed to serialize LiquidationHorizon",
+        )
+    }
+}
+
 #[doc = pydoc!("finstack_quant.models.liquidity", "days_to_liquidate")]
 #[pyfunction]
 fn days_to_liquidate(
-    py: Python<'_>,
     #[pyo3(from_py_with = real)] position_quantity: f64,
     #[pyo3(from_py_with = real)] adv: f64,
     #[pyo3(from_py_with = real)] participation_rate: f64,
-) -> PyResult<Bound<'_, PyAny>> {
-    let horizon = liquidity::days_to_liquidate(position_quantity, adv, participation_rate)
-        .map_err(core_to_py)?;
-    crate::bindings::json_bridge::serde_to_py(py, &horizon)
+) -> PyResult<PyLiquidationHorizon> {
+    liquidity::days_to_liquidate(position_quantity, adv, participation_rate)
+        .map(|inner| PyLiquidationHorizon { inner })
+        .map_err(core_to_py)
+}
+
+#[doc = pydoc!("finstack_quant.models.liquidity", "TradingLiquidity")]
+#[pyclass(
+    name = "TradingLiquidity",
+    module = "finstack_quant.models.liquidity",
+    frozen,
+    eq
+)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PyTradingLiquidity {
+    pub(crate) inner: TradingLiquidity,
+}
+
+serde_repr!(PyTradingLiquidity, "TradingLiquidity");
+
+py_getters!(PyTradingLiquidity("TradingLiquidity", module = "finstack_quant.models.liquidity") |s| {
+    observation_days -> u32 = s.inner.observation_days;
+    last_close -> f64 = s.inner.last_close;
+    avg_daily_volume -> f64 = s.inner.avg_daily_volume;
+    roll_spread -> Option<f64> = s.inner.roll_spread;
+    amihud -> Option<f64> = s.inner.amihud;
+    kyle_proxy -> Option<f64> = s.inner.kyle_proxy;
+});
+
+#[pymethods]
+impl PyTradingLiquidity {
+    #[doc = pydoc!("finstack_quant.models.liquidity", "TradingLiquidity.units_for_value")]
+    #[pyo3(text_signature = "($self, value)")]
+    fn units_for_value(&self, #[pyo3(from_py_with = real)] value: f64) -> PyResult<f64> {
+        self.inner.units_for_value(value).map_err(core_to_py)
+    }
+}
+
+impl PyTradingLiquidity {
+    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+}
+
+wire_methods!(
+    PyTradingLiquidity,
+    TradingLiquidity,
+    "TradingLiquidity",
+    module = "finstack_quant.models.liquidity"
+);
+
+tabular_methods!(
+    PyTradingLiquidity,
+    "TradingLiquidity",
+    module = "finstack_quant.models.liquidity"
+);
+
+#[doc = pydoc!("finstack_quant.models.liquidity", "trading_liquidity")]
+#[pyfunction]
+fn trading_liquidity(
+    py: Python<'_>,
+    closes: &Bound<'_, PyAny>,
+    volumes: &Bound<'_, PyAny>,
+) -> PyResult<PyTradingLiquidity> {
+    let closes = extract_f64_vec(closes, "closes")?;
+    let volumes = extract_f64_vec(volumes, "volumes")?;
+    py.detach(move || liquidity::trading_liquidity(&closes, &volumes))
+        .map(|inner| PyTradingLiquidity { inner })
+        .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "liquidity_tier")]
@@ -528,9 +626,11 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyExecutionTrajectory>()?;
     m.add_class::<PyImpactEstimate>()?;
     m.add_class::<PyKyleLambdaModel>()?;
+    m.add_class::<PyLiquidationHorizon>()?;
     m.add_class::<PyLiquidityProfile>()?;
     m.add_class::<PyLvarBangiaScalar>()?;
     m.add_class::<PyTradeParams>()?;
+    m.add_class::<PyTradingLiquidity>()?;
     m.add_function(wrap_pyfunction!(roll_effective_spread, &m)?)?;
     m.add_function(wrap_pyfunction!(amihud_illiquidity, &m)?)?;
     m.add_function(wrap_pyfunction!(days_to_liquidate, &m)?)?;
@@ -538,6 +638,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(lvar_bangia, &m)?)?;
     m.add_function(wrap_pyfunction!(lvar_bangia_from_return_var, &m)?)?;
     m.add_function(wrap_pyfunction!(kyle_volume_proxy, &m)?)?;
+    m.add_function(wrap_pyfunction!(trading_liquidity, &m)?)?;
     let all = pyo3::types::PyList::new(
         py,
         [
@@ -545,9 +646,11 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "ExecutionTrajectory",
             "ImpactEstimate",
             "KyleLambdaModel",
+            "LiquidationHorizon",
             "LiquidityProfile",
             "LvarBangiaScalar",
             "TradeParams",
+            "TradingLiquidity",
             "amihud_illiquidity",
             "days_to_liquidate",
             "kyle_volume_proxy",
@@ -555,6 +658,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "lvar_bangia",
             "lvar_bangia_from_return_var",
             "roll_effective_spread",
+            "trading_liquidity",
         ],
     )?;
     m.setattr("__all__", all)?;

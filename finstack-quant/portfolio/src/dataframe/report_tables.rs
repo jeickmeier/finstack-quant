@@ -21,6 +21,7 @@ use crate::replay::ReplayResult;
 use crate::scenarios::{ScenarioPnl, ScenarioPnlBatchItem};
 use crate::sensitivity::FactorPnlProfile;
 use crate::types::PositionId;
+use crate::valuation::PortfolioValuation;
 use crate::{
     allocation::WeightAllocationResult,
     excess_return::{DurationCellTable, ExcessReturnResult},
@@ -359,6 +360,33 @@ impl GridAttributionResult {
     }
 }
 
+/// Factor P&L columns of [`PortfolioAttribution::to_table`], one row per attribution.
+fn attribution_columns(rows: &[&PortfolioAttribution]) -> Vec<TableColumn> {
+    let money = |name, value: fn(&PortfolioAttribution) -> Money| {
+        TableColumn::nullable_finite_f64(name, rows.iter().map(|row| value(row).amount()))
+    };
+    vec![
+        text_column(
+            "currency",
+            rows.iter().map(|row| row.total_pnl.currency().to_string()),
+        ),
+        money("total_pnl", |a| a.total_pnl),
+        money("carry", |a| a.carry),
+        money("rates_curves_pnl", |a| a.rates_curves_pnl),
+        money("credit_curves_pnl", |a| a.credit_curves_pnl),
+        money("inflation_curves_pnl", |a| a.inflation_curves_pnl),
+        money("correlations_pnl", |a| a.correlations_pnl),
+        money("fx_pnl", |a| a.fx_pnl),
+        money("fx_translation_pnl", |a| a.fx_translation_pnl),
+        money("cross_factor_pnl", |a| a.cross_factor_pnl),
+        money("vol_pnl", |a| a.vol_pnl),
+        money("model_params_pnl", |a| a.model_params_pnl),
+        money("market_scalars_pnl", |a| a.market_scalars_pnl),
+        money("residual", |a| a.residual),
+        boolean_column("result_invalid", rows.iter().map(|row| row.result_invalid)),
+    ]
+}
+
 impl PortfolioAttribution {
     /// Export one row with the factor P&L amounts in portfolio base currency.
     ///
@@ -366,27 +394,7 @@ impl PortfolioAttribution {
     ///
     /// Returns an error if the resulting columns fail table validation.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        let money = |name, value: Money| TableColumn::nullable_finite_f64(name, [value.amount()]);
-        TableEnvelope::new(
-            vec![
-                text_column("currency", [self.total_pnl.currency().to_string()]),
-                money("total_pnl", self.total_pnl),
-                money("carry", self.carry),
-                money("rates_curves_pnl", self.rates_curves_pnl),
-                money("credit_curves_pnl", self.credit_curves_pnl),
-                money("inflation_curves_pnl", self.inflation_curves_pnl),
-                money("correlations_pnl", self.correlations_pnl),
-                money("fx_pnl", self.fx_pnl),
-                money("fx_translation_pnl", self.fx_translation_pnl),
-                money("cross_factor_pnl", self.cross_factor_pnl),
-                money("vol_pnl", self.vol_pnl),
-                money("model_params_pnl", self.model_params_pnl),
-                money("market_scalars_pnl", self.market_scalars_pnl),
-                money("residual", self.residual),
-                boolean_column("result_invalid", [self.result_invalid]),
-            ],
-            IndexMap::new(),
-        )
+        TableEnvelope::new(attribution_columns(&[self]), IndexMap::new())
     }
 
     /// Export one wide attribution row per position, in report order.
@@ -611,6 +619,64 @@ impl ReplayResult {
     }
 }
 
+impl ReplayResult {
+    /// Export the step-over-step factor attribution, one row per step that has
+    /// one, in date order.
+    ///
+    /// Columns: `date` (ISO date of the step's end), then the columns of
+    /// [`PortfolioAttribution::to_table`]. The anchor step, steps of a run
+    /// without attribution, and steps whose attribution was skipped have no
+    /// row, so a `pv_only` or `pv_and_pnl` run gives an empty table.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_attribution_table(&self) -> Result<TableEnvelope> {
+        let (dates, rows): (Vec<_>, Vec<_>) = self
+            .steps
+            .iter()
+            .filter_map(|step| {
+                step.attribution
+                    .as_ref()
+                    .map(|attribution| (step.date.to_string(), attribution))
+            })
+            .unzip();
+        let mut columns = vec![text_column("date", dates)];
+        columns.extend(attribution_columns(&rows));
+        TableEnvelope::new(columns, IndexMap::new())
+    }
+}
+
+impl PortfolioValuation {
+    /// Export the base-currency value of each entity, in valuation order.
+    ///
+    /// Columns: `entity_id`, `value` (the entity's value in the portfolio
+    /// base currency) and `currency` (that base currency). The rows add up to
+    /// [`total_base_currency`](Self::total_base_currency).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn to_entity_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
+                text_column("entity_id", self.by_entity.keys().map(ToString::to_string)),
+                TableColumn::nullable_finite_f64(
+                    "value",
+                    self.by_entity.values().map(Money::amount),
+                ),
+                text_column(
+                    "currency",
+                    self.by_entity
+                        .values()
+                        .map(|value| value.currency().to_string()),
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
 fn scenario_pnl_columns(positions: &IndexMap<PositionId, Money>) -> [TableColumn; 2] {
     [
         text_column("position_id", positions.keys().map(ToString::to_string)),
@@ -649,6 +715,116 @@ impl ScenarioPnlBatchItem {
                 ),
                 position_id,
                 pnl,
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
+impl ScenarioPnlBatchItem {
+    /// Export a batch of scenario results as one row per scenario, in batch order.
+    ///
+    /// Columns: `scenario_id`, `total` (the book's scenario P&L in base
+    /// currency), `warning_count` (nonfatal warnings in the scenario's
+    /// application report), then one P&L column per position, named by
+    /// position id, in order of first appearance across the batch. A position
+    /// absent from a scenario's ladder is null in that row.
+    ///
+    /// # Arguments
+    ///
+    /// * `items` - Results of [`crate::scenarios::scenario_pnl`], one per
+    ///   scenario, in the order the rows should appear.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a position id repeats a leading column name, or the
+    /// columns fail table validation.
+    pub fn concat<'a>(items: impl IntoIterator<Item = &'a Self>) -> Result<TableEnvelope> {
+        let items: Vec<&Self> = items.into_iter().collect();
+        let positions: IndexSet<&PositionId> = items
+            .iter()
+            .flat_map(|item| item.pnl.by_position.keys())
+            .collect();
+        let mut columns = vec![
+            text_column(
+                "scenario_id",
+                items.iter().map(|item| item.scenario_id.clone()),
+            ),
+            TableColumn::nullable_finite_f64(
+                "total",
+                items.iter().map(|item| item.pnl.total.amount()),
+            ),
+            TableColumn::new(
+                "warning_count",
+                ColumnData::Int64(
+                    items
+                        .iter()
+                        .map(|item| i64::try_from(item.report.warning_count()).unwrap_or(i64::MAX))
+                        .collect(),
+                ),
+            ),
+        ];
+        for position in positions {
+            columns.push(TableColumn::nullable_finite_f64(
+                position.as_str(),
+                items
+                    .iter()
+                    .map(|item| item.pnl.by_position.get(position).map(Money::amount)),
+            ));
+        }
+        TableEnvelope::new(columns, IndexMap::new())
+    }
+}
+
+impl ScenarioPnlBatchItem {
+    /// Export the nonfatal warnings of a batch of scenario results, one row
+    /// per warning, scenario by scenario in batch order.
+    ///
+    /// Columns: `scenario_id`, then the columns of
+    /// [`ApplicationReport::to_warnings_table`](finstack_quant_scenarios::ApplicationReport::to_warnings_table):
+    /// `kind`, `target` (null when the warning names no single object) and
+    /// `message`. A batch that applied cleanly gives an empty table.
+    ///
+    /// # Arguments
+    ///
+    /// * `items` - Results of [`crate::scenarios::scenario_pnl`], in the order
+    ///   the scenarios should appear.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the columns fail table validation.
+    pub fn concat_warnings<'a>(items: impl IntoIterator<Item = &'a Self>) -> Result<TableEnvelope> {
+        let rows: Vec<(&str, &finstack_quant_scenarios::Warning)> = items
+            .into_iter()
+            .flat_map(|item| {
+                item.report
+                    .warnings
+                    .iter()
+                    .map(move |warning| (item.scenario_id.as_str(), warning))
+            })
+            .collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "scenario_id",
+                    ColumnData::String(rows.iter().map(|(id, _)| (*id).to_owned()).collect()),
+                ),
+                TableColumn::new(
+                    "kind",
+                    ColumnData::String(rows.iter().map(|(_, w)| w.kind().to_owned()).collect()),
+                ),
+                TableColumn::new(
+                    "target",
+                    ColumnData::NullableString(
+                        rows.iter()
+                            .map(|(_, w)| w.target().map(str::to_owned))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "message",
+                    ColumnData::String(rows.iter().map(|(_, w)| w.to_string()).collect()),
+                ),
             ],
             IndexMap::new(),
         )
@@ -1202,6 +1378,72 @@ impl PortfolioCashflows {
                 TableColumn::new("reset_date", ColumnData::NullableDate(reset_dates)),
                 TableColumn::new("accrual_factor", ColumnData::Float64(accrual_factors)),
                 TableColumn::new("rate", ColumnData::NullableFloat64(rates)),
+            ],
+            IndexMap::new(),
+        )
+    }
+
+    /// Export the per-position schedule summaries, in portfolio order.
+    ///
+    /// Columns: `position_id`, `instrument_id`, `instrument_type`,
+    /// `representation` (the schedule kind the instrument carries, such as
+    /// `contractual` or `projected`) and `event_count` (cash-settlement events
+    /// the position contributed).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a representation label cannot be encoded, an event
+    /// count exceeds the signed 64-bit range, or the columns fail table
+    /// validation.
+    pub fn to_position_table(&self) -> Result<TableEnvelope> {
+        let summaries = self.position_summaries.values();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "position_id",
+                    ColumnData::String(
+                        summaries
+                            .clone()
+                            .map(|s| s.position_id.to_string())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "instrument_id",
+                    ColumnData::String(
+                        summaries.clone().map(|s| s.instrument_id.clone()).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "instrument_type",
+                    ColumnData::String(
+                        summaries
+                            .clone()
+                            .map(|s| s.instrument_type.to_string())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "representation",
+                    ColumnData::String(
+                        summaries
+                            .clone()
+                            .map(|s| serde_label(&s.representation))
+                            .collect::<Result<Vec<_>>>()?,
+                    ),
+                ),
+                TableColumn::new(
+                    "event_count",
+                    ColumnData::Int64(
+                        summaries
+                            .map(|s| {
+                                i64::try_from(s.event_count).map_err(|_| {
+                                    Error::Validation("event_count exceeds i64::MAX".into())
+                                })
+                            })
+                            .collect::<Result<Vec<_>>>()?,
+                    ),
+                ),
             ],
             IndexMap::new(),
         )

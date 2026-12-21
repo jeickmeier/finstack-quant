@@ -52,3 +52,29 @@ pub fn predictive(
 ) -> Result<JsValue, JsValue> {
     to_js_value(&econ::predictive(&specification(&spec)?).map_err(to_js_err)?)
 }
+
+/// Tabulate the walk-forward forecasts of a predictive test: one row per origin.
+///
+/// Free-function twin of Python `econ.predictive_table` (Rust `PredictiveFit::to_table`).
+/// @param fit - `PredictiveFit` returned by `predictive`.
+/// @returns `TableEnvelope` with columns `origin`, `target`, `training`, `forecast` (direct OLS), `benchmark` (expanding historical mean) and `actual` (realized sum), in additive return units, oldest origin first.
+/// @throws Error - Throws if `fit` does not match the `PredictiveFit` schema.
+#[wasm_bindgen(js_name = predictiveTable, unchecked_return_type = "TableEnvelope")]
+pub fn predictive_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.PredictiveFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::PredictiveFit::to_table)
+}
+
+/// Tabulate an event study: one row per announcement.
+///
+/// Free-function twin of Python `econ.event_study_table` (Rust `EventStudyFit::to_table`).
+/// @param fit - `EventStudyFit` returned by `eventStudy`.
+/// @returns `TableEnvelope` with columns `issuer`, `session`, `overlaps`, `alpha` and `beta` (market model), `car` (cumulative abnormal return, decimal) and `unavailable`; absent estimates are `null`.
+/// @throws Error - Throws if `fit` does not match the `EventStudyFit` schema.
+#[wasm_bindgen(js_name = eventStudyTable, unchecked_return_type = "TableEnvelope")]
+pub fn event_study_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.EventStudyFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::EventStudyFit::to_table)
+}

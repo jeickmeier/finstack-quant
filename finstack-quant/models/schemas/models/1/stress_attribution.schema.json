@@ -59,6 +59,13 @@
           },
           "type": "array"
         },
+        "scenario_id": {
+          "description": "Label of the scenario in the original history (for example its date),\nwhen the historical source carried scenario labels.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "scenario_index": {
           "description": "Scenario index in the original history.",
           "format": "uint",

@@ -1398,7 +1398,16 @@
     "kind": "class",
     "constructor": true,
     "statics": ["flat", "fromDates", "fromJson", "fromZeroRates"],
-    "methods": ["df", "dfBetweenDates", "forward", "free", "rateTable", "toJson", "zeroRate"],
+    "methods": [
+      "df",
+      "dfBetweenDates",
+      "forward",
+      "free",
+      "rateChangeTable",
+      "rateTable",
+      "toJson",
+      "zeroRate"
+    ],
     "getters": [
       "baseDate",
       "calendarId",
@@ -1420,6 +1429,7 @@
       "defaultProb",
       "free",
       "hazardRate",
+      "rateChangeTable",
       "sp",
       "survivalAtDates",
       "toJson",
@@ -1989,6 +1999,7 @@
       "andersonRubin",
       "archLm",
       "ardl",
+      "ardlSimulationTable",
       "arima",
       "balance",
       "bellman",
@@ -1999,6 +2010,7 @@
       "combineForecasts",
       "competingRisks",
       "conditionalVar",
+      "conditionalVarTable",
       "correlogram",
       "cusumTest",
       "dcc",
@@ -2018,13 +2030,18 @@
       "evaluateMigration",
       "evaluateSignals",
       "evaluateSurvival",
+      "eventReviewsTable",
       "eventStudy",
+      "eventStudyTable",
       "explainForecast",
       "facilityPath",
       "factorNowcast",
       "famaMacbeth",
+      "famaMacbethTable",
       "fixedEffects",
       "folds",
+      "forecastErrorsTable",
+      "forecastScoresTable",
       "forwardReturns",
       "garch",
       "gmm",
@@ -2064,6 +2081,7 @@
       "predictRobust",
       "predictSurvival",
       "predictive",
+      "predictiveTable",
       "projectPca",
       "quantile",
       "rd",
@@ -2072,6 +2090,7 @@
       "reconstructPca",
       "regime",
       "reversionReport",
+      "reversionTable",
       "riskBacktest",
       "riskReplay",
       "robust",
@@ -2081,6 +2100,7 @@
       "selectLags",
       "sharpeTest",
       "signalStudy",
+      "signalStudyTable",
       "signalsTable",
       "simulateArdl",
       "spaTest",
@@ -2091,7 +2111,9 @@
       "transform",
       "var",
       "varianceRatio",
+      "varianceRatioTable",
       "vecm",
+      "vecmTable",
       "volatilityForecast",
       "waldTest"
     ]
@@ -2136,7 +2158,13 @@
   "econ.eventStudy": {
     "kind": "function"
   },
+  "econ.eventStudyTable": {
+    "kind": "function"
+  },
   "econ.predictive": {
+    "kind": "function"
+  },
+  "econ.predictiveTable": {
     "kind": "function"
   },
   "econ.mixedEffects": {
@@ -2208,6 +2236,9 @@
   "econ.vecm": {
     "kind": "function"
   },
+  "econ.vecmTable": {
+    "kind": "function"
+  },
   "econ.dcc": {
     "kind": "function"
   },
@@ -2232,10 +2263,16 @@
   "econ.conditionalVar": {
     "kind": "function"
   },
+  "econ.conditionalVarTable": {
+    "kind": "function"
+  },
   "econ.combineForecasts": {
     "kind": "function"
   },
   "econ.simulateArdl": {
+    "kind": "function"
+  },
+  "econ.ardlSimulationTable": {
     "kind": "function"
   },
   "econ.spliceDrivers": {
@@ -2247,7 +2284,16 @@
   "econ.evaluateForecasts": {
     "kind": "function"
   },
+  "econ.forecastScoresTable": {
+    "kind": "function"
+  },
+  "econ.forecastErrorsTable": {
+    "kind": "function"
+  },
   "econ.evaluateEvents": {
+    "kind": "function"
+  },
+  "econ.eventReviewsTable": {
     "kind": "function"
   },
   "econ.linear": {
@@ -2349,7 +2395,13 @@
   "econ.signalStudy": {
     "kind": "function"
   },
+  "econ.signalStudyTable": {
+    "kind": "function"
+  },
   "econ.famaMacbeth": {
+    "kind": "function"
+  },
+  "econ.famaMacbethTable": {
     "kind": "function"
   },
   "econ.adf": {
@@ -2362,6 +2414,9 @@
     "kind": "function"
   },
   "econ.varianceRatio": {
+    "kind": "function"
+  },
+  "econ.varianceRatioTable": {
     "kind": "function"
   },
   "econ.meanReversion": {
@@ -2380,6 +2435,9 @@
     "kind": "function"
   },
   "econ.reversionReport": {
+    "kind": "function"
+  },
+  "econ.reversionTable": {
     "kind": "function"
   },
   "econ.spreadStudy": {
@@ -2934,9 +2992,11 @@
     "keys": [
       "path",
       "pathCashflowsTable",
+      "pathDatasetStatistics",
       "pathDense",
       "pathEventsTable",
       "pathIsComplete",
+      "pathOutcomeStatistics",
       "pathOutcomesTable",
       "pathPointsTable",
       "pathSimulationTable",
@@ -2973,6 +3033,12 @@
     "kind": "function"
   },
   "models.capture.pathOutcomesTable": {
+    "kind": "function"
+  },
+  "models.capture.pathDatasetStatistics": {
+    "kind": "function"
+  },
+  "models.capture.pathOutcomeStatistics": {
     "kind": "function"
   },
   "models.capture.pathEventsTable": {
@@ -3207,7 +3273,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["fromJson"],
-    "methods": ["free", "get", "path", "toJson", "toNested"],
+    "methods": ["free", "get", "path", "statistics", "toJson", "toNested"],
     "getters": ["assetValues", "numPaths", "numSteps", "times", "valuesPerPath"]
   },
   "models.credit.DynamicRecoverySpec": {
@@ -3717,7 +3783,9 @@
       "lvarBangia",
       "lvarBangiaFromReturnVar",
       "rollEffectiveSpread",
-      "tradeParams"
+      "tradeParams",
+      "tradingLiquidity",
+      "tradingLiquidityUnitsForValue"
     ]
   },
   "models.liquidity.AlmgrenChrissModel": {
@@ -3776,15 +3844,23 @@
   "models.liquidity.tradeParams": {
     "kind": "function"
   },
+  "models.liquidity.tradingLiquidity": {
+    "kind": "function"
+  },
+  "models.liquidity.tradingLiquidityUnitsForValue": {
+    "kind": "function"
+  },
   "models.monteCarlo": {
     "kind": "namespace",
     "keys": [
       "EuropeanPricer",
       "LsmcPricer",
       "PathDependentPricer",
+      "estimatePanel",
       "finiteDiffDelta",
       "finiteDiffGamma",
       "monteCarloResult",
+      "pathStatistics",
       "priceHeston",
       "relativeStderr",
       "simulatePaths",
@@ -3822,6 +3898,12 @@
     "kind": "function"
   },
   "models.monteCarlo.strongError": {
+    "kind": "function"
+  },
+  "models.monteCarlo.pathStatistics": {
+    "kind": "function"
+  },
+  "models.monteCarlo.estimatePanel": {
     "kind": "function"
   },
   "models.monteCarlo.finiteDiffDelta": {
@@ -4208,6 +4290,7 @@
       "historicalRiskSource",
       "instrumentExposureProfile",
       "mwrXirr",
+      "mwrXirrFromPeriod",
       "netInCurrencyByDate",
       "optimizationStatusIsFeasible",
       "optimizePortfolio",
@@ -4360,6 +4443,9 @@
     "kind": "function"
   },
   "portfolio.mwrXirr": {
+    "kind": "function"
+  },
+  "portfolio.mwrXirrFromPeriod": {
     "kind": "function"
   },
   "portfolio.aggregateMetrics": {
@@ -4528,6 +4614,7 @@
       "buildTemplateComponent",
       "composeScenarios",
       "computeHorizonReturn",
+      "horizonBreakeven",
       "horizonResultAnnualizedReturn",
       "horizonResultExplainText",
       "horizonResultFactorContribution",
@@ -4572,6 +4659,9 @@
     "kind": "function"
   },
   "scenarios.computeHorizonReturn": {
+    "kind": "function"
+  },
+  "scenarios.horizonBreakeven": {
     "kind": "function"
   },
   "scenarios.parallelBpMany": {
@@ -4689,9 +4779,11 @@
       "monteCarloPercentileByPeriod",
       "nodeToDatedSchedule",
       "nodeToPricingFlows",
+      "normalizationAdjustmentsTable",
       "normalizationConfigAddAdjustment",
       "normalizationConfigAddBasketCap",
       "normalizationConfigAdjustmentCount",
+      "normalizationTable",
       "normalize",
       "parseAndCompile",
       "parseFormula",
@@ -4716,6 +4808,7 @@
       "statementResultToTableLong",
       "statementResultToTableWide",
       "statementResultWarningCount",
+      "suggestionsTable",
       "taxonomyBuiltinIds",
       "taxonomyChecks",
       "taxonomyLoad",
@@ -4893,6 +4986,9 @@
   "statements.taxonomySuggest": {
     "kind": "function"
   },
+  "statements.suggestionsTable": {
+    "kind": "function"
+  },
   "statements.taxonomyWithAliases": {
     "kind": "function"
   },
@@ -4960,6 +5056,12 @@
     "kind": "function"
   },
   "statements.normalize": {
+    "kind": "function"
+  },
+  "statements.normalizationTable": {
+    "kind": "function"
+  },
+  "statements.normalizationAdjustmentsTable": {
     "kind": "function"
   },
   "statements.mergeIntoResults": {
@@ -5066,8 +5168,10 @@
       "creditAssessment",
       "creditAssessmentToText",
       "creditDownside",
+      "creditDownsideTable",
       "dcfInputs",
       "dcfOptions",
+      "dcfScenarioResultsTable",
       "dcfSensitivityGrid",
       "dcfSensitivityGridSpec",
       "dcfSensitivityOnResults",
@@ -5078,6 +5182,7 @@
       "evaluateDcf",
       "evaluateDcfFromResults",
       "evaluateDcfMonteCarlo",
+      "evaluateDcfScenarios",
       "evaluateDcfWithSensitivity",
       "evaluateLbo",
       "evaluateScenarioSet",
@@ -5085,6 +5190,8 @@
       "explainFormulaText",
       "explanationToText",
       "financialReview",
+      "financialReviewTable",
+      "financialReviewVarianceTable",
       "forecastMetricsSummaryText",
       "forecastStatementCovenants",
       "generateTornadoEntries",
@@ -5139,6 +5246,8 @@
       "validateScorecardConfig",
       "varianceBridge",
       "wacc",
+      "weightedEclResultScenariosTable",
+      "weightedImpairedEclResultTable",
       "zScore"
     ]
   },
@@ -5220,6 +5329,15 @@
     "kind": "function"
   },
   "statements_analytics.creditDownside": {
+    "kind": "function"
+  },
+  "statements_analytics.creditDownsideTable": {
+    "kind": "function"
+  },
+  "statements_analytics.financialReviewTable": {
+    "kind": "function"
+  },
+  "statements_analytics.financialReviewVarianceTable": {
     "kind": "function"
   },
   "statements_analytics.evaluateCreditContext": {
@@ -5315,6 +5433,12 @@
   "statements_analytics.impairedEclResultTable": {
     "kind": "function"
   },
+  "statements_analytics.weightedImpairedEclResultTable": {
+    "kind": "function"
+  },
+  "statements_analytics.weightedEclResultScenariosTable": {
+    "kind": "function"
+  },
   "statements_analytics.computeCecl": {
     "kind": "function"
   },
@@ -5382,6 +5506,12 @@
     "kind": "function"
   },
   "statements_analytics.evaluateDcf": {
+    "kind": "function"
+  },
+  "statements_analytics.evaluateDcfScenarios": {
+    "kind": "function"
+  },
+  "statements_analytics.dcfScenarioResultsTable": {
     "kind": "function"
   },
   "statements_analytics.evaluateDcfWithSensitivity": {
@@ -5752,6 +5882,7 @@
       "coverageRulesValidate",
       "equityMetricsFieldUnits",
       "facilityProjectionLenderCashflows",
+      "facilityProjectionTotals",
       "futureOptionTerms",
       "futureOptionTermsExample",
       "instrumentCashflows",
@@ -5788,6 +5919,7 @@
       "simulationFieldUnits",
       "standardDealFamilies",
       "standardOptionGreeks",
+      "totalsByKind",
       "trancheBreakevenCdr",
       "trancheBuilder",
       "trancheCashflowsTable",
@@ -5844,6 +5976,8 @@
       "discountCurveId",
       "exCouponDays",
       "expiry",
+      "fixedCoupon",
+      "floatingCoupon",
       "hasFloatingCoupons",
       "id",
       "instrumentPricingOverrides",
@@ -6032,6 +6166,9 @@
   "valuations.instruments.cashAmount": {
     "kind": "function"
   },
+  "valuations.instruments.totalsByKind": {
+    "kind": "function"
+  },
   "valuations.instruments.trancheSolveFieldUnits": {
     "kind": "function"
   },
@@ -6165,7 +6302,15 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
+    "methods": [
+      "free",
+      "marketDependencies",
+      "price",
+      "rateShifted",
+      "toBuilder",
+      "toDict",
+      "toJson"
+    ],
     "getters": [
       "attributes",
       "defaultModel",
@@ -10300,6 +10445,9 @@
     "kind": "function"
   },
   "valuations.instruments.facilityProjectionLenderCashflows": {
+    "kind": "function"
+  },
+  "valuations.instruments.facilityProjectionTotals": {
     "kind": "function"
   },
   "valuations.instruments.trancheStructureFromBalances": {

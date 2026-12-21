@@ -484,6 +484,25 @@ impl Bond {
         self.cashflow_spec.floating_rate_spec().is_some()
     }
 
+    /// Fixed coupon terms: rate, schedule (frequency, day count, conventions)
+    /// and cash/PIK type.
+    ///
+    /// Present for [`CashflowSpec::Fixed`] and for [`CashflowSpec::Amortizing`]
+    /// over a fixed base; `None` for floating and step-up coupons.
+    pub fn fixed_coupon(&self) -> Option<&finstack_quant_cashflows::builder::FixedCouponSpec> {
+        self.cashflow_spec.fixed_coupon_spec()
+    }
+
+    /// Floating coupon terms: index, spread, reset rules and schedule.
+    ///
+    /// Present for [`CashflowSpec::Floating`] and for
+    /// [`CashflowSpec::Amortizing`] over a floating base; `None` otherwise.
+    pub fn floating_coupon(
+        &self,
+    ) -> Option<&finstack_quant_cashflows::builder::FloatingCouponSpec> {
+        self.cashflow_spec.floating_coupon_spec()
+    }
+
     /// Recursively validate that fixed coupon rates are non-negative.
     ///
     /// Handles `Fixed`, `Floating` (no coupon rate to validate), and

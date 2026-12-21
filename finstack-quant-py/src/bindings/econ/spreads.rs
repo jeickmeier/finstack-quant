@@ -127,3 +127,31 @@ pub(super) fn spread_study<'py>(
         .map_err(core_to_py)?;
     serde_to_py(py, &result)
 }
+
+#[doc = pydoc!("finstack_quant.econ._spreads", "variance_ratio_table")]
+#[pyfunction]
+pub(super) fn variance_ratio_table(
+    py: Python<'_>,
+    test: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        test,
+        "VarianceRatioTest",
+        econ::VarianceRatioTest::to_table,
+    )
+}
+
+#[doc = pydoc!("finstack_quant.econ._spreads", "reversion_table")]
+#[pyfunction]
+pub(super) fn reversion_table(
+    py: Python<'_>,
+    report: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        report,
+        "ReversionReport",
+        econ::ReversionReport::to_table,
+    )
+}

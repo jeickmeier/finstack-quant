@@ -143,6 +143,111 @@ finstack_quant_core::wire_fields! {
     struct MoneyEstimateWire;
 }
 
+/// Summarize repeated runs of one Monte Carlo price, grouped by path count.
+///
+/// Answers "does four times the paths halve the error?": for each path count
+/// it compares the error the pricer reports (`mean_stderr`) with the actual
+/// spread of the separate runs' estimates (`estimate_std_dev`) and, against a
+/// reference price, their root-mean-square error. Runs at one path count
+/// should differ only in their seed.
+///
+/// # Arguments
+///
+/// * `estimates` - Estimates of the same price from separate runs, all in
+///   one currency. Groups follow the first appearance of each `num_paths`.
+/// * `reference` - Exact price in the estimates' currency units, such as a
+///   closed-form value; `None` leaves the error columns null.
+///
+/// # Returns
+///
+/// A table with one row per path count and columns `num_paths`, `runs`,
+/// `mean_estimate`, `mean_stderr` (null when any run lacks a standard error),
+/// `estimate_std_dev` (sample deviation across runs; null for one run),
+/// `mean_error` and `rms_error` (estimate less `reference`).
+///
+/// # Errors
+///
+/// Returns a validation error when `estimates` is empty, mixes currencies,
+/// a path count exceeds `u32`, or `reference` is not finite, and the
+/// non-finite errors of the core statistics.
+pub fn estimate_panel(
+    estimates: &[MoneyEstimate],
+    reference: Option<f64>,
+) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+    use finstack_quant_core::math::stats::{mean, mean_var};
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    let first = estimates.first().ok_or_else(|| {
+        finstack_quant_core::Error::Validation("estimate_panel needs at least one estimate".into())
+    })?;
+    if estimates
+        .iter()
+        .any(|e| e.mean.currency() != first.mean.currency())
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "estimate_panel estimates must share one currency".into(),
+        ));
+    }
+    if reference.is_some_and(|r| !r.is_finite()) {
+        return Err(finstack_quant_core::Error::Validation(
+            "estimate_panel reference must be finite".into(),
+        ));
+    }
+    let mut groups: indexmap::IndexMap<usize, Vec<&MoneyEstimate>> = indexmap::IndexMap::new();
+    for estimate in estimates {
+        groups.entry(estimate.num_paths).or_default().push(estimate);
+    }
+    let width = groups.len();
+    let (mut paths, mut runs) = (Vec::with_capacity(width), Vec::with_capacity(width));
+    let (mut means, mut stderrs) = (Vec::with_capacity(width), Vec::with_capacity(width));
+    let (mut spreads, mut errors) = (Vec::with_capacity(width), Vec::with_capacity(width));
+    let mut rms = Vec::with_capacity(width);
+    let count = |n: usize| {
+        u32::try_from(n).map_err(|_| {
+            finstack_quant_core::Error::Validation("estimate_panel count exceeds u32".into())
+        })
+    };
+    for (num_paths, group) in groups {
+        let values: Vec<f64> = group.iter().map(|e| e.mean.amount()).collect();
+        let (m, var) = mean_var(&values)?;
+        let reported: Option<Vec<f64>> = group.iter().map(|e| e.stderr).collect();
+        paths.push(count(num_paths)?);
+        runs.push(count(group.len())?);
+        means.push(m.unwrap_or(f64::NAN));
+        stderrs.push(match reported {
+            Some(values) => mean(&values)?,
+            None => None,
+        });
+        spreads.push(var.map(f64::sqrt));
+        match reference {
+            Some(reference) => {
+                let errs: Vec<f64> = values.iter().map(|v| v - reference).collect();
+                let squares: Vec<f64> = errs.iter().map(|e| e * e).collect();
+                errors.push(mean(&errs)?);
+                rms.push(mean(&squares)?.map(f64::sqrt));
+            }
+            None => {
+                errors.push(None);
+                rms.push(None);
+            }
+        }
+    }
+    TableEnvelope::new(
+        vec![
+            TableColumn::new("num_paths", TableColumnData::UInt32(paths)),
+            TableColumn::new("runs", TableColumnData::UInt32(runs)),
+            TableColumn::new("mean_estimate", TableColumnData::Float64(means)),
+            TableColumn::new("mean_stderr", TableColumnData::NullableFloat64(stderrs)),
+            TableColumn::new(
+                "estimate_std_dev",
+                TableColumnData::NullableFloat64(spreads),
+            ),
+            TableColumn::new("mean_error", TableColumnData::NullableFloat64(errors)),
+            TableColumn::new("rms_error", TableColumnData::NullableFloat64(rms)),
+        ],
+        Default::default(),
+    )
+}
+
 impl MoneyEstimate {
     /// Convert a numeric estimate into a currency-aware pricing estimate.
     ///
@@ -606,6 +711,50 @@ mod tests {
         assert!(MonteCarloResult::deserialize(wire).is_err());
         result.run.as_mut().unwrap().seed = Some(8);
         assert!(MonteCarloResult::serialize(&result, Serializer).is_err());
+    }
+
+    /// Two runs of 100 paths at 1 and 3 (stderr 0.5) and two of 400 at 2 and 2
+    /// (stderr 0.25), reference 2. By hand: the 100-path runs spread by
+    /// sqrt(2) with RMS error 1, the 400-path runs not at all.
+    #[test]
+    fn estimate_panel_groups_runs_by_path_count() {
+        use finstack_quant_core::table::TableColumnData;
+        let run = |mean: f64, se: f64, n: usize| {
+            MoneyEstimate::from_estimate(
+                Estimate::new(mean, se, (mean - 1.96 * se, mean + 1.96 * se), n),
+                Currency::USD,
+            )
+            .unwrap()
+        };
+        let runs = [
+            run(1.0, 0.5, 100),
+            run(2.0, 0.25, 400),
+            run(3.0, 0.5, 100),
+            run(2.0, 0.25, 400),
+        ];
+        let table = super::estimate_panel(&runs, Some(2.0)).unwrap();
+        let column = |name: &str| table.column(name).unwrap().data.clone();
+        assert_eq!(column("num_paths"), TableColumnData::UInt32(vec![100, 400]));
+        assert_eq!(column("runs"), TableColumnData::UInt32(vec![2, 2]));
+        assert_eq!(
+            column("mean_estimate"),
+            TableColumnData::Float64(vec![2.0, 2.0])
+        );
+        assert_eq!(
+            column("mean_stderr"),
+            TableColumnData::NullableFloat64(vec![Some(0.5), Some(0.25)])
+        );
+        let TableColumnData::NullableFloat64(spread) = column("estimate_std_dev") else {
+            panic!("spread");
+        };
+        assert!((spread[0].unwrap() - 2.0_f64.sqrt()).abs() < 1e-12);
+        assert_eq!(spread[1], Some(0.0));
+        assert_eq!(
+            column("rms_error"),
+            TableColumnData::NullableFloat64(vec![Some(1.0), Some(0.0)])
+        );
+        assert!(super::estimate_panel(&[], None).is_err());
+        assert!(super::estimate_panel(&runs, Some(f64::NAN)).is_err());
     }
 
     #[test]

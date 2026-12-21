@@ -37,7 +37,7 @@ def ecl_profile(result: WeightedEclResult, *, scenario: str | None = None, ax: A
     ----------
     result : WeightedEclResult
         Output of ``compute_ecl`` or ``compute_ecl_weighted``. Bucket heights are
-        discounted losses in the exposure's base currency for that interval,
+        discounted losses in the result's ``currency`` for that interval,
         with no annualization. The last interval may be shorter.
     scenario : str or None
         Exact scenario ID. Omit for a single scenario. For overlays, use
@@ -78,7 +78,7 @@ def ecl_profile(result: WeightedEclResult, *, scenario: str | None = None, ax: A
     if loss is None or not (buckets := loss.buckets):
         raise ValueError(f"No loss buckets for {scenario!r} ({selected.reason or selected.status})")
     factor, suffix = _scale(b.ecl for b in buckets)
-    ylabel = f"Bucket ECL (base currency{suffix})"
+    ylabel = f"Bucket ECL ({result.currency}{suffix})"
     ax = _axes(ax, title="Expected credit loss", xlabel="Years from measurement", ylabel=ylabel)
     _money_axis(ax, factor)
     ax.stairs(
@@ -98,7 +98,8 @@ def ecl_scenarios(result: WeightedEclResult, *, ax: Axes | None = None) -> Axes:
     ----------
     result : WeightedEclResult
         Stage 1 or 2 result from ``compute_ecl_weighted``. Scenario weights are
-        decimal probabilities. Amounts share the exposure's base currency.
+        decimal probabilities. Amounts are in the result's ``currency``, which
+        labels the axis.
     ax : matplotlib.axes.Axes or None
         Destination axes. Omit to create a new figure.
 
@@ -140,7 +141,7 @@ def ecl_scenarios(result: WeightedEclResult, *, ax: Axes | None = None) -> Axes:
         ax,
         title=f"{result.exposure_id} · Weighted ECL {total}",
         xlabel="Scenario and probability",
-        ylabel=f"Loss (base currency{suffix})",
+        ylabel=f"Loss ({result.currency}{suffix})",
     )
     _money_axis(ax, factor)
     labels = []

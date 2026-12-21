@@ -316,3 +316,48 @@ fn reject_duplicates_nonfinite_bounds_and_overflows() {
     input.facilities[0].lgd = Some(0.001);
     assert!(credit_downside(&input).is_err());
 }
+
+#[test]
+fn downside_table_lists_paths_and_tests_in_order() {
+    use finstack_quant_core::table::TableColumnData;
+    let result = credit_downside(&spec()).unwrap();
+    let table = result.to_table().unwrap();
+    let column = |name: &str| table.column(name).unwrap().data.clone();
+    assert_eq!(
+        column("path"),
+        TableColumnData::String(vec!["base".into(), "downside".into(), "severe".into()])
+    );
+    // Values pinned in `inclusive_limit_and_cash_waterfall_do_not_double_count_the_gap`.
+    assert_eq!(
+        column("leverage"),
+        TableColumnData::NullableFloat64(vec![
+            result.base.periods[0].leverage,
+            Some(5.0),
+            result.severe.periods[0].leverage,
+        ])
+    );
+    assert_eq!(
+        column("breach"),
+        TableColumnData::NullableBoolean(vec![Some(false), Some(false), Some(true)])
+    );
+    assert_eq!(
+        column("cash_shortfall"),
+        TableColumnData::NullableFloat64(vec![
+            Some(result.base.periods[0].cash_shortfall),
+            Some(result.downside.periods[0].cash_shortfall),
+            Some(30.0),
+        ])
+    );
+    assert_eq!(
+        column("recovery"),
+        TableColumnData::NullableFloat64(vec![
+            Some(90.0),
+            result.downside.recovery.map(|r| r.total_distributed),
+            Some(0.0)
+        ])
+    );
+    let TableColumnData::NullableFloat64(losses) = column("expected_loss") else {
+        panic!("expected_loss is a float column");
+    };
+    assert!((losses[0].unwrap() - 0.72).abs() < 1e-14);
+}

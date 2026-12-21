@@ -392,6 +392,78 @@ impl WeightedEclResult {
     }
 }
 
+impl WeightedEclResult {
+    /// Export one row per elected scenario in caller order, including
+    /// zero-weight and unavailable scenarios.
+    ///
+    /// Columns: `scenario`, `weight` (the scenario probability as a decimal
+    /// float), `lgd_override` (decimal fraction, null without one), `status`
+    /// (`measured`, `zero_weight` or `unavailable`), `ecl` (the scenario's
+    /// allowance alone, null unless measured), `weighted_allowance` (its
+    /// contribution to the total: zero for a zero weight, null when
+    /// unavailable) and `reason` (why an unavailable scenario was not
+    /// measured). Amounts are in [`currency`](Self::currency).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a weight cannot be read as a finite number or the
+    /// columns fail table validation.
+    pub fn to_scenarios_table(&self) -> Result<TableEnvelope> {
+        let rows = &self.scenario_breakdown;
+        let weights = rows
+            .iter()
+            .map(|row| {
+                rust_decimal::prelude::ToPrimitive::to_f64(&row.weight.0).ok_or_else(|| {
+                    Error::Validation(format!("ECL scenario '{}' weight is not finite", row.id))
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let status = |row: &EclScenarioOutcome| match row.measurement {
+            EclScenarioMeasurement::Measured { .. } => "measured",
+            EclScenarioMeasurement::ZeroWeight => "zero_weight",
+            EclScenarioMeasurement::Unavailable { .. } => "unavailable",
+        };
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "scenario",
+                    TableColumnData::String(rows.iter().map(|row| row.id.clone()).collect()),
+                ),
+                TableColumn::new("weight", TableColumnData::Float64(weights)),
+                TableColumn::nullable_finite_f64(
+                    "lgd_override",
+                    rows.iter().map(|row| row.lgd_override),
+                ),
+                TableColumn::new(
+                    "status",
+                    TableColumnData::String(
+                        rows.iter().map(|row| status(row).to_owned()).collect(),
+                    ),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "ecl",
+                    rows.iter().map(|row| match &row.measurement {
+                        EclScenarioMeasurement::Measured { result, .. } => Some(result.ecl),
+                        _ => None,
+                    }),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "weighted_allowance",
+                    rows.iter().map(EclScenarioOutcome::weighted_allowance),
+                ),
+                TableColumn::nullable_string(
+                    "reason",
+                    rows.iter().map(|row| match &row.measurement {
+                        EclScenarioMeasurement::Unavailable { reason } => Some(reason.clone()),
+                        _ => None,
+                    }),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 fn bucket_columns<'a>(buckets: impl Iterator<Item = &'a EclBucket> + Clone) -> Vec<TableColumn> {
     let float = |name, read: fn(&EclBucket) -> f64| {
         TableColumn::new(

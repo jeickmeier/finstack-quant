@@ -163,3 +163,73 @@ pub(super) fn evaluate_events<'py>(
         .map_err(core_to_py)?;
     serde_to_py(py, &result)
 }
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "conditional_var_table")]
+#[pyfunction]
+pub(super) fn conditional_var_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        fit,
+        "ConditionalVarFit",
+        econ::ConditionalVarFit::to_table,
+    )
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "ardl_simulation_table")]
+#[pyfunction]
+pub(super) fn ardl_simulation_table(
+    py: Python<'_>,
+    simulation: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        simulation,
+        "ArdlSimulation",
+        econ::ArdlSimulation::to_table,
+    )
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "forecast_scores_table")]
+#[pyfunction]
+pub(super) fn forecast_scores_table(
+    py: Python<'_>,
+    evaluation: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        evaluation,
+        "ForecastEvaluation",
+        econ::ForecastEvaluation::to_scores_table,
+    )
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "forecast_errors_table")]
+#[pyfunction]
+pub(super) fn forecast_errors_table(
+    py: Python<'_>,
+    evaluation: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        evaluation,
+        "ForecastEvaluation",
+        econ::ForecastEvaluation::to_errors_table,
+    )
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "event_reviews_table")]
+#[pyfunction]
+pub(super) fn event_reviews_table(
+    py: Python<'_>,
+    evaluation: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        evaluation,
+        "EventEvaluation",
+        econ::EventEvaluation::to_table,
+    )
+}

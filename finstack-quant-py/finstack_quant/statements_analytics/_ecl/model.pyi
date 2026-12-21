@@ -1196,6 +1196,44 @@ class WeightedEclResult(_FactoryOnly):
         Any
             Result metadata (numeric mode, rounding context) as a dict.
         """
+    def to_scenarios_table(self) -> ArrowTable:
+        """Export one row per elected scenario, in caller order.
+
+        Zero-weight and unavailable scenarios are included.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``scenario``, ``weight`` (scenario probability as a
+            decimal float), ``lgd_override`` (decimal fraction, null without
+            one), ``status`` (``"measured"``, ``"zero_weight"`` or
+            ``"unavailable"``), ``ecl`` (the scenario's allowance alone, null
+            unless measured), ``weighted_allowance`` (its contribution to
+            :attr:`ecl`: zero for a zero weight, null when unavailable) and
+            ``reason`` (why an unavailable scenario was not measured).
+            Amounts are in :attr:`currency`.
+
+        Raises
+        ------
+        ValueError
+            If a weight cannot be read as a finite number.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import Exposure, compute_ecl
+        >>> exp = Exposure(
+        ...     id="loan",
+        ...     currency="USD",
+        ...     ead=1_000_000.0,
+        ...     lgd=0.45,
+        ...     eir=0.06,
+        ...     remaining_maturity_years=3.0,
+        ... )
+        >>> result = compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage="stage2")
+        >>> table = result.to_scenarios_table().to_pandas()
+        >>> table[["scenario", "weight", "status"]].values.tolist()
+        [['base', 1.0, 'measured']]
+        """
     def to_arrow(self) -> ArrowTable:
         """
         Export the scenario x bucket audit trail as an ``ArrowTable``.

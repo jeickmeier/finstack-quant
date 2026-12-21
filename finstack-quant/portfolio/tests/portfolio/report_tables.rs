@@ -60,7 +60,7 @@ use finstack_quant_portfolio::primitive::primitive_exposures;
 use finstack_quant_portfolio::replay::{
     ReplayConfig, ReplayMode, ReplayTimeline, replay_portfolio,
 };
-use finstack_quant_portfolio::scenarios::scenario_pnl;
+use finstack_quant_portfolio::scenarios::{ScenarioPnlBatchItem, scenario_pnl};
 use finstack_quant_portfolio::sensitivity::{FactorPnlProfile, FullRepricingEngine};
 use finstack_quant_portfolio::types::{Entity, EntityId, PositionId};
 use finstack_quant_scenarios::{CurveKind, OperationSpec, ScenarioSpec};
@@ -296,6 +296,35 @@ fn cashflow_tables_export_events_issues_and_base_collapse() {
     let events = cashflows.events.clone();
     assert!(!events.is_empty());
 
+    let summary = cashflows.to_position_table().expect("position table");
+    assert_shape(
+        &summary,
+        &[
+            "position_id",
+            "instrument_id",
+            "instrument_type",
+            "representation",
+            "event_count",
+        ],
+        2,
+    );
+    assert_eq!(text(&summary, "position_id"), ["POS_1", "POS_2"]);
+    assert_eq!(text(&summary, "instrument_id"), ["DEP_1", "DEP_2"]);
+    assert_eq!(
+        text(&summary, "representation"),
+        ["contractual", "contractual"]
+    );
+    assert_eq!(
+        data(&summary, "event_count"),
+        &TableColumnData::Int64(
+            cashflows
+                .position_summaries
+                .values()
+                .map(|s| i64::try_from(s.event_count).expect("count"))
+                .collect()
+        )
+    );
+
     let table = cashflows.to_table().expect("events table");
     assert_shape(
         &table,
@@ -512,6 +541,54 @@ fn scenario_pnl_tables_carry_per_position_pnl() {
     assert_eq!(text(&batch, "scenario_id"), ["up100", "up100"]);
     assert_eq!(text(&batch, "position_id"), ["POS_1", "POS_2"]);
     assert_eq!(opt_float(&batch, "pnl"), expected_pnl);
+
+    let wide = ScenarioPnlBatchItem::concat([&item, &item]).expect("concat table");
+    assert_shape(
+        &wide,
+        &["scenario_id", "total", "warning_count", "POS_1", "POS_2"],
+        2,
+    );
+    assert_eq!(text(&wide, "scenario_id"), ["up100", "up100"]);
+    assert_eq!(
+        opt_float(&wide, "total"),
+        [Some(item.pnl.total.amount()), Some(item.pnl.total.amount())]
+    );
+    assert_eq!(
+        data(&wide, "warning_count"),
+        &TableColumnData::Int64(vec![0, 0])
+    );
+    assert_eq!(
+        opt_float(&wide, "POS_1"),
+        [expected_pnl[0], expected_pnl[0]]
+    );
+    assert_eq!(
+        opt_float(&wide, "POS_2"),
+        [expected_pnl[1], expected_pnl[1]]
+    );
+
+    // A clean batch has no warnings: the table keeps its columns and has no rows.
+    let warnings = ScenarioPnlBatchItem::concat_warnings([&item]).expect("warnings table");
+    assert_shape(&warnings, &["scenario_id", "kind", "target", "message"], 0);
+}
+
+#[test]
+fn valuation_entity_table_lists_entity_subtotals() {
+    let portfolio = deposit_portfolio();
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market_with_usd(),
+        &FinstackConfig::default(),
+        &Default::default(),
+    )
+    .expect("valuation");
+    let table = valuation.to_entity_table().expect("entity table");
+    assert_shape(&table, &["entity_id", "value", "currency"], 1);
+    assert_eq!(text(&table, "entity_id"), ["ENTITY_A"]);
+    assert_eq!(
+        opt_float(&table, "value"),
+        [Some(valuation.by_entity["ENTITY_A"].amount())]
+    );
+    assert_eq!(text(&table, "currency"), ["USD"]);
 }
 
 fn replay_timeline(rates_bp: &[f64]) -> ReplayTimeline {
@@ -638,6 +715,22 @@ fn attribution_tables_export_factor_totals_positions_and_reconciliation() {
     assert_eq!(
         opt_bool(&table, "result_invalid"),
         [Some(attribution.result_invalid)]
+    );
+
+    let by_step = result
+        .to_attribution_table()
+        .expect("replay attribution table");
+    let mut step_columns = vec!["date"];
+    step_columns.extend(columns.iter().copied());
+    assert_shape(&by_step, &step_columns, 1);
+    assert_eq!(text(&by_step, "date"), ["2024-01-02"]);
+    assert_eq!(
+        opt_float(&by_step, "total_pnl"),
+        [Some(attribution.total_pnl.amount())]
+    );
+    assert_eq!(
+        opt_float(&by_step, "carry"),
+        [Some(attribution.carry.amount())]
     );
 
     let positions = attribution.to_position_table().expect("position table");

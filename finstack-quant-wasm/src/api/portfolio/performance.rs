@@ -82,3 +82,32 @@ pub fn mwr_xirr(
         from_js_json(&cashflows_json, "cashflowsJson")?;
     finstack_quant_portfolio::performance::mwr_xirr(&cashflows).map_err(to_js_err)
 }
+
+/// Compute the investors' money-weighted return (XIRR) of one period written from the portfolio's books.
+///
+/// Binds Rust `mwr_xirr_from_period`. Takes the same period as
+/// `twrrModifiedDietz`: the beginning market value is paid in at `start`, each
+/// flow is paid in (positive `amount`, a contribution) or taken out on its
+/// date, and the ending market value is taken out at `end`. The signs are
+/// flipped inside, so the flows keep the Dietz convention.
+/// @param periodJson - `TwrrPeriod` JSON: ISO `start` and `end` dates, `beginning_market_value`, `ending_market_value` and optional `cashflows: [{ date, amount }]` dated within `(start, end]`, positive for a contribution into the portfolio.
+/// @returns Annualized money-weighted return as a decimal greater than -1, on Act/365F; the root closest to zero when the flows have several.
+/// @throws Error if `periodJson` is malformed, `end` is not after `start`, a flow lies outside `(start, end]`, or no rate solves the investor flows.
+/// @example
+/// ```typescript
+/// import { portfolio } from "finstack-quant-wasm";
+/// const rate = portfolio.mwrXirrFromPeriod({
+///   start: "2023-01-01", end: "2024-01-01",
+///   beginning_market_value: 100, ending_market_value: 110,
+/// });
+/// console.log(rate.toFixed(6)); // "0.100000"
+/// ```
+#[wasm_bindgen(js_name = mwrXirrFromPeriod)]
+pub fn mwr_xirr_from_period(
+    #[wasm_bindgen(js_name = "periodJson", unchecked_param_type = "JsonInput")]
+    period_json: JsValue,
+) -> Result<f64, JsValue> {
+    let period: finstack_quant_portfolio::performance::TwrrPeriod =
+        from_js_json(&period_json, "periodJson")?;
+    finstack_quant_portfolio::performance::mwr_xirr_from_period(&period).map_err(to_js_err)
+}

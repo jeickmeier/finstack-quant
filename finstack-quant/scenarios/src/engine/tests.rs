@@ -886,3 +886,45 @@ fn shocks_table_lists_each_delivered_size() {
         )
     );
 }
+
+#[test]
+fn warnings_table_lists_kind_target_and_message() {
+    use finstack_quant_core::table::TableColumnData;
+    let report = ApplicationReport {
+        applied_shocks: Vec::new(),
+        operations_applied: 0,
+        user_operations: 2,
+        expanded_operations: 2,
+        changes: Default::default(),
+        warnings: vec![
+            Warning::UnresolvedTarget {
+                target_kind: crate::warning::UnresolvedTargetKind::Equity,
+                target: "RTY".into(),
+            },
+            Warning::CorrelationShockNoMatch,
+        ],
+        meta: None,
+        time_roll: None,
+    };
+    let table = report.to_warnings_table().expect("table");
+    let column = |name: &str| table.column(name).expect(name).data.clone();
+    assert_eq!(
+        column("kind"),
+        TableColumnData::String(vec![
+            "unresolved_target".into(),
+            "correlation_shock_no_match".into()
+        ])
+    );
+    assert_eq!(
+        column("target"),
+        TableColumnData::NullableString(vec![Some("RTY".into()), None])
+    );
+    assert_eq!(
+        column("message"),
+        TableColumnData::String(vec![
+            "Equity 'RTY' not found in market data; shock not applied".into(),
+            "Correlation shock: no StructuredCredit instruments with correlation structure found"
+                .into()
+        ])
+    );
+}

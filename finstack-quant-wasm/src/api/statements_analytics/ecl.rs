@@ -213,6 +213,40 @@ pub fn impaired_ecl_result_table(
     crate::utils::to_js_table_numeric(&table)
 }
 
+/// Tabulate a weighted ECL result: one row per elected scenario, in caller order.
+///
+/// Free-function twin of Python `WeightedEclResult.to_scenarios_table` (Rust `WeightedEclResult::to_scenarios_table`).
+/// @param result - `WeightedEclResult` returned by `computeEcl` or `computeEclWeighted` (object or JSON).
+/// @returns `TableEnvelope` with columns `scenario`, `weight` (decimal), `lgd_override`, `status` (`measured`, `zero_weight` or `unavailable`), `ecl` (the scenario alone, null unless measured), `weighted_allowance` (its contribution) and `reason`.
+/// @throws Error if `result` cannot be decoded or a weight is not a finite number.
+#[wasm_bindgen(js_name = weightedEclResultScenariosTable, unchecked_return_type = "TableEnvelope")]
+pub fn weighted_ecl_result_scenarios_table(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.WeightedEclResult | string"
+    )]
+    result: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result: ecl::WeightedEclResult = from_js_json(&result, "result")?;
+    crate::utils::to_js_table_numeric(&result.to_scenarios_table().map_err(to_js_err)?)
+}
+
+/// Tabulate a weighted credit-impaired result: one row per recovery scenario, in caller order.
+///
+/// Free-function twin of Python `WeightedImpairedEclResult.to_arrow` / `to_pandas` (Rust `WeightedImpairedEclResult::to_table`).
+/// @param result - `WeightedImpairedEclResult` returned by `computeImpairedEclWeighted` (object or JSON).
+/// @returns `TableEnvelope` with columns `scenario`, `weight` (decimal), `status`, `recovery_date`, `recovery_amount`, `present_value_recovery`, `allowance`, `weighted_allowance` (exact decimal strings, null where not measured), `reason` and `currency`.
+/// @throws Error if `result` cannot be decoded or a weight is not a finite number.
+#[wasm_bindgen(js_name = weightedImpairedEclResultTable, unchecked_return_type = "TableEnvelope")]
+pub fn weighted_impaired_ecl_result_table(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.WeightedImpairedEclResult | string"
+    )]
+    result: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result: ecl::WeightedImpairedEclResult = from_js_json(&result, "result")?;
+    crate::utils::to_js_table_numeric(&result.to_table().map_err(to_js_err)?)
+}
+
 /// Weight named credit-impaired recoveries on one dated carrying basis.
 /// @param exposure - Common sourced carrying exposure, report date and original EIR convention.
 /// @param scenarios - Unique named recovery scenarios with exact decimal string weights, summing to one.

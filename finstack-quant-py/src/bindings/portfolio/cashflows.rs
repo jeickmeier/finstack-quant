@@ -108,6 +108,12 @@ impl PyPortfolioCashflows {
         self.inner.events.len()
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.to_position_table")]
+    #[pyo3(text_signature = "($self)")]
+    fn to_position_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_position_table().map_err(core_to_py)?)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "PortfolioCashflows.to_issues_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_issues_table(&self) -> PyResult<PyArrowTable> {

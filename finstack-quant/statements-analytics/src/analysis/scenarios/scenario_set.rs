@@ -40,7 +40,10 @@
 
 use super::sensitivity::rate_shock_to_bump;
 use super::types::RateShockCurveKind;
-use crate::analysis::{VarianceConfig, VarianceReport, run_variance};
+use crate::analysis::{
+    CorporateDcfRequest, CorporateValuationResult, VarianceConfig, VarianceReport, evaluate_dcf,
+    run_variance,
+};
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::ZERO_TOLERANCE;
@@ -53,6 +56,7 @@ use finstack_quant_statements::{Error, Result};
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::borrow::Cow;
 
 /// Parallel interest-rate curve shift applied inside a [`ScenarioDefinition`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -269,52 +273,157 @@ pub fn evaluate_scenario_set(
         ));
     }
 
-    // Resolve all scenario overrides up front so invalid parent chains, bad
-    // market shocks, or market_shocks without a MarketContext fail fast before
-    // running any scenario.
-    let mut resolved = Vec::with_capacity(scenario_set.scenarios.len());
-    for name in scenario_set.scenarios.keys() {
-        let merged = scenario_set.resolve_overrides(name)?;
-        if context.is_none() && !merged.market_shocks.is_empty() {
-            return Err(Error::invalid_input(format!(
-                "Scenario '{name}' specifies market_shocks, which requires market, \
-                 as_of, and observation_cutoff"
-            )));
-        }
-        resolved.push((name.clone(), merged));
+    if context.is_none()
+        && let Some(name) = scenario_set.scenarios.keys().find(|name| {
+            scenario_set
+                .resolve_overrides(name)
+                .is_ok_and(|merged| !merged.market_shocks.is_empty())
+        })
+    {
+        return Err(Error::invalid_input(format!(
+            "Scenario '{name}' specifies market_shocks, which requires market, \
+             as_of, and observation_cutoff"
+        )));
     }
+    let scenarios = scenario_set.scenario_inputs(base_model, context.map(|(market, ..)| market))?;
 
     let mut out = IndexMap::new();
-
-    for (name, merged_overrides) in resolved {
-        let mut model = base_model.clone();
-        apply_overrides(&mut model, &merged_overrides)?;
-
+    for (name, model, market) in scenarios {
         let mut evaluator = Evaluator::new();
-        let results = match context {
-            Some((market, as_of, cutoff)) => {
-                if merged_overrides.market_shocks.is_empty() {
-                    evaluator.evaluate_with_market(&model, market, as_of, cutoff)?
-                } else {
-                    let bumps: Vec<_> = merged_overrides
-                        .market_shocks
-                        .iter()
-                        .map(|shock| {
-                            rate_shock_to_bump(&shock.curve_id, shock.curve_kind, shock.shift_bp)
-                        })
-                        .collect();
-                    let bumped = market.bump(bumps).map_err(|err| {
-                        Error::eval(format!("Scenario '{name}' market shock failed: {err}"))
-                    })?;
-                    evaluator.evaluate_with_market(&model, &bumped, as_of, cutoff)?
-                }
+        let results = match (context, market) {
+            (Some((_, as_of, cutoff)), Some(market)) => {
+                evaluator.evaluate_with_market(&model, market.as_ref(), as_of, cutoff)?
             }
-            None => evaluator.evaluate(&model)?,
+            _ => evaluator.evaluate(&model)?,
         };
         out.insert(name, results);
     }
 
     Ok(ScenarioResults { scenarios: out })
+}
+
+/// Corporate DCF valuations of every scenario in a [`ScenarioSet`], keyed by
+/// scenario name in set order.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct DcfScenarioResults {
+    /// Map of scenario name to its DCF valuation.
+    pub scenarios: IndexMap<String, CorporateValuationResult>,
+}
+
+/// Value every scenario of a set with one corporate DCF request.
+///
+/// Each scenario is the base model with its merged overrides applied (value,
+/// per-period and forecast overrides along its parent chain, as in
+/// [`evaluate_scenario_set`]), valued by [`evaluate_dcf`] at the request's
+/// valuation cut. A scenario with `market_shocks` is valued on the supplied
+/// market with its parallel rate shocks applied.
+///
+/// # Arguments
+///
+/// * `base_model` - Identified statement model with a source snapshot and
+///   observation availability dates, as [`evaluate_dcf`] requires.
+/// * `scenario_set` - Named scenarios; must not be empty.
+/// * `request` - Valuation cut, WACC, forecast and terminal terms shared by
+///   every scenario.
+/// * `market` - Market for capital-structure-linked nodes; required when a
+///   scenario carries market shocks.
+///
+/// # Errors
+///
+/// Returns an error for an empty set, an invalid parent chain or market
+/// shock, market shocks without a market, and every error of
+/// [`evaluate_dcf`] for any scenario. No partial result is returned.
+pub fn evaluate_dcf_scenarios(
+    base_model: &FinancialModelSpec,
+    scenario_set: &ScenarioSet,
+    request: &CorporateDcfRequest,
+    market: Option<&MarketContext>,
+) -> Result<DcfScenarioResults> {
+    if market.is_none()
+        && let Some(name) = scenario_set.scenarios.keys().find(|name| {
+            scenario_set
+                .resolve_overrides(name)
+                .is_ok_and(|merged| !merged.market_shocks.is_empty())
+        })
+    {
+        return Err(Error::invalid_input(format!(
+            "Scenario '{name}' specifies market_shocks, which requires a market"
+        )));
+    }
+    let mut out = IndexMap::new();
+    for (name, model, shocked) in scenario_set.scenario_inputs(base_model, market)? {
+        let valuation = evaluate_dcf(&model, request, shocked.as_deref())?;
+        out.insert(name, valuation);
+    }
+    Ok(DcfScenarioResults { scenarios: out })
+}
+
+impl DcfScenarioResults {
+    /// Scenario names in stored order.
+    pub fn names(&self) -> Vec<String> {
+        self.scenarios.keys().cloned().collect()
+    }
+
+    /// Borrow the valuation of a named scenario.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Scenario name as written in the set.
+    pub fn get(&self, name: &str) -> Option<&CorporateValuationResult> {
+        self.scenarios.get(name)
+    }
+
+    /// Export one row per scenario in stored order.
+    ///
+    /// Columns: `scenario`, `enterprise_value`, `terminal_value_pv`,
+    /// `net_debt`, `other_equity_claims`, `valuation_discount`,
+    /// `equity_value` (amounts in the model currency, float views),
+    /// `equity_value_per_share` (null without a share count), `wacc`
+    /// (annually compounded decimal, null when absent) and `currency`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let rows: Vec<_> = self.scenarios.iter().collect();
+        let money = |name: &str, read: fn(&CorporateValuationResult) -> f64| {
+            TableColumn::new(
+                name,
+                TableColumnData::Float64(rows.iter().map(|(_, row)| read(row)).collect()),
+            )
+        };
+        Ok(TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "scenario",
+                    TableColumnData::String(rows.iter().map(|(name, _)| (*name).clone()).collect()),
+                ),
+                money("enterprise_value", |row| row.enterprise_value.amount()),
+                money("terminal_value_pv", |row| row.terminal_value_pv.amount()),
+                money("net_debt", |row| row.net_debt.amount()),
+                money("other_equity_claims", |row| {
+                    row.other_equity_claims.amount()
+                }),
+                money("valuation_discount", |row| row.valuation_discount.amount()),
+                money("equity_value", |row| row.equity_value.amount()),
+                TableColumn::nullable_finite_f64(
+                    "equity_value_per_share",
+                    rows.iter().map(|(_, row)| row.equity_value_per_share),
+                ),
+                TableColumn::nullable_finite_f64("wacc", rows.iter().map(|(_, row)| row.wacc)),
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::String(
+                        rows.iter()
+                            .map(|(_, row)| row.equity_value.currency().to_string())
+                            .collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )?)
+    }
 }
 
 /// Compute a variance-style diff between two evaluated scenarios.
@@ -506,6 +615,57 @@ impl ScenarioSet {
         Ok(lineage)
     }
 
+    /// Each scenario's name, the base model with its merged overrides applied
+    /// and, when a market is supplied, that market with the scenario's merged
+    /// rate shocks applied, in set order.
+    ///
+    /// Every scenario is resolved before any model is built, so an invalid
+    /// parent chain or market shock fails before any work.
+    fn scenario_inputs<'m>(
+        &self,
+        base_model: &FinancialModelSpec,
+        market: Option<&'m MarketContext>,
+    ) -> Result<Vec<ScenarioInput<'m>>> {
+        if self.scenarios.is_empty() {
+            return Err(Error::invalid_input(
+                "ScenarioSet.scenarios cannot be empty",
+            ));
+        }
+        let resolved = self
+            .scenarios
+            .keys()
+            .map(|name| Ok((name.clone(), self.resolve_overrides(name)?)))
+            .collect::<Result<Vec<_>>>()?;
+        resolved
+            .into_iter()
+            .map(|(name, merged)| {
+                let mut model = base_model.clone();
+                apply_overrides(&mut model, &merged)?;
+                let market = match market {
+                    Some(market) if merged.market_shocks.is_empty() => Some(Cow::Borrowed(market)),
+                    Some(market) => {
+                        let bumps: Vec<_> = merged
+                            .market_shocks
+                            .iter()
+                            .map(|shock| {
+                                rate_shock_to_bump(
+                                    &shock.curve_id,
+                                    shock.curve_kind,
+                                    shock.shift_bp,
+                                )
+                            })
+                            .collect();
+                        Some(Cow::Owned(market.bump(bumps).map_err(|err| {
+                            Error::eval(format!("Scenario '{name}' market shock failed: {err}"))
+                        })?))
+                    }
+                    None => None,
+                };
+                Ok((name, model, market))
+            })
+            .collect()
+    }
+
     /// Resolve the full override map for a given scenario by walking the
     /// parent chain from root to leaf.
     ///
@@ -555,6 +715,10 @@ impl ScenarioSet {
         })
     }
 }
+
+/// One scenario's name, its model with overrides applied and its (possibly
+/// shocked) market.
+type ScenarioInput<'m> = (String, FinancialModelSpec, Option<Cow<'m, MarketContext>>);
 
 /// Overrides merged along a scenario's parent chain.
 struct ResolvedOverrides {

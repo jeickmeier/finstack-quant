@@ -67,6 +67,7 @@ const EXPORTED_KEYS = [
   'historicalRiskSource',
   'instrumentExposureProfile',
   'mwrXirr',
+  'mwrXirrFromPeriod',
   'netInCurrencyByDate',
   'optimizationStatusIsFeasible',
   'optimizePortfolio',
@@ -2169,7 +2170,6 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
     simulation: {
       process: { type: 'gbm', r: 0.04, q: 0, sigma: 0 },
       initial_state: [100],
-      time_grid: { type: 'times', times },
       num_paths: 4,
       antithetic: true,
       seed: '2025',
@@ -2183,6 +2183,8 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
     });
     assert.equal(short.basis.path_count, 8);
     assert.deepEqual(short.dates, dates);
+    // The process runs on the dates as ACT/365F year fractions.
+    assert.deepEqual(short.times, times);
     assert.deepEqual(short.epe, [0, 0, 0]);
     assert.equal(short.mtm_values[0], -20_000);
     const standalone = portfolio.instrumentExposureProfile(

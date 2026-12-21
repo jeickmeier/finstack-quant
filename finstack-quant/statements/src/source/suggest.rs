@@ -321,9 +321,133 @@ impl Taxonomy {
     }
 }
 
+/// Export one row per suggestion of [`Taxonomy::suggest`], in the order given.
+///
+/// Columns: `section`, `source` (label as reported), `occurrence` and `row`
+/// (counted from 1), `status` (`exact`, `repeated`, `ranked` or `none`), `to`
+/// (the proposed item, null unless `exact`), `candidates` (candidate item ids
+/// best first, joined by `", "`; empty without one), and `score` and `alias`
+/// of the best candidate (null without one).
+///
+/// # Arguments
+///
+/// * `rows` - Suggestions returned by [`Taxonomy::suggest`].
+///
+/// # Errors
+///
+/// Returns an error if a row position exceeds the signed 64-bit range, a
+/// status cannot be written as its wire label, or the columns fail table
+/// validation.
+pub fn suggestions_table(
+    rows: &[RowSuggestion],
+) -> crate::error::Result<finstack_quant_core::table::TableEnvelope> {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    use finstack_quant_core::wire::serde_label;
+    let text = |name: &str, read: fn(&RowSuggestion) -> String| {
+        TableColumn::new(
+            name,
+            TableColumnData::String(rows.iter().map(read).collect()),
+        )
+    };
+    let statuses = rows
+        .iter()
+        .map(|row| serde_label(&row.status))
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+    Ok(TableEnvelope::new(
+        vec![
+            text("section", |row| row.section.clone()),
+            text("source", |row| row.source.clone()),
+            TableColumn::try_nullable_i64("occurrence", rows.iter().map(|row| row.occurrence))?,
+            TableColumn::try_nullable_i64("row", rows.iter().map(|row| row.row))?,
+            TableColumn::new("status", TableColumnData::String(statuses)),
+            TableColumn::nullable_string("to", rows.iter().map(|row| row.to.clone())),
+            text("candidates", |row| {
+                row.candidates
+                    .iter()
+                    .map(|candidate| candidate.item.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }),
+            TableColumn::nullable_finite_f64(
+                "score",
+                rows.iter()
+                    .map(|row| row.candidates.first().map(|candidate| candidate.score)),
+            ),
+            TableColumn::nullable_string(
+                "alias",
+                rows.iter().map(|row| {
+                    row.candidates
+                        .first()
+                        .map(|candidate| candidate.alias.clone())
+                }),
+            ),
+        ],
+        Default::default(),
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{singular, words};
+    use super::{
+        RowSuggestion, SuggestedItem, SuggestionStatus, singular, suggestions_table, words,
+    };
+    use finstack_quant_core::table::TableColumnData;
+
+    #[test]
+    fn suggestions_table_lists_each_row_with_its_best_candidates() {
+        let candidate = |item: &str, score| SuggestedItem {
+            item: item.into(),
+            score,
+            alias: item.into(),
+        };
+        let rows = vec![
+            RowSuggestion {
+                source: "Revenue".into(),
+                section: "income".into(),
+                occurrence: 1,
+                row: 1,
+                status: SuggestionStatus::Exact,
+                to: Some("revenue".into()),
+                candidates: vec![candidate("revenue", 1.0)],
+            },
+            RowSuggestion {
+                source: "Other costs".into(),
+                section: "income".into(),
+                occurrence: 1,
+                row: 2,
+                status: SuggestionStatus::Ranked,
+                to: None,
+                candidates: vec![candidate("opex", 0.5), candidate("cogs", 0.5)],
+            },
+            RowSuggestion {
+                source: "Memo".into(),
+                section: "income".into(),
+                occurrence: 1,
+                row: 3,
+                status: SuggestionStatus::None,
+                to: None,
+                candidates: Vec::new(),
+            },
+        ];
+        let table = suggestions_table(&rows).expect("table");
+        let column = |name: &str| table.column(name).expect(name).data.clone();
+        assert_eq!(
+            column("status"),
+            TableColumnData::String(vec!["exact".into(), "ranked".into(), "none".into()])
+        );
+        assert_eq!(
+            column("to"),
+            TableColumnData::NullableString(vec![Some("revenue".into()), None, None])
+        );
+        assert_eq!(
+            column("candidates"),
+            TableColumnData::String(vec!["revenue".into(), "opex, cogs".into(), String::new()])
+        );
+        assert_eq!(
+            column("score"),
+            TableColumnData::NullableFloat64(vec![Some(1.0), Some(0.5), None])
+        );
+    }
 
     fn joined(label: &str) -> String {
         words(label).into_iter().collect::<Vec<_>>().join(" ")

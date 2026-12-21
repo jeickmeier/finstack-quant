@@ -74,6 +74,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     attribution::register(py, &m)?;
     optimization::register(py, &m)?;
     allocation::register(py, &m)?;
+    m.add_class::<credit_allocation::PyCreditAllocation>()?;
     m.add_function(wrap_pyfunction!(credit_allocation::credit_allocation, &m)?)?;
     replay::register(py, &m)?;
     factor_model::register(py, &m)?;
@@ -109,6 +110,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "ScenarioPnlBatchItem",
         "PortfolioResult",
         "PortfolioMetrics",
+        "CreditAllocation",
         "PortfolioCashflowPositionSummary",
         "PortfolioCashflows",
         "PortfolioAttribution",
@@ -163,6 +165,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "twrr_modified_dietz",
         "twrr_linked",
         "mwr_xirr",
+        "mwr_xirr_from_period",
         "FactorPnlProfile",
         "compute_factor_sensitivities",
         "compute_pnl_profiles",

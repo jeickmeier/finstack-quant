@@ -12,6 +12,7 @@ import polars as pl
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import HazardCurve
 from finstack_quant.core.table import ArrowTable, LabeledSeries
+from collections.abc import Sequence
 from typing import Any
 
 class SimulatedPaths(_FactoryOnly):
@@ -189,6 +190,41 @@ class SimulatedPaths(_FactoryOnly):
         ------
         ValueError
             If the stored values do not match the result dimensions.
+        """
+        ...
+
+    def statistics(self, quantiles: Sequence[float]) -> ArrowTable:
+        """
+        Cross-sectional statistics of the asset value at every grid time.
+
+        One row per time over all paths, factor ``asset_value``, with the
+        columns of :meth:`finstack_quant.models.monte_carlo.PathSummary.statistics`.
+        The last row's ``mean`` is the mean terminal asset value.
+
+        Parameters
+        ----------
+        quantiles : Sequence[float]
+            Probabilities in ``[0, 1]`` of the cross-sectional quantiles to
+            add, each as a column ``q`` plus its percentage (``0.25`` gives
+            ``q25``). Pass an empty sequence for none.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``factor``, ``time``, ``count`` (paths observed), ``mean``, ``std_dev`` (sample, null below two paths), ``min``, ``max``, ``share_below_zero``, ``min_to_date``, ``share_below_zero_to_date`` and one column per quantile.
+
+        Raises
+        ------
+        ValueError
+            If a quantile is outside ``[0, 1]`` or repeated.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.credit import MertonModel
+        >>> paths = MertonModel(100.0, 0.25, 80.0, 0.05).simulate_paths(64, 4, 1.0, seed=42, antithetic=False)
+        >>> stats = paths.statistics([0.5]).to_pandas()
+        >>> len(stats), list(stats["factor"].unique())
+        (5, ['asset_value'])
         """
         ...
 

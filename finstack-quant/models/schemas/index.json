@@ -794,7 +794,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
-      "bytes": 22818,
+      "bytes": 23078,
       "kind": "output",
       "path": "schemas/models/1/position_risk_report.schema.json",
       "summary": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
@@ -803,7 +803,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_request.schema.json",
-      "bytes": 5006,
+      "bytes": 5428,
       "kind": "input",
       "path": "schemas/models/1/position_risk_request.schema.json",
       "summary": "One position risk report request: position ids, confidence, a parametric or historical source and an optional budget.",
@@ -1037,7 +1037,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/stress_attribution.schema.json",
-      "bytes": 6073,
+      "bytes": 6333,
       "kind": "output",
       "path": "schemas/models/1/stress_attribution.schema.json",
       "summary": "Per-position attribution of portfolio losses in tail scenarios.",
@@ -1079,6 +1079,15 @@
       "summary": "Input parameters for a market impact calculation.",
       "title": "TradeParams",
       "type_name": "TradeParams"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/trading_liquidity.schema.json",
+      "bytes": 1925,
+      "kind": "output",
+      "path": "schemas/models/1/trading_liquidity.schema.json",
+      "summary": "Spread, illiquidity and volume measures read from a daily close and volume history.",
+      "title": "TradingLiquidity",
+      "type_name": "TradingLiquidity"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/tranche_loss_statistics.schema.json",

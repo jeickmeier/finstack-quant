@@ -205,7 +205,6 @@ test('numeric vector exports declare Float64Array', () => {
   for (const key of [
     'correlationBounds',
     'CorrelatedBernoulli#jointProbabilities',
-    'nearestCorrelation',
     'SabrSmile#generateSmile',
   ])
     assert.ok(

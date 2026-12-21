@@ -790,6 +790,128 @@ class WeightedImpairedEclResult(_FactoryOnly):
         """
         ...
 
+    def to_arrow(self) -> ArrowTable:
+        """Export the recovery scenarios as an Arrow table.
+
+        Returns
+        -------
+        ArrowTable
+            One row per recovery scenario in caller order: ``scenario``,
+            ``weight`` (decimal float), ``status`` (``"measured"``,
+            ``"zero_weight"`` or ``"unavailable"``), ``recovery_date`` (ISO),
+            ``recovery_amount``, ``present_value_recovery`` and ``allowance``
+            (the scenario measured alone), ``weighted_allowance`` (its
+            contribution; zero for a zero weight), ``reason`` (why an
+            unavailable scenario was not measured) and ``currency``. Amounts
+            are exact decimal strings, null where the scenario was not
+            measured.
+
+        Raises
+        ------
+        ValueError
+            If a scenario weight cannot be read as a finite number.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Export the recovery scenarios as a pandas DataFrame.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per recovery scenario in caller order: ``scenario``,
+            ``weight`` (decimal float), ``status`` (``"measured"``,
+            ``"zero_weight"`` or ``"unavailable"``), ``recovery_date`` (ISO),
+            ``recovery_amount``, ``present_value_recovery`` and ``allowance``
+            (the scenario measured alone), ``weighted_allowance`` (its
+            contribution; zero for a zero weight), ``reason`` (why an
+            unavailable scenario was not measured) and ``currency``. Amounts
+            are exact decimal strings, null where the scenario was not
+            measured.
+
+        Raises
+        ------
+        ValueError
+            If a scenario weight cannot be read as a finite number.
+        ImportError
+            If the requested DataFrame or PyArrow package is unavailable.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.statements_analytics import ImpairedEclScenario, ImpairedExposure
+        >>> from finstack_quant.statements_analytics import RecoveryEvidence, compute_impaired_ecl_weighted
+        >>> exposure = ImpairedExposure(
+        ...     exposure_id="loan",
+        ...     carrying_amount_source="ledger",
+        ...     carrying_amount=Money(100, "USD"),
+        ...     reporting_date="2025-01-01",
+        ...     effective_interest_rate="0",
+        ...     recovery_day_count="act_365f",
+        ... )
+        >>> base = RecoveryEvidence(source_id="workout", amount=Money(80, "USD"), date="2025-01-01")
+        >>> result = compute_impaired_ecl_weighted(
+        ...     exposure,
+        ...     [
+        ...         ImpairedEclScenario(id="base", weight="0.70", recovery=base),
+        ...         ImpairedEclScenario(id="stress", weight="0.30"),
+        ...     ],
+        ... )
+        >>> result.to_pandas()[["scenario", "weight", "status"]].values.tolist()
+        [['base', 0.7, 'measured'], ['stress', 0.3, 'unavailable']]
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Export the recovery scenarios as a Polars DataFrame.
+
+        Returns
+        -------
+        polars.DataFrame
+            One row per recovery scenario in caller order: ``scenario``,
+            ``weight`` (decimal float), ``status`` (``"measured"``,
+            ``"zero_weight"`` or ``"unavailable"``), ``recovery_date`` (ISO),
+            ``recovery_amount``, ``present_value_recovery`` and ``allowance``
+            (the scenario measured alone), ``weighted_allowance`` (its
+            contribution; zero for a zero weight), ``reason`` (why an
+            unavailable scenario was not measured) and ``currency``. Amounts
+            are exact decimal strings, null where the scenario was not
+            measured.
+
+        Raises
+        ------
+        ValueError
+            If a scenario weight cannot be read as a finite number.
+        ImportError
+            If the requested DataFrame or PyArrow package is unavailable.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Export the recovery scenarios as a PyArrow table.
+
+        Returns
+        -------
+        pyarrow.Table
+            One row per recovery scenario in caller order: ``scenario``,
+            ``weight`` (decimal float), ``status`` (``"measured"``,
+            ``"zero_weight"`` or ``"unavailable"``), ``recovery_date`` (ISO),
+            ``recovery_amount``, ``present_value_recovery`` and ``allowance``
+            (the scenario measured alone), ``weighted_allowance`` (its
+            contribution; zero for a zero weight), ``reason`` (why an
+            unavailable scenario was not measured) and ``currency``. Amounts
+            are exact decimal strings, null where the scenario was not
+            measured.
+
+        Raises
+        ------
+        ValueError
+            If a scenario weight cannot be read as a finite number.
+        ImportError
+            If the requested DataFrame or PyArrow package is unavailable.
+        """
+        ...
+
     def to_json(self) -> str:
         """Serialize the weighted allowance and coverage evidence in the canonical Rust wire format.
 

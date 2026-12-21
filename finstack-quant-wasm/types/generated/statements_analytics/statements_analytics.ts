@@ -2628,6 +2628,12 @@ export interface DcfRateShocks {
   low: _common.DecimalWire;
 }
 /**
+ * Corporate DCF valuation of every scenario in a `ScenarioSet`, keyed by scenario name.
+ */
+export interface DcfScenarioResults {
+  [k: string]: CorporateValuationResult;
+}
+/**
  * Rectangular enterprise-value results and unavailable endpoints.
  */
 export interface DcfSensitivityGridResult {

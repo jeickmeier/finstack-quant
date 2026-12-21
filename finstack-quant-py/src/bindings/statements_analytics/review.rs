@@ -31,8 +31,47 @@ fn credit_downside<'py>(py: Python<'py>, spec: &Bound<'py, PyDict>) -> PyResult<
     serde_to_py(py, &downside)
 }
 
+#[doc = pydoc!("finstack_quant.statements_analytics._review", "financial_review_table")]
+#[pyfunction]
+fn financial_review_table(
+    py: Python<'_>,
+    review: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let review: analysis::FinancialReview = py_to_serde(py, review, "FinancialReview")?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(
+        &review.to_table().map_err(core_to_py)?,
+    )
+}
+
+#[doc = pydoc!("finstack_quant.statements_analytics._review", "financial_review_variance_table")]
+#[pyfunction]
+fn financial_review_variance_table(
+    py: Python<'_>,
+    review: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let review: analysis::FinancialReview = py_to_serde(py, review, "FinancialReview")?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(
+        &review.to_variance_table().map_err(core_to_py)?,
+    )
+}
+
+#[doc = pydoc!("finstack_quant.statements_analytics._review", "credit_downside_table")]
+#[pyfunction]
+fn credit_downside_table(
+    py: Python<'_>,
+    downside: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let downside: analysis::CreditDownside = py_to_serde(py, downside, "CreditDownside")?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(
+        &downside.to_table().map_err(core_to_py)?,
+    )
+}
+
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(financial_review, m)?)?;
     m.add_function(wrap_pyfunction!(credit_downside, m)?)?;
+    m.add_function(wrap_pyfunction!(financial_review_table, m)?)?;
+    m.add_function(wrap_pyfunction!(financial_review_variance_table, m)?)?;
+    m.add_function(wrap_pyfunction!(credit_downside_table, m)?)?;
     Ok(())
 }

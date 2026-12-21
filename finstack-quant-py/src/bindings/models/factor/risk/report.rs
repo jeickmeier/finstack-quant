@@ -57,8 +57,9 @@ impl PyPositionRiskSource {
 
     #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskSource.historical")]
     #[staticmethod]
-    fn historical(pnls: Vec<Vec<f64>>) -> PyResult<Self> {
-        let inner = PositionRiskSource::historical(pnls).map_err(core_to_py)?;
+    #[pyo3(signature = (pnls, *, scenario_ids=None), text_signature = "(pnls, *, scenario_ids=None)")]
+    fn historical(pnls: Vec<Vec<f64>>, scenario_ids: Option<Vec<String>>) -> PyResult<Self> {
+        let inner = PositionRiskSource::historical(pnls, scenario_ids).map_err(core_to_py)?;
         Ok(Self { inner })
     }
 }

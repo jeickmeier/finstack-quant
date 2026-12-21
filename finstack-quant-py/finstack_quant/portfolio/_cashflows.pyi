@@ -409,6 +409,27 @@ class PortfolioCashflows(_FactoryOnly):
         """
         ...
 
+    def to_position_table(self) -> ArrowTable:
+        """
+        Export the per-position schedule summaries as an :class:`~finstack_quant.core.table.ArrowTable`.
+
+        One row per position, in portfolio order.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``position_id``, ``instrument_id``, ``instrument_type``,
+            ``representation`` (the schedule kind: ``"contractual"``,
+            ``"projected"``, ``"placeholder"`` or ``"no_residual"``) and
+            ``event_count`` (cash-settlement events the position contributed).
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        """
+        ...
+
     def to_issues_table(self) -> ArrowTable:
         """
         Export the extraction issues as an :class:`~finstack_quant.core.table.ArrowTable`.

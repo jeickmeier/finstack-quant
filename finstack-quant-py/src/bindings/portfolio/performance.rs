@@ -131,6 +131,16 @@ fn mwr_xirr(py: Python<'_>, cashflows: &Bound<'_, PyAny>) -> PyResult<f64> {
     py.detach(move || finstack_quant_portfolio::performance::mwr_xirr(&flows).map_err(core_to_py))
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "mwr_xirr_from_period")]
+#[pyfunction]
+#[pyo3(text_signature = "(period)")]
+fn mwr_xirr_from_period(py: Python<'_>, period: &Bound<'_, PyAny>) -> PyResult<f64> {
+    let period = extract_records(py, period, "period")?;
+    py.detach(move || {
+        finstack_quant_portfolio::performance::mwr_xirr_from_period(&period).map_err(core_to_py)
+    })
+}
+
 /// Extract dated cashflows from ``(date, amount)`` 2-tuples or canonical records.
 ///
 /// Materializes non-DataFrame iterables once so a single-pass generator of
@@ -175,5 +185,6 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(twrr_modified_dietz, m)?)?;
     m.add_function(wrap_pyfunction!(twrr_linked, m)?)?;
     m.add_function(wrap_pyfunction!(mwr_xirr, m)?)?;
+    m.add_function(wrap_pyfunction!(mwr_xirr_from_period, m)?)?;
     Ok(())
 }

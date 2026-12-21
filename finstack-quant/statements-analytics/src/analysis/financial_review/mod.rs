@@ -4,6 +4,7 @@ mod comparison;
 mod review;
 mod sales;
 mod statements;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod types;

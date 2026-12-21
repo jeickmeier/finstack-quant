@@ -444,6 +444,60 @@ pub fn evaluate_dcf(
     to_js_value(&fa::evaluate_dcf(&model, &request, market.as_ref()).map_err(to_js_err)?)
 }
 
+/// Value every scenario of a set with one corporate DCF request.
+///
+/// Twin of Python `evaluate_dcf_scenarios` (Rust `evaluate_dcf_scenarios`).
+/// Each scenario is the base model with its merged overrides applied, valued
+/// at the request's cut; a scenario with market shocks is valued on the
+/// shocked market.
+/// @param model - Identified model with publication dates and a reporting currency.
+/// @param scenarioSet - `ScenarioSet` of named scenarios (object or JSON); must not be empty.
+/// @param request - Valuation cut, WACC and terminal terms shared by every scenario.
+/// @param market - Optional market state; required when a scenario carries market shocks.
+/// @returns Map of scenario name to `CorporateValuationResult`, in set order.
+/// @throws Error for an empty set, an invalid parent chain or market shock, market shocks without a market, or any scenario that `evaluateDcf` rejects.
+#[wasm_bindgen(js_name = evaluateDcfScenarios, unchecked_return_type = "generated.statements_analytics.DcfScenarioResults")]
+pub fn evaluate_dcf_scenarios(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.FinancialModelSpec | string")]
+    model: JsValue,
+    #[wasm_bindgen(
+        js_name = "scenarioSet",
+        unchecked_param_type = "generated.statements_analytics.ScenarioSet | string"
+    )]
+    scenario_set: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.CorporateDcfRequest | string"
+    )]
+    request: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "JsonInput | null")] market: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let model = crate::api::statements::load_model(&model, "model")?;
+    let scenario_set: fa::ScenarioSet = from_js_json(&scenario_set, "scenarioSet")?;
+    let request: fa::CorporateDcfRequest = from_js_json(&request, "request")?;
+    let market = load_optional_market(market.as_ref(), "market")?;
+    to_js_value(
+        &fa::evaluate_dcf_scenarios(&model, &scenario_set, &request, market.as_ref())
+            .map_err(to_js_err)?,
+    )
+}
+
+/// Tabulate DCF scenario valuations: one row per scenario, in set order.
+///
+/// Free-function twin of Python `DcfScenarioResults.to_arrow` / `to_pandas` (Rust `DcfScenarioResults::to_table`).
+/// @param results - Scenario map returned by `evaluateDcfScenarios` (object or JSON).
+/// @returns `TableEnvelope` with columns `scenario`, `enterprise_value`, `terminal_value_pv`, `net_debt`, `other_equity_claims`, `valuation_discount`, `equity_value`, `equity_value_per_share` (null without shares), `wacc` and `currency`.
+/// @throws Error if `results` does not match the `DcfScenarioResults` schema.
+#[wasm_bindgen(js_name = dcfScenarioResultsTable, unchecked_return_type = "TableEnvelope")]
+pub fn dcf_scenario_results_table(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.DcfScenarioResults | string"
+    )]
+    results: JsValue,
+) -> Result<JsValue, JsValue> {
+    let results: fa::DcfScenarioResults = from_js_json(&results, "results")?;
+    crate::utils::to_js_table_numeric(&results.to_table().map_err(to_js_err)?)
+}
+
 /// Value a company and reprice its low and high DCF shocks in one native call.
 ///
 /// @param model - Identified financial model with publication dates and a reporting currency.

@@ -7,6 +7,7 @@ from typing import Any
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
+from finstack_quant.core.table import ArrowTable
 from finstack_quant.statements._evaluator import StatementResult
 from finstack_quant._wire.statements import AdjustmentBasketCap, AdjustmentCap
 
@@ -1087,3 +1088,102 @@ class Adjustment(_FactoryOnly):
             The ``from_json`` callable and its single canonical JSON string argument.
         """
         ...
+
+def normalization_table(walk: list[NormalizationResult]) -> ArrowTable:
+    """Tabulate a normalization bridge: one row per period.
+
+    Wraps Rust ``adjustments::normalization_table``.
+
+    Parameters
+    ----------
+    walk:
+        Per-period results of :func:`normalize` (or :func:`merge_into_results`
+        bridges), in timeline order.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``period``, ``base_value`` (reported value),
+        ``total_raw_adjustments``, ``total_applied_adjustments``,
+        ``total_cap_haircut``, ``final_value`` (adjusted value), ``currency``
+        (ISO code, null for a scalar bridge) and ``unavailable`` (the reason a
+        period has no adjusted value, null otherwise). Amounts are floats in
+        the target's units; an unavailable period has null amounts.
+
+    Raises
+    ------
+    ValueError
+        If the table cannot be built.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements import (
+    ...     Adjustment,
+    ...     Evaluator,
+    ...     ModelBuilder,
+    ...     NormalizationConfig,
+    ...     normalize,
+    ...     normalization_table,
+    ... )
+    >>> builder = ModelBuilder("demo")
+    >>> _ = builder.periods("2025Q1..Q2")
+    >>> _ = builder.value("ebitda", [("2025Q1", 100.0), ("2025Q2", 120.0)])
+    >>> result = Evaluator().evaluate(builder.build())
+    >>> config = NormalizationConfig("ebitda", "adjusted_ebitda")
+    >>> cap = {"type": "reference", "base_node": "ebitda", "fraction": 0.30}
+    >>> _ = config.add_adjustment(Adjustment.fixed("a", "Add-back", {"2025Q1": 40.0, "2025Q2": 10.0}).with_cap(cap))
+    >>> table = normalization_table(normalize(result, config)).to_pandas()
+    >>> table[["period", "base_value", "final_value"]].values.tolist()
+    [['2025Q1', 100.0, 130.0], ['2025Q2', 120.0, 130.0]]
+    """
+    ...
+
+def normalization_adjustments_table(walk: list[NormalizationResult]) -> ArrowTable:
+    """Tabulate every applied adjustment of a normalization bridge.
+
+    Wraps Rust ``adjustments::normalization_adjustments_table``. Rows are in
+    period order and then declaration order; an unavailable period has none.
+
+    Parameters
+    ----------
+    walk:
+        Per-period results of :func:`normalize` (or :func:`merge_into_results`
+        bridges), in timeline order.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``period``, ``adjustment_id``, ``name``, ``raw_amount``
+        (signed amount asked), ``cap_base`` and ``cap_limit`` (null without a
+        cap), ``capped_amount`` (signed amount applied), ``is_capped``,
+        ``adjusted_value`` (target through this row) and ``currency`` (ISO
+        code, null for a scalar bridge). Amounts are floats in the target's
+        units.
+
+    Raises
+    ------
+    ValueError
+        If the table cannot be built.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements import (
+    ...     Adjustment,
+    ...     Evaluator,
+    ...     ModelBuilder,
+    ...     NormalizationConfig,
+    ...     normalize,
+    ...     normalization_adjustments_table,
+    ... )
+    >>> builder = ModelBuilder("demo")
+    >>> _ = builder.periods("2025Q1..Q2")
+    >>> _ = builder.value("ebitda", [("2025Q1", 100.0), ("2025Q2", 120.0)])
+    >>> result = Evaluator().evaluate(builder.build())
+    >>> config = NormalizationConfig("ebitda", "adjusted_ebitda")
+    >>> cap = {"type": "reference", "base_node": "ebitda", "fraction": 0.30}
+    >>> _ = config.add_adjustment(Adjustment.fixed("a", "Add-back", {"2025Q1": 40.0, "2025Q2": 10.0}).with_cap(cap))
+    >>> table = normalization_adjustments_table(normalize(result, config)).to_pandas()
+    >>> table[["period", "raw_amount", "capped_amount", "is_capped"]].values.tolist()
+    [['2025Q1', 40.0, 30.0, True], ['2025Q2', 10.0, 10.0, False]]
+    """
+    ...

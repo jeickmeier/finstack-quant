@@ -224,6 +224,45 @@ pub fn normalize(
     )
 }
 
+/// Tabulate a normalization bridge: one row per period.
+///
+/// Free-function twin of Python `normalization_table` (Rust
+/// `adjustments::normalization_table`).
+/// @param walk - `NormalizationResult[]` returned by `normalize` (array or JSON), in timeline order.
+/// @returns `TableEnvelope` with columns `period`, `base_value`, `total_raw_adjustments`, `total_applied_adjustments`, `total_cap_haircut`, `final_value`, `currency` (null for a scalar bridge) and `unavailable` (the reason a period has no adjusted value). Amounts are in the target's units; an unavailable period has null amounts.
+/// @throws Error with kind `validation` if `walk` is not an array of normalization results.
+#[wasm_bindgen(js_name = normalizationTable, unchecked_return_type = "TableEnvelope")]
+pub fn normalization_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.NormalizationResult[] | string")]
+    walk: JsValue,
+) -> Result<JsValue, JsValue> {
+    let walk: Vec<finstack_quant_statements::adjustments::NormalizationResult> =
+        from_js_json(&walk, "walk")?;
+    crate::utils::to_js_table_numeric(
+        &finstack_quant_statements::adjustments::normalization_table(&walk).map_err(to_js_err)?,
+    )
+}
+
+/// Tabulate every applied adjustment of a normalization bridge, in period and then declaration order.
+///
+/// Free-function twin of Python `normalization_adjustments_table` (Rust
+/// `adjustments::normalization_adjustments_table`).
+/// @param walk - `NormalizationResult[]` returned by `normalize` (array or JSON), in timeline order.
+/// @returns `TableEnvelope` with columns `period`, `adjustment_id`, `name`, `raw_amount`, `cap_base` and `cap_limit` (null without a cap), `capped_amount`, `is_capped`, `adjusted_value` and `currency` (null for a scalar bridge). An unavailable period has no rows.
+/// @throws Error with kind `validation` if `walk` is not an array of normalization results.
+#[wasm_bindgen(js_name = normalizationAdjustmentsTable, unchecked_return_type = "TableEnvelope")]
+pub fn normalization_adjustments_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.NormalizationResult[] | string")]
+    walk: JsValue,
+) -> Result<JsValue, JsValue> {
+    let walk: Vec<finstack_quant_statements::adjustments::NormalizationResult> =
+        from_js_json(&walk, "walk")?;
+    crate::utils::to_js_table_numeric(
+        &finstack_quant_statements::adjustments::normalization_adjustments_table(&walk)
+            .map_err(to_js_err)?,
+    )
+}
+
 /// Publish the adjusted metric of a normalization configuration as a new node.
 ///
 /// Twin of Python `merge_into_results` (Rust

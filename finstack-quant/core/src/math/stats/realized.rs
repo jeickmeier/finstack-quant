@@ -78,6 +78,28 @@ pub fn log_returns(prices: &[f64]) -> crate::Result<Vec<f64>> {
     Ok(prices.windows(2).map(|w| log_ratio(w[1], w[0])).collect())
 }
 
+/// Calculate simple returns from a price series.
+///
+/// Each return is `(p[t] - p[t-1]) / p[t-1]`, a decimal fraction, computed by
+/// [`crate::math::proportional_change`]. Empty and singleton series yield an
+/// empty vector after input validation.
+///
+/// # Arguments
+///
+/// * `prices` - Finite, strictly positive price levels in chronological order.
+///
+/// # Errors
+///
+/// Returns a validation error if any supplied level is nonpositive or
+/// nonfinite, or a change is not representable.
+pub fn simple_returns(prices: &[f64]) -> crate::Result<Vec<f64>> {
+    validate_prices(prices)?;
+    prices
+        .windows(2)
+        .map(|w| crate::math::proportional_change(w[0], w[1]))
+        .collect()
+}
+
 fn validate_prices(prices: &[f64]) -> crate::Result<()> {
     if prices.iter().any(|&p| !p.is_finite() || p <= 0.0) {
         return Err(crate::Error::Validation(

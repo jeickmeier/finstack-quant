@@ -756,6 +756,39 @@ impl ApplicationReport {
         TableEnvelope::new(columns, Default::default())
     }
 
+    /// Project the nonfatal warnings, one row per warning, in emission order.
+    ///
+    /// Columns: `kind` (the warning's wire tag, see [`Warning::kind`]),
+    /// `target` (the identifier it is about, see [`Warning::target`]; null
+    /// when it names no single object) and `message` (its display text).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the projected columns fail table-envelope validation.
+    pub fn to_warnings_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let warnings = &self.warnings;
+        let columns = vec![
+            TableColumn::new(
+                "kind",
+                TableColumnData::String(warnings.iter().map(|w| w.kind().to_owned()).collect()),
+            ),
+            TableColumn::new(
+                "target",
+                TableColumnData::NullableString(
+                    warnings
+                        .iter()
+                        .map(|w| w.target().map(str::to_owned))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "message",
+                TableColumnData::String(warnings.iter().map(ToString::to_string).collect()),
+            ),
+        ];
+        TableEnvelope::new(columns, Default::default())
+    }
+
     /// The valuation date that holds after this scenario.
     ///
     /// A `TimeRollForward` operation rebases the market, so a re-valuation of the

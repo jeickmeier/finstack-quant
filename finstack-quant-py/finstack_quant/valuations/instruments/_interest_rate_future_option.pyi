@@ -109,6 +109,41 @@ class InterestRateFutureOption(_FactoryOnly):
         """
         ...
 
+    def rate_shifted(self, shift_bp: float) -> InterestRateFutureOption:
+        """
+        The same option with its stored futures price moved for a parallel rate shift.
+
+        A futures option stores the futures price as a contract term, so a
+        curve shift does not reach it. This moves that price by the contract's
+        own ``underlying_price_change_per_bp`` for each basis point of the
+        shift (for a SOFR future, -0.01 price points per +1 bp), keeping
+        strike, expiry and every other term.
+
+        Parameters
+        ----------
+        shift_bp : float
+            Parallel rate shift in basis points; positive is a rise.
+
+        Returns
+        -------
+        InterestRateFutureOption
+            A new option with the moved futures price.
+
+        Raises
+        ------
+        ValueError
+            If the terms carry no ``underlying_price_change_per_bp``, the shift
+            is not finite, or the moved terms are invalid.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import InterestRateFutureOption
+        >>> option = InterestRateFutureOption.example()
+        >>> moved = option.rate_shifted(50.0)
+        >>> round(option.to_dict()["terms"]["futures_price"] - moved.to_dict()["terms"]["futures_price"], 10)
+        0.5
+        """
+        ...
     def to_json(self) -> str:
         """
         Serialize to a canonical ``finstack_quant.instrument/1`` envelope.

@@ -284,6 +284,30 @@ fn normalize(
         .collect())
 }
 
+#[doc = pydoc!("finstack_quant.statements._adjustments", "normalization_table")]
+#[pyfunction]
+#[pyo3(text_signature = "(walk)")]
+fn normalization_table(
+    walk: Vec<PyRef<'_, PyNormalizationResult>>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let walk: Vec<_> = walk.iter().map(|result| result.inner.clone()).collect();
+    let table = finstack_quant_statements::adjustments::normalization_table(&walk)
+        .map_err(statements_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+}
+
+#[doc = pydoc!("finstack_quant.statements._adjustments", "normalization_adjustments_table")]
+#[pyfunction]
+#[pyo3(text_signature = "(walk)")]
+fn normalization_adjustments_table(
+    walk: Vec<PyRef<'_, PyNormalizationResult>>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let walk: Vec<_> = walk.iter().map(|result| result.inner.clone()).collect();
+    let table = finstack_quant_statements::adjustments::normalization_adjustments_table(&walk)
+        .map_err(statements_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+}
+
 #[doc = pydoc!("finstack_quant.statements._adjustments", "merge_into_results")]
 #[pyfunction]
 #[pyo3(text_signature = "(results, config)")]
@@ -305,5 +329,7 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyNormalizationResult>()?;
     m.add_function(pyo3::wrap_pyfunction!(normalize, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(merge_into_results, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(normalization_table, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(normalization_adjustments_table, m)?)?;
     Ok(())
 }

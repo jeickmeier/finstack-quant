@@ -355,3 +355,56 @@ def test_batch_distinguishes_unapplied_shocks_from_clean_zero_pnl() -> None:
         "Correlation\nWarning · correlation shock no match",
         "Flat",
     ]
+
+
+def test_horizon_sweep_plots_engine_total_returns_against_the_shock() -> None:
+    day = "2025-01-15"
+    bond = Bond.example()
+    market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
+    results = {
+        shock: compute_horizon_return(
+            bond,
+            market,
+            day,
+            ScenarioSpec("rates", [OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, shock)]),
+        )
+        for shock in (25.0, 0.0)
+    }
+    ax = plots.horizon_sweep(results, xlabel="Rates (bp)", ax=Figure().subplots())
+    line = ax.lines[0]
+    assert line.get_xdata().tolist() == [0.0, 25.0]
+    # Same 25 bp instantaneous shock as test_horizon_and_batch_keep_return_and_pnl_scales_separate.
+    assert line.get_ydata()[1] == pytest.approx(-0.018783226719983892, abs=1e-12)
+    assert ax.get_xlabel() == "Rates (bp)"
+    assert "%" in ax.yaxis.get_major_formatter()(0.05)
+    with pytest.raises(ValueError, match="horizon result"):
+        plots.horizon_sweep({}, ax=Figure().subplots())
+
+
+def test_quantile_fan_overlays_scenarios_with_a_reference_level() -> None:
+    ax = Figure().subplots()
+    periods = ["2025Q4", "2026Q1"]
+    plots.quantile_fan(periods, [4e6, 3e6], [8e6, 8.5e6], [14e6, 15e6], label="base", currency="USD", ax=ax)
+    plots.quantile_fan(
+        periods,
+        [-0.3e6, 0.5e6],
+        [3.5e6, 4e6],
+        [8e6, 9e6],
+        label="downside",
+        currency="USD",
+        references={"Budget": 10e6},
+        ax=ax,
+    )
+    assert ax.lines[0].get_ydata().tolist() == [8e6, 8.5e6]
+    assert ax.lines[1].get_ydata().tolist() == [3.5e6, 4e6]
+    assert list(ax.lines[2].get_ydata()) == [10e6, 10e6]
+    assert ax.get_ylabel() == "Forecast (USD m)"
+    assert ax.get_legend_handles_labels()[1] == [
+        "base · median",
+        "base · P10 to P90",
+        "downside · median",
+        "downside · P10 to P90",
+        "Budget",
+    ]
+    with pytest.raises(ValueError, match="per period"):
+        plots.quantile_fan(periods, [1.0], [2.0, 3.0], [4.0, 5.0], ax=Figure().subplots())

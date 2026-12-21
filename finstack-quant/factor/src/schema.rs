@@ -291,10 +291,13 @@ fn example_position_request() -> finstack_quant_core::Result<PositionRiskRequest
 
     PositionRiskRequest::new(
         vec!["ACME".into(), "BOREAS".into()],
-        PositionRiskSource::historical(vec![
-            vec![-6.0, -3.0, -2.0, -1.0, 0.0, 2.0, 3.0, 4.0],
-            vec![-2.0, -1.0, 1.0, 3.0, 2.0, 3.0, -1.0, 2.0],
-        ])?,
+        PositionRiskSource::historical(
+            vec![
+                vec![-6.0, -3.0, -2.0, -1.0, 0.0, 2.0, 3.0, 4.0],
+                vec![-2.0, -1.0, 1.0, 3.0, 2.0, 3.0, -1.0, 2.0],
+            ],
+            None,
+        )?,
         0.75,
         Some(PositionRiskBudget::new(vec![0.5, 0.5], 1.2)?),
     )

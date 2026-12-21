@@ -140,12 +140,13 @@ impl TrsReturnModel for EquityReturnModel<'_> {
         };
 
         // Price return component. Completed-but-unpaid periods use both
-        // contractual reset fixings; in-progress periods combine their start
-        // fixing with the live spot projected to period end; future periods
-        // use deterministic carry. A period starting on `as_of` is in progress
-        // once its start fixing is recorded, and fully future until then.
-        let has_locked_start = t_start < 0.0
-            || (t_start == 0.0 && self.observed_period_start_level(period_start).is_some());
+        // contractual reset fixings; struck periods combine their start level
+        // with the live spot projected to period end; other future periods
+        // use deterministic carry. A period is struck once its start level is
+        // known: a recorded fixing, or the authored `initial_level` for the
+        // first period, including a forward-starting first period.
+        let has_locked_start =
+            t_start < 0.0 || self.observed_period_start_level(period_start).is_some();
         let dt = self.trs.schedule.params.day_count.year_fraction(
             period_start,
             period_end,
@@ -238,9 +239,12 @@ impl TrsReturnModel for EquityReturnModel<'_> {
                 let df_end = disc.as_ref().df_between_dates(as_of, period_end)?;
                 let start_level = self.period_start_level(period_start)?;
                 let fwd_spot_end = self.spot * df_end.recip() * (-carry_div_yield * t_end).exp();
+                // Dividends still to pass through run from the later of
+                // today and the period start (a struck forward-start period
+                // earns none before it starts).
                 let unpaid_dt = match self.trs.dividend_settlement {
                     TrsDividendSettlement::AtPeriodEnd => dt,
-                    TrsDividendSettlement::OnDividendDate => t_end,
+                    TrsDividendSettlement::OnDividendDate => t_end - t_start.max(0.0),
                 };
                 (start_level, fwd_spot_end, unpaid_dt)
             };
@@ -612,6 +616,31 @@ mod tests {
             "initial_level anchor must yield realized move 5%: got {}",
             pv.amount()
         );
+    }
+
+    /// A forward-starting trade struck at its authored `initial_level` is
+    /// long the struck return before its start. With zero rates and no
+    /// dividends the first period returns `spot / 100 - 1` and every later
+    /// period carries zero, so spot 105 gives 5% of USD 5m.
+    #[test]
+    fn initial_level_strikes_forward_starting_first_period() {
+        let as_of = date(2023, 12, 1); // before the 2024-01-01 schedule start
+        let mut trs = mid_period_trs();
+        trs.initial_level = Some(100.0);
+
+        let pv = super::pv_total_return_leg(&trs, &flat_market(as_of, 105.0), as_of)
+            .expect("forward-start struck pv");
+        assert!(
+            (pv.amount() - 250_000.0).abs() < 1e-6 * 250_000.0,
+            "struck forward start must carry the 5% move: got {}",
+            pv.amount()
+        );
+
+        // Unstruck, the first period is fully future: spot cancels.
+        trs.initial_level = None;
+        let unstruck = super::pv_total_return_leg(&trs, &flat_market(as_of, 105.0), as_of)
+            .expect("forward-start unstruck pv");
+        assert!(unstruck.amount().abs() < 1e-9, "got {}", unstruck.amount());
     }
 
     /// Pricing inside a period without the period-start level must error,

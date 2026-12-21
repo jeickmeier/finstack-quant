@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.core.table import ArrowTable
+
 from finstack_quant._wire.statements_analytics import (
     CreditDownside,
     CreditDownsideSpec,
@@ -141,5 +143,195 @@ def credit_downside(spec: CreditDownsideSpec) -> CreditDownside:
     ... })
     >>> result["ead"], result["base"]["periods"][0]["ebitda_boundary"]
     (90.0, 80.0)
+    """
+    ...
+
+def financial_review_table(review: FinancialReview) -> ArrowTable:
+    """Tabulate a financial review: one row per quarter, in date order.
+
+    Wraps Rust ``FinancialReview::to_table``.
+
+    Parameters
+    ----------
+    review : FinancialReview
+        Dictionary returned by :func:`financial_review`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``period``, ``source``, ``revision`` and ``available`` (ISO
+        date) of the selected filing; ``revenue``, ``free_cash_flow`` and
+        ``operating_cash_flow`` as filed; ``reported_ebitda``,
+        ``adjusted_ebitda`` and ``contractual_ebitda``; the decimal ratios
+        ``ebitda_margin``, ``cogs_share``, ``net_margin``, ``debt_share``,
+        ``cash_share``, ``cash_conversion`` and ``accruals``; the gaps
+        ``balance_gap``, ``cash_gap`` and ``free_cash_flow_gap``; the peer
+        EBITDA margin quartiles ``peer_count``, ``peer_q1_margin``,
+        ``peer_median_margin`` and ``peer_q3_margin`` (null without admitted
+        peers); and ``flags`` (warning flags joined by ``"; "``). Amounts are
+        major units of the review currency; unavailable measures are null.
+
+    Raises
+    ------
+    ValueError
+        If ``review`` does not match the ``FinancialReview`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements_analytics import financial_review, financial_review_table
+    >>> review = financial_review({
+    ...     "issuer": "Acme",
+    ...     "currency": "USD",
+    ...     "as_of": "2025-05-01",
+    ...     "observations": [
+    ...         {
+    ...             "period": "2025Q1",
+    ...             "period_end": "2025-03-31",
+    ...             "available": "2025-04-30",
+    ...             "source": "10Q-p5",
+    ...             "revenue": 1000,
+    ...             "ebitda": 200,
+    ...             "free_cash_flow": 120,
+    ...         }
+    ...     ],
+    ...     "plans": [
+    ...         {
+    ...             "period": "2025Q1",
+    ...             "available": "2025-01-10",
+    ...             "source": "FY25 budget",
+    ...             "kind": "budget",
+    ...             "revenue": 900,
+    ...             "free_cash_flow": 100,
+    ...         }
+    ...     ],
+    ... })
+    >>> table = financial_review_table(review).to_pandas()
+    >>> table[["period", "free_cash_flow", "cash_conversion"]].values.tolist()
+    [['2025Q1', 120.0, 0.6]]
+    """
+    ...
+
+def financial_review_variance_table(review: FinancialReview) -> ArrowTable:
+    """Tabulate each quarter against its prior quarter, year-ago quarter and plans.
+
+    Wraps Rust ``FinancialReview::to_variance_table``. One row per quarter and
+    comparison, in date order and then ``prior``, ``year_ago``, ``budget``,
+    ``forecast``; a comparison the quarter does not have is left out.
+
+    Parameters
+    ----------
+    review : FinancialReview
+        Dictionary returned by :func:`financial_review`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``period`` (the reviewed quarter), ``comparison``,
+        ``compared_period``, ``source`` and ``available`` (ISO date) of the
+        filing or plan compared against; ``revenue_change``,
+        ``ebitda_change`` and ``free_cash_flow_change`` (actual less
+        comparison, major units); ``revenue_growth`` and ``ebitda_growth``
+        (decimal); and the sales bridge ``sales_price``, ``sales_volume``,
+        ``sales_mix``, ``sales_interaction``, ``sales_unexplained`` and
+        ``sales_change`` (null without product sales on both sides).
+
+    Raises
+    ------
+    ValueError
+        If ``review`` does not match the ``FinancialReview`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements_analytics import financial_review, financial_review_variance_table
+    >>> review = financial_review({
+    ...     "issuer": "Acme",
+    ...     "currency": "USD",
+    ...     "as_of": "2025-05-01",
+    ...     "observations": [
+    ...         {
+    ...             "period": "2025Q1",
+    ...             "period_end": "2025-03-31",
+    ...             "available": "2025-04-30",
+    ...             "source": "10Q-p5",
+    ...             "revenue": 1000,
+    ...             "ebitda": 200,
+    ...             "free_cash_flow": 120,
+    ...         }
+    ...     ],
+    ...     "plans": [
+    ...         {
+    ...             "period": "2025Q1",
+    ...             "available": "2025-01-10",
+    ...             "source": "FY25 budget",
+    ...             "kind": "budget",
+    ...             "revenue": 900,
+    ...             "free_cash_flow": 100,
+    ...         }
+    ...     ],
+    ... })
+    >>> table = financial_review_variance_table(review).to_pandas()
+    >>> table[["comparison", "source", "revenue_change", "free_cash_flow_change"]].values.tolist()
+    [['budget', 'FY25 budget', 100.0, 20.0]]
+    """
+    ...
+
+def credit_downside_table(downside: CreditDownside) -> ArrowTable:
+    """Tabulate a credit downside: one row per path and dated period.
+
+    Wraps Rust ``CreditDownside::to_table``. Rows are in ``base``,
+    ``downside``, ``severe`` order and then date order.
+
+    Parameters
+    ----------
+    downside : CreditDownside
+        Dictionary returned by :func:`credit_downside`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``path``, ``run_id``, ``date`` (ISO), the path's ``pd``
+        (one-year decimal), ``expected_loss``, ``estate`` and ``recovery``
+        (total distributed to the held facilities from the estate, null
+        without one), the period inputs ``debt``, ``ebitda``,
+        ``cash_available``, ``cash_due``, ``principal_due`` and
+        ``refinancing``, and the tests ``leverage`` (turns), ``breach``,
+        ``ebitda_boundary``, ``ebitda_headroom``, ``refinancing_need``,
+        ``maturity_gap`` and ``cash_shortfall``. Amounts are major units of
+        the input currency; unavailable measures are null.
+
+    Raises
+    ------
+    ValueError
+        If ``downside`` does not match the ``CreditDownside`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements_analytics import credit_downside, credit_downside_table
+    >>> def scenario(run_id, ebitda):
+    ...     period = {"date": "2026-03-31", "debt": 400, "ebitda": ebitda, "cash_available": 35}
+    ...     period |= {"cash_due": 10, "principal_due": 30, "refinancing": 5}
+    ...     return {"run_id": run_id, "pd": 0.02, "estate": 60, "periods": [period]}
+    >>> facility = {
+    ...     "facility_id": "RCF",
+    ...     "tranche_id": "R1",
+    ...     "rank": 0,
+    ...     "drawn": 80,
+    ...     "undrawn": 20,
+    ...     "ccf": 0.5,
+    ...     "lgd": 0.4,
+    ... }
+    >>> result = credit_downside({
+    ...     "obligor_id": "A",
+    ...     "as_of": "2025-12-31",
+    ...     "currency": "USD",
+    ...     "leverage_limit": 5,
+    ...     "facilities": [facility],
+    ...     "base": scenario("base", 100),
+    ...     "downside": scenario("down", 85),
+    ...     "severe": scenario("severe", 60),
+    ... })
+    >>> table = credit_downside_table(result).to_pandas()
+    >>> table[["path", "breach", "ebitda_boundary"]].values.tolist()
+    [['base', False, 80.0], ['downside', False, 80.0], ['severe', True, 80.0]]
     """
     ...

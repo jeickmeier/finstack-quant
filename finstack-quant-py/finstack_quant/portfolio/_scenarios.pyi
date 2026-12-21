@@ -565,6 +565,113 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         """
         ...
 
+    @staticmethod
+    def concat(items: list[ScenarioPnlBatchItem]) -> ArrowTable:
+        """
+        One row per scenario of a :func:`scenario_pnl` batch, as an :class:`~finstack_quant.core.table.ArrowTable`.
+
+        Parameters
+        ----------
+        items : list[ScenarioPnlBatchItem]
+            Results of :func:`scenario_pnl`, in the order the rows should
+            appear.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``scenario_id``, ``total`` (the book's scenario P&L in
+            base currency), ``warning_count`` (nonfatal warnings in the
+            scenario's report), then one P&L column per position, named by
+            position id, in order of first appearance across the batch; a
+            position absent from a scenario is null in that row.
+
+        Raises
+        ------
+        ValueError
+            If a position id repeats a leading column name or the table
+            cannot be built.
+
+        Examples
+        --------
+        >>> import json
+        >>> from finstack_quant.portfolio import ScenarioPnlBatchItem
+        >>> doc = {
+        ...     "scenario_id": "up_10bp",
+        ...     "pnl": {
+        ...         "total": {"amount": "-5", "currency": "USD"},
+        ...         "by_position": {"BOND": {"amount": "-5", "currency": "USD"}},
+        ...         "base_value": {"amount": "100", "currency": "USD"},
+        ...     },
+        ...     "report": {
+        ...         "operations_applied": 1,
+        ...         "user_operations": 1,
+        ...         "expanded_operations": 1,
+        ...         "changes": {
+        ...             "market_targets": [],
+        ...             "changed_instrument_indices": [],
+        ...             "as_of_changed": False,
+        ...             "all_dirty": False,
+        ...         },
+        ...         "warnings": [],
+        ...     },
+        ... }
+        >>> item = ScenarioPnlBatchItem.from_json(json.dumps(doc))
+        >>> ScenarioPnlBatchItem.concat([item]).to_pandas().values.tolist()
+        [['up_10bp', -5.0, 0, -5.0]]
+        """
+        ...
+
+    @staticmethod
+    def concat_warnings(items: list[ScenarioPnlBatchItem]) -> ArrowTable:
+        """
+        The nonfatal warnings of a :func:`scenario_pnl` batch, one row per warning, as an :class:`~finstack_quant.core.table.ArrowTable`.
+
+        Parameters
+        ----------
+        items : list[ScenarioPnlBatchItem]
+            Results of :func:`scenario_pnl`, in the order the scenarios should
+            appear.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``scenario_id``, then those of
+            :meth:`~finstack_quant.scenarios.ApplicationReport.to_warnings_table`:
+            ``kind``, ``target`` (null when the warning names no single
+            object) and ``message``. Empty when every scenario applied cleanly.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+
+        Examples
+        --------
+        >>> import json
+        >>> from finstack_quant.portfolio import ScenarioPnlBatchItem
+        >>> zero = {"amount": "0", "currency": "USD"}
+        >>> doc = {
+        ...     "scenario_id": "gfc",
+        ...     "pnl": {"total": zero, "by_position": {}, "base_value": zero},
+        ...     "report": {
+        ...         "operations_applied": 0,
+        ...         "user_operations": 1,
+        ...         "expanded_operations": 1,
+        ...         "changes": {
+        ...             "market_targets": [],
+        ...             "changed_instrument_indices": [],
+        ...             "as_of_changed": False,
+        ...             "all_dirty": False,
+        ...         },
+        ...         "warnings": [{"kind": "unresolved_target", "target_kind": "equity", "target": "RTY"}],
+        ...     },
+        ... }
+        >>> item = ScenarioPnlBatchItem.from_json(json.dumps(doc))
+        >>> ScenarioPnlBatchItem.concat_warnings([item]).to_pandas()[["scenario_id", "kind", "target"]].values.tolist()
+        [['gfc', 'unresolved_target', 'RTY']]
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
         Per-position P&L ladder as an :class:`~finstack_quant.core.table.ArrowTable`.

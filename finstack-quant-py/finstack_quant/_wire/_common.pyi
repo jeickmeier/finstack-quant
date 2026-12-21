@@ -10023,38 +10023,6 @@ class ThresholdToggle(TypedDict):
     state_variable: CreditStateVariable
     threshold: float
 
-class TimeGridSpecUniform(TypedDict):
-    """
-    Equally spaced steps on `[0, expiry]`.
-    """
-
-    expiry: float
-    """
-    Finite positive horizon in years.
-    """
-    num_steps: int
-    """
-    Positive number of steps.
-    """
-    type: Literal["uniform"]
-
-class TimeGridSpecTimes(TypedDict):
-    """
-    Explicit simulation times.
-    """
-
-    times: list[float]
-    """
-    Strictly increasing finite times in years, starting at exactly
-    `0.0`, with at least two entries.
-    """
-    type: Literal["times"]
-
-TimeGridSpec: TypeAlias = TimeGridSpecUniform | TimeGridSpecTimes
-"""
-Simulation dates, as year fractions from the simulation start.
-"""
-
 class TimeSeriesParams(TypedDict):
     """
     Parameters of [`ForecastSpec::TimeSeries`].
@@ -19543,51 +19511,6 @@ class OtcMarginSpecDict(TypedDict):
     for non-credit instruments and non-SIMM margin methodologies.
     """
 
-class PathSimulationSpec(TypedDict):
-    """
-    Complete, serializable description of one path simulation.
-    """
-
-    antithetic: NotRequired[bool]
-    """
-    Emit an antithetic partner after each path, driven by the negated
-    normal draws of the same stream.
-    """
-    fbm: NotRequired[FbmSpec | None]
-    """
-    Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
-    omitted selects `volterra`, the generator the pricers use. Setting it
-    for any other process is a validation error.
-    """
-    initial_state: list[float]
-    """
-    State at time zero, in the layout documented on the [`ProcessSpec`]
-    variant. Heston and rough Heston take only spot here and use their
-    own `v0` for the starting variance.
-    """
-    num_paths: int
-    """
-    Number of independent random streams, in `1..=100_000`. Each stream
-    yields one path, or two when `antithetic` is set.
-    """
-    process: ProcessSpec
-    """
-    Process and parameters.
-    """
-    scheme: NotRequired[SchemeSpec]
-    """
-    Discretization scheme; defaults to the process's canonical scheme.
-    """
-    seed: SeedWire
-    """
-    Root seed of the Philox generator. The same spec always reproduces the
-    same paths bit for bit.
-    """
-    time_grid: TimeGridSpec
-    """
-    Simulation dates.
-    """
-
 class PnlAttributionDict(TypedDict):
     """
     Complete P&L attribution result for a single instrument.
@@ -25908,13 +25831,16 @@ class EquityTotalReturnSwapDict(TypedDict):
     """
     initial_level: NotRequired[float | None]
     """
-    Optional first-period start level.
+    Optional struck first-period start level, agreed at trade.
 
-    Pricing uses this only when the first period is in progress and no
-    matching entry exists in `past_fixings`. Future periods use live spot.
-    When omitted, a first period starting on the valuation date prices as
-    fully future (spot cancels from its return), so PV and `delta` do not
-    move with spot until the start level is recorded; it is never
+    Pricing uses this for the first period when no matching entry exists
+    in `past_fixings`, whether that period is in progress or still forward
+    starting: a struck first period returns the forward level at its end
+    over this level, so PV and `delta` move with spot before the start.
+    Later periods start at their own reset levels. When omitted, a first
+    period that has not started (or starts on the valuation date) prices
+    as fully future (spot cancels from its return), so PV and `delta` do
+    not move with spot until the start level is recorded; it is never
     defaulted to the live spot.
     """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
@@ -31867,7 +31793,6 @@ __all__ = [
     "PathDataset",
     "PathMode",
     "PathRequest",
-    "PathSimulationSpec",
     "PayReceive",
     "PaymentCalculation",
     "PaymentType",
@@ -32053,7 +31978,6 @@ __all__ = [
     "ThresholdSchedule",
     "ThresholdTest",
     "ThresholdToggle",
-    "TimeGridSpec",
     "TimeSeriesParams",
     "ToggleExerciseModel",
     "ToleranceConfig",

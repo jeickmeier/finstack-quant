@@ -157,6 +157,52 @@ pub enum UnresolvedTargetKind {
     InstrumentAttrs,
 }
 
+impl Warning {
+    /// The warning's wire tag, the `kind` field of its JSON form
+    /// (for example `"unresolved_target"`).
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Warning::UnresolvedTarget { .. } => "unresolved_target",
+            Warning::RateBindingNoForecastValues { .. } => "rate_binding_no_forecast_values",
+            Warning::RateBindingFailed { .. } => "rate_binding_failed",
+            Warning::StatementOpFailed { .. } => "statement_op_failed",
+            Warning::FxTriangulationInconsistent { .. } => "fx_triangulation_inconsistent",
+            Warning::InstrumentShockNotApplied { .. } => "instrument_shock_not_applied",
+            Warning::CorrelationShockNoMatch => "correlation_shock_no_match",
+            Warning::StructuredCreditAssumptionsNoMatch => "structured_credit_assumptions_no_match",
+            Warning::CorrelationClamped { .. } => "correlation_clamped",
+            Warning::TenorExtrapolated { .. } => "tenor_extrapolated",
+            Warning::VolSurfaceCalendarArbitrage { .. } => "vol_surface_calendar_arbitrage",
+            Warning::VolSurfaceBucketEmptySelection { .. } => "vol_surface_bucket_empty_selection",
+            Warning::TimeRollInstrumentFailed { .. } => "time_roll_instrument_failed",
+        }
+    }
+
+    /// The identifier the warning is about: the unresolved target, the
+    /// statement node, the curve, surface or instrument. `None` for warnings
+    /// that name no single object (an FX triangulation inconsistency, a
+    /// correlation or structured-credit operation that matched nothing).
+    #[must_use]
+    pub fn target(&self) -> Option<&str> {
+        match self {
+            Warning::UnresolvedTarget { target, .. } => Some(target),
+            Warning::RateBindingNoForecastValues { node_id, .. }
+            | Warning::RateBindingFailed { node_id, .. }
+            | Warning::StatementOpFailed { node_id, .. } => Some(node_id),
+            Warning::InstrumentShockNotApplied { instrument_id, .. }
+            | Warning::CorrelationClamped { instrument_id, .. }
+            | Warning::TimeRollInstrumentFailed { instrument_id, .. } => Some(instrument_id),
+            Warning::TenorExtrapolated { curve_id, .. } => Some(curve_id),
+            Warning::VolSurfaceCalendarArbitrage { vol_surface_id, .. }
+            | Warning::VolSurfaceBucketEmptySelection { vol_surface_id } => Some(vol_surface_id),
+            Warning::FxTriangulationInconsistent { .. }
+            | Warning::CorrelationShockNoMatch
+            | Warning::StructuredCreditAssumptionsNoMatch => None,
+        }
+    }
+}
+
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -254,5 +300,66 @@ mod tests {
         let json = serde_json::to_value(warning).expect("warning should serialize");
         assert_eq!(json["kind"], "instrument_shock_not_applied");
         assert_eq!(json["inst_type"], "bond");
+    }
+
+    #[test]
+    fn kind_matches_the_serialized_tag() {
+        let warnings = [
+            Warning::UnresolvedTarget {
+                target_kind: UnresolvedTargetKind::Equity,
+                target: "RTY".to_string(),
+            },
+            Warning::RateBindingNoForecastValues {
+                node_id: "interest".to_string(),
+                curve_id: "USD-OIS".to_string(),
+            },
+            Warning::RateBindingFailed {
+                node_id: "interest".to_string(),
+                curve_id: "USD-OIS".to_string(),
+                reason: "missing".to_string(),
+            },
+            Warning::StatementOpFailed {
+                node_id: "revenue".to_string(),
+                op: "forecast_percent".to_string(),
+                reason: "missing".to_string(),
+            },
+            Warning::FxTriangulationInconsistent {
+                detail: "EUR/GBP".to_string(),
+            },
+            Warning::InstrumentShockNotApplied {
+                shock_kind: "price".to_string(),
+                inst_type: InstrumentType::Bond,
+                instrument_id: "BOND-1".to_string(),
+            },
+            Warning::CorrelationShockNoMatch,
+            Warning::StructuredCreditAssumptionsNoMatch,
+            Warning::CorrelationClamped {
+                instrument_id: "CLO-1".to_string(),
+                detail: "clamped".to_string(),
+            },
+            Warning::TenorExtrapolated {
+                curve_id: "USD-OIS".to_string(),
+                detail: "30Y".to_string(),
+            },
+            Warning::VolSurfaceCalendarArbitrage {
+                vol_surface_id: "SPX-VOL".to_string(),
+                secondary_value: 100.0,
+                earlier_expiry: 0.5,
+                later_expiry: 1.0,
+                earlier_total_variance: 0.02,
+                later_total_variance: 0.01,
+            },
+            Warning::VolSurfaceBucketEmptySelection {
+                vol_surface_id: "SPX-VOL".to_string(),
+            },
+            Warning::TimeRollInstrumentFailed {
+                instrument_id: "SWAP-1".to_string(),
+                reason: "missing curve".to_string(),
+            },
+        ];
+        for warning in warnings {
+            let json = serde_json::to_value(&warning).expect("warning should serialize");
+            assert_eq!(json["kind"], warning.kind());
+        }
     }
 }

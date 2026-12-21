@@ -5,8 +5,9 @@
 
 use crate::margin::{
     CsrQuoteClassification, CsrQuoteDelta, CsrQuoteRisk, CsrQuoteSource, ExposureCashVm,
-    ExposureFactor, ExposureSimulationConfig, GirrQuoteDelta, GirrQuoteRisk, GirrQuoteSource,
-    GirrQuoteTarget, PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult, RegulatoryQuoteReprice,
+    ExposureFactor, ExposurePathSpec, ExposureSimulationConfig, GirrQuoteDelta, GirrQuoteRisk,
+    GirrQuoteSource, GirrQuoteTarget, PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult,
+    RegulatoryQuoteReprice,
 };
 use finstack_quant_calibration::recalibration::CalibrationQuoteCoordinate;
 use finstack_quant_core::market_data::term_structures::Seniority;
@@ -17,7 +18,7 @@ use finstack_quant_margin::{
 };
 use finstack_quant_models::monte_carlo::{
     process::gbm::GbmParams,
-    simulate::{PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec},
+    simulate::{ProcessSpec, SchemeSpec},
 };
 use serde_json::Value;
 use time::macros::date;
@@ -56,10 +57,6 @@ pub(super) fn exposure_cash_vm() -> Result<Vec<Value>> {
 
 pub(super) fn exposure_simulation_config() -> Result<Vec<Value>> {
     let dates = vec![AS_OF, date!(2024 - 02 - 02)];
-    let times = dates
-        .iter()
-        .map(|date| (*date - AS_OF).whole_days() as f64 / 365.0)
-        .collect();
     example(&ExposureSimulationConfig {
         netting_set: NettingSetId::bilateral("EXAMPLE-COUNTERPARTY", "EXAMPLE-CSA"),
         netting_source_id: "example-netting-record".into(),
@@ -70,11 +67,10 @@ pub(super) fn exposure_simulation_config() -> Result<Vec<Value>> {
             price_id: "STOCK-SPOT".into(),
         }],
         dates,
-        simulation: PathSimulationSpec {
+        simulation: ExposurePathSpec {
             process: ProcessSpec::Gbm(GbmParams::new(0.05, 0.0, 0.2)?),
             scheme: SchemeSpec::Default,
             initial_state: vec![100.0],
-            time_grid: TimeGridSpec::Times { times },
             num_paths: 1000,
             seed: 42,
             antithetic: true,

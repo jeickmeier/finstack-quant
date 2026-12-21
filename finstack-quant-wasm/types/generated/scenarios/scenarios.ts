@@ -1044,7 +1044,25 @@ export interface TagFilter {
   predicates: TagPredicate[];
 }
 /**
- * Horizon total return: factor-decomposed P&L with scenario context.
+ * Parallel curve move, in basis points, at which a horizon P&L is zero, with the result there.
+ */
+export interface HorizonBreakeven {
+  /**
+   * The horizon result at the breakeven move (its total P&L is zero within
+   * the solver tolerance).
+   */
+  result: HorizonResult;
+  /**
+   * Size of the parallel move, in basis points, at which the horizon P&L is
+   * zero: the carry over the horizon exactly offsets the move.
+   */
+  shift_bp: number;
+}
+/**
+ * Result of a horizon total return computation.
+ *
+ * Wraps a [`PnlAttribution`] with scenario context and convenience
+ * accessors for total return percentage and annualized return.
  */
 export interface HorizonResult {
   /**

@@ -98,3 +98,12 @@ pub(super) fn threshold<'py>(
 pub(super) fn vecm<'py>(py: Python<'py>, spec: &Bound<'py, PyDict>) -> PyResult<Bound<'py, PyAny>> {
     estimate(py, spec, "VecmSpec", econ::vecm)
 }
+
+#[doc = pydoc!("finstack_quant.econ._dynamics", "vecm_table")]
+#[pyfunction]
+pub(super) fn vecm_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "VecmFit", econ::VecmFit::to_table)
+}

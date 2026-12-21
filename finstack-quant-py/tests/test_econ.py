@@ -63,14 +63,14 @@ def test_sample_keeps_release_order_and_revised_missing_cells_distinct() -> None
     panel = econ.sample(spec)
     assert panel["source_rows"] == [1, 0]
     assert panel["positions"] == [1, 0, None]
-    assert panel["exclusions"] == [None, None, "not_released"]
+    assert panel["exclusions"] == [{"source_row": 2, "id": "r3", "reason": "not_released"}]
     assert panel["leads"] == [[12], [None]]
     assert panel["lags"] == [[None], [10]]
     assert panel["differences"] == [[None], [2]]
     assert panel["lag_reasons"][0] == ["missing_period"]
     later = econ.sample({**spec, "as_of": 34})
     assert later["source_rows"] == [2, 0]
-    assert later["exclusions"] == [None, "superseded", None]
+    assert later["exclusions"] == [{"source_row": 1, "id": "r1", "reason": "superseded"}]
     assert later["present"] == [[False], [True]]
     assert later["differences"] == [[None], [None]]
     assert later["difference_reasons"] == [["missing_current"], ["missing_value"]]

@@ -199,6 +199,15 @@
       "type_name": "DcfProjection"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_scenario_results.schema.json",
+      "bytes": 34391,
+      "kind": "output",
+      "path": "schemas/statements_analytics/1/dcf_scenario_results.schema.json",
+      "summary": "Corporate DCF valuation of every scenario in a `ScenarioSet`, keyed by scenario name.",
+      "title": "DcfScenarioResults",
+      "type_name": "DcfScenarioResults"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_sensitivity_grid_result.schema.json",
       "bytes": 27085,
       "kind": "output",

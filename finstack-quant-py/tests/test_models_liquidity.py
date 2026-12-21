@@ -12,6 +12,7 @@ from finstack_quant.models.liquidity import (
     ExecutionTrajectory,
     ImpactEstimate,
     KyleLambdaModel,
+    LiquidationHorizon,
     LiquidityProfile,
     LvarBangiaScalar,
     TradeParams,
@@ -179,8 +180,11 @@ def test_liquidity_moved_without_portfolio_aliases() -> None:
 
 
 def test_profile_capacity_roll_and_unavailable_results() -> None:
-    assert days_to_liquidate(5e-324, 5e-324, 0.5) == {"kind": "finite", "days": 2.0}
-    assert days_to_liquidate(1.0, 0.0, 1.0) == {"kind": "no_capacity"}
+    tiny = days_to_liquidate(5e-324, 5e-324, 0.5)
+    assert (tiny.kind, tiny.days) == ("finite", 2.0)
+    blocked = days_to_liquidate(1.0, 0.0, 1.0)
+    assert (blocked.kind, blocked.days) == ("no_capacity", None)
+    assert json.loads(blocked.to_json()) == {"kind": "no_capacity"}
     assert roll_effective_spread([0.0, 1e-200]) == 1e-200
     assert roll_effective_spread([0.0, 0.0]) is None
     with pytest.raises(ValueError, match="participation_rate"):
@@ -197,8 +201,14 @@ def test_profile_capacity_roll_and_unavailable_results() -> None:
 def test_computed_liquidity_outputs_cannot_be_restored_independently() -> None:
     model = KyleLambdaModel(0.01)
     trade = TradeParams(10.0, 1.0, 0.02, 50.0)
-    results = (model.estimate_cost(trade), model.uniform_trajectory(trade, 2), lvar_bangia(-1.0, 10.0, 0.01))
-    for result, cls in zip(results, (ImpactEstimate, ExecutionTrajectory, LvarBangiaScalar), strict=True):
+    results = (
+        model.estimate_cost(trade),
+        model.uniform_trajectory(trade, 2),
+        lvar_bangia(-1.0, 10.0, 0.01),
+        days_to_liquidate(1_000.0, 10_000.0, 0.1),
+    )
+    classes = (ImpactEstimate, ExecutionTrajectory, LvarBangiaScalar, LiquidationHorizon)
+    for result, cls in zip(results, classes, strict=True):
         assert type(result) is cls
         assert not hasattr(cls, "from_json")
         with pytest.raises(TypeError, match="cannot pickle"):

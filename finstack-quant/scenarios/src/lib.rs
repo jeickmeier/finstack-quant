@@ -124,7 +124,10 @@ pub use engine::types::{
     instrument_envelopes,
 };
 pub use error::{Error, Result};
-pub use horizon::{HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return};
+pub use horizon::{
+    HorizonBreakeven, HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return,
+    horizon_breakeven,
+};
 pub use spec::operations::{OperationSpec, parallel_bp_many};
 pub use spec::scenario::{ScenarioSpec, compose_scenarios};
 pub use spec::types::{CurveKind, RateBindingSpec, TenorMatchMode, TimeRollMode};

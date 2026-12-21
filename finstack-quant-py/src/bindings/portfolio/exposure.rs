@@ -86,7 +86,7 @@ impl PyExposureSimulationConfig {
                 simulation: py_to_serde(
                     simulation.py(),
                     simulation,
-                    "path simulation specification",
+                    "exposure path specification",
                 )?,
                 cash_vm: cash_vm.map(|vm| vm.inner.clone()),
             },

@@ -20,6 +20,7 @@ export const scenarios = {
   applyScenario: wasm.applyScenario,
   applyMarketScenario: wasm.applyMarketScenario,
   computeHorizonReturn: wasm.computeHorizonReturn,
+  horizonBreakeven: wasm.horizonBreakeven,
   parallelBpMany: wasm.parallelBpMany,
   operationSpecTimeRollForward: wasm.operationSpecTimeRollForward,
   operationSpecValidate: wasm.operationSpecValidate,

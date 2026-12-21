@@ -31,6 +31,8 @@ const expected = [
   'lvarBangiaFromReturnVar',
   'rollEffectiveSpread',
   'tradeParams',
+  'tradingLiquidity',
+  'tradingLiquidityUnitsForValue',
 ];
 
 function structured(value, label) {
@@ -91,6 +93,14 @@ test('models.liquidity preserves estimator and risk results', () => {
     days: 20,
   });
   assert.equal(liquidity.liquidityTier(3, [1, 5, 20, 60]), 'tier2');
+  // Returns 0.25, -0.5 and 1.0 with 100 of cash traded on each of the last three days.
+  const history = liquidity.tradingLiquidity([4, 5, 2.5, 5], [10, 20, 40, 20]);
+  assert.equal(history.observation_days, 4);
+  assert.equal(history.last_close, 5);
+  assert.equal(history.avg_daily_volume, 22.5);
+  assert.ok(Math.abs(history.kyle_proxy - 0.125) < 1e-15);
+  assert.equal(liquidity.tradingLiquidityUnitsForValue(history, 50), 10);
+  assert.throws(() => liquidity.tradingLiquidity([4, 5], [10]));
   assert.equal(liquidity.kyleVolumeProxy([0.01, -0.02], [100, 200], 50), 0.005);
   assert.ok(Math.abs(liquidity.amihudIlliquidity([0.01, -0.02], [100, 200]) - 0.0001) < 1e-15);
 

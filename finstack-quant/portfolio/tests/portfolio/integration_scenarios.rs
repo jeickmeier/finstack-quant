@@ -644,10 +644,14 @@ fn scenario_pnl_batch_feeds_a_historical_risk_source() {
     );
 
     let source = historical_risk_source(&batch, &[PositionId::new("P")]).unwrap();
-    let PositionRiskSource::Historical { pnls } = source else {
+    let PositionRiskSource::Historical { pnls, scenario_ids } = source else {
         panic!("a scenario batch gives a historical source");
     };
     assert_eq!(pnls, vec![vec![up, batch[1].pnl.by_position["P"].amount()]]);
+    assert_eq!(
+        scenario_ids,
+        Some(vec!["up".to_string(), "flat".to_string()])
+    );
 
     let missing = historical_risk_source(&batch, &[PositionId::new("NOT-HELD")])
         .expect_err("a position outside the batch is an error, not zero");

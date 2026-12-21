@@ -586,3 +586,31 @@ fn default_probabilities_agree_in_years_and_dates() {
     assert!(curve.conditional_default_prob(2.0, 1.0).is_err());
     assert!(curve.default_prob_on_dates(two_years, one_year).is_err());
 }
+
+#[test]
+fn rate_change_table_reports_hazard_moves_in_bp() {
+    use crate::table::TableColumnData;
+    let base = Date::from_calendar_date(2025, Month::January, 15).expect("date");
+    let before = HazardCurve::flat("ACME", base, 0.02, 0.4, DayCount::Act365F).expect("flat");
+    let after = HazardCurve::flat("ACME", base, 0.021, 0.4, DayCount::Act365F).expect("flat");
+    // A flat 2% intensity moved to 2.1% is +10 bp at every time.
+    let table = before
+        .rate_change_table(&after, &[0.0, 1.0, 5.0])
+        .expect("change table");
+    let Some(TableColumnData::Float64(values)) = table
+        .columns
+        .iter()
+        .find(|c| c.name == "hazard_rate_change_bp")
+        .map(|c| &c.data)
+    else {
+        panic!("missing column");
+    };
+    for value in values {
+        assert!((value - 10.0).abs() < 1e-9, "{value}");
+    }
+    for invalid in [&[1.0, 1.0][..], &[-1.0], &[f64::NAN]] {
+        before
+            .rate_change_table(&after, invalid)
+            .expect_err("times must be non-negative and increasing");
+    }
+}

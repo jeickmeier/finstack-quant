@@ -5,9 +5,7 @@
 //! [`finstack_quant_models::correlation`]. The JS facade nests these exports
 //! under `models.correlation`.
 
-use crate::utils::input::{
-    from_js_json, js_f64, js_f64_seq, js_opt_f64, js_opt_uint, js_string, js_uint,
-};
+use crate::utils::input::{from_js_json, js_f64, js_opt_f64, js_opt_uint, js_string, js_uint};
 use crate::utils::to_js_err;
 use finstack_quant_core::math::linalg;
 use finstack_quant_core::math::probability::{self, CorrelatedBernoulli};
@@ -114,15 +112,15 @@ pub fn correlation_bounds(
 /// length is not `n * n`; if a diagonal entry is not one, an entry is outside
 /// the correlation bounds, the matrix is not symmetric, or the matrix is not
 /// positive semidefinite.
-/// @param matrix - Flat row-major `n * n` correlation coefficients; unit diagonal, off-diagonals in `[-1, 1]`.
+/// @param matrix - Correlation coefficients as `n * n` flat row-major entries or `n` rows of `n`; unit diagonal, off-diagonals in `[-1, 1]`.
 /// @param n - Finite non-negative integer square-matrix dimension no greater than `4294967295`; `matrix` must contain exactly `n * n` entries, and an empty matrix uses zero.
 #[wasm_bindgen(js_name = validateCorrelationMatrix)]
 pub fn validate_correlation_matrix(
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] matrix: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericArray[]")] matrix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] n: JsValue,
 ) -> Result<(), JsValue> {
-    let matrix: &[f64] = &js_f64_seq(&matrix, "matrix")?;
     let n: usize = js_uint(&n, "n")?;
+    let matrix: &[f64] = &crate::utils::input::js_square_matrix(&matrix, n, "matrix")?;
     linalg::validate_correlation_matrix(matrix, n).map_err(to_js_err)
 }
 
@@ -140,23 +138,23 @@ pub fn validate_correlation_matrix(
 /// if `n * n` overflows, the flat length is not `n * n` or the input has a
 /// gross diagonal or symmetry violation; and a `computation` error if the
 /// projection does not converge within `maxIter` iterations at `tol`.
-/// @param matrix - Flat row-major `n * n` near-correlation matrix to project onto the correlation set.
+/// @param matrix - Near-correlation matrix to project onto the correlation set, as `n * n` flat row-major entries or `n` rows of `n`.
 /// @param n - Non-negative integer square-matrix dimension; `matrix` must contain exactly `n * n` entries, and an empty matrix uses zero.
 /// @param maxIter - Optional non-negative integer limit on Higham projection iterations; omitted uses Rust `NearestCorrelationOpts::default()` (200).
 /// @param tol - Optional positive convergence tolerance for the projection; omitted uses Rust `NearestCorrelationOpts::default()` (`1e-10`).
-/// @returns Nearest valid correlation matrix as a flat row-major `Float64Array` of `n * n` entries.
-#[wasm_bindgen(js_name = nearestCorrelation)]
+/// @returns Nearest valid correlation matrix as `n` rows of `n` entries.
+#[wasm_bindgen(js_name = nearestCorrelation, unchecked_return_type = "number[][]")]
 pub fn nearest_correlation(
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] matrix: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericArray[]")] matrix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] n: JsValue,
     #[wasm_bindgen(js_name = "maxIter", unchecked_optional_param_type = "number")] max_iter: Option<
         JsValue,
     >,
     #[wasm_bindgen(unchecked_optional_param_type = "number")] tol: Option<JsValue>,
-) -> Result<Box<[f64]>, JsValue> {
-    let matrix = js_f64_seq(&matrix, "matrix")?;
+) -> Result<JsValue, JsValue> {
     let tol = js_opt_f64(tol.as_ref(), "tol")?;
     let n: usize = js_uint(&n, "n")?;
+    let matrix = crate::utils::input::js_square_matrix(&matrix, n, "matrix")?;
     let max_iter: Option<usize> = js_opt_uint(max_iter.as_ref(), "maxIter")?;
     // Single source of truth for the defaults: the Rust
     // `NearestCorrelationOpts::default()` (max_iter = 200, tol = 1e-10).
@@ -165,9 +163,8 @@ pub fn nearest_correlation(
         max_iter: max_iter.unwrap_or(defaults.max_iter),
         tol: tol.unwrap_or(defaults.tol),
     };
-    linalg::nearest_correlation(&matrix, n, opts)
-        .map(Vec::into_boxed_slice)
-        .map_err(to_js_err)
+    let flat = linalg::nearest_correlation(&matrix, n, opts).map_err(to_js_err)?;
+    crate::utils::to_js_value(&linalg::unflatten_square(&flat, n).map_err(to_js_err)?)
 }
 
 /// Portfolio credit-loss distribution with loss-positive VaR and expected
@@ -384,24 +381,28 @@ pub fn max_portfolio_loss_paths() -> usize {
 }
 
 /// Pivoted Cholesky factor of a symmetric covariance or correlation matrix.
-/// @param matrix - Flat row-major `n * n` symmetric matrix in the variables’ covariance units.
+/// @param matrix - Symmetric matrix in the variables’ covariance units, as `n * n` flat row-major entries or `n` rows of `n`.
 /// @param n - Nonnegative square-matrix dimension. An empty matrix has dimension zero.
 /// @param pivotTolerance - Finite relative cutoff in [0, 1), scaled by the largest diagonal. Zero attempts every positive pivot and accepts a roundoff-sized residual if further factorization fails.
-/// @returns The flat row-major factor `F` in original variable order. Use a full matrix product to apply it. Its product with its transpose reconstructs the input to the accuracy of the chosen cutoff and floating-point arithmetic.
+/// @returns The factor `F` as `n` rows of `n` entries in original variable order. Use a full matrix product to apply it. Its product with its transpose reconstructs the input to the accuracy of the chosen cutoff and floating-point arithmetic.
 /// @throws A validation error for invalid dimensions, tolerance, symmetry, or nonfinite input, or a computation error if the numerical factorization fails.
-#[wasm_bindgen(js_name = choleskyCorrelation)]
+#[wasm_bindgen(js_name = choleskyCorrelation, unchecked_return_type = "number[][]")]
 pub fn cholesky_correlation(
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] matrix: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericArray[]")] matrix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] n: JsValue,
     #[wasm_bindgen(js_name = "pivotTolerance", unchecked_param_type = "number")]
     pivot_tolerance: JsValue,
-) -> Result<Box<[f64]>, JsValue> {
-    let matrix = js_f64_seq(&matrix, "matrix")?;
+) -> Result<JsValue, JsValue> {
     let n: usize = js_uint(&n, "n")?;
+    let matrix = crate::utils::input::js_square_matrix(&matrix, n, "matrix")?;
     let pivot_tolerance = js_f64(&pivot_tolerance, "pivotTolerance")?;
-    finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n, pivot_tolerance)
-        .map(|factor| factor.factor_matrix().into())
-        .map_err(|e| to_js_err(corr::Error::from(e)))
+    let factor =
+        finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n, pivot_tolerance)
+            .map_err(|e| to_js_err(corr::Error::from(e)))?;
+    crate::utils::to_js_value(
+        &finstack_quant_core::math::linalg::unflatten_square(factor.factor_matrix(), n)
+            .map_err(to_js_err)?,
+    )
 }
 
 /// Simulate the portfolio credit-loss distribution under a factor copula.

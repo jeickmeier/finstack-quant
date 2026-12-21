@@ -51,8 +51,9 @@ def sample(spec: SampleSpec) -> Sample:
     Returns
     -------
     Sample
-        Selected rows and their zero-based source indices. Positions and exclusions
-        follow the original input order. Presence masks, lags, leads, differences and
+        Selected rows and their zero-based source indices. Positions follow the
+        original input order; ``exclusions`` lists each left-out release, in input
+        order, as ``{"source_row", "id", "reason"}``. Presence masks, lags, leads, differences and
         missing-value reasons follow selected row and column order. Differences use
         current minus lagged values in the input units. Absent periods leave None cells.
 
@@ -105,6 +106,18 @@ def sample(spec: SampleSpec) -> Sample:
     ... })
     >>> panel["source_rows"], panel["differences"]
     ([1, 0], [[None], [2.0]])
+    >>> early = econ.sample({
+    ...     "names": ["sales"],
+    ...     "units": ["USD"],
+    ...     "peers": ["A"],
+    ...     "data_cutoff": 30,
+    ...     "as_of": 31,
+    ...     "lag": 1,
+    ...     "lead": 1,
+    ...     "rows": rows,
+    ... })
+    >>> early["exclusions"]
+    [{'source_row': 0, 'id': 'r2', 'reason': 'not_released'}]
     """
     ...
 
@@ -813,5 +826,252 @@ def nowcast_table(fit: NowcastFit) -> ArrowTable:
     ... }
     >>> econ.nowcast_table(fit).to_pandas()["std_error"].tolist()
     [0.5]
+    """
+    ...
+
+def conditional_var_table(fit: ConditionalVarFit) -> ArrowTable:
+    """Tabulate conditional VAR driver means: one row per path and fiscal quarter.
+
+    Parameters
+    ----------
+    fit : ConditionalVarFit
+        Result of :func:`conditional_var`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``path`` (scenario name, ``"base"`` first), ``period`` (fiscal
+        quarter ordinal from each path's ``first``) and one column per driver
+        label, in the path's driver order, holding the driver mean in original
+        units. Rows run in path order, then ascending quarter.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``ConditionalVarFit`` schema, the paths
+        disagree on drivers, a path's means are not whole quarters, or a driver
+        is named ``path`` or ``period``.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> history = [(t, [((3 * t + 1) % 7) * 0.01]) for t in range(1, 13)]
+    >>> fit = econ.conditional_var({"names": ["orders"], "history": history, "current": 12, "end": 13, "scenarios": []})
+    >>> table = econ.conditional_var_table(fit).to_pandas()
+    >>> list(table.columns), table["period"].tolist()
+    (['path', 'period', 'orders'], [12, 13])
+    """
+    ...
+
+def ardl_simulation_table(simulation: ArdlSimulation) -> ArrowTable:
+    """Tabulate an ARDL simulation: one row per simulated forecast quarter.
+
+    Parameters
+    ----------
+    simulation : ArdlSimulation
+        Result of :func:`simulate_ardl`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``period`` (fiscal quarter ordinal), ``p10``, ``p50`` and ``p90``
+        (simulated percentiles in target units, null when a replication failed),
+        ``negative_frequency`` (share of draws strictly below zero),
+        ``replications`` and ``successful`` (attempted and finite paths).
+
+    Raises
+    ------
+    ValueError
+        If ``simulation`` does not match the ``ArdlSimulation`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> x = [[1.0], [4.0], [0.0], [3.0], [6.0], [2.0], [5.0], [1.0], [4.0], [0.0], [3.0], [6.0]]
+    >>> y = [1.5, 3.4, 1.8, 3.7, 5.6, 2.0, 3.9, 2.3, 4.2, 2.6, 2.5, 4.4]
+    >>> fit = econ.ardl(x, y, list(range(12)), {"names": ["orders"], "orders": [{"p": 1, "q": 0}]})
+    >>> path = econ.conditional_var({
+    ...     "names": ["orders"],
+    ...     "history": [(t, x[t]) for t in range(12)],
+    ...     "current": 11,
+    ...     "end": 12,
+    ...     "max_lags": 1,
+    ... })["paths"][0]
+    >>> sim = econ.simulate_ardl({
+    ...     "fit": fit,
+    ...     "history": [(11, 5.0)],
+    ...     "drivers": [],
+    ...     "path": path,
+    ...     "end": 12,
+    ...     "simulation": {"seed": 42, "replications": 8, "retain_draws": False},
+    ... })
+    >>> table = econ.ardl_simulation_table(sim).to_pandas()
+    >>> table[["period", "replications"]].values.tolist()
+    [[12, 8]]
+    """
+    ...
+
+def forecast_scores_table(evaluation: ForecastEvaluation) -> ArrowTable:
+    """Tabulate forecast accuracy: one row per comparison summary and model.
+
+    Parameters
+    ----------
+    evaluation : ForecastEvaluation
+        Result of :func:`evaluate_forecasts`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``issuer``, ``target``, ``unit``, ``slot``, ``scenario``,
+        ``horizon`` (periods ahead), ``matched`` (scored origins), ``model``,
+        ``bias`` (mean forecast minus actual), ``mae``, ``rmse`` (target units)
+        and ``coverage`` (share of intervals holding the actual; null without
+        intervals). Rows follow the summaries, then the evaluation's model
+        order; a summary without matched observations has no rows.
+
+    Raises
+    ------
+    ValueError
+        If ``evaluation`` does not match the ``ForecastEvaluation`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> schedule = {
+    ...     "id": "q3",
+    ...     "issuer": "A",
+    ...     "target": "revenue",
+    ...     "unit": "USDm",
+    ...     "origin": 2,
+    ...     "origin_end": 180,
+    ...     "period": 3,
+    ...     "period_end": 270,
+    ...     "decision": 180,
+    ...     "cutoff": 179,
+    ...     "slot": "review",
+    ...     "scenario": "base",
+    ...     "cohort": "industrial",
+    ... }
+    >>> result = econ.evaluate_forecasts({
+    ...     "as_of": 290,
+    ...     "models": ["challenger", "management"],
+    ...     "schedule": [schedule],
+    ...     "forecasts": [
+    ...         {"schedule_id": "q3", "model": "management", "issued": 179, "value": 110},
+    ...         {"schedule_id": "q3", "model": "challenger", "issued": 178, "value": 101},
+    ...     ],
+    ...     "actuals": [
+    ...         {"id": "initial", "issuer": "A", "target": "revenue", "period": 3, "available": 280, "value": 100}
+    ...     ],
+    ... })
+    >>> scores = econ.forecast_scores_table(result).to_pandas().set_index("model")
+    >>> scores.loc[["challenger", "management"], "bias"].tolist()
+    [1.0, 10.0]
+    """
+    ...
+
+def forecast_errors_table(evaluation: ForecastEvaluation) -> ArrowTable:
+    """Tabulate forecast errors: one row per scheduled comparison and model.
+
+    Parameters
+    ----------
+    evaluation : ForecastEvaluation
+        Result of :func:`evaluate_forecasts`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``schedule`` (scheduled comparison id), ``issuer``, ``target``,
+        ``period`` (target fiscal ordinal), ``horizon``, ``model``, ``error``
+        (prediction minus the actual chosen by the release policy, target
+        units; null when not scored), ``reason`` (why the model's attempt is
+        missing or failed), ``actual`` (id of the scored actual) and
+        ``exclusion`` (why the comparison is outside the sample; null when
+        scored). Rows follow the evaluation's ``rows``, then model order.
+
+    Raises
+    ------
+    ValueError
+        If ``evaluation`` does not match the ``ForecastEvaluation`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> schedule = {
+    ...     "id": "q3",
+    ...     "issuer": "A",
+    ...     "target": "revenue",
+    ...     "unit": "USDm",
+    ...     "origin": 2,
+    ...     "origin_end": 180,
+    ...     "period": 3,
+    ...     "period_end": 270,
+    ...     "decision": 180,
+    ...     "cutoff": 179,
+    ...     "slot": "review",
+    ...     "scenario": "base",
+    ...     "cohort": "industrial",
+    ... }
+    >>> result = econ.evaluate_forecasts({
+    ...     "as_of": 290,
+    ...     "models": ["challenger", "management"],
+    ...     "schedule": [schedule],
+    ...     "forecasts": [
+    ...         {"schedule_id": "q3", "model": "management", "issued": 179, "value": 110},
+    ...         {"schedule_id": "q3", "model": "challenger", "issued": 178, "value": 101},
+    ...     ],
+    ...     "actuals": [
+    ...         {"id": "initial", "issuer": "A", "target": "revenue", "period": 3, "available": 280, "value": 100}
+    ...     ],
+    ... })
+    >>> errors = econ.forecast_errors_table(result).to_pandas()
+    >>> errors[["model", "error", "actual"]].values.tolist()
+    [['challenger', 1.0, 'initial'], ['management', 10.0, 'initial']]
+    """
+    ...
+
+def event_reviews_table(evaluation: EventEvaluation) -> ArrowTable:
+    """Tabulate review outcomes of an event evaluation: one row per group and rule.
+
+    Parameters
+    ----------
+    evaluation : EventEvaluation
+        Result of :func:`evaluate_events`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``dimension`` (``overall``, ``segment``, ``vintage`` or
+        ``grade``), ``group`` (the segment, vintage or grade key; ``all`` for
+        ``overall``), ``rule`` (``model``, ``policy`` or ``overridden``),
+        ``reviewed``, ``hits``, ``false_alerts``, ``missed``, ``precision``,
+        ``recall`` and ``mean_lead_days`` (calendar days from review to event
+        over hits; null without hits). Overall rows come first, then
+        segments, vintages and grades in key order.
+
+    Raises
+    ------
+    ValueError
+        If ``evaluation`` does not match the ``EventEvaluation`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> common = {"decision": "2025-01-01", "maturity": "2025-01-31", "segment": "trade", "vintage": "2025Q1"}
+    >>> result = econ.evaluate_events({
+    ...     "as_of": "2025-01-31",
+    ...     "capacity": 1,
+    ...     "outcome": "deterioration",
+    ...     "rows": [
+    ...         {**common, "entity": "A", "probability": 0.8, "policy_flag": False, "event_date": "2025-01-11"},
+    ...         {**common, "entity": "B", "probability": 0.2, "policy_flag": True},
+    ...     ],
+    ... })
+    >>> reviews = econ.event_reviews_table(result).to_pandas()
+    >>> overall = reviews[reviews["dimension"] == "overall"].set_index("rule")
+    >>> overall[["hits", "false_alerts"]].values.tolist()
+    [[1, 0], [0, 1], [0, 1]]
+    >>> float(overall.loc["model", "mean_lead_days"])
+    10.0
     """
     ...

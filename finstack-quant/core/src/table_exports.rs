@@ -366,6 +366,65 @@ impl DiscountCurve {
             ("forward_rate", forwards),
         ])
     }
+
+    /// Tabulate how far `moved` sits from this curve, in basis points.
+    ///
+    /// Each maturity is measured from each curve's own base date, so a curve
+    /// fitted a day later is compared at the same remaining maturity. The
+    /// rates are those of [`Self::rate_table`].
+    ///
+    /// # Arguments
+    ///
+    /// * `moved` - The curve to compare against this one, for example a refit
+    ///   after a quote change or the next day's curve.
+    /// * `times` - Strictly increasing, positive maturities in years, on each
+    ///   curve's own day count.
+    /// * `compounding` - Convention in which the zero rates are quoted.
+    ///
+    /// # Returns
+    ///
+    /// One row per maturity with columns `t`, `zero_rate_change_bp` and
+    /// `forward_rate_change_bp`: `moved` less this curve, in basis points
+    /// (0.0001). Forwards run from the previous row, or from the base date in
+    /// the first row, continuously compounded.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a maturity is not finite, positive and
+    /// later than the one before it, or if either curve cannot be evaluated.
+    pub fn rate_change_table(
+        &self,
+        moved: &DiscountCurve,
+        times: &[f64],
+        compounding: Compounding,
+    ) -> Result<TableEnvelope> {
+        let rates = |curve: &DiscountCurve| -> Result<(Vec<f64>, Vec<f64>)> {
+            let starts = std::iter::once(0.0).chain(times.iter().copied());
+            let forwards = starts
+                .zip(times)
+                .map(|(start, &end)| curve.forward(start, end))
+                .collect::<Result<_>>()?;
+            let zeros = times
+                .iter()
+                .map(|&t| curve.zero_rate(t, compounding))
+                .collect::<Result<_>>()?;
+            Ok((zeros, forwards))
+        };
+        let (zeros, forwards) = rates(self)?;
+        let (moved_zeros, moved_forwards) = rates(moved)?;
+        let change = |after: Vec<f64>, before: Vec<f64>| -> Vec<f64> {
+            after
+                .into_iter()
+                .zip(before)
+                .map(|(after, before)| (after - before) * 1e4)
+                .collect()
+        };
+        f64_table([
+            ("t", times.to_vec()),
+            ("zero_rate_change_bp", change(moved_zeros, zeros)),
+            ("forward_rate_change_bp", change(moved_forwards, forwards)),
+        ])
+    }
 }
 
 impl ForwardCurve {
@@ -393,6 +452,45 @@ impl HazardCurve {
             ("t", self.knots().to_vec()),
             ("hazard_rate", self.hazard_rates().to_vec()),
         ])
+    }
+
+    /// Tabulate how far `moved`'s hazard rates sit from this curve's, in basis points.
+    ///
+    /// Each time is measured from each curve's own base date. The hazard rate
+    /// is the instantaneous default intensity of [`Self::hazard_rate`]; it
+    /// steps at the curve knots, so two curves whose knots differ compare
+    /// rates on either side of a step.
+    ///
+    /// # Arguments
+    ///
+    /// * `moved` - The curve to compare against this one, for example a refit
+    ///   after a spread change or the next day's curve.
+    /// * `times` - Strictly increasing, non-negative times in years, on each
+    ///   curve's own day count.
+    ///
+    /// # Returns
+    ///
+    /// One row per time with columns `t` and `hazard_rate_change_bp`: `moved`
+    /// less this curve, in basis points (0.0001) of annual intensity.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a time is not finite, non-negative and
+    /// later than the one before it, or if either curve cannot be evaluated.
+    pub fn rate_change_table(&self, moved: &HazardCurve, times: &[f64]) -> Result<TableEnvelope> {
+        if times.iter().any(|t| !t.is_finite() || *t < 0.0)
+            || times.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(crate::Error::Validation(
+                "rate_change_table times must be finite, non-negative and strictly increasing"
+                    .into(),
+            ));
+        }
+        let changes = times
+            .iter()
+            .map(|&t| Ok((moved.hazard_rate(t)? - self.hazard_rate(t)?) * 1e4))
+            .collect::<Result<_>>()?;
+        f64_table([("t", times.to_vec()), ("hazard_rate_change_bp", changes)])
     }
 }
 

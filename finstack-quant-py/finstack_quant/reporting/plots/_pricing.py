@@ -101,7 +101,13 @@ def expiry_payoff(option: EquityOption, *, ax: Axes | None = None) -> Axes:
     return ax
 
 
-def survival_curve(curve: HazardCurve, *, times: Sequence[float] | None = None, ax: Axes | None = None) -> Axes:
+def survival_curve(
+    curve: HazardCurve,
+    *,
+    times: Sequence[float] | None = None,
+    label: str | None = None,
+    ax: Axes | None = None,
+) -> Axes:
     """Plot credit survival probabilities on the hazard curve's year-fraction clock.
 
     Parameters
@@ -112,6 +118,9 @@ def survival_curve(curve: HazardCurve, *, times: Sequence[float] | None = None, 
         Strictly increasing nonnegative years from the base date. Defaults to a
         regular grid from zero through the final knot, including all source
         knots. Markers identify the knots or the explicit time grid.
+    label : str or None
+        Legend entry for this line, such as a scenario name when overlaying
+        stressed curves. Defaults to the curve ID.
     ax : matplotlib.axes.Axes or None
         Destination axes. Omit to create a figure with one panel.
 
@@ -138,6 +147,8 @@ def survival_curve(curve: HazardCurve, *, times: Sequence[float] | None = None, 
     >>> ax = plots.survival_curve(credit, times=[0, 1, 5], ax=Figure().subplots())
     >>> float(ax.lines[0].get_ydata()[-1]) == credit.sp(5.0)
     True
+    >>> plots.survival_curve(credit, label="Base", ax=Figure().subplots()).get_legend_handles_labels()[1]
+    ['Base']
     """
     if times is None:
         import numpy as np
@@ -153,7 +164,7 @@ def survival_curve(curve: HazardCurve, *, times: Sequence[float] | None = None, 
         raise ValueError("Select at least one maturity in strictly increasing order.")
     probabilities = [curve.sp(t) for t in years]
     ax = _axes(ax, title="Credit survival", xlabel="Maturity (years)", ylabel="Survival probability")
-    ax.plot(years, probabilities, marker="o", markersize=3, markevery=markers, label=curve.id)
+    ax.plot(years, probabilities, marker="o", markersize=3, markevery=markers, label=label or curve.id)
     _percent(ax)
     _legend(ax)
     return ax

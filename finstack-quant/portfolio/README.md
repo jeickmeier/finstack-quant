@@ -61,7 +61,7 @@ through its module path. See the rustdoc for detail
 | `grid_attribution` | `grid_attribution`, `grid_carino_link` |
 | `factor_brinson` | `factor_brinson_attribution` |
 | `excess_return` | `excess_returns`, `cell_returns_from_curves`, `cell_returns_from_reference` |
-| `performance` | `twrr_modified_dietz`, `twrr_linked`, `mwr_xirr` |
+| `performance` | `twrr_modified_dietz`, `twrr_linked`, `mwr_xirr`, `mwr_xirr_from_period` |
 | `factor_model` | `FactorModel` (`assign_factors` / `compute_sensitivities` / `analyze`), `build_credit_vol_report` |
 | `allocation` | `allocate_weights` for fixed, equal, inverse-volatility and risk-budget allocations |
 | Crate root | `credit_allocation` for a single cash-funded credit decision |

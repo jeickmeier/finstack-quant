@@ -396,6 +396,43 @@ impl PathSummary {
         squares.rms()
     }
 
+    /// Cross-sectional statistics of every factor at every simulation time.
+    ///
+    /// One row per factor and time, factors in state order and times in grid
+    /// order, over all stored paths; see [`super::path_statistics`] for the
+    /// columns, including the running `min_to_date` and
+    /// `share_below_zero_to_date` that make a factor's last row a summary of
+    /// the whole simulation.
+    ///
+    /// # Arguments
+    ///
+    /// * `quantiles` - Probabilities in `[0, 1]` of the cross-sectional
+    ///   quantiles to add, each as a column named `q` and its percentage
+    ///   (`0.25` gives `q25`, `0.025` gives `q2.5`). Quantiles interpolate
+    ///   linearly between order statistics. May be empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns the shape validation errors from [`Self::validate`], a
+    /// validation error for a quantile outside `[0, 1]` or a repeated
+    /// quantile, and the non-finite errors of the core statistics.
+    pub fn statistics(
+        &self,
+        quantiles: &[f64],
+    ) -> Result<finstack_quant_core::table::TableEnvelope> {
+        let [paths, _, _] = self.validate()?;
+        super::path_statistics(
+            &super::PathGrid {
+                values: &self.values,
+                observed: None,
+                paths,
+                times: &self.times,
+                factor_names: &self.factor_names,
+            },
+            quantiles,
+        )
+    }
+
     /// Export simulated state trajectories as a long-format table (`path`, `time`, and one column per factor).
     ///
     /// # Errors

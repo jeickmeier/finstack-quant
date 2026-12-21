@@ -82,6 +82,7 @@ from finstack_quant.portfolio._allocation import (
     WeightAllocationSpec as WeightAllocationSpec,
     allocate_weights as allocate_weights,
 )
+from finstack_quant.portfolio._credit_allocation import CreditAllocation as CreditAllocation
 from finstack_quant.portfolio._credit_allocation import credit_allocation as credit_allocation
 from finstack_quant.portfolio._replay import (
     ReplayConfig as ReplayConfig,
@@ -128,6 +129,7 @@ from finstack_quant.portfolio._factor_brinson import (
 from finstack_quant.portfolio._performance import (
     LinkedReturn as LinkedReturn,
     mwr_xirr as mwr_xirr,
+    mwr_xirr_from_period as mwr_xirr_from_period,
     twrr_linked as twrr_linked,
     twrr_modified_dietz as twrr_modified_dietz,
 )
@@ -227,6 +229,7 @@ __all__ = [
     "Portfolio",
     "PortfolioAttribution",
     "PortfolioBuilder",
+    "CreditAllocation",
     "PortfolioCashflowPositionSummary",
     "PortfolioCashflows",
     "PortfolioError",
@@ -300,6 +303,7 @@ __all__ = [
     "grid_attribution",
     "grid_carino_link",
     "mwr_xirr",
+    "mwr_xirr_from_period",
     "optimize_portfolio",
     "portfolio_margin",
     "primitive_exposures",

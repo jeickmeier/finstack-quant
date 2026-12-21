@@ -1210,3 +1210,68 @@ fn json_spec_uses_defaults_and_rejects_unknown_fields() {
     let parsed: PathSimulationSpec = serde_json::from_str(&json(dividends, "")).unwrap();
     assert!(simulate_paths(&parsed).is_ok());
 }
+
+/// Two paths of one factor, by hand: path 0 is 1, -1, 2 and path 1 is
+/// 1, 3, 4. At the middle time the mean is 1, the sample deviation is
+/// sqrt(((-1 - 1)^2 + (3 - 1)^2) / 1) = sqrt(8), half the paths are below
+/// zero and the median is 1. At the last time no path is below zero, but the
+/// running columns keep the -1 low and the one path that went below.
+#[test]
+fn statistics_report_cross_sections_and_running_extremes() {
+    use finstack_quant_core::table::TableColumnData;
+    let summary = PathSummary {
+        num_paths: 2,
+        num_simulated_paths: 2,
+        dim: 1,
+        times: vec![0.0, 0.5, 1.0],
+        factor_names: vec!["spot".into()],
+        values: vec![1.0, -1.0, 2.0, 1.0, 3.0, 4.0],
+    };
+    let table = summary.statistics(&[0.5]).expect("statistics");
+    let floats = |name: &str| match &table
+        .columns
+        .iter()
+        .find(|c| c.name == name)
+        .expect(name)
+        .data
+    {
+        TableColumnData::Float64(values) => values.clone(),
+        TableColumnData::NullableFloat64(values) => {
+            values.iter().map(|v| v.expect("observed")).collect()
+        }
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!(floats("time"), vec![0.0, 0.5, 1.0]);
+    assert_eq!(floats("mean"), vec![1.0, 1.0, 3.0]);
+    assert_eq!(floats("min"), vec![1.0, -1.0, 2.0]);
+    assert_eq!(floats("max"), vec![1.0, 3.0, 4.0]);
+    assert_eq!(floats("share_below_zero"), vec![0.0, 0.5, 0.0]);
+    assert_eq!(floats("min_to_date"), vec![1.0, -1.0, -1.0]);
+    assert_eq!(floats("share_below_zero_to_date"), vec![0.0, 0.5, 0.5]);
+    assert_eq!(floats("q50"), vec![1.0, 1.0, 3.0]);
+    assert_eq!(
+        table
+            .columns
+            .iter()
+            .find(|c| c.name == "count")
+            .map(|c| &c.data),
+        Some(&TableColumnData::UInt32(vec![2, 2, 2]))
+    );
+    let Some(TableColumnData::NullableFloat64(std_dev)) = table
+        .columns
+        .iter()
+        .find(|c| c.name == "std_dev")
+        .map(|c| &c.data)
+    else {
+        panic!("std_dev column");
+    };
+    assert_eq!(std_dev[0], Some(0.0));
+    assert!((std_dev[1].expect("two paths") - 8.0_f64.sqrt()).abs() < 1e-12);
+    assert!((std_dev[2].expect("two paths") - 2.0_f64.sqrt()).abs() < 1e-12);
+    summary
+        .statistics(&[1.5])
+        .expect_err("quantile outside [0, 1]");
+    summary
+        .statistics(&[0.5, 0.5])
+        .expect_err("repeated quantile");
+}

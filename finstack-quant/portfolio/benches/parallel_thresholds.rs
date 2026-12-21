@@ -46,7 +46,10 @@ fn bench_historical_tail_threshold(c: &mut Criterion) {
         let request = PositionRiskRequest {
             position_ids: (0..n).map(|i| format!("P{i}")).collect(),
             confidence,
-            source: PositionRiskSource::Historical { pnls },
+            source: PositionRiskSource::Historical {
+                pnls,
+                scenario_ids: None,
+            },
             budget: None,
         };
         // Independent sine-series sum by scenario. Sort 4,000 scenarios and

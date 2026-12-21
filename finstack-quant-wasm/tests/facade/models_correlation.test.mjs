@@ -57,13 +57,30 @@ test('overflowing square dimensions produce ordinary errors instead of WASM trap
 
 test('integer dimensions and canonical zero-size behavior remain valid, and zero maxIter fails validation', () => {
   assert.equal(correlation.validateCorrelationMatrix([1], 1), undefined);
-  assert.deepEqual(Array.from(correlation.nearestCorrelation([1], 1, 1)), [1]);
+  assert.deepEqual(correlation.nearestCorrelation([1], 1, 1), [[1]]);
   assert.throws(
     () => correlation.nearestCorrelation([1], 1, 0),
     (error) => error instanceof Error && error.kind === 'validation'
   );
   assert.equal(correlation.validateCorrelationMatrix([], 0), undefined);
-  assert.deepEqual(Array.from(correlation.nearestCorrelation([], 0)), []);
+  assert.deepEqual(correlation.nearestCorrelation([], 0), []);
+  // Rows in, rows out: the same nested shape as Python.
+  assert.deepEqual(
+    correlation
+      .choleskyCorrelation(
+        [
+          [1, 0.6],
+          [0.6, 1],
+        ],
+        2,
+        0
+      )
+      .map((row) => row.map((v) => Math.round(v * 1e12) / 1e12)),
+    [
+      [1, 0],
+      [0.6, 0.8],
+    ]
+  );
 });
 
 test('checked latent construction preserves zero and uncapped finite inputs', () => {

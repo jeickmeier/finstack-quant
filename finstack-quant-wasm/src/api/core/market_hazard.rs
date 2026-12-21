@@ -294,6 +294,28 @@ impl JsHazardCurve {
         }
     }
 
+    /// Tabulate how far `moved`'s hazard rates sit from this curve's, in basis points.
+    ///
+    /// Each time is measured from each curve's own base date; hazard rates step at the knots.
+    ///
+    /// @param moved - The curve to compare against this one, for example a refit after a spread change.
+    /// @param times - Strictly increasing, non-negative times in years on each curve's day count.
+    /// @returns `TableEnvelope` with columns `t` and `hazard_rate_change_bp`: `moved` less this curve in basis points of annual intensity.
+    /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for times that are not finite, non-negative and increasing.
+    #[wasm_bindgen(js_name = rateChangeTable, unchecked_return_type = "TableEnvelope")]
+    pub fn rate_change_table(
+        &self,
+        moved: &JsHazardCurve,
+        #[wasm_bindgen(unchecked_param_type = "NumericArray")] times: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let times = js_f64_seq(&times, "times")?;
+        let table = self
+            .inner
+            .rate_change_table(&moved.inner, &times)
+            .map_err(to_js_err)?;
+        crate::utils::to_js_value(&table)
+    }
+
     /// Survival probabilities on several dates.
     ///
     /// # Arguments

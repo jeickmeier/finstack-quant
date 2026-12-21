@@ -565,6 +565,13 @@ impl PyInstrumentCashflowEnvelope {
             .map_err(core_to_py)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.totals_by_kind")]
+    #[pyo3(text_signature = "($self)")]
+    fn totals_by_kind(&self) -> PyResult<PyArrowTable> {
+        let table = self.inner.totals_by_kind().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.calendar_year_ladder_by_currency")]
     #[pyo3(text_signature = "($self)")]
     fn calendar_year_ladder_by_currency<'py>(

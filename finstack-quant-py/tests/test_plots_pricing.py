@@ -120,3 +120,10 @@ def test_empty_portfolio_has_one_base_currency_total_bar() -> None:
     assert len(ax.patches) == 1
     assert ax.patches[0].get_height() == 0
     assert ax.get_ylabel() == "P&L (CAD)"
+
+
+def test_survival_curve_overlays_take_caller_labels() -> None:
+    ax = Figure().subplots()
+    plots.survival_curve(HazardCurve.flat("ACME", "2025-01-01", 0.02, 0.4, "act_365f"), label="Base", ax=ax)
+    plots.survival_curve(HazardCurve.flat("ACME", "2025-01-01", 0.04, 0.4, "act_365f"), label="Wider", ax=ax)
+    assert ax.get_legend_handles_labels()[1] == ["Base", "Wider"]

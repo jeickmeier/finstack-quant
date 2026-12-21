@@ -10,6 +10,8 @@ use crate::{Error, Result};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::wire::serde_label;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -219,6 +221,176 @@ pub struct CreditAllocation {
     pub after: CreditBook,
     /// Other standalone opportunities in descending incremental profit order.
     pub alternatives: Vec<CreditTicket>,
+}
+
+impl CreditAllocation {
+    /// Export the selected ticket and the alternatives, one row each.
+    ///
+    /// The selected ticket comes first (`selected` true), then the
+    /// alternatives in descending incremental-profit order. Columns:
+    /// `position_id`, `selected`, `action` (`buy`, `hold`, `trim`, `pass`),
+    /// `capacity`, `amount` and `incremental_return` in base currency, and
+    /// `binding_limits`, the limiting field names joined by `", "` (empty when
+    /// nothing binds).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an action label cannot be encoded or the columns
+    /// fail table validation.
+    pub fn to_ticket_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let selected = CreditTicket {
+            position_id: self.position_id.clone(),
+            action: self.action,
+            amount: self.amount,
+            capacity: self.capacity,
+            incremental_return: self.incremental_return,
+            binding_limits: self.binding_limits.clone(),
+        };
+        let rows: Vec<&CreditTicket> = std::iter::once(&selected)
+            .chain(self.alternatives.iter())
+            .collect();
+        let float = |name, value: fn(&CreditTicket) -> f64| {
+            TableColumn::new(
+                name,
+                TableColumnData::Float64(rows.iter().map(|row| value(row)).collect()),
+            )
+        };
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "position_id",
+                    TableColumnData::String(
+                        rows.iter().map(|row| row.position_id.clone()).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "selected",
+                    TableColumnData::Boolean((0..rows.len()).map(|i| i == 0).collect()),
+                ),
+                TableColumn::new(
+                    "action",
+                    TableColumnData::String(
+                        rows.iter()
+                            .map(|row| serde_label(&row.action))
+                            .collect::<finstack_quant_core::Result<Vec<_>>>()?,
+                    ),
+                ),
+                float("capacity", |row| row.capacity),
+                float("amount", |row| row.amount),
+                float("incremental_return", |row| row.incremental_return),
+                TableColumn::new(
+                    "binding_limits",
+                    TableColumnData::String(
+                        rows.iter()
+                            .map(|row| row.binding_limits.join(", "))
+                            .collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+
+    /// Export the book totals before and after the selected ticket.
+    ///
+    /// One row per total, in the order `cash`, `funded`, `committed`,
+    /// `duration` (years), `turnover` (fraction of capital), `expected_loss`,
+    /// `stress_loss`, `trade_cost`, `net_return` (base currency),
+    /// `funded_return` and `committed_return` (decimal fractions, null when
+    /// undefined). Columns: `metric`, `before`, `after`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the columns fail table validation.
+    pub fn to_book_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        type BookTotal = (&'static str, fn(&CreditBook) -> Option<f64>);
+        let rows: [BookTotal; 11] = [
+            ("cash", |b| Some(b.cash)),
+            ("funded", |b| Some(b.funded)),
+            ("committed", |b| Some(b.committed)),
+            ("duration", |b| Some(b.duration)),
+            ("turnover", |b| Some(b.turnover)),
+            ("expected_loss", |b| Some(b.expected_loss)),
+            ("stress_loss", |b| Some(b.stress_loss)),
+            ("trade_cost", |b| Some(b.trade_cost)),
+            ("net_return", |b| Some(b.net_return)),
+            ("funded_return", |b| b.funded_return),
+            ("committed_return", |b| b.committed_return),
+        ];
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "metric",
+                    TableColumnData::String(
+                        rows.iter().map(|(name, _)| (*name).to_owned()).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "before",
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|(_, value)| value(&self.before)).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "after",
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|(_, value)| value(&self.after)).collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+
+    /// Export each facility's contribution and remaining limit room, before
+    /// and after the selected ticket.
+    ///
+    /// Rows run through the `before` book in input order, then the `after`
+    /// book. Columns: `book` (`before` or `after`), `id`, `funded`, `weight`
+    /// (fraction of funded capital), `committed`, `expected_loss`,
+    /// `stress_loss`, and `parent_room`, `sector_room` and `rating_room`, the
+    /// funded capacity left under each group cap, all in base currency except
+    /// `weight`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the columns fail table validation.
+    pub fn to_position_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let rows: Vec<(&str, &CreditContribution)> =
+            [("before", &self.before), ("after", &self.after)]
+                .into_iter()
+                .flat_map(|(book, totals)| totals.positions.iter().map(move |row| (book, row)))
+                .collect();
+        let float = |name, value: fn(&CreditContribution) -> f64| {
+            TableColumn::new(
+                name,
+                TableColumnData::Float64(rows.iter().map(|(_, row)| value(row)).collect()),
+            )
+        };
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "book",
+                    TableColumnData::String(
+                        rows.iter().map(|(book, _)| (*book).to_owned()).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "id",
+                    TableColumnData::String(rows.iter().map(|(_, row)| row.id.clone()).collect()),
+                ),
+                float("funded", |row| row.funded),
+                float("weight", |row| row.weight),
+                float("committed", |row| row.committed),
+                float("expected_loss", |row| row.expected_loss),
+                float("stress_loss", |row| row.stress_loss),
+                float("parent_room", |row| row.parent_room),
+                float("sector_room", |row| row.sector_room),
+                float("rating_room", |row| row.rating_room),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 fn nonnegative(x: f64) -> bool {

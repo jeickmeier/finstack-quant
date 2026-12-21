@@ -431,3 +431,54 @@ def mwr_xirr(
     0.1
     """
     ...
+
+def mwr_xirr_from_period(period: TwrrPeriod) -> float:
+    """
+    Compute the investors' money-weighted return (XIRR, Act/365F) of one period
+    written from the portfolio's books.
+
+    Binds Rust ``mwr_xirr_from_period``. Takes the same period as
+    :func:`twrr_modified_dietz`: the beginning market value is paid in at
+    ``start``, each external flow is paid in (contribution) or taken out
+    (withdrawal) on its date, and the ending market value is taken out at
+    ``end`` as if the investors cashed out. The signs are flipped here, so the
+    period's ``cashflows`` keep the Dietz convention.
+
+    Parameters
+    ----------
+    period : TwrrPeriod
+        ``start`` and ``end`` dates, ``beginning_market_value`` and
+        ``ending_market_value`` (same currency, major units) and optional
+        ``cashflows``: ``{"date", "amount"}`` records dated within
+        ``(start, end]``, positive for a contribution into the portfolio and
+        negative for a withdrawal.
+
+    Returns
+    -------
+    float
+        Annualized internal rate of return as a decimal greater than -1,
+        using Act/365F year fractions; the root closest to zero when the flows
+        have several.
+
+    Raises
+    ------
+    ValueError
+        If ``end`` is not after ``start``, a flow is dated outside
+        ``(start, end]``, the period is malformed, or no rate solves the
+        investor flows.
+    RuntimeError
+        If the numerical solver fails to converge within the valid return bracket.
+
+    Examples
+    --------
+    >>> from finstack_quant.portfolio import mwr_xirr_from_period
+    >>> period = {
+    ...     "start": "2023-01-01",
+    ...     "end": "2024-01-01",
+    ...     "beginning_market_value": 100.0,
+    ...     "ending_market_value": 110.0,
+    ... }
+    >>> round(mwr_xirr_from_period(period), 6)
+    0.1
+    """
+    ...

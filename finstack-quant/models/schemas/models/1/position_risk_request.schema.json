@@ -85,6 +85,16 @@
                 "type": "array"
               },
               "type": "array"
+            },
+            "scenario_ids": {
+              "description": "Optional label for each scenario column, such as its date, in the\ncolumn order of `pnls`. Carried onto the tail scenarios of the\nstress attribution; omitted leaves them unlabeled.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             }
           },
           "required": [

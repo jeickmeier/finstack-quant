@@ -368,7 +368,8 @@ impl ScenarioPnl {
 /// [`PositionRiskSource::historical`](finstack_quant_factor::risk::PositionRiskSource::historical)
 /// takes them: one row per position in `position_ids` order, one column per
 /// scenario in batch order, each the position's base-currency P&L (losses
-/// negative).
+/// negative). Each scenario's `scenario_id` labels its column, so the stress
+/// attribution's tail scenarios carry it.
 ///
 /// # Arguments
 ///
@@ -412,8 +413,10 @@ pub fn historical_risk_source(
                 .collect::<Result<Vec<f64>>>()
         })
         .collect::<Result<Vec<_>>>()?;
+    let scenario_ids = batch.iter().map(|item| item.scenario_id.clone()).collect();
     Ok(finstack_quant_factor::risk::PositionRiskSource::historical(
         pnls,
+        Some(scenario_ids),
     )?)
 }
 

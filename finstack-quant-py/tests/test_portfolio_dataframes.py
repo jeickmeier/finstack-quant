@@ -685,8 +685,10 @@ def test_position_budget_entry_to_dataframe_is_single_row() -> None:
         "target_component_var",
         "utilization",
         "excess",
+        "breach",
     ]
     row = df.iloc[0]
+    assert bool(row["breach"])
     assert row["position_id"] == "P1"
     assert row["actual_component_var"] == pytest.approx(1.0)
     assert row["target_component_var"] == pytest.approx(0.8)
@@ -729,6 +731,7 @@ def test_risk_budget_result_to_dataframe() -> None:
         "target_component_var",
         "utilization",
         "excess",
+        "breach",
     ]
     assert len(df) == len(result.positions) == 2
     assert "has_breach" not in df.columns
@@ -848,7 +851,7 @@ def test_stress_attribution_to_scenario_dataframe_is_a_matrix() -> None:
     df = attribution.to_scenario_table().to_pandas()
 
     assert isinstance(df, pd.DataFrame)
-    assert list(df.columns) == ["scenario_index", "weight", "SMALL", "LARGE"]
+    assert list(df.columns) == ["scenario_index", "scenario_id", "weight", "portfolio_pnl", "SMALL", "LARGE"]
     assert list(df["weight"]) == [1.0, 1.0]
     assert len(df) == len(attribution.tail_scenarios) == 2
     assert list(df["scenario_index"]) == [s.scenario_index for s in attribution.tail_scenarios]

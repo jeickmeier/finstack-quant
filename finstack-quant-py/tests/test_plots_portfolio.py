@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from finstack_quant.analytics import AnalyticsError, Performance
+from finstack_quant.models.correlation import PortfolioLossResult
 from finstack_quant.models.factor.risk import (
     PositionRiskDecomposition,
     PositionRiskRequest,
@@ -137,3 +138,22 @@ def test_stress_heatmap_retains_raw_pnl_and_fractional_tail_weights() -> None:
     assert [tick.get_text() for tick in ax.get_xticklabels()] == stress.position_ids
     assert [tick.get_text() for tick in ax.get_yticklabels()][-1] == "3  (0.25)"
     FigureCanvasAgg(ax.figure).draw()
+
+
+def test_stress_heatmap_names_rows_from_the_source_scenario_ids() -> None:
+    pnl = [[-4.0, -8.0, 0.0, -2.0] + [1.0] * 6, [-6.0, 0.0, -2.0, 0.0] + [1.0] * 6]
+    days = [f"2024-09-{day:02d}" for day in range(1, 11)]
+    source = PositionRiskSource.historical(pnl, scenario_ids=days)
+    stress = position_risk_report(PositionRiskRequest(["Equity", "Bond"], source, confidence=0.75)).stress
+    ax = plots.stress_heatmap(stress, unit="EUR", ax=Figure().subplots())
+    # Tail scenarios 0 and 1 carry full weight; the tied scenarios 2 and 3 share the remaining 0.5.
+    rows = [tick.get_text() for tick in ax.get_yticklabels()]
+    assert rows == ["2024-09-01  (1)", "2024-09-02  (1)", "2024-09-03  (0.25)", "2024-09-04  (0.25)"]
+
+
+def test_exceedance_legend_sits_beside_the_panel() -> None:
+    result = PortfolioLossResult.from_losses([0.0, 0.0, 60.0, 60.0, 120.0], 0.8)
+    ax = plots.portfolio_loss(result, kind="exceedance", currency="USD", label="Gaussian", ax=Figure().subplots())
+    FigureCanvasAgg(ax.figure).draw()
+    legend = ax.get_legend().get_window_extent()
+    assert legend.x0 > ax.get_window_extent().x1

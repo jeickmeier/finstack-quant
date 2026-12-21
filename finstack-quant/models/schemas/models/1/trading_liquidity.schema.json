@@ -1,0 +1,65 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/models/1/trading_liquidity.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Spread, illiquidity and volume measures read from a daily close and volume history.",
+  "examples": [
+    {
+      "amihud": 1.65921420363e-9,
+      "avg_daily_volume": 49200.0,
+      "kyle_proxy": 0.0000168998153304,
+      "last_close": 100.8,
+      "observation_days": 5,
+      "roll_spread": 0.0155614217047
+    }
+  ],
+  "properties": {
+    "amihud": {
+      "description": "Amihud illiquidity, mean absolute return per unit of cash traded\n(close times volume), in inverse currency (see [`amihud_illiquidity`]).",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "avg_daily_volume": {
+      "description": "Mean traded units per day over every day of the history.",
+      "format": "double",
+      "type": "number"
+    },
+    "kyle_proxy": {
+      "description": "Kyle volume proxy at the last close, in currency per traded unit\nsquared (see [`kyle_volume_proxy`]).",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "last_close": {
+      "description": "Last close in currency per traded unit.",
+      "format": "double",
+      "type": "number"
+    },
+    "observation_days": {
+      "description": "Number of daily observations (closes) in the history.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "roll_spread": {
+      "description": "Roll's relative full spread (see [`roll_effective_spread`]); null when the\nadjacent-return covariance is not negative.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "observation_days",
+    "last_close",
+    "avg_daily_volume"
+  ],
+  "title": "TradingLiquidity",
+  "type": "object"
+}

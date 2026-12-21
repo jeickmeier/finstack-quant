@@ -492,6 +492,16 @@ impl CashflowSpec {
         }
     }
 
+    /// Fixed coupon leg, when the coupon leg is fixed (directly or as the base
+    /// of an amortizing spec).
+    pub(crate) fn fixed_coupon_spec(&self) -> Option<&FixedCouponSpec> {
+        match self {
+            Self::Fixed(spec) => Some(spec),
+            Self::Amortizing { base, .. } => base.fixed_coupon_spec(),
+            Self::Floating(_) | Self::StepUp(_) => None,
+        }
+    }
+
     /// Floating-rate terms of the coupon leg, when it is floating (directly or
     /// as the base of an amortizing spec).
     pub(crate) fn floating_rate_spec(&self) -> Option<&FloatingRateSpec> {

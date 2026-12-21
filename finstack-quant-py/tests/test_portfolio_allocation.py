@@ -26,28 +26,47 @@ def test_credit_allocation_reports_the_binding_limit_and_cash_benchmark() -> Non
     result = portfolio.credit_allocation(spec)
     assert spec == _credit_book()
     assert json.loads(portfolio.schema.validate("credit_allocation_spec.schema.json", json.dumps(spec))) == []
-    assert json.loads(portfolio.schema.validate("credit_allocation.schema.json", json.dumps(result))) == []
-    assert (result["action"], result["position_id"]) == ("buy", "B")
-    assert result["amount"] == pytest.approx(1_500_000)
-    assert result["incremental_return"] == pytest.approx(73_500)
-    assert result["binding_limits"] == ["stress_limit"]
-    assert result["before"]["stress_loss"] == pytest.approx(800_000)
-    assert result["after"]["stress_loss"] == pytest.approx(950_000)
-    assert result["after"]["cash"] == pytest.approx(90_500_000)
+    assert json.loads(portfolio.schema.validate("credit_allocation.schema.json", result.to_json())) == []
+    assert (result.action, result.position_id) == ("buy", "B")
+    assert result.amount == pytest.approx(1_500_000)
+    assert result.incremental_return == pytest.approx(73_500)
+    assert result.binding_limits == ["stress_limit"]
+    assert result.before["stress_loss"] == pytest.approx(800_000)
+    assert result.after["stress_loss"] == pytest.approx(950_000)
+    assert result.after["cash"] == pytest.approx(90_500_000)
     # Net yield 7% on funded amounts, 2% on cash, 10 bp cost on the new ticket.
-    assert result["before"]["net_return"] == pytest.approx(2_400_000)
-    assert result["after"]["net_return"] == pytest.approx(2_473_500)
+    assert result.before["net_return"] == pytest.approx(2_400_000)
+    assert result.after["net_return"] == pytest.approx(2_473_500)
+
+    tickets = result.to_pandas()
+    assert list(tickets.columns) == [
+        "position_id",
+        "selected",
+        "action",
+        "capacity",
+        "amount",
+        "incremental_return",
+        "binding_limits",
+    ]
+    assert tickets.iloc[0][["position_id", "action", "binding_limits"]].tolist() == ["B", "buy", "stress_limit"]
+    assert bool(tickets.iloc[0]["selected"])
+    assert len(tickets) == 1 + len(result.alternatives)
+    book = result.to_book_table().to_pandas().set_index("metric")
+    assert book.loc["stress_loss"].tolist() == pytest.approx([800_000, 950_000])
+    assert book.loc["net_return"].tolist() == pytest.approx([2_400_000, 2_473_500])
+    rooms = result.to_position_table().to_pandas().set_index(["book", "id"])["parent_room"]
+    assert rooms.loc[("after", "B")] == pytest.approx(result.after["positions"][1]["parent_room"])
 
     spec["limits"]["stress_limit"] = 2_000_000
     parent_limited = portfolio.credit_allocation(spec)
-    assert parent_limited["binding_limits"] == ["parent_cap"]
-    assert parent_limited["amount"] == pytest.approx(2_000_000)
+    assert parent_limited.binding_limits == ["parent_cap"]
+    assert parent_limited.amount == pytest.approx(2_000_000)
 
     spec["positions"][1]["minimum_ticket"] = 2_500_000
     blocked = portfolio.credit_allocation(spec)
-    assert (blocked["action"], blocked["amount"]) == ("pass", 0)
-    assert "minimum_ticket" in blocked["binding_limits"]
-    assert blocked["before"] == blocked["after"]
+    assert (blocked.action, blocked.amount) == ("pass", 0)
+    assert "minimum_ticket" in blocked.binding_limits
+    assert blocked.before == blocked.after
 
 
 def test_credit_allocation_rejects_stale_facilities_and_invalid_records() -> None:

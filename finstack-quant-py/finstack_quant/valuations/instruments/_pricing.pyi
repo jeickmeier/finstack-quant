@@ -1654,6 +1654,49 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         15.0
         """
         ...
+    def totals_by_kind(self) -> ArrowTable:
+        """
+        Sum the flows' undiscounted amounts and present values by kind.
+
+        One row per cashflow kind and row currency, in order of first
+        appearance in ``flows``. ``amount`` adds the rows' signed amounts,
+        from the holder's perspective, in the row currency before discounting,
+        FX and scenario price shocks. ``pv`` adds the rows' present values in
+        the envelope's reporting currency. Model recovery is not a flow and is
+        not included; ``total_pv`` still counts it.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``kind``, ``currency``, ``amount``, ``pv`` and ``count``.
+
+        Raises
+        ------
+        RuntimeError
+            If a total is not finite.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
+        >>> row = (
+        ...     '{"date": "%s", "amount": %s, "currency": "USD", "kind": "%s", "accrual_factor": 0.0,'
+        ...     ' "year_fraction": 1.0, "rate": null, "discount_factor": 1.0, "discount_curve_id": "USD-OIS",'
+        ...     ' "native_pv": null, "pv": %s}'
+        ... )
+        >>> flows = ", ".join([
+        ...     row % ("2025-04-15", 10.0, "commitment_fee", 9.5),
+        ...     row % ("2025-07-15", 100.0, "notional", 98.0),
+        ...     row % ("2025-10-15", 5.0, "commitment_fee", 4.5),
+        ... ])
+        >>> envelope = InstrumentCashflowEnvelope.from_json(
+        ...     '{"instrument_id": "TL", "currency": "USD", "model": "discounting", "as_of": "2025-01-15",'
+        ...     ' "discount_curve_id": "USD-OIS", "flows": [' + flows + '], "total_pv": 112.0,'
+        ...     ' "reconciles_with_base_value": true}'
+        ... )
+        >>> envelope.totals_by_kind().to_pandas()[["kind", "amount", "pv", "count"]].to_dict("records")
+        [{'kind': 'commitment_fee', 'amount': 15.0, 'pv': 14.0, 'count': 2}, {'kind': 'notional', 'amount': 100.0, 'pv': 98.0, 'count': 1}]
+        """
+        ...
     def calendar_year_ladder_by_currency(self) -> list[dict[str, Any]]:
         """
         Calendar-year ladders of this envelope, one per row currency.

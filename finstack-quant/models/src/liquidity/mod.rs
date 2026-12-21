@@ -19,6 +19,7 @@
 
 mod almgren_chriss;
 mod estimators;
+mod history;
 mod impact;
 mod kyle;
 mod lvar;
@@ -32,6 +33,8 @@ pub use types::{
 };
 
 pub use estimators::{amihud_illiquidity, roll_effective_spread};
+
+pub use history::{TradingLiquidity, trading_liquidity};
 
 pub use lvar::{LvarBangiaScalar, lvar_bangia, lvar_bangia_from_return_var};
 

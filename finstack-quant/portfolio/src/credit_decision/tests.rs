@@ -73,6 +73,55 @@ fn incremental_stress_capacity_and_costs() {
     let wire = serde_json::to_string(&result).unwrap();
     let restored: CreditAllocation = serde_json::from_str(&wire).unwrap();
     close(restored.amount, result.amount);
+
+    use finstack_quant_core::table::TableColumnData;
+    let tickets = result.to_ticket_table().unwrap();
+    let column = |table: &finstack_quant_core::table::TableEnvelope, name: &str| {
+        table.column(name).expect(name).data.clone()
+    };
+    assert_eq!(tickets.row_count, 1 + result.alternatives.len());
+    assert_eq!(
+        column(&tickets, "position_id"),
+        TableColumnData::String(
+            std::iter::once(result.position_id.clone())
+                .chain(result.alternatives.iter().map(|t| t.position_id.clone()))
+                .collect()
+        )
+    );
+    let TableColumnData::Boolean(selected) = column(&tickets, "selected") else {
+        panic!("selected is boolean");
+    };
+    assert!(selected[0]);
+    let TableColumnData::String(actions) = column(&tickets, "action") else {
+        panic!("action is text");
+    };
+    assert_eq!(actions[0], "buy");
+    let TableColumnData::String(limits) = column(&tickets, "binding_limits") else {
+        panic!("binding_limits is text");
+    };
+    assert_eq!(limits[0], "stress_limit");
+
+    let book = result.to_book_table().unwrap();
+    assert_eq!(book.row_count, 11);
+    let TableColumnData::NullableFloat64(after) = column(&book, "after") else {
+        panic!("after is numeric");
+    };
+    let TableColumnData::NullableFloat64(before) = column(&book, "before") else {
+        panic!("before is numeric");
+    };
+    assert_eq!(after[0], Some(result.after.cash));
+    assert_eq!(before[8], Some(result.before.net_return));
+    assert_eq!(after[6], Some(result.after.stress_loss));
+
+    let positions = result.to_position_table().unwrap();
+    assert_eq!(
+        positions.row_count,
+        result.before.positions.len() + result.after.positions.len()
+    );
+    let TableColumnData::Float64(room) = column(&positions, "parent_room") else {
+        panic!("parent_room is numeric");
+    };
+    assert_eq!(room[3], result.after.positions[1].parent_room);
 }
 
 #[test]

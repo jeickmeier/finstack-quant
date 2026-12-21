@@ -13,7 +13,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.margin import CsaSpec, ExposureProfile, NettingSetId
 from finstack_quant.portfolio._container import Portfolio
-from finstack_quant._wire.portfolio import PathSimulationSpec
+from finstack_quant._wire.portfolio import ExposurePathSpec
 
 class _RateExposureFactor(TypedDict):
     kind: Literal["rate"]
@@ -141,7 +141,6 @@ class ExposureSimulationConfig:
     ...     simulation={
     ...         "process": {"type": "gbm", "r": 0.03, "q": 0.0, "sigma": 0.2},
     ...         "initial_state": [100.0],
-    ...         "time_grid": {"type": "times", "times": [0.0, 30 / 365]},
     ...         "num_paths": 4,
     ...         "seed": "22",
     ...     },
@@ -182,7 +181,6 @@ class ExposureSimulationConfig:
         ...     simulation={
         ...         "process": {"type": "gbm", "r": 0.03, "q": 0.0, "sigma": 0.2},
         ...         "initial_state": [100.0],
-        ...         "time_grid": {"type": "times", "times": [0.0, 30 / 365]},
         ...         "num_paths": 4,
         ...         "seed": "22",
         ...     },
@@ -230,7 +228,7 @@ class ExposureSimulationConfig:
         position_ids: Sequence[str],
         dates: Sequence[date | str],
         factors: Sequence[_RateExposureFactor | _FxExposureFactor | _EquityExposureFactor],
-        simulation: PathSimulationSpec,
+        simulation: ExposurePathSpec,
         cash_vm: ExposureCashVm | None = None,
     ) -> None:
         """Bind the market risk and the contractual scope of a simulation.
@@ -249,9 +247,10 @@ class ExposureSimulationConfig:
             Exact market targets keyed by the process state index. Rates are
             successive moves in annual decimal rates. Equity and FX use
             positive market spot levels. FX units are quote per base currency.
-        simulation : PathSimulationSpec
-            Canonical PathSimulationSpec with an explicit ACT/365 Fixed grid,
-            opening state, process, stream count and exact seed.
+        simulation : ExposurePathSpec
+            Process, opening state, stream count and exact seed. It has no
+            time grid: the process runs on ``dates`` as ACT/365 Fixed year
+            fractions from the valuation date.
         cash_vm : ExposureCashVm or None
             Elected cash variation-margin terms. None selects uncollateralized
             exposure. The grid must contain each scheduled call and settlement
@@ -322,7 +321,6 @@ def portfolio_exposure_profile(
     ...     simulation={
     ...         "process": {"type": "gbm", "r": 0.0, "q": 0.0, "sigma": 0.0},
     ...         "initial_state": [100.0],
-    ...         "time_grid": {"type": "times", "times": [0.0, 30 / 365]},
     ...         "num_paths": 4,
     ...         "seed": "22",
     ...     },
@@ -390,7 +388,6 @@ def instrument_exposure_profile(
     ...     simulation={
     ...         "process": {"type": "gbm", "r": 0.0, "q": 0.0, "sigma": 0.0},
     ...         "initial_state": [100.0],
-    ...         "time_grid": {"type": "times", "times": [0.0, 30 / 365]},
     ...         "num_paths": 4,
     ...         "seed": "22",
     ...     },

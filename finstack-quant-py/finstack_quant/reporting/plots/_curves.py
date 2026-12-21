@@ -25,7 +25,9 @@ if TYPE_CHECKING:
     from finstack_quant.curve_fit import Diagnostics, PublishedCurve
 
 
-def forward_curve(curve: ForwardCurve, *, until: float | None = None, ax: Axes | None = None) -> Axes:
+def forward_curve(
+    curve: ForwardCurve, *, until: float | None = None, label: str | None = None, ax: Axes | None = None
+) -> Axes:
     """Inspect instantaneous projection forwards, including jumps between pillars.
 
     Parameters
@@ -36,6 +38,9 @@ def forward_curve(curve: ForwardCurve, *, until: float | None = None, ax: Axes |
     until : float or None
         Last maturity to draw, in years. None stops at the last knot. A later
         maturity shows what the curve's extrapolation projects beyond its data.
+    label : str or None
+        Legend entry for this line, such as ``"+15 bp"`` when overlaying a
+        shocked curve. Defaults to the curve ID and base date.
     ax : Axes or None
         Existing axes to overlay or None for a new figure.
 
@@ -62,6 +67,8 @@ def forward_curve(curve: ForwardCurve, *, until: float | None = None, ax: Axes |
     >>> curve = ForwardCurve.flat("USD-SOFR", "2025-01-01", 0.04, "act_360")
     >>> ax = plots.forward_curve(curve, ax=Figure().subplots())
     >>> assert abs(ax.lines[0].get_ydata()[0] - 0.04) < 1e-12
+    >>> plots.forward_curve(curve, label="Base", ax=Figure().subplots()).get_legend_handles_labels()[1]
+    ['Base']
     """
     import numpy as np
 
@@ -81,7 +88,7 @@ def forward_curve(curve: ForwardCurve, *, until: float | None = None, ax: Axes |
     )
     rates = [curve.instantaneous_forward(float(t)) for t in times]
     ax = _axes(ax, title="Instantaneous forwards", xlabel="Maturity (years)", ylabel="Continuous rate")
-    ax.plot(times, rates, label=f"{curve.id} · {curve.base_date}")
+    ax.plot(times, rates, label=label or f"{curve.id} · {curve.base_date}")
     _percent(ax)
     _legend(ax)
     return ax

@@ -1024,3 +1024,98 @@ fn exit_multiple_explicit_metric_used_when_node_is_none() {
         "explicit metric 150 × 8 = 1200, got {tv}"
     );
 }
+
+#[test]
+fn dcf_scenarios_value_each_overridden_model_like_a_direct_dcf() {
+    use crate::analysis::{ScenarioDefinition, ScenarioSet, evaluate_dcf_scenarios};
+    use finstack_quant_core::table::TableColumnData;
+    use time::macros::date;
+
+    let as_of = date!(2024 - 12 - 31);
+    let forecast = PeriodId::annual(2025).unwrap();
+    let build = |ufcf: i64| {
+        let mut builder = ModelBuilder::new("dated-dcf-pin");
+        builder.periods("2025..2025", None).unwrap();
+        builder.value_money("ufcf", &[(forecast, Money::from((ufcf, Currency::USD)))]);
+        builder.with_meta("currency", serde_json::json!("USD"));
+        builder.source_snapshot("authored-forecast-2024-12-31");
+        builder.build().unwrap()
+    };
+    let model = build(100);
+    let request = CorporateDcfRequest {
+        cut: StatementValuationCut {
+            as_of,
+            observed_through: as_of,
+            currency: Currency::USD,
+        },
+        inputs: DcfInputs {
+            wacc: 0.10,
+            terminal_value: TerminalValueSpec::GordonGrowth {
+                stable_growth_rate: 0.02,
+            },
+            ufcf_node: "ufcf".to_string(),
+            net_debt_override: Some(50.0),
+        },
+        projection: DcfProjection {
+            terminal_date: date!(2026 - 01 - 01),
+            normalized_annual_fcff: Some(TerminalFcffBasis::Authored {
+                amount: Money::from((100_i64, Currency::USD)),
+            }),
+            forward_remainder_node: None,
+            stable_growth_ceiling: None,
+        },
+        options: DcfOptions::default(),
+    };
+    let mut upside = ScenarioDefinition::default();
+    upside.overrides.insert(
+        "ufcf".into(),
+        AmountOrScalar::Amount(Money::from((120_i64, Currency::USD))),
+    );
+    let scenarios = ScenarioSet {
+        scenarios: [
+            ("base".to_string(), ScenarioDefinition::default()),
+            ("upside".to_string(), upside),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    let results = evaluate_dcf_scenarios(&model, &scenarios, &request, None).unwrap();
+    let base = evaluate_dcf(&model, &request, None).unwrap();
+    let upside = evaluate_dcf(&build(120), &request, None).unwrap();
+    assert_eq!(
+        results.names(),
+        vec!["base".to_string(), "upside".to_string()]
+    );
+    assert_eq!(
+        results.get("base").unwrap().enterprise_value,
+        base.enterprise_value
+    );
+    assert_eq!(
+        results.get("upside").unwrap().equity_value,
+        upside.equity_value
+    );
+
+    let table = results.to_table().unwrap();
+    assert_eq!(
+        table.column("equity_value").unwrap().data,
+        TableColumnData::Float64(vec![
+            base.equity_value.amount(),
+            upside.equity_value.amount()
+        ])
+    );
+    assert_eq!(
+        table.column("currency").unwrap().data,
+        TableColumnData::String(vec!["USD".into(), "USD".into()])
+    );
+    assert!(
+        evaluate_dcf_scenarios(
+            &model,
+            &ScenarioSet {
+                scenarios: Default::default()
+            },
+            &request,
+            None
+        )
+        .is_err()
+    );
+}

@@ -247,6 +247,37 @@ pub fn path_outcomes_table(
     to_js_table_numeric(&paths(&dataset)?.outcomes_table().map_err(to_js_err)?)
 }
 
+/// Cross-sectional statistics of every captured coordinate at every knot.
+///
+/// Twin of Python `PathDataset.statistics`. Paths that stopped early count only at the knots they reached; each row's `count` says how many paths it reads.
+/// @param dataset - Captured path dataset as an object or canonical JSON string.
+/// @param quantiles - Probabilities in `[0, 1]` of the cross-sectional quantiles to add, each as a column `q` plus its percentage; may be empty.
+/// @returns `TableEnvelope` with columns `factor`, `time`, `count`, `mean`, `std_dev`, `min`, `max`, `share_below_zero`, `min_to_date`, `share_below_zero_to_date` and one column per quantile.
+/// @throws FinstackError for malformed data, states not retained, paths off one knot grid, or an invalid quantile.
+#[wasm_bindgen(js_name = pathDatasetStatistics, unchecked_return_type = "TableEnvelope")]
+pub fn path_dataset_statistics(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.PathDataset | string")]
+    dataset: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray")] quantiles: JsValue,
+) -> Result<JsValue, JsValue> {
+    let quantiles = crate::utils::input::js_f64_seq(&quantiles, "quantiles")?;
+    to_js_table_numeric(&paths(&dataset)?.statistics(&quantiles).map_err(to_js_err)?)
+}
+
+/// Summary of each per-path outcome over the retained paths.
+///
+/// Twin of Python `PathDataset.outcome_statistics`: one row per outcome (`pv`, `settlement`, `draw_option_cost`, `control`, `termination_step`, then named outcomes). The `termination_step` count is the number of paths that stopped early.
+/// @param dataset - Captured path dataset as an object or canonical JSON string.
+/// @returns `TableEnvelope` with columns `outcome`, `count`, `mean`, `std_dev`, `min`, `max`, `zero_count` and `share_zero`.
+/// @throws FinstackError for malformed data or non-finite outcomes.
+#[wasm_bindgen(js_name = pathOutcomeStatistics, unchecked_return_type = "TableEnvelope")]
+pub fn path_outcome_statistics(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.PathDataset | string")]
+    dataset: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_table_numeric(&paths(&dataset)?.outcome_statistics().map_err(to_js_err)?)
+}
+
 /// Economic decisions at their actual observation times, including exercise choices.
 /// @param dataset - Captured path dataset as an object or canonical JSON string.
 /// @returns Columnar data in native model units with nulls for unavailable values.

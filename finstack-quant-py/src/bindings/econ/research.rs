@@ -219,3 +219,21 @@ pub(super) fn fama_macbeth<'py>(
         .map_err(core_to_py)?;
     serde_to_py(py, &result)
 }
+
+#[doc = pydoc!("finstack_quant.econ._research", "signal_study_table")]
+#[pyfunction]
+pub(super) fn signal_study_table(
+    py: Python<'_>,
+    study: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, study, "SignalStudy", econ::SignalStudy::to_table)
+}
+
+#[doc = pydoc!("finstack_quant.econ._research", "fama_macbeth_table")]
+#[pyfunction]
+pub(super) fn fama_macbeth_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "FamaMacBethFit", econ::FamaMacBethFit::to_table)
+}

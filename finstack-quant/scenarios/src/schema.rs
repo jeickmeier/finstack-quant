@@ -1,7 +1,7 @@
 //! JSON Schema generation helpers for scenario contracts.
 use crate::{
-    ApplicationEnvelope, HorizonResult, HorizonSummary, ScenarioSpec, ScenarioValidationReport,
-    TemplateMetadata,
+    ApplicationEnvelope, HorizonBreakeven, HorizonResult, HorizonSummary, ScenarioSpec,
+    ScenarioValidationReport, TemplateMetadata,
 };
 use finstack_quant_core::schema::{ExternalSchemaDefinition, externalize_schema_definitions};
 use finstack_quant_statements::types::FinancialModelSpec;
@@ -136,6 +136,14 @@ fn horizon_result_examples() -> finstack_quant_core::Result<Vec<serde_json::Valu
     finstack_quant_core::schema::example(&horizon_result_example()?)
 }
 
+/// A breakeven around [`horizon_result_example`].
+fn horizon_breakeven_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    finstack_quant_core::schema::example(&HorizonBreakeven {
+        shift_bp: 35.7,
+        result: horizon_result_example()?,
+    })
+}
+
 /// The return summary of [`horizon_result_example`].
 fn horizon_summary_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     finstack_quant_core::schema::example(&horizon_result_example()?.summary())
@@ -197,4 +205,12 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "Derived total, annualized and per-factor returns of a horizon result."
     )
     .with_examples(horizon_summary_examples),
+    finstack_quant_core::schema_artifact!(
+        HorizonBreakeven,
+        "scenarios",
+        "horizon_breakeven",
+        Output,
+        "Parallel curve move, in basis points, at which a horizon P&L is zero, with the result there."
+    )
+    .with_examples(horizon_breakeven_examples),
 ];

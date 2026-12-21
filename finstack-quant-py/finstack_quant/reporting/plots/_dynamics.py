@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 from ._simulation import _capture_points, _trajectories
-from ._style import _COBALT, _INK, _MUTED, _axes, _legend
+from ._style import _COBALT, _INK, _MUTED, _axes, _legend, _percent
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -102,6 +102,7 @@ def state_distribution(
     *,
     factor: str | None = None,
     times: Sequence[float] | None = None,
+    percent: bool = False,
     ax: Axes | None = None,
 ) -> Axes:
     """Compare cross-sectional model states at selected observation times.
@@ -118,6 +119,10 @@ def state_distribution(
         Distinct observed model times in years, in display order. Omit to
         select up to six evenly spaced indices from the observed time grid.
         No time interpolation or forward filling is performed.
+    percent : bool
+        Label the state axis in percent, for decimal states such as short
+        rates or hazard intensities (0.05 reads 5%). Defaults to native units.
+        Only tick labels change; the plotted values stay decimal.
     ax : Axes or None
         Existing panel to populate. Omit for a new figure.
 
@@ -190,6 +195,8 @@ def state_distribution(
         medianprops={"color": _INK, "linewidth": 1.8},
         flierprops={"markersize": 3, "markeredgecolor": _COBALT, "markerfacecolor": "none", "alpha": 0.65},
     )
+    if percent:
+        _percent(ax)
     return ax
 
 

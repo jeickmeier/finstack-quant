@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.core.table import ArrowTable
+
 from collections.abc import Sequence
 
 from finstack_quant._wire.econ import (
@@ -464,5 +466,76 @@ def spread_study(data: MatrixInput, spec: SpreadStudySpec) -> SpreadStudy:
     ... )
     >>> len(study["holdout_spread"])
     32
+    """
+    ...
+
+def variance_ratio_table(test: VarianceRatioTest) -> ArrowTable:
+    """Tabulate variance ratio tests: one row per horizon, in requested order.
+
+    Parameters
+    ----------
+    test : VarianceRatioTest
+        Result of :func:`variance_ratio`, or the ``variance_ratio`` field of a
+        reversion report.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``horizon`` (periods per difference), ``ratio``, ``statistic``,
+        ``p_value`` and ``adjusted_p_value`` (Holm-adjusted across horizons).
+
+    Raises
+    ------
+    ValueError
+        If ``test`` does not match the ``VarianceRatioTest`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16]
+    >>> econ.variance_ratio_table(econ.variance_ratio(spread, [2, 4])).to_pandas()["horizon"].tolist()
+    [2, 4]
+    """
+    ...
+
+def reversion_table(report: ReversionReport) -> ArrowTable:
+    """Tabulate the headline readings of a reversion report as one row.
+
+    Parameters
+    ----------
+    report : ReversionReport
+        Result of :func:`reversion_report`, or the ``holdout`` report of
+        :func:`spread_study`.
+
+    Returns
+    -------
+    ArrowTable
+        One row with ``n_obs``, ``current`` (last spread level, original
+        units), ``evidence`` (joint ADF and KPSS reading, such as
+        ``level_stationary``), ``phi`` (AR(1) persistence), ``half_life``
+        (observation periods), ``half_life_lower`` and ``half_life_upper``
+        (interval bounds), ``hurst`` (scaling exponent), ``stationary_std``
+        (spread units), ``z_score``, ``break_detected`` and ``unavailable``
+        (why fixed-mean readings are missing). Absent readings are null.
+
+    Raises
+    ------
+    ValueError
+        If ``report`` does not match the ``ReversionReport`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16]
+    >>> spec = {
+    ...     "lags": 1,
+    ...     "bandwidth": 2,
+    ...     "max_lag": 5,
+    ...     "horizons": [2, 4],
+    ...     "regression": "constant",
+    ...     "interval": {"seed": 42},
+    ... }
+    >>> econ.reversion_table(econ.reversion_report(spread, spec)).to_pandas()["current"].tolist()
+    [16.0]
     """
     ...

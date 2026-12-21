@@ -114,6 +114,13 @@ pub(super) fn lvar_bangia_scalar() -> Result<Vec<Value>> {
     example(&lvar_bangia(-20_000.0, 1_000_000.0, 0.002)?)
 }
 
+pub(super) fn trading_liquidity() -> Result<Vec<Value>> {
+    example(&crate::liquidity::trading_liquidity(
+        &[100.0, 101.0, 100.5, 101.5, 100.8],
+        &[50_000.0, 42_000.0, 55_000.0, 48_000.0, 51_000.0],
+    )?)
+}
+
 pub(super) fn trade_params() -> Result<Vec<Value>> {
     example(&trade()?)
 }

@@ -418,6 +418,12 @@ getters!(JsBond, "Bond", |i| {
         /// Whether coupons depend on forward-curve projection (FRNs).
         /// @returns `true` for floating (or amortizing-floating) cashflow specs.
         has_floating_coupons as hasFloatingCoupons: "boolean" => json(i.has_floating_coupons()),
+        /// Fixed coupon terms (rate, schedule with frequency and day count, cash/PIK type), for a fixed bond or an amortizing bond over a fixed base.
+        /// @returns The `FixedCouponSpec` plain object, or `null` for floating and step-up coupons.
+        fixed_coupon as fixedCoupon: "generated.cashflows.FixedCouponSpec | null" => json(i.fixed_coupon()),
+        /// Floating coupon terms (index, spread, reset rules and schedule), for an FRN or an amortizing bond over a floating base.
+        /// @returns The `FloatingCouponSpec` plain object, or `null` for fixed and step-up coupons.
+        floating_coupon as floatingCoupon: "generated.cashflows.FloatingCouponSpec | null" => json(i.floating_coupon()),
         /// Canonical model key used when `model="default"` is passed to `price`.
         /// @returns Registered model key such as `"discounting"` or `"black76"`.
         default_model as defaultModel: "string" => text(Instrument::default_model(i)),

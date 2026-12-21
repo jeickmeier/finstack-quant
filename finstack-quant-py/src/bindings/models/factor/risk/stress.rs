@@ -76,6 +76,7 @@ wire_methods!(
 py_getters!(PyTailScenarioBreakdown("TailScenarioBreakdown", module = "finstack_quant.models.factor.risk._stress") |s| {
     weight -> f64 = s.inner.weight;
     scenario_index -> usize = s.inner.scenario_index;
+    scenario_id -> Option<String> = s.inner.scenario_id.clone();
     portfolio_pnl -> f64 = s.inner.portfolio_pnl;
     position_pnls -> Vec<f64> = s.inner.position_pnls.clone();
     position_ids -> Option<Vec<String>> = s.inner.get_position_ids().map(|ids| ids.to_vec());

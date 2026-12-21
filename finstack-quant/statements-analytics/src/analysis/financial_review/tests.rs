@@ -229,3 +229,66 @@ fn duplicate_addbacks_and_ambiguous_dates_fail_closed() {
     spec.observations[0].period_end = date!(2025 - 03 - 30);
     assert!(financial_review(&spec).is_err());
 }
+
+#[test]
+fn review_tables_carry_quarter_measures_and_plan_gaps() {
+    use finstack_quant_core::table::TableColumnData;
+    let report = financial_review(&case()).unwrap();
+    let quarters = report.to_table().unwrap();
+    let column = |table: &finstack_quant_core::table::TableEnvelope, name: &str| {
+        table.column(name).unwrap().data.clone()
+    };
+    // Values pinned in `quarter_reports_separate_bases_and_dated_comparators`
+    // and the filing typed in `case`.
+    assert_eq!(
+        column(&quarters, "period"),
+        TableColumnData::String(vec!["2025Q1".into()])
+    );
+    assert_eq!(
+        column(&quarters, "free_cash_flow"),
+        TableColumnData::NullableFloat64(vec![Some(120.0)])
+    );
+    assert_eq!(
+        column(&quarters, "adjusted_ebitda"),
+        TableColumnData::NullableFloat64(vec![Some(212.0)])
+    );
+    assert_eq!(
+        column(&quarters, "cash_conversion"),
+        TableColumnData::NullableFloat64(vec![Some(0.6)])
+    );
+    assert_eq!(
+        column(&quarters, "peer_count"),
+        TableColumnData::NullableInt64(vec![None])
+    );
+
+    let gaps = report.to_variance_table().unwrap();
+    let TableColumnData::String(comparisons) = column(&gaps, "comparison") else {
+        panic!("comparison is a string column");
+    };
+    let budget = comparisons
+        .iter()
+        .position(|label| label == "budget")
+        .unwrap();
+    let forecast = comparisons
+        .iter()
+        .position(|label| label == "forecast")
+        .unwrap();
+    let TableColumnData::String(sources) = column(&gaps, "source") else {
+        panic!("source is a string column");
+    };
+    assert_eq!(
+        (sources[budget].as_str(), sources[forecast].as_str()),
+        ("plan", "march")
+    );
+    let TableColumnData::NullableFloat64(revenue) = column(&gaps, "revenue_change") else {
+        panic!("revenue_change is a float column");
+    };
+    assert_eq!(
+        (revenue[budget], revenue[forecast]),
+        (Some(320.0), Some(170.0))
+    );
+    let TableColumnData::NullableFloat64(price) = column(&gaps, "sales_price") else {
+        panic!("sales_price is a float column");
+    };
+    assert_eq!((price[budget], price[forecast]), (Some(200.0), None));
+}

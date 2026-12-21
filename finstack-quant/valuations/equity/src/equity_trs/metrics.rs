@@ -62,12 +62,13 @@ impl MetricCalculator for FinancingAnnuityCalculator {
 ///
 /// Delta is the central difference of the same lifecycle-aware TRS PV the
 /// pricer reports, with the live spot bumped and contractual reset fixings
-/// and any authored `initial_level` held constant. An omitted
+/// and any authored `initial_level` held constant. An authored
+/// `initial_level` strikes the first period, so a forward-starting trade
+/// reports the struck position's delta before its start. An omitted
 /// `initial_level` is not invented from spot: until the first period's start
 /// level is recorded the period prices as fully future, the spot cancels
 /// from its return and delta is zero, matching a PV that does not move with
-/// spot. Supply the trade-date fixing as `initial_level` (or in
-/// `past_fixings`) to report the struck position's delta.
+/// spot.
 pub(crate) struct EquityDeltaCalculator;
 
 impl MetricCalculator for EquityDeltaCalculator {

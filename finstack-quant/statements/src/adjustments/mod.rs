@@ -19,9 +19,11 @@
 //!   value.
 
 mod engine;
+mod tables;
 mod types;
 
 pub use engine::{merge_into_results, normalize};
+pub use tables::{normalization_adjustments_table, normalization_table};
 pub use types::{
     Adjustment, AdjustmentBasketCap, AdjustmentCap, AdjustmentValue, AppliedAdjustment,
     AppliedBasketCap, BasketSelector, CapBaseMode, NormalizationConfig, NormalizationResult,

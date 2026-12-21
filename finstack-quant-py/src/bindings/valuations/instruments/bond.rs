@@ -264,6 +264,12 @@ py_getters!(PyBond("Bond", module = "finstack_quant.valuations.instruments._bond
     ex_coupon_days -> Option<u32> = s.inner.ex_coupon_days();
 
     has_floating_coupons -> bool = s.inner.has_floating_coupons();
+
+    fixed_coupon -> Option<crate::bindings::cashflows::builder::specs::PyFixedCouponSpec> =
+        s.inner.fixed_coupon().map(|spec| crate::bindings::cashflows::builder::specs::PyFixedCouponSpec { inner: spec.clone() });
+
+    floating_coupon -> Option<crate::bindings::cashflows::builder::specs::PyFloatingCouponSpec> =
+        s.inner.floating_coupon().map(|spec| crate::bindings::cashflows::builder::specs::PyFloatingCouponSpec { inner: spec.clone() });
 });
 
 py_builder_setters!(PyBondBuilder("BondBuilder", module = "finstack_quant.valuations.instruments._bond") |slf| {

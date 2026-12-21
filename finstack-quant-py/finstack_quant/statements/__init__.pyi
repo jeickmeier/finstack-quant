@@ -39,7 +39,7 @@ from finstack_quant.statements._source import (
     SourceMapping as SourceMapping,
     SourceTable as SourceTable,
 )
-from finstack_quant.statements._taxonomy import Taxonomy as Taxonomy
+from finstack_quant.statements._taxonomy import Taxonomy as Taxonomy, suggestions_table as suggestions_table
 from finstack_quant.statements._coverage import MappingReport as MappingReport
 from finstack_quant.statements._evaluator import Evaluator as Evaluator, StatementResult as StatementResult
 from finstack_quant.statements._dsl import parse_and_compile as parse_and_compile, parse_formula as parse_formula
@@ -49,6 +49,8 @@ from finstack_quant.statements._adjustments import (
     NormalizationConfig as NormalizationConfig,
     NormalizationResult as NormalizationResult,
     merge_into_results as merge_into_results,
+    normalization_adjustments_table as normalization_adjustments_table,
+    normalization_table as normalization_table,
     normalize as normalize,
 )
 from finstack_quant.statements._checks import (
@@ -102,8 +104,11 @@ __all__ = [
     "SourceTable",
     "StatementResult",
     "Taxonomy",
+    "suggestions_table",
     "WaterfallSpec",
     "merge_into_results",
+    "normalization_adjustments_table",
+    "normalization_table",
     "normalize",
     "parse_and_compile",
     "parse_formula",

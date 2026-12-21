@@ -38,3 +38,48 @@ pub fn credit_downside(
     let spec: analysis::CreditDownsideSpec = specification(&spec)?;
     to_js_value(&analysis::credit_downside(&spec).map_err(to_js_err)?)
 }
+
+/// Tabulate a financial review: one row per quarter, in date order.
+///
+/// Free-function twin of Python `financial_review_table` (Rust `FinancialReview::to_table`).
+/// @param review - `FinancialReview` returned by `financialReview`.
+/// @returns `TableEnvelope` with columns `period`, `source`, `revision`, `available`, `revenue`, `reported_ebitda`, `adjusted_ebitda`, `contractual_ebitda`, `free_cash_flow`, `operating_cash_flow`, the decimal ratios `ebitda_margin`, `cogs_share`, `net_margin`, `debt_share`, `cash_share`, `cash_conversion` and `accruals`, the gaps `balance_gap`, `cash_gap` and `free_cash_flow_gap`, the peer margin quartiles `peer_count`, `peer_q1_margin`, `peer_median_margin` and `peer_q3_margin`, and `flags` joined by `"; "`. Unavailable measures are null.
+/// @throws Error if `review` does not match the `FinancialReview` schema.
+#[wasm_bindgen(js_name = financialReviewTable, unchecked_return_type = "TableEnvelope")]
+pub fn financial_review_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.FinancialReview")]
+    review: JsValue,
+) -> Result<JsValue, JsValue> {
+    let review: analysis::FinancialReview = from_js_json(&review, "review")?;
+    crate::utils::to_js_table_numeric(&review.to_table().map_err(to_js_err)?)
+}
+
+/// Tabulate each reviewed quarter against its prior quarter, year-ago quarter, budget and forecast.
+///
+/// Free-function twin of Python `financial_review_variance_table` (Rust `FinancialReview::to_variance_table`).
+/// @param review - `FinancialReview` returned by `financialReview`.
+/// @returns `TableEnvelope` with one row per quarter and comparison present: `period`, `comparison` (`prior`, `year_ago`, `budget` or `forecast`), `compared_period`, `source`, `available`, `revenue_change`, `revenue_growth`, `ebitda_change`, `ebitda_growth`, `free_cash_flow_change` and the sales bridge `sales_price`, `sales_volume`, `sales_mix`, `sales_interaction`, `sales_unexplained` and `sales_change` (null without product sales).
+/// @throws Error if `review` does not match the `FinancialReview` schema.
+#[wasm_bindgen(js_name = financialReviewVarianceTable, unchecked_return_type = "TableEnvelope")]
+pub fn financial_review_variance_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.FinancialReview")]
+    review: JsValue,
+) -> Result<JsValue, JsValue> {
+    let review: analysis::FinancialReview = from_js_json(&review, "review")?;
+    crate::utils::to_js_table_numeric(&review.to_variance_table().map_err(to_js_err)?)
+}
+
+/// Tabulate a credit downside: one row per path and dated period.
+///
+/// Free-function twin of Python `credit_downside_table` (Rust `CreditDownside::to_table`).
+/// @param downside - `CreditDownside` returned by `creditDownside`.
+/// @returns `TableEnvelope` in `base`, `downside`, `severe` order with columns `path`, `run_id`, `date`, `pd`, `expected_loss`, `estate`, `recovery` (total distributed from the estate), the period inputs `debt`, `ebitda`, `cash_available`, `cash_due`, `principal_due` and `refinancing`, and the tests `leverage`, `breach`, `ebitda_boundary`, `ebitda_headroom`, `refinancing_need`, `maturity_gap` and `cash_shortfall`. Unavailable measures are null.
+/// @throws Error if `downside` does not match the `CreditDownside` schema.
+#[wasm_bindgen(js_name = creditDownsideTable, unchecked_return_type = "TableEnvelope")]
+pub fn credit_downside_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.CreditDownside")]
+    downside: JsValue,
+) -> Result<JsValue, JsValue> {
+    let downside: analysis::CreditDownside = from_js_json(&downside, "downside")?;
+    crate::utils::to_js_table_numeric(&downside.to_table().map_err(to_js_err)?)
+}

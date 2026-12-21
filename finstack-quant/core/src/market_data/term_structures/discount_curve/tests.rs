@@ -188,3 +188,47 @@ fn bus252_curve_calendar_round_trips_and_survives_roll_and_bump() {
     assert_eq!(bumped.calendar_id(), Some("brbd"));
     assert!(Discounting::day_count_context(&bumped).calendar.is_some());
 }
+
+#[test]
+fn rate_change_table_reports_moved_less_base_in_bp() {
+    let base = Date::from_calendar_date(2025, time::Month::January, 2).expect("valid base date");
+    let curve = |zeros: &[(f64, f64)]| {
+        DiscountCurve::from_zero_rates(
+            "USD-OIS",
+            base,
+            zeros,
+            Compounding::Continuous,
+            DayCount::Act365F,
+            InterpStyle::LogLinear,
+            ExtrapolationPolicy::Extend,
+        )
+        .expect("curve")
+    };
+    // Base: 4% at 1y, 5% at 5y (5.25% forward). Moved: 4% at 1y, 5.2% at 5y,
+    // so the 1y-5y forward is (5 * 0.052 - 0.04) / 4 = 5.5%: +20 bp zero and
+    // +25 bp forward at 5y, nothing at 1y.
+    let table = curve(&[(1.0, 0.04), (5.0, 0.05)])
+        .rate_change_table(
+            &curve(&[(1.0, 0.04), (5.0, 0.052)]),
+            &[1.0, 5.0],
+            Compounding::Continuous,
+        )
+        .expect("change table");
+    for (name, expected) in [
+        ("t", [1.0, 5.0]),
+        ("zero_rate_change_bp", [0.0, 20.0]),
+        ("forward_rate_change_bp", [0.0, 25.0]),
+    ] {
+        let Some(TableColumnData::Float64(values)) = table
+            .columns
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| &c.data)
+        else {
+            panic!("missing column {name}");
+        };
+        for (value, reference) in values.iter().zip(expected) {
+            assert!((value - reference).abs() < 1e-9, "{name}: {value}");
+        }
+    }
+}

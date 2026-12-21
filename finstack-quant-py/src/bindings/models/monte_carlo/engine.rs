@@ -38,8 +38,23 @@ fn price_heston(
         .map_err(core_to_py)
 }
 
+#[doc = pydoc!("finstack_quant.models.monte_carlo._engine", "estimate_panel")]
+#[pyfunction]
+#[pyo3(signature = (estimates, reference=None))]
+#[pyo3(text_signature = "(estimates, reference=None)")]
+fn estimate_panel(
+    estimates: Vec<PyRef<'_, super::results::PyMoneyEstimate>>,
+    reference: Option<f64>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let estimates: Vec<_> = estimates.iter().map(|e| e.inner.clone()).collect();
+    let table = finstack_quant_models::monte_carlo::results::estimate_panel(&estimates, reference)
+        .map_err(core_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+}
+
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(simulate_paths, m)?)?;
+    m.add_function(wrap_pyfunction!(estimate_panel, m)?)?;
     m.add_function(wrap_pyfunction!(price_heston, m)?)?;
     Ok(())
 }

@@ -398,7 +398,7 @@ pub(super) fn nearest_correlation(
     n: usize,
     max_iter: Option<usize>,
     tol: Option<f64>,
-) -> PyResult<Vec<f64>> {
+) -> PyResult<Vec<Vec<f64>>> {
     let matrix = extract_flat_or_square_matrix(py, matrix, n, "matrix")?;
     // Single source of truth for the defaults: the Rust
     // `NearestCorrelationOpts::default()` (max_iter = 200, tol = 1e-10).
@@ -407,8 +407,16 @@ pub(super) fn nearest_correlation(
         max_iter: max_iter.unwrap_or(defaults.max_iter),
         tol: tol.unwrap_or(defaults.tol),
     };
-    py.detach(|| linalg::nearest_correlation(&matrix, n, opts))
-        .map_err(|err| correlation_to_py(corr::Error::from(err)))
+    let flat = py
+        .detach(|| linalg::nearest_correlation(&matrix, n, opts))
+        .map_err(|err| correlation_to_py(corr::Error::from(err)))?;
+    rows(&flat, n)
+}
+
+/// The rows of a flat row-major `n x n` matrix (core `unflatten_square`).
+fn rows(flat: &[f64], n: usize) -> PyResult<Vec<Vec<f64>>> {
+    finstack_quant_core::math::linalg::unflatten_square(flat, n)
+        .map_err(|err| crate::errors::core_to_py(finstack_quant_core::Error::from(err)))
 }
 
 #[doc = pydoc!("finstack_quant.models.correlation._matrix", "cholesky_correlation")]
@@ -419,11 +427,13 @@ pub(super) fn cholesky_correlation(
     matrix: &Bound<'_, PyAny>,
     n: usize,
     pivot_tolerance: f64,
-) -> PyResult<Vec<f64>> {
+) -> PyResult<Vec<Vec<f64>>> {
     let matrix = extract_flat_or_square_matrix(py, matrix, n, "matrix")?;
-    py.detach(|| {
-        finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n, pivot_tolerance)
-            .map(|f| f.factor_matrix().to_vec())
-    })
-    .map_err(|e| correlation_to_py(corr::Error::from(e)))
+    let flat = py
+        .detach(|| {
+            finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n, pivot_tolerance)
+                .map(|f| f.factor_matrix().to_vec())
+        })
+        .map_err(|e| correlation_to_py(corr::Error::from(e)))?;
+    rows(&flat, n)
 }

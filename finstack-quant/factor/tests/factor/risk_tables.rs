@@ -332,10 +332,15 @@ fn risk_budget_tables_export_utilization_rows() {
             "actual_component_var",
             "target_component_var",
             "utilization",
-            "excess"
+            "excess",
+            "breach"
         ]
     );
     assert_eq!(table.row_count, 2);
+    assert_eq!(
+        data(&table, "breach"),
+        &TableColumnData::Boolean(rows.iter().map(|row| row.breach).collect())
+    );
     assert_eq!(data(&table, "position_id"), &strings(&["BOND-A", "BOND-B"]));
     assert_eq!(
         data(&table, "actual_component_var"),

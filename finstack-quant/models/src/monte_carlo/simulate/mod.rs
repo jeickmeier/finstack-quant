@@ -61,6 +61,7 @@
 mod fractional;
 mod runner;
 mod spec;
+mod statistics;
 #[cfg(test)]
 mod tests;
 
@@ -68,3 +69,4 @@ pub use fractional::FbmSpec;
 pub use runner::simulate_paths;
 pub(crate) use spec::MAX_STORED_VALUES;
 pub use spec::{PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec};
+pub use statistics::{PathGrid, path_statistics};

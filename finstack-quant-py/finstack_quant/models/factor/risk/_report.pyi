@@ -129,7 +129,7 @@ class PositionRiskSource(_FactoryOnly):
         ...
 
     @staticmethod
-    def historical(pnls: list[list[float]]) -> PositionRiskSource:
+    def historical(pnls: list[list[float]], *, scenario_ids: list[str] | None = None) -> PositionRiskSource:
         """Use jointly observed scenario P&L across all positions.
 
         Parameters
@@ -137,6 +137,11 @@ class PositionRiskSource(_FactoryOnly):
         pnls : list[list[float]]
             One row per position and one column per shared scenario, in
             portfolio currency. Losses have negative signs.
+        scenario_ids : list[str] | None, optional
+            Nonblank label of each scenario column (for example its date), in
+            the column order of ``pnls``. The stress attribution carries it
+            onto each tail scenario as ``scenario_id``. ``None`` (the default)
+            leaves the tail scenarios identified by index only.
 
         Returns
         -------
@@ -148,12 +153,13 @@ class PositionRiskSource(_FactoryOnly):
         TypeError
             If the matrix cannot be converted to nested numeric sequences.
         ValueError
-            If any scenario P&L is nonfinite.
+            If any scenario P&L is nonfinite, a label is blank, or the label
+            count differs from the number of scenarios.
 
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import PositionRiskSource
-        >>> source = PositionRiskSource.historical([[-2.0, 1.0, 0.0]])
+        >>> source = PositionRiskSource.historical([[-2.0, 1.0, 0.0]], scenario_ids=["d1", "d2", "d3"])
         """
         ...
 

@@ -545,6 +545,25 @@ class PortfolioValuation(_FactoryOnly):
         """
         ...
 
+    def to_entity_table(self) -> ArrowTable:
+        """
+        Export the base-currency value of each entity as an :class:`~finstack_quant.core.table.ArrowTable`.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``entity_id``, ``value`` (the entity's value in the
+            portfolio base currency) and ``currency`` (that base currency),
+            one row per entity in valuation order. The values add up to
+            :attr:`total_value`.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        """
+        ...
+
     def get_entity_value(self, entity_id: str) -> Money | None:
         """
         Look up one entity's base-currency total.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.core.table import ArrowTable
+
 from finstack_quant._wire.econ import (
     BvarFit,
     BvarSpec,
@@ -450,6 +452,42 @@ def vecm(spec: VecmSpec) -> VecmFit:
     >>> spec = json.loads(econ.schema.get("vecm_spec.schema.json"))["examples"][0]
     >>> result = econ.vecm(spec)
     >>> bool(result)
+    True
+    """
+    ...
+
+def vecm_table(fit: VecmFit) -> ArrowTable:
+    """Tabulate VECM level forecasts: one row per step ahead.
+
+    Parameters
+    ----------
+    fit : VecmFit
+        Result of :func:`vecm`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``step`` (periods after the last level, from one) and one
+        column per series label, in ``relation["spec"]["names"]`` order,
+        holding the forecast level in original units. No rows when the
+        forecast is withheld or the horizon is zero.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``VecmFit`` schema, the forecasts are not
+        whole rows of the series, or a series is named ``step``.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> spec = json.loads(econ.schema.get("vecm_spec.schema.json"))["examples"][0]
+    >>> fit = econ.vecm(spec)
+    >>> table = econ.vecm_table(fit).to_pandas()
+    >>> list(table.columns) == ["step", *spec["system"]["names"]]
+    True
+    >>> len(table) == spec["horizon"]
     True
     """
     ...

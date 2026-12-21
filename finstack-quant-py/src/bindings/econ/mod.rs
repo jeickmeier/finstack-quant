@@ -37,6 +37,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(estimators::coefficient_table, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::combine_forecasts, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::conditional_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(evaluation::conditional_var_table, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::splice_drivers, &m)?)?;
     m.add_function(wrap_pyfunction!(models::correlogram, &m)?)?;
     m.add_function(wrap_pyfunction!(research::cusum_test, &m)?)?;
@@ -47,9 +48,13 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(spreads::engle_granger, &m)?)?;
     m.add_function(wrap_pyfunction!(models::equilibrium, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::evaluate_events, &m)?)?;
+    m.add_function(wrap_pyfunction!(evaluation::event_reviews_table, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::evaluate_forecasts, &m)?)?;
+    m.add_function(wrap_pyfunction!(evaluation::forecast_scores_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(evaluation::forecast_errors_table, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::explain_forecast, &m)?)?;
     m.add_function(wrap_pyfunction!(research::fama_macbeth, &m)?)?;
+    m.add_function(wrap_pyfunction!(research::fama_macbeth_table, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::fixed_effects, &m)?)?;
     m.add_function(wrap_pyfunction!(research::forward_returns, &m)?)?;
     m.add_function(wrap_pyfunction!(risk::garch, &m)?)?;
@@ -78,12 +83,14 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(estimators::predict_quantile, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::predict_robust, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::simulate_ardl, &m)?)?;
+    m.add_function(wrap_pyfunction!(evaluation::ardl_simulation_table, &m)?)?;
     m.add_function(wrap_pyfunction!(models::project_pca, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::quantile, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::rd, &m)?)?;
     m.add_function(wrap_pyfunction!(research::reality_check, &m)?)?;
     m.add_function(wrap_pyfunction!(models::reconstruct_pca, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::reversion_report, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::reversion_table, &m)?)?;
     m.add_function(wrap_pyfunction!(risk::risk_backtest, &m)?)?;
     m.add_function(wrap_pyfunction!(risk::risk_replay, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::robust, &m)?)?;
@@ -92,11 +99,13 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(models::select_lags, &m)?)?;
     m.add_function(wrap_pyfunction!(diagnostics::sharpe_test, &m)?)?;
     m.add_function(wrap_pyfunction!(research::signal_study, &m)?)?;
+    m.add_function(wrap_pyfunction!(research::signal_study_table, &m)?)?;
     m.add_function(wrap_pyfunction!(research::spa_test, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::spread_study, &m)?)?;
     m.add_function(wrap_pyfunction!(models::transform, &m)?)?;
     m.add_function(wrap_pyfunction!(models::var, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::variance_ratio, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::variance_ratio_table, &m)?)?;
     m.add_function(wrap_pyfunction!(risk::volatility_forecast, &m)?)?;
     m.add_function(wrap_pyfunction!(research::wald_test, &m)?)?;
     m.add_function(wrap_pyfunction!(validation::encompassing, &m)?)?;
@@ -108,7 +117,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(markets::evaluate_signals, &m)?)?;
     m.add_function(wrap_pyfunction!(markets::signals_table, &m)?)?;
     m.add_function(wrap_pyfunction!(markets::event_study, &m)?)?;
+    m.add_function(wrap_pyfunction!(markets::event_study_table, &m)?)?;
     m.add_function(wrap_pyfunction!(markets::predictive, &m)?)?;
+    m.add_function(wrap_pyfunction!(markets::predictive_table, &m)?)?;
     m.add_function(wrap_pyfunction!(fundamentals::breaks, &m)?)?;
     m.add_function(wrap_pyfunction!(fundamentals::dynamic_panel, &m)?)?;
     m.add_function(wrap_pyfunction!(fundamentals::mixed_effects, &m)?)?;
@@ -134,6 +145,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dynamics::regime, &m)?)?;
     m.add_function(wrap_pyfunction!(dynamics::threshold, &m)?)?;
     m.add_function(wrap_pyfunction!(dynamics::vecm, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::vecm_table, &m)?)?;
     schema::register(py, &m)?;
     let all = PyList::new(
         py,
@@ -153,6 +165,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "combine_forecasts",
             "competing_risks",
             "conditional_var",
+            "conditional_var_table",
             "correlogram",
             "cusum_test",
             "dcc",
@@ -168,16 +181,21 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "engle_granger",
             "equilibrium",
             "evaluate_events",
+            "event_reviews_table",
             "evaluate_forecasts",
+            "forecast_errors_table",
+            "forecast_scores_table",
             "evaluate_migration",
             "evaluate_signals",
             "signals_table",
             "evaluate_survival",
             "event_study",
+            "event_study_table",
             "explain_forecast",
             "facility_path",
             "factor_nowcast",
             "fama_macbeth",
+            "fama_macbeth_table",
             "fixed_effects",
             "folds",
             "forward_returns",
@@ -219,6 +237,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "predict_robust",
             "predict_survival",
             "predictive",
+            "predictive_table",
             "project_pca",
             "quantile",
             "rd",
@@ -227,6 +246,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "reconstruct_pca",
             "regime",
             "reversion_report",
+            "reversion_table",
             "risk_backtest",
             "risk_replay",
             "robust",
@@ -236,7 +256,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "select_lags",
             "sharpe_test",
             "signal_study",
+            "signal_study_table",
             "simulate_ardl",
+            "ardl_simulation_table",
             "spa_test",
             "splice_drivers",
             "spread_study",
@@ -245,7 +267,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "transform",
             "var",
             "variance_ratio",
+            "variance_ratio_table",
             "vecm",
+            "vecm_table",
             "volatility_forecast",
             "wald_test",
         ],

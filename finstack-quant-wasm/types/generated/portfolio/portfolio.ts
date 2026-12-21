@@ -76,7 +76,6 @@ export type {
   NettingSetId,
   NonFiniteF64Wire,
   NonFiniteSentinel,
-  PathSimulationSpec,
   PiecewiseConstantCurve,
   PnlAttribution,
   PositionFactorContribution,
@@ -110,7 +109,6 @@ export type {
   SimmSensitivitiesJson,
   SourceLine,
   TaylorAttributionConfig,
-  TimeGridSpec,
   ToleranceConfig,
   UnmodelledReason,
   UnmodelledRisk,
@@ -1973,6 +1971,49 @@ export interface ExposureCashVm {
   terms: _common.CsaSpec;
 }
 /**
+ * Process, random streams and starting state of an exposure simulation.
+ *
+ * The time grid is not authored: the exposure engine simulates on its
+ * observation dates, as ACT/365 Fixed year fractions from the first date.
+ */
+export interface ExposurePathSpec {
+  /**
+   * Emit an antithetic partner after each path, driven by the negated
+   * normal draws of the same stream.
+   */
+  antithetic?: boolean;
+  /**
+   * Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
+   * omitted selects `volterra`. Setting it for any other process is a
+   * validation error.
+   */
+  fbm?: _common.FbmSpec | null;
+  /**
+   * State at the valuation date, in the layout documented on the
+   * [`ProcessSpec`] variant. Mapped spot components must equal the
+   * opening market levels.
+   */
+  initial_state: number[];
+  /**
+   * Number of independent random streams, in `1..=100_000`. Each stream
+   * yields one path, or two when `antithetic` is set.
+   */
+  num_paths: number;
+  /**
+   * Process and parameters.
+   */
+  process: _common.ProcessSpec;
+  /**
+   * Discretization scheme; defaults to the process's canonical scheme.
+   */
+  scheme?: _common.SchemeSpec;
+  /**
+   * Root seed of the Philox generator. The same spec always reproduces the
+   * same paths bit for bit.
+   */
+  seed: _common.SeedWire;
+}
+/**
  * Dated simulated market states, factor mappings, legal scope and optional cash collateral.
  */
 export interface ExposureSimulationConfig {
@@ -2002,11 +2043,12 @@ export interface ExposureSimulationConfig {
    */
   position_ids: string[];
   /**
-   * Process initialized against the held market. Its explicit grid must equal
-   * the ACT/365 Fixed observation dates. Unmapped state channels remain
-   * internal to the process, such as variance driving the equity spot.
+   * Process initialized against the held market. It runs on the
+   * observation dates, as ACT/365 Fixed year fractions from the first date.
+   * Unmapped state channels remain internal to the process, such as
+   * variance driving the equity spot.
    */
-  simulation: _common.PathSimulationSpec;
+  simulation: ExposurePathSpec;
 }
 /**
  * Assignment results for a portfolio-level factor mapping pass.

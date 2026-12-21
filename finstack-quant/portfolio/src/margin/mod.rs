@@ -83,6 +83,6 @@ pub use frtb::{
 };
 
 pub use exposure::{
-    ExposureCashVm, ExposureFactor, ExposureSimulationConfig, instrument_exposure_profile,
-    portfolio_exposure_profile,
+    ExposureCashVm, ExposureFactor, ExposurePathSpec, ExposureSimulationConfig,
+    instrument_exposure_profile, portfolio_exposure_profile,
 };

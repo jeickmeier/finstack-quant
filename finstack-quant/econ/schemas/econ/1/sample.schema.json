@@ -1,5 +1,31 @@
 {
   "$defs": {
+    "SampleExclusion": {
+      "additionalProperties": false,
+      "description": "One input release left out of a dated sample.",
+      "properties": {
+        "id": {
+          "description": "Source identifier of the release.",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/SampleReason",
+          "description": "Why the release is not in the sample."
+        },
+        "source_row": {
+          "description": "Zero-based index of the release in the input rows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source_row",
+        "id",
+        "reason"
+      ],
+      "type": "object"
+    },
     "SampleReason": {
       "description": "Row exclusion or cell-level unavailability in a dated sample.",
       "oneOf": [
@@ -121,10 +147,7 @@
           2.0
         ]
       ],
-      "exclusions": [
-        null,
-        null
-      ],
+      "exclusions": [],
       "lag": 1,
       "lag_reasons": [
         [
@@ -253,16 +276,9 @@
       "type": "array"
     },
     "exclusions": {
-      "description": "One reason per excluded input row, null for each selected input row.",
+      "description": "Input releases left out of the sample, in input order, each with its\nsource identifier and reason.",
       "items": {
-        "anyOf": [
-          {
-            "$ref": "#/$defs/SampleReason"
-          },
-          {
-            "type": "null"
-          }
-        ]
+        "$ref": "#/$defs/SampleExclusion"
       },
       "type": "array"
     },

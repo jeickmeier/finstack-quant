@@ -281,6 +281,31 @@ impl PyScenarioPnlBatchItem {
     }
 }
 
+#[pymethods]
+impl PyScenarioPnlBatchItem {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnlBatchItem.concat")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(items)")]
+    fn concat(items: Vec<PyRef<'_, Self>>) -> PyResult<PyArrowTable> {
+        let table = finstack_quant_portfolio::scenarios::ScenarioPnlBatchItem::concat(
+            items.iter().map(|item| &item.inner),
+        )
+        .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnlBatchItem.concat_warnings")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(items)")]
+    fn concat_warnings(items: Vec<PyRef<'_, Self>>) -> PyResult<PyArrowTable> {
+        let table = finstack_quant_portfolio::scenarios::ScenarioPnlBatchItem::concat_warnings(
+            items.iter().map(|item| &item.inner),
+        )
+        .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+}
+
 tabular_methods!(
     PyScenarioPnlBatchItem,
     "ScenarioPnlBatchItem",

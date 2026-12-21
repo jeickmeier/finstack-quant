@@ -47,4 +47,6 @@ export const liquidity = {
   liquidityProfile: wasm.liquidityProfile,
   liquidityProfileMid: wasm.liquidityProfileMid,
   tradeParams: wasm.tradeParams,
+  tradingLiquidity: wasm.tradingLiquidity,
+  tradingLiquidityUnitsForValue: wasm.tradingLiquidityUnitsForValue,
 };

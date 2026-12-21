@@ -15,6 +15,16 @@ pub(super) fn object<T: DeserializeOwned>(value: &JsValue, label: &str) -> Resul
     from_js_json(value, label)
 }
 
+/// Decode a wire result and lay it out with its Rust table export.
+pub(super) fn table<T: DeserializeOwned>(
+    fit: &JsValue,
+    label: &str,
+    export: fn(&T) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope>,
+) -> Result<JsValue, JsValue> {
+    let fit: T = object(fit, label)?;
+    crate::utils::to_js_table_numeric(&export(&fit).map_err(to_js_err)?)
+}
+
 pub(super) fn specification<T: DeserializeOwned>(value: &JsValue) -> Result<T, JsValue> {
     object(value, "spec")
 }

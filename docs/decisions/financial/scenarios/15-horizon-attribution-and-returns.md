@@ -1,5 +1,14 @@
 # SCENARIOS-015: Horizon attribution bridge and return normalization
 
+> **Amended 2026-12-21 (owner: "fix the work arounds").** `horizon_breakeven`
+> solves, by Brent to 1e-6 bp, for the size of one `curve_parallel_bp` move
+> appended to a market-only horizon scenario at which the horizon P&L of this
+> record is zero, searching between 0 bp and the move's `bp`. It solves the
+> P&L rather than the return, so a negative mark has a breakeven too; a range
+> without a sign change is an error. On a `par_cds` curve the move bumps the
+> CDS quotes and recalibrates, so the breakeven is a quote-basis spread
+> widening.
+
 - Decision status: **Accepted 2026-11-15 — complete single-instrument horizon, checked attribution and return normalization package.**
 - Implementation status: **Observed.** Reconciliation to the accepted package is pending.
 - Validation status: **Independent cash-aware return, contribution reconciliation and annualization examples verified.** Production attribution, restoration and host qualification remain pending.

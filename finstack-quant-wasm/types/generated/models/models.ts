@@ -124,7 +124,6 @@ export type {
   PathDataset,
   PathMode,
   PathRequest,
-  PathSimulationSpec,
   PiecewiseConstantCurve,
   PoolGranularity,
   PositionFactorContribution,
@@ -161,7 +160,6 @@ export type {
   TenorUnit,
   ThresholdDirection,
   ThresholdToggle,
-  TimeGridSpec,
   ToggleExerciseModel,
   TreeDataset,
   TreeEdge,
@@ -184,6 +182,29 @@ export type ArbitrageStatus = "failed" | "incomplete" | "passed";
  */
 export type ArbitrageType =
   "butterfly" | "vertical_spread" | "volatility_bounds" | "premium_bounds" | "calendar_spread" | "local_vol_density";
+/**
+ * Simulation dates, as year fractions from the simulation start.
+ */
+export type TimeGridSpec =
+  | {
+      /**
+       * Finite positive horizon in years.
+       */
+      expiry: number;
+      /**
+       * Positive number of steps.
+       */
+      num_steps: number;
+      type: "uniform";
+    }
+  | {
+      /**
+       * Strictly increasing finite times in years, starting at exactly
+       * `0.0`, with at least two entries.
+       */
+      times: number[];
+      type: "times";
+    };
 /**
  * Collateral asset class with associated liquidation haircut.
  *
@@ -678,6 +699,12 @@ export type PositionRiskSource =
        * scenario, losses negative.
        */
       pnls: number[][];
+      /**
+       * Optional label for each scenario column, such as its date, in the
+       * column order of `pnls`. Carried onto the tail scenarios of the
+       * stress attribution; omitted leaves them unlabeled.
+       */
+      scenario_ids?: string[] | null;
     };
 /**
  * Debt seniority classification for recovery rate modeling.
@@ -944,7 +971,7 @@ export interface AsianMcSettings {
   /**
    * Model years from zero to the exact market expiry, including all future fixing times.
    */
-  time_grid: _common.TimeGridSpec;
+  time_grid: TimeGridSpec;
 }
 /**
  * Observed levels, projected forwards and payment terms for a discrete Asian option.
@@ -1878,7 +1905,7 @@ export interface HestonMcSettings {
   /**
    * Uniform or explicit year fractions starting at zero and ending at contract expiry.
    */
-  time_grid: _common.TimeGridSpec;
+  time_grid: TimeGridSpec;
 }
 /**
  * Heston stochastic volatility model parameters.
@@ -2346,7 +2373,7 @@ export interface LsmcSettings {
   /**
    * Exact model-year grid beginning at zero and ending at the market expiry.
    */
-  time_grid: _common.TimeGridSpec;
+  time_grid: TimeGridSpec;
   /**
    * Independent Philox groups reserved for training, 2 through 10 million.
    */
@@ -2638,6 +2665,50 @@ export interface OptionMarketParams {
    * Annualized volatility as a decimal.
    */
   volatility: number;
+}
+/**
+ * Complete, serializable description of one path simulation.
+ */
+export interface PathSimulationSpec {
+  /**
+   * Emit an antithetic partner after each path, driven by the negated
+   * normal draws of the same stream.
+   */
+  antithetic?: boolean;
+  /**
+   * Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
+   * omitted selects `volterra`, the generator the pricers use. Setting it
+   * for any other process is a validation error.
+   */
+  fbm?: _common.FbmSpec | null;
+  /**
+   * State at time zero, in the layout documented on the [`ProcessSpec`]
+   * variant. Heston and rough Heston take only spot here and use their
+   * own `v0` for the starting variance.
+   */
+  initial_state: number[];
+  /**
+   * Number of independent random streams, in `1..=100_000`. Each stream
+   * yields one path, or two when `antithetic` is set.
+   */
+  num_paths: number;
+  /**
+   * Process and parameters.
+   */
+  process: _common.ProcessSpec;
+  /**
+   * Discretization scheme; defaults to the process's canonical scheme.
+   */
+  scheme?: _common.SchemeSpec;
+  /**
+   * Root seed of the Philox generator. The same spec always reproduces the
+   * same paths bit for bit.
+   */
+  seed: _common.SeedWire;
+  /**
+   * Simulation dates.
+   */
+  time_grid: TimeGridSpec;
 }
 /**
  * Simulated paths on a shared time grid.
@@ -3137,6 +3208,11 @@ export interface TailScenarioBreakdown {
    */
   position_pnls: number[];
   /**
+   * Label of the scenario in the original history (for example its date),
+   * when the historical source carried scenario labels.
+   */
+  scenario_id?: string | null;
+  /**
    * Scenario index in the original history.
    */
   scenario_index: number;
@@ -3462,6 +3538,38 @@ export interface TradeParams {
    * Arrival price in currency per unit.
    */
   reference_price: number;
+}
+/**
+ * Spread, illiquidity and volume measures read from a daily close and volume history.
+ */
+export interface TradingLiquidity {
+  /**
+   * Amihud illiquidity, mean absolute return per unit of cash traded
+   * (close times volume), in inverse currency (see [`amihud_illiquidity`]).
+   */
+  amihud?: number | null;
+  /**
+   * Mean traded units per day over every day of the history.
+   */
+  avg_daily_volume: number;
+  /**
+   * Kyle volume proxy at the last close, in currency per traded unit
+   * squared (see [`kyle_volume_proxy`]).
+   */
+  kyle_proxy?: number | null;
+  /**
+   * Last close in currency per traded unit.
+   */
+  last_close: number;
+  /**
+   * Number of daily observations (closes) in the history.
+   */
+  observation_days: number;
+  /**
+   * Roll's relative full spread (see [`roll_effective_spread`]); null when the
+   * adjacent-return covariance is not negative.
+   */
+  roll_spread?: number | null;
 }
 /**
  * Loss statistics for one attachment/detachment tranche over a simulated pool loss distribution.

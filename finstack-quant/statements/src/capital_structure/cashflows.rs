@@ -757,7 +757,7 @@ pub const TOTAL_ROW_LABEL: &str = "__total__";
 
 /// Build the long `(instrument, period, flow_type, amount, currency)` table.
 fn flows_table<'a>(
-    rows: impl Iterator<Item = (&'a str, &'a PeriodId, &'a CashflowBreakdown)>,
+    rows: impl Iterator<Item = (&'a str, &'a PeriodId, Vec<(&'static str, Money)>)>,
     layout: &str,
 ) -> Result<TableEnvelope> {
     let mut instruments = Vec::new();
@@ -766,8 +766,8 @@ fn flows_table<'a>(
     let mut values = Vec::new();
     let mut amounts = Vec::new();
     let mut currencies = Vec::new();
-    for (instrument, period, breakdown) in rows {
-        for (flow_type, money) in breakdown.flows() {
+    for (instrument, period, flows) in rows {
+        for (flow_type, money) in flows {
             instruments.push(instrument.to_string());
             periods.push(period.to_string());
             flow_types.push(flow_type.to_string());
@@ -841,9 +841,9 @@ impl CapitalStructureCashflows {
             self.by_instrument
                 .iter()
                 .flat_map(|(instrument, by_period)| {
-                    by_period
-                        .iter()
-                        .map(move |(period, breakdown)| (instrument.as_str(), period, breakdown))
+                    by_period.iter().map(move |(period, breakdown)| {
+                        (instrument.as_str(), period, breakdown.flows())
+                    })
                 }),
             "by_instrument",
         )
@@ -855,14 +855,29 @@ impl CapitalStructureCashflows {
     /// [`TOTAL_ROW_LABEL`] in `instrument`. Empty when no reporting-currency
     /// total could be formed (see `totals`).
     ///
+    /// In a period where a waterfall ran, the totals rows are followed by the
+    /// waterfall's own uses of cash: `available_cash`, `equity_distribution`
+    /// and `retained_cash`, in the waterfall's currency (see the fields of the
+    /// same names).
+    ///
     /// # Errors
     ///
     /// Returns an error only if the table columns fail envelope validation.
     pub fn to_totals_table(&self) -> Result<TableEnvelope> {
         flows_table(
-            self.totals
-                .iter()
-                .map(|(period, breakdown)| (TOTAL_ROW_LABEL, period, breakdown)),
+            self.totals.iter().map(|(period, breakdown)| {
+                let mut flows = breakdown.flows();
+                flows.extend(
+                    [
+                        ("available_cash", self.available_cash.get(period)),
+                        ("equity_distribution", self.equity_distribution.get(period)),
+                        ("retained_cash", self.retained_cash.get(period)),
+                    ]
+                    .into_iter()
+                    .filter_map(|(label, money)| money.map(|money| (label, *money))),
+                );
+                (TOTAL_ROW_LABEL, period, flows)
+            }),
             "totals",
         )
     }
@@ -1195,6 +1210,48 @@ impl CapitalStructureCashflows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn totals_table_follows_totals_with_the_waterfall_uses_of_cash() {
+        let period = PeriodId::quarter(2025, 1).expect("quarter");
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+        let mut cs = CapitalStructureCashflows::new();
+        let mut total = CashflowBreakdown::with_currency(Currency::USD);
+        total.interest_income_cash = None;
+        total.principal_payment = usd(11);
+        cs.totals.insert(period, total);
+        cs.available_cash.insert(period, usd(31));
+        cs.equity_distribution.insert(period, usd(20));
+        cs.retained_cash.insert(period, usd(0));
+
+        let table = cs.to_totals_table().expect("table");
+        let TableColumnData::String(flows) = &table.column("flow_type").expect("flow_type").data
+        else {
+            panic!("flow_type is a string column");
+        };
+        assert_eq!(
+            &flows[flows.len() - 3..],
+            ["available_cash", "equity_distribution", "retained_cash"]
+        );
+        let TableColumnData::Float64(values) = &table.column("value").expect("value").data else {
+            panic!("value is a float column");
+        };
+        assert_eq!(&values[values.len() - 3..], [31.0, 20.0, 0.0]);
+        let principal = flows.iter().position(|flow| flow == "principal_payment");
+        assert_eq!(principal.map(|row| values[row]), Some(11.0));
+    }
+
+    #[test]
+    fn totals_table_without_a_waterfall_has_only_breakdown_rows() {
+        let period = PeriodId::quarter(2025, 1).expect("quarter");
+        let mut cs = CapitalStructureCashflows::new();
+        let mut total = CashflowBreakdown::with_currency(Currency::USD);
+        total.interest_income_cash = None;
+        cs.totals.insert(period, total);
+        let table = cs.to_totals_table().expect("table");
+        // Six breakdown labels without interest income: see `CashflowBreakdown::flows`.
+        assert_eq!(table.column("flow_type").expect("flow_type").data.len(), 6);
+    }
 
     #[test]
     fn test_cashflow_breakdown_with_currency() {

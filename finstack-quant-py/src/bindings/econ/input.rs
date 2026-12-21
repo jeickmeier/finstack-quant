@@ -42,6 +42,19 @@ where
     serde_to_py(py, &result)
 }
 
+// Every result table converts the wire dict back to its Rust result and calls
+// the Rust table export, so Python and WASM read the same columns.
+pub(super) fn table<T: serde::de::DeserializeOwned + Send>(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+    label: &str,
+    export: fn(&T) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let fit: T = py_to_serde(py, fit, label)?;
+    let table = export(&fit).map_err(core_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+}
+
 // A MaskedArray is an ndarray subclass. Checking after dtype conversion or
 // buffer extraction would let a masked observation's backing value into a fit.
 fn check_mask(values: &Bound<'_, PyAny>, label: &str) -> PyResult<()> {

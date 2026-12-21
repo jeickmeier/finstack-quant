@@ -464,3 +464,89 @@ fn boundary(debt: f64, limit: f64, currency: Currency) -> Result<Option<f64>> {
     }
     Ok(Some(root))
 }
+
+impl CreditDownside {
+    /// Export one row per path and dated period, in `base`, `downside`,
+    /// `severe` order and then date order.
+    ///
+    /// Columns: `path` (`base`, `downside` or `severe`), `run_id`, `date`
+    /// (ISO), the path's `pd` (one-year decimal), `expected_loss`, `estate`
+    /// and `recovery` (total distributed to the held facilities from the
+    /// estate; null without an estate), the period's `debt`, `ebitda`,
+    /// `cash_available`, `cash_due`, `principal_due` and `refinancing`
+    /// inputs, and its tests `leverage` (turns), `breach`, `ebitda_boundary`,
+    /// `ebitda_headroom`, `refinancing_need`, `maturity_gap` and
+    /// `cash_shortfall`. Amounts are in major units of
+    /// [`currency`](Self::currency); unavailable measures are null.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the columns fail table validation.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        type Row<'a> = (&'a str, &'a DownsidePath, &'a DownsidePeriodResult);
+        let rows: Vec<Row<'_>> = [
+            ("base", &self.base),
+            ("downside", &self.downside),
+            ("severe", &self.severe),
+        ]
+        .into_iter()
+        .flat_map(|(label, path)| path.periods.iter().map(move |period| (label, path, period)))
+        .collect();
+        let text = |name: &str, read: fn(&Row<'_>) -> String| {
+            TableColumn::new(
+                name,
+                TableColumnData::String(rows.iter().map(read).collect()),
+            )
+        };
+        let number = |name: &str, read: fn(&Row<'_>) -> Option<f64>| {
+            TableColumn::nullable_finite_f64(name, rows.iter().map(read))
+        };
+        TableEnvelope::new(
+            vec![
+                text("path", |(label, _, _)| (*label).to_owned()),
+                text("run_id", |(_, path, _)| path.run_id.clone()),
+                text("date", |(_, _, period)| period.observation.date.to_string()),
+                number("pd", |(_, path, _)| path.pd),
+                number("expected_loss", |(_, path, _)| path.expected_loss),
+                number("estate", |(_, path, _)| path.estate),
+                number("recovery", |(_, path, _)| {
+                    path.recovery
+                        .as_ref()
+                        .map(|recovery| recovery.total_distributed)
+                }),
+                number("debt", |(_, _, period)| Some(period.observation.debt)),
+                number("ebitda", |(_, _, period)| period.observation.ebitda),
+                number("cash_available", |(_, _, period)| {
+                    Some(period.observation.cash_available)
+                }),
+                number("cash_due", |(_, _, period)| {
+                    Some(period.observation.cash_due)
+                }),
+                number("principal_due", |(_, _, period)| {
+                    Some(period.observation.principal_due)
+                }),
+                number("refinancing", |(_, _, period)| {
+                    Some(period.observation.refinancing)
+                }),
+                number("leverage", |(_, _, period)| period.leverage),
+                TableColumn::new(
+                    "breach",
+                    TableColumnData::NullableBoolean(
+                        rows.iter().map(|(_, _, period)| period.breach).collect(),
+                    ),
+                ),
+                number("ebitda_boundary", |(_, _, period)| period.ebitda_boundary),
+                number("ebitda_headroom", |(_, _, period)| period.ebitda_headroom),
+                number("refinancing_need", |(_, _, period)| {
+                    Some(period.refinancing_need)
+                }),
+                number("maturity_gap", |(_, _, period)| Some(period.maturity_gap)),
+                number("cash_shortfall", |(_, _, period)| {
+                    Some(period.cash_shortfall)
+                }),
+            ],
+            Default::default(),
+        )
+    }
+}

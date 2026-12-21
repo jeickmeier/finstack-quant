@@ -42,6 +42,26 @@ wasm_getters!(JsSimulatedPaths, SimulatedPaths |s| {
 
 #[wasm_bindgen(js_class = SimulatedPaths)]
 impl JsSimulatedPaths {
+    /// Cross-sectional statistics of the asset value at every grid time.
+    ///
+    /// Same columns as `models.monteCarlo.pathStatistics`, factor `asset_value`; the last row's `mean` is the mean terminal asset value.
+    /// @param quantiles - Probabilities in `[0, 1]` of the cross-sectional quantiles to add, each as a column `q` plus its percentage (`0.25` gives `q25`); may be empty.
+    /// @returns `TableEnvelope` with columns `factor`, `time`, `count`, `mean`, `std_dev`, `min`, `max`, `share_below_zero`, `min_to_date`, `share_below_zero_to_date` and one column per quantile.
+    /// @throws FinstackError (kind `validation`) for a quantile outside `[0, 1]` or repeated.
+    #[wasm_bindgen(unchecked_return_type = "TableEnvelope")]
+    pub fn statistics(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "NumericArray")] quantiles: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let quantiles = crate::utils::input::js_f64_seq(&quantiles, "quantiles")?;
+        crate::utils::to_js_value(
+            &self
+                .inner
+                .statistics(&quantiles)
+                .map_err(crate::utils::to_js_err)?,
+        )
+    }
+
     /// One asset value by path and time-grid index.
     /// @param pathIdx - Zero-based path index.
     /// @param timeIdx - Zero-based time-grid index (index 0 is `t = 0`).

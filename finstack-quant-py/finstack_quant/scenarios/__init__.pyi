@@ -22,8 +22,10 @@ from finstack_quant.scenarios._engine import (
     apply_scenario as apply_scenario,
 )
 from finstack_quant.scenarios._horizon import (
+    HorizonBreakeven as HorizonBreakeven,
     HorizonResult as HorizonResult,
     compute_horizon_return as compute_horizon_return,
+    horizon_breakeven as horizon_breakeven,
 )
 from finstack_quant.scenarios._operation_spec.kinds import (
     CurveKind as CurveKind,
@@ -52,9 +54,11 @@ __all__ = [
     "build_template_component",
     "apply_scenario",
     "compute_horizon_return",
+    "horizon_breakeven",
     "ApplicationReport",
     "ApplicationResult",
     "HierarchyTarget",
+    "HorizonBreakeven",
     "HorizonResult",
     "OperationSpec",
     "RateBindingSpec",

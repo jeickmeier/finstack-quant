@@ -297,3 +297,35 @@ fn rounded_uniform_times_use_actual_adjacent_widths() -> Result<()> {
     assert_eq!(path.cost_variance(), f64::from_bits(9));
     Ok(())
 }
+
+#[test]
+fn trading_history_measures_pair_each_return_with_its_day() -> Result<()> {
+    // Returns 0.25, -0.5, 1.0; cash traded 100 on each of the last three days.
+    let history = trading_liquidity(&[4.0, 5.0, 2.5, 5.0], &[10.0, 20.0, 40.0, 20.0])?;
+    assert_eq!(history.observation_days, 4);
+    assert_eq!(history.last_close, 5.0);
+    assert_eq!(history.avg_daily_volume, 22.5);
+    // Deviations 0, -0.75, 0.75 from the mean 0.25: covariance -0.5625 / 2.
+    let roll = history.roll_spread.expect("negative covariance");
+    assert!((roll - 1.060_660_171_779_821_2).abs() < 1e-12, "{roll}");
+    // (0.25 + 0.5 + 1.0) / 3 / 100.
+    let amihud = history.amihud.expect("amihud");
+    assert!(
+        (amihud - 0.005_833_333_333_333_333).abs() < 1e-15,
+        "{amihud}"
+    );
+    // 5 x (0.25 / 20 + 0.5 / 40 + 1.0 / 20) / 3.
+    let kyle = history.kyle_proxy.expect("kyle");
+    assert!((kyle - 0.125).abs() < 1e-15, "{kyle}");
+    assert_eq!(history.units_for_value(-50.0)?, -10.0);
+    let horizon = days_to_liquidate(45.0, history.avg_daily_volume, 0.5)?;
+    assert_eq!(horizon.days(), Some(4.0));
+    assert_eq!(days_to_liquidate(1.0, 0.0, 0.5)?.days(), None);
+    assert_eq!(history.to_table()?.row_count, 1);
+
+    assert!(trading_liquidity(&[4.0], &[10.0]).is_err());
+    assert!(trading_liquidity(&[4.0, 5.0], &[10.0]).is_err());
+    assert!(trading_liquidity(&[4.0, 5.0], &[10.0, 0.0]).is_err());
+    assert!(trading_liquidity(&[4.0, -5.0], &[10.0, 10.0]).is_err());
+    Ok(())
+}

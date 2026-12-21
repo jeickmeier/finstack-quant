@@ -137,3 +137,29 @@ pub fn spread_study(
     let data = matrix(&data, "data", spec.names.len(), Some(spec.periods.len()))?;
     to_js_value(&econ::spread_study(&data, &spec).map_err(to_js_err)?)
 }
+
+/// Tabulate variance ratio tests: one row per horizon, in requested order.
+///
+/// Free-function twin of Python `econ.variance_ratio_table` (Rust `VarianceRatioTest::to_table`).
+/// @param test - `VarianceRatioTest` returned by `varianceRatio`.
+/// @returns `TableEnvelope` with columns `horizon`, `ratio`, `statistic`, `p_value` and `adjusted_p_value` (Holm-adjusted across horizons).
+/// @throws Error - Throws if `test` does not match the `VarianceRatioTest` schema.
+#[wasm_bindgen(js_name = varianceRatioTable, unchecked_return_type = "TableEnvelope")]
+pub fn variance_ratio_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.VarianceRatioTest")] test: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&test, "test", econ::VarianceRatioTest::to_table)
+}
+
+/// Tabulate the headline readings of a reversion report as one row.
+///
+/// Free-function twin of Python `econ.reversion_table` (Rust `ReversionReport::to_table`).
+/// @param report - `ReversionReport` returned by `reversionReport`.
+/// @returns `TableEnvelope` with one row of `n_obs`, `current`, `evidence` (for example `level_stationary`), `phi`, `half_life`, `half_life_lower`, `half_life_upper`, `hurst`, `stationary_std`, `z_score`, `break_detected` and `unavailable`; absent readings are `null`.
+/// @throws Error - Throws if `report` does not match the `ReversionReport` schema.
+#[wasm_bindgen(js_name = reversionTable, unchecked_return_type = "TableEnvelope")]
+pub fn reversion_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ReversionReport")] report: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&report, "report", econ::ReversionReport::to_table)
+}

@@ -1336,6 +1336,63 @@
         }
       ]
     },
+    "ExposurePathSpec": {
+      "additionalProperties": false,
+      "description": "Process, random streams and starting state of an exposure simulation.\n\nThe time grid is not authored: the exposure engine simulates on its\nobservation dates, as ACT/365 Fixed year fractions from the first date.",
+      "properties": {
+        "antithetic": {
+          "default": false,
+          "description": "Emit an antithetic partner after each path, driven by the negated\nnormal draws of the same stream.",
+          "type": "boolean"
+        },
+        "fbm": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FbmSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;\nomitted selects `volterra`. Setting it for any other process is a\nvalidation error."
+        },
+        "initial_state": {
+          "description": "State at the valuation date, in the layout documented on the\n[`ProcessSpec`] variant. Mapped spot components must equal the\nopening market levels.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "num_paths": {
+          "description": "Number of independent random streams, in `1..=100_000`. Each stream\nyields one path, or two when `antithetic` is set.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "process": {
+          "$ref": "#/$defs/ProcessSpec",
+          "description": "Process and parameters."
+        },
+        "scheme": {
+          "$ref": "#/$defs/SchemeSpec",
+          "default": "default",
+          "description": "Discretization scheme; defaults to the process's canonical scheme."
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Root seed of the Philox generator. The same spec always reproduces the\nsame paths bit for bit."
+        }
+      },
+      "required": [
+        "process",
+        "initial_state",
+        "num_paths",
+        "seed"
+      ],
+      "type": "object"
+    },
     "FbmSpec": {
       "description": "Generator of the fractional increments consumed by `rough_bergomi` and\n`cheyette_rough`.\n\nSerialized as an internally tagged object: `{\"type\": \"volterra\"}`. The\nHurst exponent always comes from the process parameters.\n\nOnly `volterra` reproduces the published models: both are defined on the\nRiemann-Liouville Volterra process, whose increments are not stationary.\n`cholesky` and `windowed_conditional` drive the same recursion with true\nfractional Brownian motion instead. Forwards are unchanged. Exact\nfractional Brownian motion has the same marginal variance `t^(2H)`, so the\nexpected variance is unchanged too, but its autocovariance differs, so\nsmiles and path statistics differ. The windowed generator only\napproximates the level variance once the path is longer than its window,\nwhich biases the expected variance.\n\nThe variants without settings are written `FbmSpec::Volterra {}` so that\nthe tagged object rejects unknown keys.\n\n# References\n\n- Hybrid scheme: `docs/REFERENCES.md#bennedsen-lunde-pakkanen-2017`\n- Rough Bergomi: `docs/REFERENCES.md#bayer-friz-gatheral-2016`",
       "oneOf": [
@@ -1763,68 +1820,6 @@
           "type": "object"
         }
       ]
-    },
-    "PathSimulationSpec": {
-      "additionalProperties": false,
-      "description": "Complete, serializable description of one path simulation.",
-      "properties": {
-        "antithetic": {
-          "default": false,
-          "description": "Emit an antithetic partner after each path, driven by the negated\nnormal draws of the same stream.",
-          "type": "boolean"
-        },
-        "fbm": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FbmSpec"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;\nomitted selects `volterra`, the generator the pricers use. Setting it\nfor any other process is a validation error."
-        },
-        "initial_state": {
-          "description": "State at time zero, in the layout documented on the [`ProcessSpec`]\nvariant. Heston and rough Heston take only spot here and use their\nown `v0` for the starting variance.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "num_paths": {
-          "description": "Number of independent random streams, in `1..=100_000`. Each stream\nyields one path, or two when `antithetic` is set.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "process": {
-          "$ref": "#/$defs/ProcessSpec",
-          "description": "Process and parameters."
-        },
-        "scheme": {
-          "$ref": "#/$defs/SchemeSpec",
-          "default": "default",
-          "description": "Discretization scheme; defaults to the process's canonical scheme."
-        },
-        "seed": {
-          "$ref": "#/$defs/SeedWire",
-          "description": "Root seed of the Philox generator. The same spec always reproduces the\nsame paths bit for bit."
-        },
-        "time_grid": {
-          "$ref": "#/$defs/TimeGridSpec",
-          "description": "Simulation dates."
-        }
-      },
-      "required": [
-        "process",
-        "initial_state",
-        "time_grid",
-        "num_paths",
-        "seed"
-      ],
-      "type": "object"
     },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
@@ -2549,61 +2544,6 @@
       "pattern": "^(?:0|[1-9][0-9]{0,19})$",
       "type": "string"
     },
-    "TimeGridSpec": {
-      "description": "Simulation dates, as year fractions from the simulation start.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "Equally spaced steps on `[0, expiry]`.",
-          "properties": {
-            "expiry": {
-              "description": "Finite positive horizon in years.",
-              "format": "double",
-              "type": "number"
-            },
-            "num_steps": {
-              "description": "Positive number of steps.",
-              "format": "uint",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "type": {
-              "const": "uniform",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "expiry",
-            "num_steps"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Explicit simulation times.",
-          "properties": {
-            "times": {
-              "description": "Strictly increasing finite times in years, starting at exactly\n`0.0`, with at least two entries.",
-              "items": {
-                "format": "double",
-                "type": "number"
-              },
-              "type": "array"
-            },
-            "type": {
-              "const": "times",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "times"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "VmParameters": {
       "additionalProperties": false,
       "description": "Variation margin parameters.\n\nThese parameters govern the daily (or periodic) exchange of variation margin\nunder a CSA agreement. VM is exchanged to eliminate mark-to-market exposure.\n\n# ISDA CSA Standard Terms\n\nThe 2016 VM CSA introduced standardized terms for variation margin:\n- Zero threshold for in-scope entities\n- Daily exchange with T+1 settlement\n- Cash or highly liquid securities as collateral\n\n# Example\n\n```\nuse finstack_quant_margin::types::{MarginTenor, VmParameters};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\nlet vm_params = VmParameters {\n    threshold: Money::from((10_000_000_i64, Currency::USD)),\n    mta: Money::from((500_000_i64, Currency::USD)),\n    rounding: Money::from((10_000_i64, Currency::USD)),\n    independent_amount: Money::from((0_i64, Currency::USD)),\n    frequency: MarginTenor::Daily,\n    settlement_lag: 1,\n};\n```",
@@ -2686,14 +2626,7 @@
           "type": "gbm"
         },
         "scheme": "default",
-        "seed": "42",
-        "time_grid": {
-          "times": [
-            0.0,
-            0.0849315068493
-          ],
-          "type": "times"
-        }
+        "seed": "42"
       }
     }
   ],
@@ -2739,8 +2672,8 @@
       "type": "array"
     },
     "simulation": {
-      "$ref": "#/$defs/PathSimulationSpec",
-      "description": "Process initialized against the held market. Its explicit grid must equal\nthe ACT/365 Fixed observation dates. Unmapped state channels remain\ninternal to the process, such as variance driving the equity spot."
+      "$ref": "#/$defs/ExposurePathSpec",
+      "description": "Process initialized against the held market. It runs on the\nobservation dates, as ACT/365 Fixed year fractions from the first date.\nUnmapped state channels remain internal to the process, such as\nvariance driving the equity spot."
     }
   },
   "required": [

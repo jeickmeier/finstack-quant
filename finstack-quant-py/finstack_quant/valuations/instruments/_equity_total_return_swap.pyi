@@ -383,7 +383,7 @@ class EquityTotalReturnSwap(_FactoryOnly):
         Returns
         -------
         float | None
-            Optional first-period start level. Pricing uses this only when the first period is in progress and no matching entry exists in past_fixings. Future periods use live spot. When omitted, a first period starting on the valuation date prices as fully future, so PV and delta do not move with spot until the start level is recorded; it is never defaulted to the live spot.
+            Optional struck first-period start level, agreed at trade. Pricing uses it for the first period when no matching entry exists in past_fixings, whether that period is in progress or still forward starting, so PV and delta move with spot before the start. Later periods start at their own reset levels. When omitted, a first period that has not started prices as fully future, so PV and delta do not move with spot until the start level is recorded; it is never defaulted to the live spot.
 
         Notes
         -----
@@ -621,7 +621,7 @@ class EquityTotalReturnSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : float | None
-            Optional first-period start level. Pricing uses this only when the first period is in progress and no matching entry exists in past_fixings. Future periods use live spot. When omitted, a first period starting on the valuation date prices as fully future, so PV and delta do not move with spot until the start level is recorded; it is never defaulted to the live spot.
+            Optional struck first-period start level, agreed at trade. Pricing uses it for the first period when no matching entry exists in past_fixings, whether that period is in progress or still forward starting, so PV and delta move with spot before the start. Later periods start at their own reset levels. When omitted, a first period that has not started prices as fully future, so PV and delta do not move with spot until the start level is recorded; it is never defaulted to the live spot.
 
         Returns
         -------

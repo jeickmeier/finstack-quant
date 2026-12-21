@@ -48,6 +48,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "MonteCarloResult",
             "PathDependentPricer",
             "PathSummary",
+            "estimate_panel",
             "finite_diff_delta",
             "finite_diff_gamma",
             "price_heston",

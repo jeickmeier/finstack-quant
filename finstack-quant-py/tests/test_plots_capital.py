@@ -124,3 +124,13 @@ def test_relative_value_keeps_missing_peer_multiples_and_uses_engine_fit() -> No
         plots.peer_multiples(report, "pe", ax=dots)
     with pytest.raises(ValueError, match="No multiple"):
         plots.peer_multiples(report, "unknown", ax=dots)
+
+
+def test_ecl_axes_name_the_result_currency() -> None:
+    loan = sa.Exposure(id="Term", currency="EUR", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=1)
+    result = sa.compute_ecl_weighted(
+        loan, [sa.EclScenario(id="Base", weight="1", pd_schedule=[(0, 0), (1, 0.02)])], "stage1"
+    )
+    profile, summary = Figure().subplots(1, 2)
+    assert plots.ecl_profile(result, ax=profile).get_ylabel() == "Bucket ECL (EUR)"
+    assert plots.ecl_scenarios(result, ax=summary).get_ylabel() == "Loss (EUR)"

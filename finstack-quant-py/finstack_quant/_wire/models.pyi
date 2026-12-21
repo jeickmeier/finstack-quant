@@ -67,9 +67,11 @@ from finstack_quant.models.liquidity import AlmgrenChrissModel as _host_AlmgrenC
 from finstack_quant.models.liquidity import ExecutionTrajectory as _host_ExecutionTrajectory
 from finstack_quant.models.liquidity import ImpactEstimate as _host_ImpactEstimate
 from finstack_quant.models.liquidity import KyleLambdaModel as _host_KyleLambdaModel
+from finstack_quant.models.liquidity import LiquidationHorizon as _host_LiquidationHorizon
 from finstack_quant.models.liquidity import LiquidityProfile as _host_LiquidityProfile
 from finstack_quant.models.liquidity import LvarBangiaScalar as _host_LvarBangiaScalar
 from finstack_quant.models.liquidity import TradeParams as _host_TradeParams
+from finstack_quant.models.liquidity import TradingLiquidity as _host_TradingLiquidity
 from finstack_quant.models.monte_carlo import Estimate as _host_Estimate
 from finstack_quant.models.monte_carlo import ExerciseBoundaryPoint as _host_ExerciseBoundaryPoint
 from finstack_quant.models.monte_carlo import FiniteDiffEstimate as _host_FiniteDiffEstimate
@@ -211,7 +213,6 @@ from finstack_quant._wire._common import (
     PathDataset as PathDataset,
     PathMode as PathMode,
     PathRequest as PathRequest,
-    PathSimulationSpec as PathSimulationSpec,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PoolGranularity as PoolGranularity,
     PositionFactorContribution as PositionFactorContribution,
@@ -248,7 +249,6 @@ from finstack_quant._wire._common import (
     TenorUnit as TenorUnit,
     ThresholdDirection as ThresholdDirection,
     ThresholdToggle as ThresholdToggle,
-    TimeGridSpec as TimeGridSpec,
     ToggleExerciseModel as ToggleExerciseModel,
     TreeDataset as TreeDataset,
     TreeEdge as TreeEdge,
@@ -417,29 +417,6 @@ class AsianFixing(TypedDict):
     step: int
     """
     Zero-based grid index. Step zero observes the initial spot and is ineligible for LRM.
-    """
-
-class AsianMcSettings(TypedDict):
-    """
-    Simulation grid, averaging rule, future rows and observed levels for Asian pricing and Greeks.
-    """
-
-    averaging: AveragingMethod
-    """
-    Arithmetic or geometric average of the history and all scheduled observations.
-    """
-    fixings: list[AsianFixing]
-    """
-    Nondecreasing grid indices. Tied rows observe the same spot with their own multipliers.
-    """
-    history: list[float]
-    """
-    Already observed contractual levels in strike units. Supply an empty list for a new trade.
-    Arithmetic levels may be signed. Geometric levels must be nonnegative.
-    """
-    time_grid: TimeGridSpec
-    """
-    Model years from zero to the exact market expiry, including all future fixing times.
     """
 
 class AsianProjection(TypedDict):
@@ -1040,34 +1017,6 @@ class GbmEuropeanFdSpec(TypedDict):
 
 Datum: TypeAlias = int
 
-class HestonMcSettings(TypedDict):
-    """
-    Monte Carlo run settings of the Heston European pricer.
-    """
-
-    capture: NotRequired[PathRequest | None]
-    """
-    Optional diagnostic selection for physical spot and variance trajectories.
-    """
-    currency: NotRequired[Currency | None]
-    """
-    Currency stamped on the result.
-    """
-    num_paths: NotRequired[int | None]
-    """
-    Independent path estimators in `2..=10_000_000`; each antithetic pair
-    counts once.
-    """
-    seed: NotRequired[SeedWire | None]
-    """
-    Root seed of the Philox path streams, a canonical decimal string in
-    JSON.
-    """
-    time_grid: TimeGridSpec
-    """
-    Uniform or explicit year fractions starting at zero and ending at contract expiry.
-    """
-
 class HestonParamsDict(TypedDict):
     """
     Heston stochastic volatility model parameters.
@@ -1322,7 +1271,7 @@ class LiquidationHorizonNoCapacity(TypedDict):
 
     kind: Literal["no_capacity"]
 
-LiquidationHorizon: TypeAlias = LiquidationHorizonFinite | LiquidationHorizonNoCapacity
+LiquidationHorizon: TypeAlias = _host_LiquidationHorizon | LiquidationHorizonFinite | LiquidationHorizonNoCapacity
 """
 Finite liquidation time in trading days or no capacity.
 """
@@ -1559,56 +1508,6 @@ class LsmcResultDict(TypedDict):
     training_simulated_paths: int
     """
     Actual training trajectories including antithetic partners.
-    """
-
-class LsmcSettings(TypedDict):
-    """
-    Explicit GBM exercise, fitting, sampling and reporting controls.
-    """
-
-    antithetic: bool
-    """
-    Pair each trajectory with the trajectory driven by the reflected normals.
-    """
-    basis_degree: int
-    """
-    Highest power of (spot minus strike) divided by strike, from 0 to 4.
-    """
-    currency: Currency
-    """
-    Currency of spot, strike and discounted unit payoff.
-    """
-    exercise_at_start: bool
-    """
-    Whether the holder may exercise at the opening spot.
-    """
-    max_iterations: int
-    """
-    Positive iteration budget for the singular value decomposition.
-    """
-    num_paths: int
-    """
-    Independent Philox groups reserved for pricing, 2 through 10 million.
-    """
-    rank_tolerance: float
-    """
-    Strict lower bound on the scaled singular-value ratio, in (0, 1).
-    """
-    seed: SeedWire
-    """
-    Root seed shared by disjoint training and pricing stream ranges.
-    """
-    time_grid: TimeGridSpec
-    """
-    Exact model-year grid beginning at zero and ending at the market expiry.
-    """
-    training_paths: int
-    """
-    Independent Philox groups reserved for training, 2 through 10 million.
-    """
-    use_parallel: bool
-    """
-    Generate path rows in parallel on native targets. WASM requires false.
     """
 
 class LvarBangiaScalarDict(TypedDict):
@@ -2439,6 +2338,12 @@ class PositionRiskSourceHistorical(TypedDict):
     Position-major scenario P&L: one row per position, one column per
     scenario, losses negative.
     """
+    scenario_ids: NotRequired[list[str] | None]
+    """
+    Optional label for each scenario column, such as its date, in the
+    column order of `pnls`. Carried onto the tail scenarios of the
+    stress attribution; omitted leaves them unlabeled.
+    """
 
 PositionRiskSource: TypeAlias = _host_PositionRiskSource | PositionRiskSourceParametric | PositionRiskSourceHistorical
 """
@@ -2894,6 +2799,11 @@ class TailScenarioBreakdownDict(TypedDict):
     [`StressAttribution::position_ids`]. Entry `i` is the P&L for
     `StressAttribution::position_ids[i]`.
     """
+    scenario_id: NotRequired[str | None]
+    """
+    Label of the scenario in the original history (for example its date),
+    when the historical source carried scenario labels.
+    """
     scenario_index: int
     """
     Scenario index in the original history.
@@ -2902,6 +2812,38 @@ class TailScenarioBreakdownDict(TypedDict):
     """
     Observation weight in `(0, 1]`. Ties at the boundary share the remaining mass.
     """
+
+class TimeGridSpecUniform(TypedDict):
+    """
+    Equally spaced steps on `[0, expiry]`.
+    """
+
+    expiry: float
+    """
+    Finite positive horizon in years.
+    """
+    num_steps: int
+    """
+    Positive number of steps.
+    """
+    type: Literal["uniform"]
+
+class TimeGridSpecTimes(TypedDict):
+    """
+    Explicit simulation times.
+    """
+
+    times: list[float]
+    """
+    Strictly increasing finite times in years, starting at exactly
+    `0.0`, with at least two entries.
+    """
+    type: Literal["times"]
+
+TimeGridSpec: TypeAlias = TimeGridSpecUniform | TimeGridSpecTimes
+"""
+Simulation dates, as year fractions from the simulation start.
+"""
 
 class TradeParamsDict(TypedDict):
     """
@@ -2923,6 +2865,39 @@ class TradeParamsDict(TypedDict):
     reference_price: float
     """
     Arrival price in currency per unit.
+    """
+
+class TradingLiquidityDict(TypedDict):
+    """
+    Spread, illiquidity and volume measures read from a daily close and volume history.
+    """
+
+    amihud: NotRequired[float | None]
+    """
+    Amihud illiquidity, mean absolute return per unit of cash traded
+    (close times volume), in inverse currency (see [`amihud_illiquidity`]).
+    """
+    avg_daily_volume: float
+    """
+    Mean traded units per day over every day of the history.
+    """
+    kyle_proxy: NotRequired[float | None]
+    """
+    Kyle volume proxy at the last close, in currency per traded unit
+    squared (see [`kyle_volume_proxy`]).
+    """
+    last_close: float
+    """
+    Last close in currency per traded unit.
+    """
+    observation_days: int
+    """
+    Number of daily observations (closes) in the history.
+    """
+    roll_spread: NotRequired[float | None]
+    """
+    Roll's relative full spread (see [`roll_effective_spread`]); null when the
+    adjacent-return covariance is not negative.
     """
 
 class TrancheLossStatisticsDict(TypedDict):
@@ -3255,6 +3230,29 @@ class ArbitrageViolation(TypedDict):
     What type of arbitrage condition was violated.
     """
 
+class AsianMcSettings(TypedDict):
+    """
+    Simulation grid, averaging rule, future rows and observed levels for Asian pricing and Greeks.
+    """
+
+    averaging: AveragingMethod
+    """
+    Arithmetic or geometric average of the history and all scheduled observations.
+    """
+    fixings: list[AsianFixing]
+    """
+    Nondecreasing grid indices. Tied rows observe the same spot with their own multipliers.
+    """
+    history: list[float]
+    """
+    Already observed contractual levels in strike units. Supply an empty list for a new trade.
+    Arithmetic levels may be signed. Geometric levels must be nonnegative.
+    """
+    time_grid: TimeGridSpec
+    """
+    Model years from zero to the exact market expiry, including all future fixing times.
+    """
+
 class AsianPriceParams(TypedDict):
     """
     Observed levels, projected forwards and payment terms for a discrete Asian option.
@@ -3548,6 +3546,34 @@ class GeneratorMatrixDict(TypedDict):
     round_trip_error: NotRequired[float]
     scale: RatingScale
 
+class HestonMcSettings(TypedDict):
+    """
+    Monte Carlo run settings of the Heston European pricer.
+    """
+
+    capture: NotRequired[PathRequest | None]
+    """
+    Optional diagnostic selection for physical spot and variance trajectories.
+    """
+    currency: NotRequired[Currency | None]
+    """
+    Currency stamped on the result.
+    """
+    num_paths: NotRequired[int | None]
+    """
+    Independent path estimators in `2..=10_000_000`; each antithetic pair
+    counts once.
+    """
+    seed: NotRequired[SeedWire | None]
+    """
+    Root seed of the Philox path streams, a canonical decimal string in
+    JSON.
+    """
+    time_grid: TimeGridSpec
+    """
+    Uniform or explicit year fractions starting at zero and ending at contract expiry.
+    """
+
 class LevelsAtDateDict(TypedDict):
     """
     Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.
@@ -3644,6 +3670,56 @@ class LmeAnalysisDict(TypedDict):
     This is the exposure transferred, with no separate valuation of impairment.
     """
 
+class LsmcSettings(TypedDict):
+    """
+    Explicit GBM exercise, fitting, sampling and reporting controls.
+    """
+
+    antithetic: bool
+    """
+    Pair each trajectory with the trajectory driven by the reflected normals.
+    """
+    basis_degree: int
+    """
+    Highest power of (spot minus strike) divided by strike, from 0 to 4.
+    """
+    currency: Currency
+    """
+    Currency of spot, strike and discounted unit payoff.
+    """
+    exercise_at_start: bool
+    """
+    Whether the holder may exercise at the opening spot.
+    """
+    max_iterations: int
+    """
+    Positive iteration budget for the singular value decomposition.
+    """
+    num_paths: int
+    """
+    Independent Philox groups reserved for pricing, 2 through 10 million.
+    """
+    rank_tolerance: float
+    """
+    Strict lower bound on the scaled singular-value ratio, in (0, 1).
+    """
+    seed: SeedWire
+    """
+    Root seed shared by disjoint training and pricing stream ranges.
+    """
+    time_grid: TimeGridSpec
+    """
+    Exact model-year grid beginning at zero and ending at the market expiry.
+    """
+    training_paths: int
+    """
+    Independent Philox groups reserved for training, 2 through 10 million.
+    """
+    use_parallel: bool
+    """
+    Generate path rows in parallel on native targets. WASM requires false.
+    """
+
 class MasterScaleDict(TypedDict):
     """
     A master scale mapping continuous PDs to discrete rating grades.
@@ -3713,6 +3789,51 @@ class OptionCalculationResultDict(TypedDict):
     vol: float
     """
     Supplied or solved annual model volatility.
+    """
+
+class PathSimulationSpec(TypedDict):
+    """
+    Complete, serializable description of one path simulation.
+    """
+
+    antithetic: NotRequired[bool]
+    """
+    Emit an antithetic partner after each path, driven by the negated
+    normal draws of the same stream.
+    """
+    fbm: NotRequired[FbmSpec | None]
+    """
+    Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
+    omitted selects `volterra`, the generator the pricers use. Setting it
+    for any other process is a validation error.
+    """
+    initial_state: list[float]
+    """
+    State at time zero, in the layout documented on the [`ProcessSpec`]
+    variant. Heston and rough Heston take only spot here and use their
+    own `v0` for the starting variance.
+    """
+    num_paths: int
+    """
+    Number of independent random streams, in `1..=100_000`. Each stream
+    yields one path, or two when `antithetic` is set.
+    """
+    process: ProcessSpec
+    """
+    Process and parameters.
+    """
+    scheme: NotRequired[SchemeSpec]
+    """
+    Discretization scheme; defaults to the process's canonical scheme.
+    """
+    seed: SeedWire
+    """
+    Root seed of the Philox generator. The same spec always reproduces the
+    same paths bit for bit.
+    """
+    time_grid: TimeGridSpec
+    """
+    Simulation dates.
     """
 
 class PositionRiskDecompositionDict(TypedDict):
@@ -4135,6 +4256,8 @@ TailScenarioBreakdown: TypeAlias = _host_TailScenarioBreakdown | TailScenarioBre
 
 TradeParams: TypeAlias = _host_TradeParams | TradeParamsDict
 
+TradingLiquidity: TypeAlias = _host_TradingLiquidity | TradingLiquidityDict
+
 TrancheLossStatistics: TypeAlias = _host_TrancheLossStatistics | TrancheLossStatisticsDict
 
 TransitionMatrix: TypeAlias = _host_TransitionMatrix | TransitionMatrixDict
@@ -4436,6 +4559,7 @@ __all__ = [
     "TimeGridSpec",
     "ToggleExerciseModel",
     "TradeParams",
+    "TradingLiquidity",
     "TrancheLossStatistics",
     "TransitionMatrix",
     "TreeDataset",

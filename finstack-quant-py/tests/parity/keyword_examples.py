@@ -830,6 +830,7 @@ def _paths(calls: _Calls) -> None:
         paths = EuropeanPricer(4, 71).price_gbm(CALL, GRID, capture={"mode": "all"}).capture.paths
         calls(paths.path, 0)
         calls(paths.terminal_values, paths.factors[0]["name"])
+        calls(paths.statistics, [0.5])
     else:
         calls(simulate_paths(_gbm_spec(7)).terminal_values, "spot")
 
@@ -883,6 +884,11 @@ def _scenarios(calls: _Calls) -> None:
     calls.restore(s.apply_scenario(s._up_25(), s._market(), s.AS_OF).report)
     result = calls(s.compute_horizon_return, s._deposit_json(), s._market(), s.AS_OF, s._up_25())
     calls(result.factor_contribution, "rates_curves")
+    hold = s.ScenarioSpec("hold", [s.OperationSpec.time_roll_forward("1M")])
+    shift = s.OperationSpec.curve_parallel_bp("discount", "USD-OIS", 1000.0)
+    from finstack_quant.scenarios import horizon_breakeven
+
+    calls(horizon_breakeven, s._deposit_json(), s._market(), s.AS_OF, hold, shift)
 
 
 def _valuations(calls: _Calls) -> None:

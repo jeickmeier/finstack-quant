@@ -16,3 +16,15 @@ py_typed_instrument!(
     seed = InterestRateFutureOption::builder(),
     future_option,
 );
+
+#[pymethods]
+impl PyInterestRateFutureOption {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._interest_rate_future_option", "InterestRateFutureOption.rate_shifted")]
+    #[pyo3(text_signature = "($self, shift_bp)")]
+    fn rate_shifted(&self, shift_bp: f64) -> PyResult<Self> {
+        self.inner
+            .rate_shifted(shift_bp)
+            .map(|inner| Self { inner })
+            .map_err(crate::errors::core_to_py)
+    }
+}

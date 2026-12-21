@@ -165,3 +165,10 @@ def test_signal_rejects_ambiguous_keys_and_unavailable_columns(ax: Axes) -> None
     with pytest.raises(KeyError):
         plots.signal_history(panel, "absent", entity=["A", "B"], time=["t", "t"], ax=ax)
     assert not ax.has_data()
+
+
+def test_forward_curve_overlays_take_caller_labels() -> None:
+    ax = Figure().subplots()
+    plots.forward_curve(ForwardCurve.flat("USD-SOFR", "2025-01-01", 0.04, "act_360"), label="Base", ax=ax)
+    plots.forward_curve(ForwardCurve.flat("USD-SOFR", "2025-01-01", 0.0415, "act_360"), label="+15 bp", ax=ax)
+    assert ax.get_legend_handles_labels()[1] == ["Base", "+15 bp"]

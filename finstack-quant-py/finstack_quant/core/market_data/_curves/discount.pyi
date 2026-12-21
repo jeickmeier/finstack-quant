@@ -478,6 +478,55 @@ class DiscountCurve:
         """
         ...
 
+    def rate_change_table(
+        self, moved: DiscountCurve, times: Sequence[float], compounding: Compounding | str
+    ) -> ArrowTable:
+        """
+        Tabulate how far ``moved`` sits from this curve, in basis points.
+
+        Each maturity is measured from each curve's own base date, so a curve
+        fitted a day later is compared at the same remaining maturity. The
+        rates are those of :meth:`rate_table`.
+
+        Parameters
+        ----------
+        moved : DiscountCurve
+            The curve to compare against this one, for example a refit after a
+            quote change or the next day's curve.
+        times : Sequence[float]
+            Strictly increasing, positive maturities in years on each curve's
+            day count.
+        compounding : Compounding | str
+            Convention in which the zero rates are quoted, such as ``"continuous"``.
+
+        Returns
+        -------
+        ArrowTable
+            One row per maturity with columns ``t``, ``zero_rate_change_bp`` and
+            ``forward_rate_change_bp``: ``moved`` less this curve, in basis
+            points. Forwards run from the previous row, or from the base date in
+            the first row, continuously compounded.
+
+        Raises
+        ------
+        TypeError
+            If ``moved`` is not a :class:`DiscountCurve` or a maturity is not a
+            real number.
+        ValueError
+            If a maturity is not finite, positive and later than the one before,
+            the compounding label is unknown, or either curve cannot be evaluated.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import DiscountCurve
+        >>> before = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
+        >>> after = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.0425, "act_365f")
+        >>> table = before.rate_change_table(after, [1.0, 5.0], "continuous").to_pandas()
+        >>> [round(bp, 6) for bp in table["zero_rate_change_bp"]]
+        [25.0, 25.0]
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
         Export knots as an :class:`~finstack_quant.core.table.ArrowTable`.

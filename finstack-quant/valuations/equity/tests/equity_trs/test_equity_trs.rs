@@ -397,18 +397,16 @@ fn test_equity_trs_sensitivity_to_spot_price() {
     );
     let npv_bumped = trs.value(&market_bumped, as_of).unwrap();
 
-    // The first reset lies ahead, so the proportional returns are spot-neutral.
+    // The first period is struck at 5000 and paid at its end, so its PV is
+    // N * (S * exp(-q * t_start) / K - DF_end): linear in spot with slope
+    // N * exp(-q * t_start) / K. Later periods are spot-neutral. A 50-point
+    // move with N = USD 10m, K = 5000, q = 1.5% and t_start = 2/360 is
+    // 100,000 * exp(-0.015 * 2 / 360) = USD 99,991.66701387925.
     approx_eq(
-        npv_base.amount(),
-        -40300.6061125603,
+        npv_bumped.amount() - npv_base.amount(),
+        99_991.667_013_879_25,
         TOLERANCE_CENTS,
-        "base PV",
-    );
-    approx_eq(
-        npv_bumped.amount(),
-        -40300.6061125603,
-        TOLERANCE_CENTS,
-        "higher spot",
+        "struck forward start moves with spot",
     );
 }
 
@@ -555,21 +553,26 @@ fn test_equity_trs_initial_level_vs_spot() {
     let market = create_market_context();
     let as_of = as_of_date();
 
-    let trs_default = TestEquityTrsBuilder::new().build(); // Uses spot
+    let trs_default = TestEquityTrsBuilder::new().build(); // Unstruck
     let trs_custom = TestEquityTrsBuilder::new()
-        .initial_level(5000.0) // Same as spot
+        .initial_level(5000.0) // Struck at today's spot
         .build();
 
     // Act
     let npv_default = trs_default.value(&market, as_of).unwrap();
     let npv_custom = trs_custom.value(&market, as_of).unwrap();
 
-    // Assert - Should be very close since initial level matches spot
-    assert_money_approx_eq(
-        npv_default,
-        npv_custom,
-        1.0, // $1 tolerance
-        "NPV with default initial level should match NPV with initial=spot",
+    // Assert - the trade starts in two days. Unstruck, its first period
+    // (paid at its end) is worth N * (DF_start - DF_end); struck at spot K it
+    // is worth N * (exp(-q * t_start) - DF_end), so the two differ by
+    // N * (exp(-q * t_start) - DF_start). With N = USD 10m, q = 1.5%,
+    // t_start = 2/360 (schedule ACT/360) and DF_start = 0.995^((2/365)/0.25)
+    // (log-linear curve on ACT/365F), that is USD 265.2803435099216.
+    approx_eq(
+        npv_custom.amount() - npv_default.amount(),
+        265.280_343_509_921_6,
+        1e-6,
+        "struck forward start carries the dividend-adjusted spot from today",
     );
 }
 

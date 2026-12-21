@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.core.table import ArrowTable
+
 from collections.abc import Callable
 from typing import Literal
 
@@ -589,5 +591,80 @@ def fama_macbeth(panel: ForwardReturns, spec: FamaMacBethSpec) -> FamaMacBethFit
     >>> fit = econ.fama_macbeth(panel, {"bandwidth": 0})
     >>> import numpy as np
     >>> np.testing.assert_allclose(fit["delays"][0]["coefficients"][1]["mean"], 0.01, atol=1e-10, rtol=0)
+    """
+    ...
+
+def signal_study_table(study: SignalStudy) -> ArrowTable:
+    """Tabulate a signal decay profile: one row per entry delay.
+
+    Parameters
+    ----------
+    study : SignalStudy
+        Result of :func:`signal_study`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``delay`` (periods), ``dates`` (decision dates with a
+        high-minus-low spread), ``ic`` and ``rank_ic`` (date-mean
+        correlations), ``bottom`` and ``top`` (date-mean return of the lowest
+        and highest signal quantile), ``spread`` (date-mean high-minus-low
+        return) and ``spread_p_value`` (two-sided HAC p-value). Returns are
+        decimals per holding period; absent estimates are null.
+
+    Raises
+    ------
+    ValueError
+        If ``study`` does not match the ``SignalStudy`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> rows = [
+    ...     {"entity": e, "period": 1, "delay": 0, "values": [i], "outcome": y}
+    ...     for e, i, y in [("A", 0, 0.0), ("B", 1, 0.01), ("C", 2, 0.02)]
+    ... ]
+    >>> study = econ.signal_study(
+    ...     {"names": ["x"], "horizon": 1, "rows": rows}, {"signal": "x", "quantiles": 2, "bandwidth": 0}
+    ... )
+    >>> table = econ.signal_study_table(study).to_pandas()
+    >>> table["delay"].tolist(), round(float(table["ic"][0]), 10)
+    ([0], 1.0)
+    """
+    ...
+
+def fama_macbeth_table(fit: FamaMacBethFit) -> ArrowTable:
+    """Tabulate Fama-MacBeth mean coefficients: one row per delay and coefficient.
+
+    Parameters
+    ----------
+    fit : FamaMacBethFit
+        Result of :func:`fama_macbeth`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``delay`` (periods), ``name`` (coefficient label, intercept
+        first), ``mean`` (date-average coefficient; a premium is decimal return
+        per predictor unit), ``std_error``, ``statistic``, ``p_value``
+        (two-sided HAC), ``lower`` and ``upper`` (interval bounds) and
+        ``dates`` (dates averaged). Absent estimates are null.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``FamaMacBethFit`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> rows = [
+    ...     {"entity": e, "period": 1, "delay": 0, "values": [i], "outcome": y}
+    ...     for e, i, y in [("A", 0, 0.0), ("B", 1, 0.01), ("C", 2, 0.02)]
+    ... ]
+    >>> fit = econ.fama_macbeth({"names": ["x"], "horizon": 1, "rows": rows}, {"bandwidth": 0})
+    >>> table = econ.fama_macbeth_table(fit).to_pandas().set_index("name")
+    >>> round(float(table.loc["x", "mean"]), 10)
+    0.01
     """
     ...

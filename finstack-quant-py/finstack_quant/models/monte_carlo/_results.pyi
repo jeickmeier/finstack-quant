@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from finstack_quant.models.capture import PricingCapture
 
+from collections.abc import Sequence
 from typing import Any
 import numpy as np
 from numpy.typing import NDArray
@@ -1571,6 +1572,56 @@ class PathSummary(_FactoryOnly):
             If no factor matches a supplied name.
         TypeError
             If the factor is neither an integer nor a string.
+        """
+        ...
+
+    def statistics(self, quantiles: Sequence[float]) -> ArrowTable:
+        """Cross-sectional statistics of every factor at every simulation time.
+
+        One row per factor and time, over all stored paths. Two running
+        columns read the paths up to and including each time, so a factor's
+        last row summarizes the whole simulation: ``min_to_date`` is the
+        lowest value any path has reached, and ``share_below_zero_to_date``
+        the share of paths that have gone below zero at least once.
+
+        Parameters
+        ----------
+        quantiles : Sequence[float]
+            Probabilities in ``[0, 1]`` of the cross-sectional quantiles to
+            add, each as a column named ``q`` plus its percentage (``0.25``
+            gives ``q25``, ``0.025`` gives ``q2.5``). Quantiles interpolate
+            linearly between order statistics. Pass an empty sequence for
+            none.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``factor``, ``time``, ``count`` (paths observed),
+            ``mean``, ``std_dev`` (sample standard deviation, null with one
+            stored path), ``min``, ``max``, ``share_below_zero``,
+            ``min_to_date``, ``share_below_zero_to_date`` and one column per
+            quantile.
+
+        Raises
+        ------
+        ValueError
+            If the stored values do not match the result dimensions, a
+            quantile is outside ``[0, 1]`` or repeated, or a value is not
+            finite.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.monte_carlo import simulate_paths
+        >>> paths = simulate_paths({
+        ...     "process": {"type": "brownian", "mu": 0.0, "sigma": 1.0},
+        ...     "initial_state": [0.0],
+        ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4},
+        ...     "num_paths": 256,
+        ...     "seed": "7",
+        ... })
+        >>> stats = paths.statistics([0.25, 0.75]).to_pandas()
+        >>> list(stats.columns[-2:]), len(stats)
+        (['q25', 'q75'], 5)
         """
         ...
 

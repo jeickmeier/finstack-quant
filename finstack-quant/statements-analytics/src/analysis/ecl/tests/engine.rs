@@ -619,6 +619,30 @@ fn test_scenario_weighting_two_scenarios() {
 
     // Downside ECL should be higher due to higher LGD
     assert!(down_ecl > base_ecl);
+
+    let table = result.to_scenarios_table().unwrap();
+    let column = |name: &str| table.column(name).unwrap().data.clone();
+    use finstack_quant_core::table::TableColumnData;
+    assert_eq!(
+        column("scenario"),
+        TableColumnData::String(vec!["base".into(), "downside".into()])
+    );
+    assert_eq!(column("weight"), TableColumnData::Float64(vec![0.6, 0.4]));
+    assert_eq!(
+        column("lgd_override"),
+        TableColumnData::NullableFloat64(vec![None, Some(0.60)])
+    );
+    assert_eq!(
+        column("ecl"),
+        TableColumnData::NullableFloat64(vec![Some(base_ecl), Some(down_ecl)])
+    );
+    assert_eq!(
+        column("weighted_allowance"),
+        TableColumnData::NullableFloat64(vec![
+            result.scenario_breakdown[0].weighted_allowance(),
+            result.scenario_breakdown[1].weighted_allowance(),
+        ])
+    );
 }
 
 #[test]

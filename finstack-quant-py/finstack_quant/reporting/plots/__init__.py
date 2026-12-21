@@ -56,6 +56,7 @@ from ._features import signal_heatmap, signal_history
 from ._fixed_income import (
     breakeven_ladder,
     convertible_ladder,
+    pik_toggle,
     price_spread,
     price_yield,
     spread_duration,
@@ -136,7 +137,15 @@ from ._research import (
     spread_zscore,
     var_backtest,
 )
-from ._scenarios import forecast_fan, horizon_returns, scenario_comparison, tornado, variance_bridge
+from ._scenarios import (
+    forecast_fan,
+    horizon_returns,
+    horizon_sweep,
+    quantile_fan,
+    scenario_comparison,
+    tornado,
+    variance_bridge,
+)
 from ._securitized import (
     default_curve,
     excess_spread,
@@ -238,6 +247,7 @@ __all__ = [
     "hazard_rates",
     "holdings",
     "horizon_returns",
+    "horizon_sweep",
     "im_breakdown",
     "im_profile",
     "impulse_response",
@@ -270,6 +280,7 @@ __all__ = [
     "pca_scree",
     "peer_multiples",
     "period_returns",
+    "pik_toggle",
     "pnl_detail",
     "pnl_distribution",
     "pnl_ladder",
@@ -294,6 +305,7 @@ __all__ = [
     "property_cashflows",
     "property_coverage",
     "quantile_calibration",
+    "quantile_fan",
     "quantile_returns",
     "recovery_waterfall",
     "regime_probability",

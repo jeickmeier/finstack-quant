@@ -290,7 +290,8 @@ impl PositionBudgetEntry {
     /// Export risk-budget entries in slice order as a [`TableEnvelope`].
     ///
     /// Columns are `position_id`, `actual_component_var`, `target_component_var`,
-    /// `utilization`, and `excess`. `actual_component_var` keeps the
+    /// `utilization`, `excess` and `breach` (utilization above the budget's
+    /// threshold). `actual_component_var` keeps the
     /// decomposition's sign (losses negative); `target_component_var` is the
     /// nonnegative budget level; `utilization` and `excess` compare them on the
     /// consuming side, so an equity sleeve at -2.18m against a 1.44m target
@@ -329,6 +330,10 @@ impl PositionBudgetEntry {
                 TableColumn::new(
                     "excess",
                     TableColumnData::Float64(rows.iter().map(|e| e.excess).collect()),
+                ),
+                TableColumn::new(
+                    "breach",
+                    TableColumnData::Boolean(rows.iter().map(|e| e.breach).collect()),
                 ),
             ],
             Default::default(),
