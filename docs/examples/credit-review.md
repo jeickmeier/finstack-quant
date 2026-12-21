@@ -8,10 +8,10 @@ while leverage passes. The committee needs evidence of a funding source
 before approving a purchase.
 
 The borrower, observations and choices are synthetic. The
-[notebook](../../finstack-quant-py/examples/notebooks/08_capstone/credit_review.ipynb)
-walks through the decision as of 15 February 2026. The
-[shared inputs](../../finstack-quant/tests/fixtures/credit_review.json) are
-six independent specifications. The [Rust checks](../../finstack-quant/tests/umbrella/credit_review.rs)
+[notebook](../../finstack-quant-py/examples/notebooks/10_capstone/credit_review.ipynb)
+walks through the decision as of 15 February 2026, with its inputs typed as tables. The
+[shared inputs](../../finstack-quant/tests/fixtures/credit_review.json) hold the same
+case as six independent specifications. The [Rust checks](../../finstack-quant/tests/umbrella/credit_review.rs)
 and [web checks](../../finstack-quant-wasm/tests/facade/credit_review_cases.mjs)
 show how to reconcile them.
 
@@ -113,7 +113,7 @@ Run from the repository root with the workspace dependencies installed.
 ```sh
 mise run rust-test-integration -- finstack-quant umbrella
 mise run python-build
-uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.py --directory 08_capstone/credit_review.ipynb
+uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.py --directory 10_capstone/credit_review.ipynb
 mise run wasm-build
 node --test finstack-quant-wasm/tests/facade/credit_review.test.mjs
 node finstack-quant-wasm/tests/facade/econ_export.mjs | uv run --no-sync python finstack-quant/econ/tests/golden/host_check.py

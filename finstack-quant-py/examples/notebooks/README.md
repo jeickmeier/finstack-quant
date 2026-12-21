@@ -307,14 +307,6 @@ The [econometrics guide](08_econometrics/README.md) maps every public `econ`
 operation to a worked example: borrower credit and financial statements, markets
 and allocation, and macroeconomics and policy.
 
-## Capstone (`08_capstone/`)
-
-| Path | Topics |
-|------|--------|
-| [Credit review](08_capstone/credit_review.ipynb) | A dated borrower review from financial statements and cash conversion through a covenant test, a recovery waterfall and competing portfolio tickets |
-| `end_to_end_credit_portfolio_workflow.ipynb` | The credit-track reference submission, in eight stages: market construction, pricing, risk, stress, margin, borrower credit, three-period attribution and a PM decision view, on the common book with the credit-track positions and a CLO note |
-| `end_to_end_volatility_portfolio_workflow.ipynb` | The volatility-track reference submission, the same eight stages on the common book with a bond future, a variance swap and a commodity spread option |
-
 ## Level 9 — Reporting (`09_reporting/`)
 
 Use the [chart guide](../../finstack_quant/reporting/README.md) to find the function for a result. The notebooks below pair independent panels with the underlying tables. Run the setup once, then change the axes, add a reference line or compare a different result.
@@ -322,11 +314,20 @@ Use the [chart guide](../../finstack_quant/reporting/README.md) to find the func
 | Notebook | What to inspect |
 |---|---|
 | [Performance and benchmark](09_reporting/performance_and_benchmark.ipynb) | Calendar returns, drawdown episodes, relative performance, factor exposure and capture |
-| [Instrument and attribution](09_reporting/instrument_and_attribution.ipynb) | Valuation metrics, schedules, credit curves, bucket risk, P&L drivers and residuals |
-| [Portfolio and risk](09_reporting/portfolio_and_risk.ipynb) | Holdings, allocation, tenor buckets, cashflows, VaR and ES, risk budgets, linked attribution |
+| [Instrument and attribution](09_reporting/instrument_and_attribution.ipynb) | Valuation metrics, schedules, bucket risk, P&L drivers, scenario VaR and a sculpted loan |
+| [Portfolio and risk](09_reporting/portfolio_and_risk.ipynb) | Holdings, tenor buckets, cashflows, factor risk, repriced VaR and ES, and risk budgets |
 | [Statements and credit](09_reporting/statements_and_credit.ipynb) | Income statement, cash flow, debt service, maturity dates and covenants |
 | [DCF and scenarios](09_reporting/dcf_and_scenarios.ipynb) | Equity bridge, terminal assumptions, scenario comparison, forecast fan and variance |
-| [PM decisions](09_reporting/pm_decisions.ipynb) | Position reconciliation, dated returns, stress, model risk and a six-metric decision view |
+| [PM decisions](09_reporting/pm_decisions.ipynb) | Holdings and liquidity, time- and money-weighted returns, repriced VaR, a covenant test, named stresses and a one-page decision view |
+
+## Level 10 — Capstones (`10_capstone/`)
+
+| Path | Topics |
+|------|--------|
+| [Portfolio workflow](10_capstone/portfolio_workflow.ipynb) | A five-position mixed book from market inputs to value, risk, VaR, a risk-off stress and a hedging decision |
+| [Credit extension](10_capstone/credit_extension.ipynb) | The credit sleeve: a revolver, a convertible and CLO notes; draw risk, collateral stress, a downturn and a decision to trim |
+| [Volatility extension](10_capstone/volatility_extension.ipynb) | A variance swap, a Treasury future and a commodity spread option through a sell-off, a delivery switch and realized against implied variance |
+| [Credit review](10_capstone/credit_review.ipynb) | A dated borrower review from financial statements and cash conversion through a covenant test, a recovery waterfall and competing portfolio tickets |
 
 ## Further chart examples
 

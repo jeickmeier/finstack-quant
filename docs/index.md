@@ -55,8 +55,9 @@ The notebooks are the main tutorial path:
 6. `06_scenarios`: scenario authoring, stress testing, and impact analysis.
 7. `07_advanced_quant`: Monte Carlo, correlation, credit models, margin, XVA,
    and regulatory capital.
-8. `08_capstone`: end-to-end credit portfolio workflow.
+8. `08_econometrics`: econometrics for borrowers, markets and policy.
 9. `09_reporting` combines [notebook charts](../finstack-quant-py/finstack_quant/reporting/README.md) with result tables.
+10. `10_capstone`: end-to-end portfolio, credit and volatility workflows and a credit review.
 
 Run them all from the repository root:
 

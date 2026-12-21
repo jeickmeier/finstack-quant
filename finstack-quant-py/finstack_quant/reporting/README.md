@@ -216,8 +216,8 @@ arguments and an independent example.
 | [Composite risk](../../examples/notebooks/02_pricing/composite_risk.ipynb) | `carry_bridge`, `metric_comparison`, `pnl_distribution`, `theta_bridge` |
 | [Spot and rate shock ladders](../../examples/notebooks/02_pricing/risk_ladders.ipynb) | `delta_ladder`, `gamma_ladder`, `pnl_ladder` |
 | [Performance and benchmark](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb) | `capture_ratios`, `cumulative_returns`, `drawdown`, `factor_betas`, `lookback_returns`, `monthly_returns`, `period_returns`, `relative_performance`, `return_distribution`, `risk_return`, `rolling_greeks`, `rolling_metric` |
-| [Instrument and attribution](../../examples/notebooks/09_reporting/instrument_and_attribution.ipynb) | `base_correlation`, `bucketed_cs01`, `cashflow_ladder`, `cashflow_profile`, `debt_service`, `hazard_rates`, `key_rate_dv01`, `metric_comparison`, `outstanding_balance`, `pnl_detail`, `pnl_distribution`, `pnl_waterfall`, `return_contributions`, `survival_curve` |
-| [Portfolio and risk](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb) | `brinson_attribution`, `campisi_attribution`, `factor_contributions`, `factor_pnl`, `factor_sensitivities`, `holdings`, `portfolio_cashflows`, `portfolio_replay`, `portfolio_sensitivity`, `portfolio_weights`, `risk_budget`, `risk_contributions`, `stress_heatmap` |
+| [Instrument and attribution](../../examples/notebooks/09_reporting/instrument_and_attribution.ipynb) | `cashflow_ladder`, `cashflow_profile`, `debt_service`, `key_rate_dv01`, `metric_comparison`, `outstanding_balance`, `pnl_detail`, `pnl_distribution`, `pnl_waterfall` |
+| [Portfolio and risk](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb) | `factor_contributions`, `factor_pnl`, `factor_sensitivities`, `holdings`, `portfolio_cashflows`, `portfolio_replay`, `portfolio_sensitivity`, `risk_budget`, `risk_contributions`, `stress_heatmap` |
 | [Statements and credit](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) | `borrowing_coverage`, `breach_probability`, `covenant_headroom`, `covenant_test`, `credit_ratios`, `credit_scores`, `maturity_wall`, `statement_trend`, `statement_variance` |
 | [DCF and scenarios](../../examples/notebooks/09_reporting/dcf_and_scenarios.ipynb) | `breach_probability`, `dcf_cashflows`, `dcf_distribution`, `dcf_grid`, `equity_bridge`, `forecast_fan`, `horizon_returns`, `scenario_comparison`, `statement_variance`, `tornado`, `variance_bridge` |
 
@@ -286,7 +286,8 @@ index above.
 | Scenario | Tornado, scenario comparison, forecast fan and variance bridge | Input shocks, application warnings and unexplained changes |
 
 The [PM decision example](../../examples/notebooks/09_reporting/pm_decisions.ipynb)
-combines a six-metric table with holdings and checks the cash reconciliation.
+combines a six-metric table with holdings, liquidity, repriced VaR, a covenant test
+and named stresses.
 For a deeper attribution example, inspect the
 [credit hierarchy](../../examples/notebooks/05_portfolio/credit_factor_hierarchy.ipynb).
 

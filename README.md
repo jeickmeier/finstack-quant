@@ -304,8 +304,9 @@ The Python notebooks are the main tutorial path, organized in nine levels:
    impact analysis.
 7. `07_advanced_quant` — Monte Carlo, correlation and credit models, margin and
    XVA, regulatory capital.
-8. `08_capstone` — end-to-end credit portfolio workflow.
+8. `08_econometrics` — econometrics for borrowers, markets and policy.
 9. `09_reporting` — [composable charts and tables](finstack-quant-py/finstack_quant/reporting/README.md) for ad hoc notebook analysis.
+10. `10_capstone` — end-to-end portfolio, credit and volatility workflows and a credit review.
 
 Start at
 [`finstack-quant-py/examples/notebooks/README.md`](finstack-quant-py/examples/notebooks/README.md).

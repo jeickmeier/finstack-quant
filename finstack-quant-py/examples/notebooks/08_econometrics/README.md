@@ -25,7 +25,7 @@ notebook before combining results.
 | [Borrower regression](borrower_regression.ipynb) | Estimate default risk and downside free cash flow; find and downweight an exceptional charge. | `logit`, `predict_logit`, `linear`, `predict`, `wald_test`, `robust`, `predict_robust`, `quantile`, `predict_quantile` |
 | [Issuer fundamentals](issuer_fundamentals.ipynb) | Pool thin histories, estimate coverage persistence, date a break by its alarm and measure cost pass-through. | `mixed_effects`, `predict_mixed`, `dynamic_panel`, `linear`, `chow_test`, `cusum_test`, `breaks`, `nardl` |
 | [Borrower credit](borrower_credit.ipynb) | Reconcile borrower default, loan exits and rating migration; score only matured outcomes. | `survival`, `competing_risks`, `migration`, `predict_survival`, `facility_path`, `predict_migration`, `evaluate_survival`, `evaluate_migration` |
-| [Credit review](../08_capstone/credit_review.ipynb) | Connect dated evidence to the watchlist and a portfolio decision. | `evaluate_events`, `evaluate_forecasts`, `sample` |
+| [Credit review](../10_capstone/credit_review.ipynb) | Connect dated evidence to the watchlist and a portfolio decision. | `evaluate_events`, `evaluate_forecasts`, `sample` |
 
 ## Markets and allocation
 

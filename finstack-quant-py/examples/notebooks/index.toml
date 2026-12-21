@@ -290,18 +290,6 @@ notebooks = [
 ]
 
 [[level]]
-title = "Capstones"
-summary = "Complete workflows from market inputs to a decision."
-
-[[level.group]]
-title = "Capstones"
-notebooks = [
-  "08_capstone/credit_review",
-  "08_capstone/end_to_end_credit_portfolio_workflow",
-  "08_capstone/end_to_end_volatility_portfolio_workflow",
-]
-
-[[level]]
 title = "Reporting"
 summary = "Turn results into charts and tables a portfolio manager can use."
 
@@ -314,4 +302,17 @@ notebooks = [
   "09_reporting/statements_and_credit",
   "09_reporting/dcf_and_scenarios",
   "09_reporting/pm_decisions",
+]
+
+[[level]]
+title = "Capstones"
+summary = "Complete workflows from market inputs to a decision."
+
+[[level.group]]
+title = "Capstones"
+notebooks = [
+  "10_capstone/portfolio_workflow",
+  "10_capstone/credit_extension",
+  "10_capstone/volatility_extension",
+  "10_capstone/credit_review",
 ]

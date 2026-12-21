@@ -406,7 +406,7 @@ in the [schema registry](../../../finstack-quant/econ/src/schema/registry.rs).
 Replace the single-calendar forecast records in increment 1 and update all
 consumers together. Cover `evaluation_example`, the Rust simulation and
 inference fixtures, the three applied examples, the shared credit fixture,
-its umbrella and host checks, the [capstone notebook](../../../finstack-quant-py/examples/notebooks/08_capstone/credit_review.ipynb)
+its umbrella and host checks, the [capstone notebook](../../../finstack-quant-py/examples/notebooks/10_capstone/credit_review.ipynb)
 and its date documentation. Keep the independent numerical reference values
 for unaffected studies. Update [method records](../../decisions/financial/econ/README.md),
 [contracts](../../CONTRACTS.md), [references](../../REFERENCES.md) and the

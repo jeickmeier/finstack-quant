@@ -328,7 +328,7 @@ def main() -> int:
 
     def timeout_for(nb_path: Path) -> int:
         rel = nb_path.relative_to(base_dir)
-        return max(args.timeout, 900) if "08_capstone" in rel.parts else args.timeout
+        return max(args.timeout, 900) if "10_capstone" in rel.parts else args.timeout
 
     def record(i: int, nb_path: Path, outcome: tuple[bool, str, float]) -> bool:
         """Store one outcome and print its line; return True when it passed."""
