@@ -111,6 +111,21 @@ pub fn deflated_sharpe(
     )
 }
 
+/// Measure the cross-trial dispersion of per-period Sharpe ratios for `deflatedSharpe`.
+/// @param returns - Decimal excess returns as one row per period (oldest first) with one value per trial; at least two trials of four finite nonconstant returns.
+/// @returns Sample standard deviation (divisor T - 1) of the trials' per-period Sharpe ratios, computed as `deflatedSharpe` reports each one; pass it as `trial_std_dev`.
+/// @throws Error - Throws for fewer than two trials or four periods, ragged rows, or nonfinite or constant returns.
+#[wasm_bindgen(js_name = trialStdDev)]
+pub fn trial_std_dev(
+    #[wasm_bindgen(unchecked_param_type = "NumericMatrix")] returns: JsValue,
+) -> Result<f64, JsValue> {
+    let trials = match returns.dyn_ref::<Array>() {
+        Some(rows) => numbers(&rows.get(0), "returns[0]")?.len(),
+        None => 0,
+    };
+    econ::trial_std_dev(&matrix(&returns, "returns", trials, None)?, trials).map_err(to_js_err)
+}
+
 fn selection_inputs(
     benchmark: &JsValue,
     losses: &JsValue,
@@ -221,4 +236,17 @@ pub fn fama_macbeth_table(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.FamaMacBethFit")] fit: JsValue,
 ) -> Result<JsValue, JsValue> {
     super::input::table(&fit, "fit", econ::FamaMacBethFit::to_table)
+}
+
+/// Tabulate a joint metric test: one row per metric.
+///
+/// Free-function twin of Python `econ.joint_metric_table` (Rust `JointMetricTest::to_table`).
+/// @param fit - `JointMetricTest` returned by `jointMetricTest`.
+/// @returns `TableEnvelope` with `name`, `estimate`, `null_value`, `std_error`, `statistic`, `p_value`, `adjusted_p_value`, `lower`, `upper`, `simultaneous_lower` and `simultaneous_upper` (null when unbounded).
+/// @throws Error - Throws if `fit` does not match the `JointMetricTest` schema.
+#[wasm_bindgen(js_name = jointMetricTable, unchecked_return_type = "TableEnvelope")]
+pub fn joint_metric_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.JointMetricTest")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::JointMetricTest::to_table)
 }

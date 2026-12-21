@@ -601,6 +601,52 @@ fn lvar_bangia_from_return_var(
         .map_err(core_to_py)
 }
 
+#[doc = pydoc!("finstack_quant.models.liquidity", "liquidation_table")]
+#[pyfunction]
+fn liquidation_table(
+    position_ids: Vec<String>,
+    quantities: &Bound<'_, PyAny>,
+    daily_volumes: &Bound<'_, PyAny>,
+    #[pyo3(from_py_with = real)] participation_rate: f64,
+    tier_thresholds: &Bound<'_, PyAny>,
+) -> PyResult<PyArrowTable> {
+    let quantities = extract_f64_vec(quantities, "quantities")?;
+    let daily_volumes = extract_f64_vec(daily_volumes, "daily_volumes")?;
+    let tier_thresholds = extract_f64_vec(tier_thresholds, "tier_thresholds")?
+        .try_into()
+        .map_err(|_| crate::errors::type_error("tier_thresholds must contain four cutoffs"))?;
+    let table = liquidity::liquidation_table(
+        &position_ids,
+        &quantities,
+        &daily_volumes,
+        participation_rate,
+        tier_thresholds,
+    )
+    .map_err(core_to_py)?;
+    PyArrowTable::from_envelope(&table)
+}
+
+#[doc = pydoc!("finstack_quant.models.liquidity", "lvar_bangia_table")]
+#[pyfunction]
+fn lvar_bangia_table(
+    position_ids: Vec<String>,
+    var_returns: &Bound<'_, PyAny>,
+    position_values: &Bound<'_, PyAny>,
+    stressed_spreads: &Bound<'_, PyAny>,
+) -> PyResult<PyArrowTable> {
+    let var_returns = extract_f64_vec(var_returns, "var_returns")?;
+    let position_values = extract_f64_vec(position_values, "position_values")?;
+    let stressed_spreads = extract_f64_vec(stressed_spreads, "stressed_spreads")?;
+    let table = liquidity::lvar_bangia_table(
+        &position_ids,
+        &var_returns,
+        &position_values,
+        &stressed_spreads,
+    )
+    .map_err(core_to_py)?;
+    PyArrowTable::from_envelope(&table)
+}
+
 #[doc = pydoc!("finstack_quant.models.liquidity", "kyle_volume_proxy")]
 #[pyfunction]
 fn kyle_volume_proxy(
@@ -637,6 +683,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(liquidity_tier, &m)?)?;
     m.add_function(wrap_pyfunction!(lvar_bangia, &m)?)?;
     m.add_function(wrap_pyfunction!(lvar_bangia_from_return_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(lvar_bangia_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(liquidation_table, &m)?)?;
     m.add_function(wrap_pyfunction!(kyle_volume_proxy, &m)?)?;
     m.add_function(wrap_pyfunction!(trading_liquidity, &m)?)?;
     let all = pyo3::types::PyList::new(
@@ -654,9 +702,11 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "amihud_illiquidity",
             "days_to_liquidate",
             "kyle_volume_proxy",
+            "liquidation_table",
             "liquidity_tier",
             "lvar_bangia",
             "lvar_bangia_from_return_var",
+            "lvar_bangia_table",
             "roll_effective_spread",
             "trading_liquidity",
         ],

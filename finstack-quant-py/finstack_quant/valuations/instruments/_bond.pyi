@@ -1141,7 +1141,14 @@ class Bond(_FactoryOnly):
         The independent-estimator count, antithetic flag and seed label come
         from this bond's ``instrument_pricing_overrides.model_config``
         (``mc_paths``, ``mc_antithetic``, ``mc_seed_scenario``), defaulting to
-        5,000 antithetic estimators seeded from the bond id.
+        5,000 antithetic estimators seeded from the bond id. The seed depends
+        only on the bond id and seed label, and each path draws its asset
+        normals and barrier-bridge uniforms before any coupon election, so two
+        runs of the same bond with the same path count, antithetic flag, label
+        and time grid simulate the same asset paths, for example under a cash
+        and a PIK schedule: the runs share their random numbers and much of
+        their sampling error cancels in a difference of prices. Set a different
+        ``mc_seed_scenario`` for an independent run.
 
         Parameters
         ----------

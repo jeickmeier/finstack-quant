@@ -371,7 +371,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_factor_fit.schema.json",
-      "bytes": 6216,
+      "bytes": 6711,
       "kind": "output",
       "path": "schemas/econ/1/dynamic_factor_fit.schema.json",
       "summary": "Fitted loadings, factor dynamics and states using the selected vintage.",
@@ -614,7 +614,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/factor_nowcast_fit.schema.json",
-      "bytes": 8234,
+      "bytes": 8797,
       "kind": "output",
       "path": "schemas/econ/1/factor_nowcast_fit.schema.json",
       "summary": "Target estimate and conditional variance in original and squared units with release evidence.",
@@ -1082,7 +1082,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/nowcast_fit.schema.json",
-      "bytes": 18621,
+      "bytes": 19069,
       "kind": "output",
       "path": "schemas/econ/1/nowcast_fit.schema.json",
       "summary": "Ragged quarterly estimates, bridge equations, update attribution and error covariance.",
@@ -1604,7 +1604,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/vecm_spec.schema.json",
-      "bytes": 4534,
+      "bytes": 5783,
       "kind": "input",
       "path": "schemas/econ/1/vecm_spec.schema.json",
       "summary": "Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods.",

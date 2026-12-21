@@ -622,19 +622,56 @@ impl ValuationResult {
 
     /// Return structured components and values for a composite base metric.
     ///
-    /// Scalar entries stored directly under `base` are excluded. Matching
-    /// composite entries retain the insertion order of the [`IndexMap`] in
-    /// [`Self::measures`], which is also their deterministic serde wire order.
-    /// Components are decoded with the canonical [`MetricId`] composite-key
-    /// codec. Canonical key ingestion prevents aliases between coordinates.
+    /// Scalar entries stored directly under `base` are excluded. Entries are
+    /// grouped by their first component (the curve) in the insertion order of
+    /// [`Self::measures`]; within a curve, entries whose last component is a
+    /// tenor label such as `3m` or `10y` run from the shortest tenor to the
+    /// longest, and otherwise keep insertion order. Components are decoded
+    /// with the canonical [`MetricId`] composite-key codec. Canonical key
+    /// ingestion prevents aliases between coordinates.
     pub fn metric_series(&self, base: &MetricId) -> Vec<(Vec<String>, f64)> {
-        self.measures
+        let entries: Vec<(Vec<String>, f64)> = self
+            .measures
             .iter()
             .filter_map(|(key, value)| {
                 key.decode_components(base)
                     .map(|components| (components, *value))
             })
-            .collect()
+            .collect();
+        let mut curves: Vec<Option<&String>> = Vec::new();
+        for (components, _) in &entries {
+            if !curves.contains(&components.first()) {
+                curves.push(components.first());
+            }
+        }
+        let years = |components: &[String]| {
+            (components.len() > 1)
+                .then(|| components.last())
+                .flatten()?
+                .parse::<finstack_quant_core::dates::Tenor>()
+                .ok()
+                .map(|tenor| tenor.to_years_approx())
+        };
+        let mut ordered = Vec::with_capacity(entries.len());
+        for curve in curves {
+            let mut group: Vec<(Vec<String>, f64)> = entries
+                .iter()
+                .filter(|(components, _)| components.first() == curve)
+                .cloned()
+                .collect();
+            if group
+                .iter()
+                .all(|(components, _)| years(components).is_some())
+            {
+                group.sort_by(|a, b| {
+                    years(&a.0)
+                        .unwrap_or_default()
+                        .total_cmp(&years(&b.0).unwrap_or_default())
+                });
+            }
+            ordered.extend(group);
+        }
+        ordered
     }
 
     /// Measure keys ranked by case-folded similarity to `id`, best first.

@@ -53,6 +53,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "finite_diff_gamma",
             "price_heston",
             "simulate_paths",
+            "strong_error_table",
         ],
     )?;
     m.setattr("__all__", all)?;

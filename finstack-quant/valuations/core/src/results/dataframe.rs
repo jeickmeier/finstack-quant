@@ -80,22 +80,30 @@ impl ValuationResult {
             .collect()
     }
 
-    /// Select composite rows for a base metric, preserving measure order.
+    /// Select composite rows for a base metric in the order of
+    /// [`Self::metric_series`]: curve by curve, each curve's tenor buckets
+    /// from the shortest to the longest.
     ///
     /// # Arguments
     ///
     /// * `base` - Exact base metric name, such as `bucketed_dv01`; scalar
     ///   entries and other bases are excluded, and an unknown name returns no rows.
     pub fn to_series_rows(&self, base: &str) -> Vec<ValuationLongRow> {
-        self.measures
-            .iter()
-            .filter_map(|(id, &value)| {
-                let metric_base = id.base();
-                if metric_base.as_str() != base {
-                    return None;
-                }
-                let row = Self::measure_to_long_row(metric_base, id, value);
-                row.curve.is_some().then_some(row)
+        let Ok(base) = base.parse::<crate::metrics::MetricId>() else {
+            return Vec::new();
+        };
+        self.metric_series(&base)
+            .into_iter()
+            .filter_map(|(components, value)| {
+                let mut components = components.into_iter();
+                let curve = components.next()?;
+                let rest: Vec<String> = components.collect();
+                Some(ValuationLongRow {
+                    metric: base.to_string(),
+                    curve: Some(curve),
+                    bucket: (!rest.is_empty()).then(|| rest.join("::")),
+                    value,
+                })
             })
             .collect()
     }
@@ -259,6 +267,45 @@ mod tests {
 
     fn jan15() -> Date {
         Date::from_calendar_date(2025, time::Month::January, 15).expect("valid date")
+    }
+
+    #[test]
+    fn series_rows_order_each_curves_buckets_by_tenor() {
+        let base = MetricId::custom("bucketed_cs01");
+        let mut measures = IndexMap::new();
+        for (curve, bucket, value) in [
+            ("ACME", "10y", 3.0),
+            ("ACME", "1y", 1.0),
+            ("BETA", "6m", 4.0),
+            ("ACME", "5y", 2.0),
+        ] {
+            measures.insert(MetricId::composite(&base, &[curve, bucket]), value);
+        }
+        let result = ValuationResult::stamped(
+            "CDS",
+            jan15(),
+            Money::new(0.0, Currency::USD).expect("valid money fixture"),
+        )
+        .with_measures(measures);
+        let rows = result.to_series_rows("bucketed_cs01");
+        let order: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r.curve.as_deref().unwrap_or_default(),
+                    r.bucket.as_deref().unwrap_or_default(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("ACME", "1y"),
+                ("ACME", "5y"),
+                ("ACME", "10y"),
+                ("BETA", "6m")
+            ]
+        );
     }
 
     #[test]

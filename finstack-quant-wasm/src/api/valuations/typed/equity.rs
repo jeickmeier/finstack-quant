@@ -236,6 +236,29 @@ impl JsEquityOption {
         .map_err(to_js_err)
     }
 
+    /// Black-Scholes inputs for one unit of this option, resolved from the market as the Black pricer reads them.
+    ///
+    /// Mirrors Rust `EquityOption::option_market_params`.
+    /// @param marketJson - Canonical market-context JSON (string or plain object) supplying spot, dividends, discount curve and volatility surface.
+    /// @param asOf - ISO-8601 valuation date; time to expiry runs from it on the option's day count.
+    /// @returns `OptionMarketParams` with dividend-adjusted spot, strike, continuous rate and dividend yield, decimal volatility, time to expiry in years and option type.
+    /// @throws Error - Throws with kind `not_found` if required market data is missing and kind `validation` if an input is malformed.
+    #[wasm_bindgen(js_name = optionMarketParams, unchecked_return_type = "generated.models.OptionMarketParams")]
+    pub fn option_market_params(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let market = load_market(&market_json, "marketJson")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        let params = self
+            .inner
+            .option_market_params(&market, as_of)
+            .map_err(to_js_err)?;
+        crate::utils::to_js_value(&params)
+    }
+
     /// Solve for the Black-Scholes volatility that reproduces a target price.
     ///
     /// Mirrors Rust `EquityOption::implied_vol`.

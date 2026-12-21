@@ -726,7 +726,9 @@ class PathDataset(_FactoryOnly):
         -------
         ArrowTable
             Columns ``outcome``, ``count``, ``mean``, ``std_dev`` (sample,
-            null below two values), ``min``, ``max``, ``zero_count`` and
+            null below two values), ``min``, ``q25``, ``q50``, ``q75``
+            (quartiles by linear interpolation at rank ``(count - 1) * p``,
+            the same as :attr:`distribution`), ``max``, ``zero_count`` and
             ``share_zero`` (of ``count``). Statistics of an outcome no path
             records are null.
 
@@ -734,6 +736,25 @@ class PathDataset(_FactoryOnly):
         ------
         ValueError
             If an outcome is not finite.
+        """
+        ...
+
+    def event_counts(self) -> ArrowTable:
+        """Count path events by kind.
+
+        One row per event kind (such as ``exercise``, ``continue``,
+        ``settlement`` or ``knock_out``), in alphabetical order.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``kind``, ``events`` (the number of events) and ``paths``
+            (the number of retained paths that record at least one).
+
+        Raises
+        ------
+        ValueError
+            If a count exceeds the 32-bit range.
         """
         ...
 

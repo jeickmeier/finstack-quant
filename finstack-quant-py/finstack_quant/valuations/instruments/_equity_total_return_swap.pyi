@@ -581,7 +581,12 @@ class EquityTotalReturnSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : TrsScheduleSpec
-            Schedule specification (payment dates and frequency).
+            Schedule specification (payment dates and frequency). Equity
+            resets fall on the accrual dates: unless the schedule's
+            ``adjust_accrual_dates`` is set, a reset on a weekend or holiday
+            keeps that date, a recorded fixing must carry it, and a simulated
+            exposure profile reads the last simulated level before it. Set
+            ``adjust_accrual_dates`` for resets on business days.
 
         Returns
         -------

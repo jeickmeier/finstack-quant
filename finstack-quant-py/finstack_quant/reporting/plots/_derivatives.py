@@ -20,7 +20,7 @@ from math import isfinite, nan
 from typing import TYPE_CHECKING, Literal
 
 from ._metrics import _format_measure, _measure, _same_trade
-from ._style import _INK, _axes, _heatmap, _legend
+from ._style import _INK, _MUTED, _axes, _heatmap, _legend, _log_axis
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -129,6 +129,8 @@ def price_profile(
     metric: str | None = None,
     unit: str | None = None,
     label: str | None = None,
+    references: Mapping[str, float] | None = None,
+    logx: bool = False,
     ax: Axes | None = None,
 ) -> Axes:
     """Plot an instrument's repriced PV or metric against one scenario coordinate.
@@ -149,6 +151,13 @@ def price_profile(
         declared fraction under a supplied unit keeps decimal ticks.
     label : str or None
         Series name. Omit for the instrument ID.
+    references : mapping of str to float or None
+        Labelled horizontal levels in the same units as the measure, such
+        as a closed-form price to compare the repricings with. Omit for none.
+    logx : bool
+        Draw the scenario coordinate on a logarithmic scale with plain
+        number ticks, for coordinates that grow geometrically such as
+        fixing or observation counts. Levels must then be positive.
     ax : Axes or None
         Destination axes. Omit for a new figure.
 
@@ -160,7 +169,8 @@ def price_profile(
     Raises:
     ------
     ValueError
-        If the mapping is empty, coordinates are nonfinite, or instrument,
+        If the mapping is empty, coordinates are nonfinite (or nonpositive
+        with ``logx``), or instrument,
         valuation date, currency or metric units differ across marks, or
         the measure is nonfinite or lacks both a known unit and a label.
     KeyError
@@ -188,11 +198,17 @@ def price_profile(
     if not results or not all(isfinite(x) for x in results):
         raise ValueError("Supply a nonempty mapping of finite scenario levels to valuations.")
     levels = sorted(results)
+    if logx and levels[0] <= 0:
+        raise ValueError("A logarithmic axis needs positive levels.")
     marks = [results[x] for x in levels]
     _same_trade(marks, same_date=True)
     values, units, kind = _measure(marks, metric, unit)
     ax = _axes(ax, title=f"Repricing · {marks[0].as_of}", xlabel=xlabel, ylabel=f"{metric or 'PV'} ({units})")
     ax.plot(levels, values, marker="o", markersize=3, label=label or marks[0].instrument_id)
+    for name, level in (references or {}).items():
+        ax.axhline(level, color=_MUTED, linestyle=":", linewidth=1.2, label=name)
+    if logx:
+        _log_axis(ax, levels)
     _format_measure(ax, kind, unit)
     _legend(ax)
     return ax

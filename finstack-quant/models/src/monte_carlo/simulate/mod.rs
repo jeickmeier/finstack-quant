@@ -66,7 +66,7 @@ mod statistics;
 mod tests;
 
 pub use fractional::FbmSpec;
-pub use runner::simulate_paths;
+pub use runner::{simulate_paths, strong_error_table};
 pub(crate) use spec::MAX_STORED_VALUES;
 pub use spec::{PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec};
 pub use statistics::{PathGrid, path_statistics};

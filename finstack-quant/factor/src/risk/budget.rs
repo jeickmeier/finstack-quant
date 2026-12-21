@@ -31,6 +31,10 @@ pub struct RiskBudgetResult {
 
     /// Whether any position exceeds its utilization threshold.
     pub has_breach: bool,
+
+    /// Utilization ratio above which a position breaches, as supplied to the
+    /// evaluation (`1.10` flags component VaR more than 10% above target).
+    pub utilization_threshold: f64,
 }
 
 fn serialize_positions<S: serde::Serializer>(
@@ -241,6 +245,7 @@ pub fn evaluate_risk_budget(
         positions,
         total_overbudget,
         has_breach,
+        utilization_threshold,
     })
 }
 

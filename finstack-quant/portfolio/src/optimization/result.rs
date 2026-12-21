@@ -164,8 +164,9 @@ pub struct PortfolioOptimizationResult {
     #[serde(with = "slack_values")]
     #[schemars(with = "IndexMap<String, finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub constraint_slacks: IndexMap<String, f64>,
-    /// Names of the approximately binding constraints (slack ≈ 0), in slack
-    /// order, including any position held at a declared weight bound
+    /// Names of the approximately binding constraints (slack within
+    /// `SLACK_TOL` of zero, stored as exactly `0.0` in `constraint_slacks`),
+    /// in slack order, including any position held at a declared weight bound
     /// (`position_limits[BBB].max`); empty for an infeasible solve.
     pub binding_constraints: Vec<String>,
     /// Positions whose pricing failed, so that their PV came from the PV-only
@@ -341,13 +342,19 @@ pub(crate) fn trade_list(
 }
 
 /// Names of the constraints whose slack is approximately zero, in slack
-/// order. See `optimization::types::SLACK_TOL` for the rationale behind the
-/// chosen scale.
-pub(crate) fn binding_constraint_names(slacks: &IndexMap<String, f64>) -> Vec<String> {
+/// order, with each such slack set to exactly `0.0`.
+///
+/// A slack inside `SLACK_TOL` is solver rounding, not room left, so the
+/// stored value reads zero for every binding constraint. See
+/// `optimization::types::SLACK_TOL` for the rationale behind the chosen scale.
+pub(crate) fn binding_constraint_names(slacks: &mut IndexMap<String, f64>) -> Vec<String> {
     slacks
-        .iter()
-        .filter(|&(_, &slack)| slack.abs() < SLACK_TOL)
-        .map(|(name, _)| name.clone())
+        .iter_mut()
+        .filter(|(_, slack)| slack.abs() < SLACK_TOL)
+        .map(|(name, slack)| {
+            *slack = 0.0;
+            name.clone()
+        })
         .collect()
 }
 
@@ -478,11 +485,24 @@ mod tests {
     }
 
     #[test]
+    fn binding_slacks_within_tolerance_are_stored_as_zero() {
+        let mut slacks = IndexMap::new();
+        slacks.insert("budget".to_string(), 1.1102230246251565e-16);
+        slacks.insert("floor".to_string(), -5e-7);
+        slacks.insert("cap".to_string(), 0.25);
+        let names = binding_constraint_names(&mut slacks);
+        assert_eq!(names, vec!["budget".to_string(), "floor".to_string()]);
+        assert_eq!(slacks["budget"].to_bits(), 0.0_f64.to_bits());
+        assert_eq!(slacks["floor"].to_bits(), 0.0_f64.to_bits());
+        assert_eq!(slacks["cap"], 0.25);
+    }
+
+    #[test]
     fn binding_constraints_read_the_stored_names() {
         let mut solved = result();
         assert_eq!(solved.binding_constraints(), vec![("budget", 0.0)]);
         assert_eq!(
-            binding_constraint_names(&solved.constraint_slacks),
+            binding_constraint_names(&mut solved.constraint_slacks.clone()),
             solved.binding_constraints
         );
 

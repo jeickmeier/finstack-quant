@@ -55,6 +55,24 @@ impl RecoveryModel {
         }
     }
 
+    /// Conditional recovery rates along a grid of the market factor.
+    ///
+    /// Evaluates [`Self::conditional_recovery`] at each value, in order.
+    ///
+    /// # Arguments
+    ///
+    /// * `market_factors` - Latent-factor realizations; low values represent credit stress.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::conditional_recovery`] for the first failing value.
+    pub fn conditional_recovery_curve(&self, market_factors: &[f64]) -> Result<Vec<f64>> {
+        market_factors
+            .iter()
+            .map(|&z| self.conditional_recovery(z))
+            .collect()
+    }
+
     /// Sample the canonical bounded recovery law for one obligor.
     ///
     /// # Arguments

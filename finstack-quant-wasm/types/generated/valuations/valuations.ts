@@ -1865,6 +1865,13 @@ export interface StochasticPricingResult {
    */
   draw_option_cost: _common.Money;
   /**
+   * Standard error of `draw_option_cost` in the NPV currency, from the
+   * same independent estimators as `pv_std_error` (antithetic pairs
+   * averaged); zero for pools without stochastic revolvers or when
+   * every path is identical.
+   */
+  draw_option_cost_std_error: number;
+  /**
    * ES confidence level used
    */
   es_confidence: number;

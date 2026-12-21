@@ -177,6 +177,7 @@ fn constant_spread_at_the_margin_has_zero_deal_option_cost() {
         "the paths must carry draws"
     );
     assert_eq!(result.draw_option_cost.amount(), 0.0);
+    assert_eq!(result.draw_option_cost_std_error, 0.0);
     assert_eq!(draw_costs(&result), vec![0.0; 8]);
     assert_eq!(tranche_cost(&result, "A"), 0.0);
     assert_eq!(tranche_cost(&result, "EQ"), 0.0);
@@ -270,12 +271,16 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
     assert!(deal_cost < 0.0, "deal cost {deal_cost}");
     let costs = draw_costs(&result);
     assert_eq!(costs.len(), 200);
-    let path_mean = independent_estimator_stats(&costs, true)
-        .expect("paired option costs")
+    let stats = independent_estimator_stats(&costs, true).expect("paired option costs");
+    let path_mean = stats
         .get_mean()
         .expect("valid costs")
         .expect("nonempty sample");
     assert!((path_mean - deal_cost).abs() <= 1e-6 * deal_cost.abs());
+    // The reported standard error is that of the same paired path costs.
+    let stderr = stats.get_stderr().expect("valid costs").expect("two pairs");
+    assert!(stderr > 0.0);
+    assert!((result.draw_option_cost_std_error - stderr).abs() <= 1e-9 * stderr);
 
     let senior = tranche_cost(&result, "A");
     let equity = tranche_cost(&result, "EQ");

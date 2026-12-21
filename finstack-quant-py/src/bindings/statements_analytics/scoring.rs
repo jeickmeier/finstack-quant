@@ -126,9 +126,26 @@ fn score_statement_series(
         .collect())
 }
 
+#[pyfunction]
+#[doc = pydoc!("finstack_quant.statements_analytics._scoring", "score_series_table")]
+fn score_series_table(
+    periods: Vec<String>,
+    scores: Vec<PyRef<'_, PyScoringResult>>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let periods = periods
+        .iter()
+        .map(|period| crate::bindings::statements::parse_period_id(period))
+        .collect::<PyResult<Vec<_>>>()?;
+    let scores: Vec<_> = scores.iter().map(|score| score.inner.clone()).collect();
+    let table =
+        analysis::score_series_table(&periods, &scores).map_err(crate::errors::core_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+}
+
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyCreditScoringModel>()?;
     module.add_function(wrap_pyfunction!(score_statement, module)?)?;
     module.add_function(wrap_pyfunction!(score_statement_series, module)?)?;
+    module.add_function(wrap_pyfunction!(score_series_table, module)?)?;
     Ok(())
 }

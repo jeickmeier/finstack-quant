@@ -329,6 +329,33 @@ pub fn svi_durrleman_g(
     Ok(params.durrleman_g(js_f64(&k, "k")?))
 }
 
+/// Evaluate an SVI slice by strike: log-moneyness, implied volatility and Durrleman's `g`.
+///
+/// Twin of the Rust and Python `SviParams.smile_table`.
+/// @param params - `SviParams` object or JSON (`a`, `b`, `rho`, `m`, `sigma`).
+/// @param strikes - Positive strikes in the forward's price units, in row order.
+/// @param forward - Positive forward at the slice's expiry; `k = ln(K / F)`.
+/// @param t - Positive time to expiry in years.
+/// @returns `TableEnvelope` with columns `strike`, `log_moneyness`, `vol` (annualized Black volatility as a decimal) and `durrleman_g`.
+/// @throws A `validation` error if `params` is malformed, a strike or the forward is not positive, `t` is not positive, or a total variance is negative.
+#[wasm_bindgen(js_name = sviSmileTable, unchecked_return_type = "TableEnvelope")]
+pub fn svi_smile_table(
+    #[wasm_bindgen(unchecked_param_type = "SviParams")] params: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number[]")] strikes: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
+) -> Result<JsValue, JsValue> {
+    let params: SviParams = from_js_json(&params, "params")?;
+    let table = params
+        .smile_table(
+            &js_f64_seq(&strikes, "strikes")?,
+            js_f64(&forward, "forward")?,
+            js_f64(&t, "t")?,
+        )
+        .map_err(to_js_err)?;
+    to_js_value(&table)
+}
+
 /// Construct a checked raw SVI slice for one expiry.
 /// @param a - Total variance intercept, subject to a nonnegative global minimum.
 /// @param b - Nonnegative variance slope with left wing at most two and right wing strictly below two.

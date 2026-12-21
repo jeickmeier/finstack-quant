@@ -36,7 +36,16 @@ from ._benchmark import capture_ratios, factor_betas, relative_performance, roll
 from ._capital import ecl_profile, ecl_scenarios, lbo_exit_bridge, peer_multiples, recovery_waterfall, relative_value
 from ._covenants import breach_probability, covenant_headroom, covenant_test
 from ._credit_derivatives import cds_legs, cds_option_smile, cds_spread_curve, tranche_losses
-from ._curves import calibration_jacobian, cohort_support, fitted_curves, forward_curve, inflation_curve, price_curve
+from ._curves import (
+    calibration_jacobian,
+    cohort_support,
+    fitted_curves,
+    forward_curve,
+    inflation_curve,
+    price_curve,
+    yield_components,
+    yield_forecast,
+)
 from ._dcf import dcf_cashflows, dcf_distribution, dcf_grid, equity_bridge
 from ._derivatives import fx_forward_curve, option_profile, price_profile, vega_heatmap
 from ._dynamics import path_events, path_payoffs, state_distribution, state_phase
@@ -106,6 +115,7 @@ from ._markets import (
     cs01,
     discount_factors,
     key_rate_dv01,
+    sabr_smile,
     volatility_smile,
     volatility_surface,
     yield_curve,
@@ -128,7 +138,15 @@ from ._portfolio import (
 from ._pricing import cashflow_ladder, expiry_payoff, pnl_waterfall, survival_curve
 from ._private_markets import basket_weights, fund_cashflows, fund_multiples, property_cashflows, property_coverage
 from ._rates import cashflow_pv_bridge, inflation_index_ratio, leg_pv, sabr_grid, swaption_smile
-from ._regression import coefficients, correlogram, event_study, influence, residuals, rolling_coefficient
+from ._regression import (
+    coefficients,
+    correlogram,
+    event_study,
+    influence,
+    metric_tests,
+    residuals,
+    rolling_coefficient,
+)
 from ._research import (
     information_coefficient,
     quantile_returns,
@@ -155,7 +173,13 @@ from ._securitized import (
     prepayment_speed,
     revolver_utilization,
 )
-from ._simulation import exercise_boundary, mc_convergence, simulated_paths, terminal_distribution
+from ._simulation import (
+    estimate_profile,
+    exercise_boundary,
+    mc_convergence,
+    simulated_paths,
+    terminal_distribution,
+)
 from ._structured import (
     coverage_cushion,
     credit_enhancement,
@@ -217,6 +241,7 @@ __all__ = [
     "ecl_scenarios",
     "effective_exposure",
     "equity_bridge",
+    "estimate_profile",
     "event_study",
     "excess_spread",
     "execution_cost",
@@ -267,6 +292,7 @@ __all__ = [
     "metric_comparison",
     "metric_grid",
     "metric_history",
+    "metric_tests",
     "monthly_returns",
     "normalization_walk",
     "option_profile",
@@ -322,6 +348,7 @@ __all__ = [
     "rolling_greeks",
     "rolling_metric",
     "sabr_grid",
+    "sabr_smile",
     "saccr_addons",
     "scenario_comparison",
     "signal_decay",
@@ -354,5 +381,7 @@ __all__ = [
     "workout_ladder",
     "xva_breakdown",
     "xva_buckets",
+    "yield_components",
     "yield_curve",
+    "yield_forecast",
 ]

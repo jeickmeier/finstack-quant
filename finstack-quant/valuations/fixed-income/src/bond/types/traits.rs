@@ -473,7 +473,14 @@ impl Bond {
     ///   count, antithetic flag and seed label come from this bond's
     ///   `instrument_pricing_overrides.model_config` (`mc_paths`,
     ///   `mc_antithetic`, `mc_seed_scenario`), with the registry
-    ///   `merton_pik_bond` defaults.
+    ///   `merton_pik_bond` defaults. The seed is derived from the bond id and
+    ///   seed label only, and each path draws its asset normals and
+    ///   barrier-bridge uniforms before any coupon election. Two runs of the
+    ///   same bond with the same path count, antithetic flag, label and time
+    ///   grid therefore simulate the same asset paths, for example under a
+    ///   cash and a PIK schedule: the runs use common random numbers and much
+    ///   of their sampling error cancels in a difference of prices. Set a
+    ///   different `mc_seed_scenario` for an independent run.
     /// * `discount_rate` - Flat annual continuously compounded decimal rate
     ///   for path and benchmark discounting when `config.cashflow_dfs` is absent.
     ///   The Merton model supplies its own drift rate.

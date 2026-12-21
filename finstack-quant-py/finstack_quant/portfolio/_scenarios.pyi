@@ -534,6 +534,22 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         ...
 
     @property
+    def scenario_name(self) -> str | None:
+        """
+        Display name copied from the input scenario.
+
+        Returns
+        -------
+        str or None
+            The scenario's ``name``, or ``None`` when the scenario has none.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def pnl(self) -> ScenarioPnl:
         """
         Scenario-attributable portfolio P&L ladder.
@@ -579,8 +595,9 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Columns ``scenario_id``, ``total`` (the book's scenario P&L in
-            base currency), ``warning_count`` (nonfatal warnings in the
+            Columns ``scenario_id``, ``scenario_name`` (the scenario's
+            display name, ``None`` when it has none), ``total`` (the book's
+            scenario P&L in base currency), ``warning_count`` (nonfatal warnings in the
             scenario's report), then one P&L column per position, named by
             position id, in order of first appearance across the batch; a
             position absent from a scenario is null in that row.
@@ -597,6 +614,7 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         >>> from finstack_quant.portfolio import ScenarioPnlBatchItem
         >>> doc = {
         ...     "scenario_id": "up_10bp",
+        ...     "scenario_name": "Rates +10 bp",
         ...     "pnl": {
         ...         "total": {"amount": "-5", "currency": "USD"},
         ...         "by_position": {"BOND": {"amount": "-5", "currency": "USD"}},
@@ -617,7 +635,7 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         ... }
         >>> item = ScenarioPnlBatchItem.from_json(json.dumps(doc))
         >>> ScenarioPnlBatchItem.concat([item]).to_pandas().values.tolist()
-        [['up_10bp', -5.0, 0, -5.0]]
+        [['up_10bp', 'Rates +10 bp', -5.0, 0, -5.0]]
         """
         ...
 

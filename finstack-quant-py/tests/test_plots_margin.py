@@ -184,3 +184,14 @@ def test_saccr_distinguishes_addons_from_ead_and_rejects_an_empty_book() -> None
     config = margin.SaCcrNettingSetConfig.unmargined(margin.NettingSetId.bilateral("CPTY", "CSA"), 0.0, "2025-01-15")
     with pytest.raises(ValueError, match="No components"):
         plots.saccr_addons(margin.SaCcrEngine().calculate_ead([], config), unit="USD", ax=ax)
+
+
+def test_dense_exposure_grids_draw_plain_lines_with_the_legend_outside() -> None:
+    profile = _exposure()
+    sparse = plots.exposure_profile(profile, ax=Figure().subplots())
+    assert sparse.lines[0].get_marker() == "o"
+    assert sparse.get_legend().get_bbox_to_anchor() is not None
+    plain = plots.exposure_profile(profile, markers=False, legend_loc="upper right", ax=Figure().subplots())
+    assert [line.get_marker() for line in plain.lines] == ["None", "None", "None"]
+    effective = plots.effective_exposure(_xva(profile, funded=False), unit="USD", ax=Figure().subplots())
+    assert effective.lines[1].get_zorder() < effective.lines[2].get_zorder()

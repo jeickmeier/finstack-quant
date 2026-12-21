@@ -669,8 +669,9 @@ def test_paired_finite_difference_geometry_uncertainty_and_work() -> None:
     delta, gamma = finite_diff_delta(spec), finite_diff_gamma(spec)
     assert delta.grid == [0.0, 1.0]
     assert (delta.down_width, delta.up_width) == (0.5, 1.0)
-    assert delta.ci_95 == (1.0, 1.0)
-    assert gamma.ci_95 == (0.0, 0.0)
+    assert (delta.ci_lower, delta.ci_upper) == (1.0, 1.0)
+    assert (gamma.ci_lower, gamma.ci_upper) == (0.0, 0.0)
+    assert (delta.independent_stderr, gamma.independent_stderr) == (0.0, 0.0)
     assert (delta.unit, gamma.unit) == ("currency_per_spot", "currency_per_spot_squared")
     assert (delta.currency, delta.seed) == ("EUR", 2**64 - 1)
     assert (delta.num_paths, delta.num_simulated_paths) == (3, 6)

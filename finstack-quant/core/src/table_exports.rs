@@ -439,6 +439,69 @@ impl ForwardCurve {
             ("factor", self.factors().to_vec()),
         ])
     }
+
+    /// Tabulate the simple forward rates of this curve and `moved` over the
+    /// same date periods, and how far `moved` sits from this curve.
+    ///
+    /// Both curves use [`Self::rate_between_dates`] with the same accrual
+    /// year fraction, so the change is the basis between the two projections
+    /// over each period, for example an index curve against the rates
+    /// implied by the discount curve.
+    ///
+    /// # Arguments
+    ///
+    /// * `moved` - The curve to compare against this one, for example an
+    ///   index projection curve or a refit after a quote change.
+    /// * `periods` - `(start, end)` date pairs with `end` after `start`, in
+    ///   the order the rows should appear.
+    /// * `day_count` - Contractual accrual convention of the index; each
+    ///   period's year fraction is computed with it and a default context.
+    ///
+    /// # Returns
+    ///
+    /// One row per period with columns `start`, `end`, `rate` (this curve),
+    /// `moved_rate` (simple annual decimal rates) and `rate_change_bp`:
+    /// `moved_rate` less `rate`, in basis points (0.0001).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a period does not end after it starts,
+    /// its year fraction cannot be computed, or either curve cannot project it.
+    pub fn rate_change_table(
+        &self,
+        moved: &ForwardCurve,
+        periods: &[(Date, Date)],
+        day_count: crate::dates::DayCount,
+    ) -> Result<TableEnvelope> {
+        let mut rates = Vec::with_capacity(periods.len());
+        let mut moved_rates = Vec::with_capacity(periods.len());
+        for &(start, end) in periods {
+            let accrual = day_count.year_fraction(start, end, Default::default())?;
+            rates.push(self.rate_between_dates(start, end, accrual)?);
+            moved_rates.push(moved.rate_between_dates(start, end, accrual)?);
+        }
+        let changes = moved_rates
+            .iter()
+            .zip(&rates)
+            .map(|(after, before)| (after - before) * 1e4)
+            .collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "start",
+                    TableColumnData::Date(periods.iter().map(|p| p.0).collect()),
+                ),
+                TableColumn::new(
+                    "end",
+                    TableColumnData::Date(periods.iter().map(|p| p.1).collect()),
+                ),
+                TableColumn::new("rate", TableColumnData::Float64(rates)),
+                TableColumn::new("moved_rate", TableColumnData::Float64(moved_rates)),
+                TableColumn::new("rate_change_bp", TableColumnData::Float64(changes)),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 impl HazardCurve {

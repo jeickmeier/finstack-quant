@@ -292,3 +292,26 @@ fn review_tables_carry_quarter_measures_and_plan_gaps() {
     };
     assert_eq!((price[budget], price[forecast]), (Some(200.0), None));
 }
+
+#[test]
+fn flags_table_lists_each_flag_and_ttm_is_null_without_four_quarters() {
+    use finstack_quant_core::table::TableColumnData;
+    let mut spec = case();
+    spec.observations[0].total_assets = None;
+    let review = financial_review(&spec).unwrap();
+    let flags = review.to_flags_table().unwrap();
+    let TableColumnData::String(names) = flags.column("flag").unwrap().data.clone() else {
+        panic!("flag is a string column");
+    };
+    assert!(names.iter().any(|flag| flag == "missing:total_assets"));
+    assert_eq!(
+        flags.column("period").unwrap().data,
+        TableColumnData::String(vec!["2025Q1".into(); names.len()])
+    );
+    // One filed quarter cannot make a four-quarter window.
+    let quarters = review.to_table().unwrap();
+    assert_eq!(
+        quarters.column("ttm_revenue").unwrap().data,
+        TableColumnData::NullableFloat64(vec![None])
+    );
+}

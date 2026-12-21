@@ -26,19 +26,6 @@ from traitlets.config import Config
 NOTEBOOKS_DIR = Path(__file__).resolve().parent
 
 
-def _configure_pythonpath(notebook_root: Path = NOTEBOOKS_DIR) -> None:
-    """Expose the selected notebook tree, Python package and repository."""
-    repo_root = NOTEBOOKS_DIR.parents[2]
-    extra_paths = [
-        str(notebook_root.resolve()),
-        str(repo_root / "finstack-quant-py"),
-        str(repo_root),
-    ]
-    existing = os.environ.get("PYTHONPATH", "")
-    pieces = [path for path in existing.split(os.pathsep) if path and path not in extra_paths]
-    os.environ["PYTHONPATH"] = os.pathsep.join([*extra_paths, *pieces])
-
-
 @functools.cache
 def _extension_sha256() -> str:
     """Compute the SHA-256 digest of the parent process's finstack extension once."""
@@ -93,7 +80,6 @@ def run_notebook(
     notebook_path: Path,
     timeout: int,
     save_outputs: bool = False,
-    notebook_root: Path = NOTEBOOKS_DIR,
     expected_extension_sha256: str | None = None,
 ) -> tuple[bool, str, float]:
     """Run a single notebook; return (success, message, elapsed_seconds).
@@ -102,7 +88,6 @@ def run_notebook(
     with its freshly computed outputs. Notebooks that fail are never written, so
     a broken run cannot overwrite a good file.
     """
-    _configure_pythonpath(notebook_root)
     start = time.time()
     try:
         # A verified notebook must already be valid on disk.  In particular,
@@ -136,7 +121,6 @@ def run_notebook(
                 kernel_env = os.environ.copy()
                 kernel_env["PYTHONOPTIMIZE"] = "0"
                 kernel_env["FINSTACK_EXPECTED_PYTHON"] = str(Path(sys.executable).resolve())
-                kernel_env["FINSTACK_ALLOWED_NOTEBOOK_ROOT"] = str(notebook_root.resolve())
                 kernel_env["FINSTACK_EXPECTED_EXTENSION_SHA256"] = (
                     expected_extension_sha256
                     if expected_extension_sha256 is not None
@@ -153,27 +137,6 @@ def run_notebook(
                     "from pathlib import Path as _FinstackPath\n"
                     "import sys as _finstack_sys\n"
                     "import warnings as _finstack_warnings\n"
-                    "_finstack_allowed_notebook_root = _FinstackPath(\n"
-                    "    _finstack_os.environ['FINSTACK_ALLOWED_NOTEBOOK_ROOT']\n"
-                    ").resolve()\n"
-                    "def _finstack_restrict_notebook_open(\n"
-                    "    event, args, _allowed=_finstack_allowed_notebook_root,\n"
-                    "    _Path=_FinstackPath, _os=_finstack_os, _error=PermissionError\n"
-                    "):\n"
-                    "    if event != 'open' or not args:\n"
-                    "        return\n"
-                    "    raw_path = args[0]\n"
-                    "    if not isinstance(raw_path, (str, bytes, _os.PathLike)):\n"
-                    "        return\n"
-                    "    candidate = _Path(_os.fsdecode(raw_path))\n"
-                    "    if candidate.suffix.lower() != '.ipynb':\n"
-                    "        return\n"
-                    "    resolved = candidate.resolve()\n"
-                    "    if not resolved.is_relative_to(_allowed):\n"
-                    "        raise _error(\n"
-                    "            f'Notebook access outside declared root: {resolved}'\n"
-                    "        )\n"
-                    "_finstack_sys.addaudithook(_finstack_restrict_notebook_open)\n"
                     "_finstack_expected_python = _FinstackPath("
                     "_finstack_os.environ['FINSTACK_EXPECTED_PYTHON']).resolve()\n"
                     "assert _FinstackPath(_finstack_sys.executable).resolve() == _finstack_expected_python, "
@@ -274,7 +237,7 @@ def main() -> int:
         "--notebook-root",
         type=Path,
         default=NOTEBOOKS_DIR,
-        help="Notebook tree to execute and use for shared-fixture and notebook-dependency imports",
+        help="Notebook tree to execute, such as a copy whose saved outputs leave the source unchanged",
     )
     parser.add_argument(
         "--directory",
@@ -347,14 +310,13 @@ def main() -> int:
                 nb_path,
                 timeout_for(nb_path),
                 args.save_outputs,
-                base_dir,
                 expected_extension_sha256,
             )
             if not record(i, nb_path, outcome) and args.fail_fast:
                 print("\nStopped early (--fail-fast).")
                 break
     else:
-        # Processes, not threads: run_notebook sets IPYTHONDIR and sys.path per notebook.
+        # Processes, not threads: run_notebook sets IPYTHONDIR per notebook.
         with ProcessPoolExecutor(max_workers=effective_jobs) as pool:
             futures = {
                 pool.submit(
@@ -362,7 +324,6 @@ def main() -> int:
                     nb,
                     timeout_for(nb),
                     args.save_outputs,
-                    base_dir,
                     expected_extension_sha256,
                 ): nb
                 for nb in notebooks

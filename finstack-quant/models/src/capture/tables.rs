@@ -135,7 +135,9 @@ impl PathDataset {
     /// # Returns
     ///
     /// A table with columns `outcome`, `count`, `mean`, `std_dev` (sample;
-    /// null below two values), `min`, `max`, `zero_count` and `share_zero`
+    /// null below two values), `min`, `q25`, `q50`, `q75` (quartiles by
+    /// linear interpolation at rank `(count - 1) * p`, as in
+    /// [`super::DistributionSummary`]), `max`, `zero_count` and `share_zero`
     /// (of `count`). Statistics of an outcome no path records are null.
     ///
     /// # Errors
@@ -182,10 +184,21 @@ impl PathDataset {
         let mut std_dev = Vec::with_capacity(series.len());
         let mut min = Vec::with_capacity(series.len());
         let mut max = Vec::with_capacity(series.len());
+        let mut quartiles = [
+            Vec::with_capacity(series.len()),
+            Vec::with_capacity(series.len()),
+            Vec::with_capacity(series.len()),
+        ];
         let mut zero_count = Vec::with_capacity(series.len());
         let mut share_zero = Vec::with_capacity(series.len());
-        for (name, values) in series {
+        for (name, mut values) in series {
             let (m, var) = finstack_quant_core::math::stats::mean_var(&values)?;
+            values.sort_unstable_by(f64::total_cmp);
+            for (column, p) in quartiles.iter_mut().zip([0.25, 0.5, 0.75]) {
+                column.push(finstack_quant_core::math::stats::quantile_sorted(
+                    &values, p,
+                )?);
+            }
             let zeros = values.iter().filter(|v| **v == 0.0).count();
             let n = values.len();
             outcome.push(name);
@@ -197,6 +210,7 @@ impl PathDataset {
             zero_count.push(u32::try_from(zeros).map_err(|_| over_budget_count())?);
             share_zero.push((n > 0).then(|| zeros as f64 / n as f64));
         }
+        let [q25, q50, q75] = quartiles;
         TableEnvelope::new(
             vec![
                 Column::new("outcome", Data::String(outcome)),
@@ -204,6 +218,9 @@ impl PathDataset {
                 Column::new("mean", Data::NullableFloat64(mean)),
                 Column::new("std_dev", Data::NullableFloat64(std_dev)),
                 Column::new("min", Data::NullableFloat64(min)),
+                Column::new("q25", Data::NullableFloat64(q25)),
+                Column::new("q50", Data::NullableFloat64(q50)),
+                Column::new("q75", Data::NullableFloat64(q75)),
                 Column::new("max", Data::NullableFloat64(max)),
                 Column::new("zero_count", Data::UInt32(zero_count)),
                 Column::new("share_zero", Data::NullableFloat64(share_zero)),
@@ -401,6 +418,50 @@ impl PathDataset {
                 optional("value", rows().map(|(_, e)| e.value)),
                 optional("continuation", rows().map(|(_, e)| e.continuation)),
                 optional("exercise", rows().map(|(_, e)| e.exercise)),
+            ],
+        )
+    }
+
+    /// Count path events by kind.
+    ///
+    /// One row per event kind (such as `exercise`, `continue`, `settlement`
+    /// or `knock_out`), in alphabetical order, with the number of events and
+    /// the number of retained paths that record at least one of that kind.
+    ///
+    /// # Returns
+    ///
+    /// A table with columns `kind`, `events` and `paths`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when a count exceeds `u32`.
+    pub fn event_counts(&self) -> Result<TableEnvelope> {
+        let mut counts = std::collections::BTreeMap::<&str, (u32, u32)>::new();
+        for path in &self.paths {
+            let mut seen = BTreeSet::new();
+            for event in &path.events {
+                let entry = counts.entry(event.kind.as_str()).or_default();
+                entry.0 = entry.0.checked_add(1).ok_or_else(over_budget_count)?;
+                if seen.insert(event.kind.as_str()) {
+                    entry.1 = entry.1.checked_add(1).ok_or_else(over_budget_count)?;
+                }
+            }
+        }
+        self.table(
+            "capture.event_counts",
+            vec![
+                Column::new(
+                    "kind",
+                    Data::String(counts.keys().map(|k| (*k).to_owned()).collect()),
+                ),
+                Column::new(
+                    "events",
+                    Data::UInt32(counts.values().map(|c| c.0).collect()),
+                ),
+                Column::new(
+                    "paths",
+                    Data::UInt32(counts.values().map(|c| c.1).collect()),
+                ),
             ],
         )
     }
@@ -703,6 +764,58 @@ mod tests {
         };
         assert!((share[0].expect("pv") - 1.0 / 3.0).abs() < 1e-15);
         assert_eq!(share[1], None);
+        // PVs sorted are 0, 1.48, 1.48: rank (3 - 1) * p gives 0.74 at the
+        // lower quartile and 1.48 at the median and upper quartile.
+        let Data::NullableFloat64(q25) = data(&outcomes, "q25") else {
+            panic!("q25");
+        };
+        assert!((q25[0].expect("pv") - 0.74).abs() < 1e-15);
+        assert_eq!(q25[1], None);
+        assert_eq!(q25[4..], [Some(1.0), Some(0.0)]);
+        for name in ["q50", "q75"] {
+            let Data::NullableFloat64(column) = data(&outcomes, name) else {
+                panic!("{name}");
+            };
+            assert_eq!(column[0], Some(1.48), "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn event_counts_count_events_and_the_paths_that_record_them() -> Result<()> {
+        let mut request = PathRequest::sample(3, 17);
+        request.events = true;
+        let mut recorder = PathRecorder::new(request, 10, Currency::USD, "one_factor", &["spot"])?;
+        // Path 2 continues twice and exercises; path 3 continues once and
+        // exercises; path 5 records nothing.
+        for (id, kinds) in [
+            (2, &["continue", "continue", "exercise"][..]),
+            (3, &["continue", "exercise"][..]),
+            (5, &[][..]),
+        ] {
+            let mut p = CapturedPath::new(id);
+            for step in 0..3 {
+                p.point(0.1 * step as f64, &[10.], None);
+            }
+            for (step, kind) in kinds.iter().enumerate() {
+                p.events.push(PricingEvent {
+                    step,
+                    time: 0.1 * step as f64,
+                    kind: (*kind).into(),
+                    ..Default::default()
+                });
+            }
+            recorder.push(p);
+        }
+        let capture = recorder.finish();
+        capture.validate()?;
+        let counts = capture.paths.expect("paths").event_counts()?;
+        assert_eq!(
+            data(&counts, "kind"),
+            &Data::String(vec!["continue".into(), "exercise".into()])
+        );
+        assert_eq!(data(&counts, "events"), &Data::UInt32(vec![3, 2]));
+        assert_eq!(data(&counts, "paths"), &Data::UInt32(vec![2, 2]));
         Ok(())
     }
 

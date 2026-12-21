@@ -495,3 +495,71 @@ def test_other_listed_futures_roundtrip_typed_terms_at_exchange_marks() -> None:
         market = MarketContext()
         wire_value = price_instrument(json.loads(edited.to_json()), market, as_of).value
         assert price_instrument(edited, market, as_of).value == wire_value
+
+
+@pytest.mark.parametrize(("rate", "cheapest"), [(0.01, "UST-A"), (0.12, "UST-B")])
+def test_bond_future_cheapest_deliverable_switches_with_the_yield_level(rate: float, cheapest: str) -> None:
+    """The longer-duration deliverable becomes cheapest to deliver once yields are high.
+
+    UST-A pays 2.5% to February 2032 (conversion factor 0.845) and UST-B pays
+    4.5% to February 2034 (0.95). Hand estimates of clean price / factor: at a
+    flat 1% about 129 for A and 135 for B; at 12% about 70 for A and 65 for B.
+    Both margins are several points, so the order does not hang on conventions.
+    """
+    from finstack_quant.core.market_data import DiscountCurve
+    from finstack_quant.valuations.instruments import Bond, BondFuture, ListedFutureTerms
+
+    as_of = datetime.date(2025, 1, 15)
+    face, issued = Money(100_000, "USD"), datetime.date(2024, 2, 15)
+    bonds = {
+        "UST-A": Bond.with_convention(
+            "UST-A", face, 0.025, issued, datetime.date(2032, 2, 15), "us_treasury", "USD-TREASURY"
+        ),
+        "UST-B": Bond.with_convention(
+            "UST-B", face, 0.045, issued, datetime.date(2034, 2, 15), "us_treasury", "USD-TREASURY"
+        ),
+    }
+    market = MarketContext()
+    for curve_id in ("USD-TREASURY", "USD-REPO"):
+        market.insert(
+            DiscountCurve.from_zero_rates(
+                curve_id,
+                as_of,
+                [(1.0, rate), (10.0, rate), (20.0, rate)],
+                "continuous",
+                "act_365f",
+                "monotone_convex",
+                "extend",
+            )
+        )
+    future = (
+        BondFuture
+        .builder()
+        .id("UST-FUTURE")
+        .terms(ListedFutureTerms(10, 1000, "USD", 108.0, "2025-09-19", "2025-09-30", "long"))
+        .delivery_start("2025-09-22")
+        .contract_specs({"standard_coupon": 0.06, "standard_maturity_years": 10.0, "repo_day_count": "act_360"})
+        .deliverable_basket([
+            {"bond_id": "UST-A", "conversion_factor": 0.845},
+            {"bond_id": "UST-B", "conversion_factor": 0.95},
+        ])
+        .ctd_bond_id("UST-A")
+        .ctd_bond(bonds["UST-A"])
+        .discount_curve_id("USD-TREASURY")
+        .repo_curve_id("USD-REPO")
+        .build()
+    )
+
+    prices = {
+        bond_id: price_instrument(
+            future.to_builder().ctd_bond_id(bond_id).ctd_bond(bond).build(),
+            market,
+            as_of,
+            model="bond_future_clean_price_proxy",
+            metrics=["futures_price"],
+        ).metrics["futures_price"]
+        for bond_id, bond in bonds.items()
+    }
+
+    other = next(bond_id for bond_id in bonds if bond_id != cheapest)
+    assert prices[cheapest] < prices[other]

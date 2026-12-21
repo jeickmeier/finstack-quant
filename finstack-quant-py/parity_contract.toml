@@ -547,6 +547,7 @@ public = [
     "finite_diff_gamma",
     "price_heston",
     "simulate_paths",
+    "strong_error_table",
 ]
 
 # LiquidityTier uses labels, LiquidationHorizon and SpreadVolatility use tagged objects.
@@ -566,9 +567,11 @@ public = [
     "amihud_illiquidity",
     "days_to_liquidate",
     "kyle_volume_proxy",
+    "liquidation_table",
     "liquidity_tier",
     "lvar_bangia",
     "lvar_bangia_from_return_var",
+    "lvar_bangia_table",
     "roll_effective_spread",
     "trading_liquidity",
 ]
@@ -1588,6 +1591,7 @@ public = [
     "financial_review",
     "financial_review_table",
     "financial_review_variance_table",
+    "financial_review_flags_table",
     "forecast_statement_covenants",
     "generate_tornado_entries",
     "goal_seek",
@@ -1608,6 +1612,7 @@ public = [
     "score_relative_value",
     "score_statement",
     "score_statement_series",
+    "score_series_table",
     "variance_bridge",
     "wacc",
     "z_score",
@@ -1801,6 +1806,21 @@ public = [
     "signal_study_table",
     "variance_ratio_table",
     "vecm_table",
+    "var_fevd_table",
+    "penalized_table",
+    "encompassing_table",
+    "model_confidence_set_table",
+    "mixed_effects_table",
+    "news_table",
+    "dynamic_factor_table",
+    "quantile_table",
+    "pca_table",
+    "equilibrium_table",
+    "balance_table",
+    "explain_forecast_table",
+    "dcc_scores_table",
+    "joint_metric_table",
+    "trial_std_dev",
     "spread_study",
     "survival",
     "threshold",
@@ -2100,6 +2120,7 @@ public = [
     "ecl_scenarios",
     "effective_exposure",
     "equity_bridge",
+    "estimate_profile",
     "event_study",
     "excess_spread",
     "execution_cost",
@@ -2150,6 +2171,7 @@ public = [
     "metric_comparison",
     "metric_grid",
     "metric_history",
+    "metric_tests",
     "monthly_returns",
     "normalization_walk",
     "option_profile",
@@ -2205,6 +2227,7 @@ public = [
     "rolling_greeks",
     "rolling_metric",
     "sabr_grid",
+    "sabr_smile",
     "saccr_addons",
     "scenario_comparison",
     "signal_decay",
@@ -2237,7 +2260,9 @@ public = [
     "workout_ladder",
     "xva_breakdown",
     "xva_buckets",
+    "yield_components",
     "yield_curve",
+    "yield_forecast",
 ]
 
 [crates.reporting.module_symbols.tables]
@@ -2267,6 +2292,7 @@ public = [
     "apply_scenario",
     "build_from_template",
     "build_template_component",
+    "builtin_template_table",
     "compose_scenarios",
     "parallel_bp_many",
     "compute_horizon_return",
@@ -2405,8 +2431,23 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 "finstack_quant.econ.signal_study_table" = "Python econ results are plain dicts; the free function converts the dict to Rust SignalStudy and calls SignalStudy::to_table."
 "finstack_quant.econ.variance_ratio_table" = "Python econ results are plain dicts; the free function converts the dict to Rust VarianceRatioTest and calls VarianceRatioTest::to_table."
 "finstack_quant.econ.vecm_table" = "Python econ results are plain dicts; the free function converts the dict to Rust VecmFit and calls VecmFit::to_table."
+"finstack_quant.econ.var_fevd_table" = "Python econ results are plain dicts; the free function converts the dict to Rust VarFit and calls VarFit::to_fevd_table."
+"finstack_quant.econ.penalized_table" = "Python econ results are plain dicts; the free function converts the dict to Rust PenalizedFit and calls PenalizedFit::to_table."
+"finstack_quant.econ.encompassing_table" = "Python econ results are plain dicts; the free function converts the dict to Rust EncompassingFit and calls EncompassingFit::to_table."
+"finstack_quant.econ.model_confidence_set_table" = "Python econ results are plain dicts; the free function converts the dict to Rust ModelConfidenceSetFit and calls ModelConfidenceSetFit::to_table."
+"finstack_quant.econ.mixed_effects_table" = "Python econ results are plain dicts; the free function converts the dict to Rust MixedEffectsFit and calls MixedEffectsFit::to_table."
+"finstack_quant.econ.news_table" = "Python econ results are plain dicts; the free function converts the dict to Rust NewsFit and calls NewsFit::to_table."
+"finstack_quant.econ.dynamic_factor_table" = "Python econ results are plain dicts; the free function converts the dict to Rust DynamicFactorFit and calls DynamicFactorFit::to_table."
+"finstack_quant.econ.quantile_table" = "Python econ results are plain dicts; the free function converts the dict to Rust QuantileFit and calls QuantileFit::to_table."
+"finstack_quant.econ.pca_table" = "Python econ results are plain dicts; the free function converts the dict to Rust PcaFit and calls PcaFit::to_table."
+"finstack_quant.econ.equilibrium_table" = "Python econ results are plain dicts; the free function converts the dict to Rust EquilibriumFit and calls EquilibriumFit::to_table."
+"finstack_quant.econ.balance_table" = "Python econ results are plain dicts; the free function converts the dict to Rust BalanceFit and calls BalanceFit::to_table."
+"finstack_quant.econ.explain_forecast_table" = "Python econ results are plain dicts; the free function converts the dict to Rust ForecastExplanation and calls ForecastExplanation::to_table."
+"finstack_quant.econ.dcc_scores_table" = "Python econ results are plain dicts; the free function converts the dict to Rust DccFit and calls DccFit::to_scores_table."
+"finstack_quant.econ.joint_metric_table" = "Python econ results are plain dicts; the free function converts the dict to Rust JointMetricTest and calls JointMetricTest::to_table."
 "finstack_quant.statements_analytics.financial_review_table" = "Python reviews are plain dicts; the free function converts the dict to Rust FinancialReview and calls FinancialReview::to_table."
 "finstack_quant.statements_analytics.financial_review_variance_table" = "Python reviews are plain dicts; the free function converts the dict to Rust FinancialReview and calls FinancialReview::to_variance_table."
+"finstack_quant.statements_analytics.financial_review_flags_table" = "Python reviews are plain dicts; the free function converts the dict to Rust FinancialReview and calls FinancialReview::to_flags_table."
 "finstack_quant.statements_analytics.credit_downside_table" = "Python downside results are plain dicts; the free function converts the dict to Rust CreditDownside and calls CreditDownside::to_table."
 "finstack_quant.statements.StatementResult.to_arrow_dated" = "Arrow export of Rust StatementResult::to_table_dated, named like the Python to_arrow exits of to_table_long / to_table_wide."
 "finstack_quant.calibration.CalibrationReport.solver_max_iterations" = "The report prefixes the effective solver option exposed by Rust SolverConfig::max_iterations."
@@ -2453,6 +2494,8 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 "finstack_quant.models.factor.risk.position_component_var" = "free-function form of Rust `PositionRiskDecomposition::component_var` (see the `risk` module note)"
 "finstack_quant.models.monte_carlo.Estimate.ci_lower" = "first element of the Rust `ci_95` tuple"
 "finstack_quant.models.monte_carlo.Estimate.ci_upper" = "second element of the Rust `ci_95` tuple"
+"finstack_quant.models.monte_carlo.FiniteDiffEstimate.ci_lower" = "first element of the Rust `ci_95` tuple"
+"finstack_quant.models.monte_carlo.FiniteDiffEstimate.ci_upper" = "second element of the Rust `ci_95` tuple"
 "finstack_quant.models.monte_carlo.MoneyEstimate.ci_lower" = "first element of the Rust `ci_95` tuple"
 "finstack_quant.models.monte_carlo.MoneyEstimate.ci_upper" = "second element of the Rust `ci_95` tuple"
 "finstack_quant.models.monte_carlo.LsmcPricer.antithetic" = "Rust `LsmcSettings::antithetic` of the pricer's config"
@@ -2716,13 +2759,14 @@ js = "models.factor.schema"
 js = "models.liquidity"
 constructors = { LiquidityProfile = "models.liquidity.liquidityProfile", TradeParams = "models.liquidity.tradeParams" }
 types = { ExecutionTrajectory = "ExecutionTrajectory", ImpactEstimate = "ImpactEstimate", LiquidationHorizon = "LiquidationHorizon", LiquidityProfile = "LiquidityProfile", LvarBangiaScalar = "LvarBangiaScalar", TradeParams = "TradeParams", TradingLiquidity = "TradingLiquidity" }
+excluded = { liquidation_table = "arrow", lvar_bangia_table = "arrow" }
 
 [parity.modules."finstack_quant.models.capture"]
 js = "models.capture"
 types = { PathDataset = "PathDataset", PricingCapture = "PricingCapture", TreeDataset = "TreeDataset" }
 
 [parity.members."finstack_quant.models.capture.PathDataset"]
-renames = { simulation_table = { js = "models.capture.pathSimulationTable", reason = "Rust projection of the schema-generated PathDataset simulation grid" }, points_table = { js = "models.capture.pathPointsTable", reason = "Rust projection of the schema-generated PathDataset value" }, outcomes_table = { js = "models.capture.pathOutcomesTable", reason = "Rust projection of the schema-generated PathDataset value" }, events_table = { js = "models.capture.pathEventsTable", reason = "Rust projection of the schema-generated PathDataset value" }, cashflows_table = { js = "models.capture.pathCashflowsTable", reason = "Rust projection of the schema-generated PathDataset value" }, path = { js = "models.capture.path", reason = "Rust projection of the schema-generated PathDataset value" }, is_complete = { js = "models.capture.pathIsComplete", reason = "Rust projection of the schema-generated PathDataset value" }, terminal_values = { js = "models.capture.pathTerminalValues", reason = "Rust projection of the schema-generated PathDataset value" }, statistics = { js = "models.capture.pathDatasetStatistics", reason = "Rust projection of the schema-generated PathDataset value" }, outcome_statistics = { js = "models.capture.pathOutcomeStatistics", reason = "Rust projection of the schema-generated PathDataset value" } }
+renames = { simulation_table = { js = "models.capture.pathSimulationTable", reason = "Rust projection of the schema-generated PathDataset simulation grid" }, points_table = { js = "models.capture.pathPointsTable", reason = "Rust projection of the schema-generated PathDataset value" }, outcomes_table = { js = "models.capture.pathOutcomesTable", reason = "Rust projection of the schema-generated PathDataset value" }, events_table = { js = "models.capture.pathEventsTable", reason = "Rust projection of the schema-generated PathDataset value" }, cashflows_table = { js = "models.capture.pathCashflowsTable", reason = "Rust projection of the schema-generated PathDataset value" }, path = { js = "models.capture.path", reason = "Rust projection of the schema-generated PathDataset value" }, is_complete = { js = "models.capture.pathIsComplete", reason = "Rust projection of the schema-generated PathDataset value" }, terminal_values = { js = "models.capture.pathTerminalValues", reason = "Rust projection of the schema-generated PathDataset value" }, statistics = { js = "models.capture.pathDatasetStatistics", reason = "Rust projection of the schema-generated PathDataset value" }, outcome_statistics = { js = "models.capture.pathOutcomeStatistics", reason = "Rust projection of the schema-generated PathDataset value" }, event_counts = { js = "models.capture.pathEventCounts", reason = "Rust projection of the schema-generated PathDataset value" } }
 excluded = { to_numpy = "numpy", mask = "numpy" }
 
 [parity.members."finstack_quant.models.capture.TreeDataset"]
@@ -2815,6 +2859,7 @@ ecl_profile = "pure-python"
 ecl_scenarios = "pure-python"
 effective_exposure = "pure-python"
 equity_bridge = "pure-python"
+estimate_profile = "pure-python"
 event_study = "pure-python"
 excess_spread = "pure-python"
 execution_cost = "pure-python"
@@ -2865,6 +2910,7 @@ metric_buckets = "pure-python"
 metric_comparison = "pure-python"
 metric_grid = "pure-python"
 metric_history = "pure-python"
+metric_tests = "pure-python"
 monthly_returns = "pure-python"
 normalization_walk = "pure-python"
 option_profile = "pure-python"
@@ -2920,6 +2966,7 @@ rolling_coefficient = "pure-python"
 rolling_greeks = "pure-python"
 rolling_metric = "pure-python"
 sabr_grid = "pure-python"
+sabr_smile = "pure-python"
 saccr_addons = "pure-python"
 scenario_comparison = "pure-python"
 signal_decay = "pure-python"
@@ -2952,7 +2999,9 @@ volatility_surface = "pure-python"
 workout_ladder = "pure-python"
 xva_breakdown = "pure-python"
 xva_buckets = "pure-python"
+yield_components = "pure-python"
 yield_curve = "pure-python"
+yield_forecast = "pure-python"
 
 [parity.modules."finstack_quant.reporting.tables".excluded]
 heatmap = "pure-python"
@@ -2963,6 +3012,7 @@ style = "pure-python"
 js = "scenarios"
 types = { ApplicationReport = "ApplicationReport", ApplicationResult = "ApplicationEnvelope", CurveKind = "CurveKind", HierarchyTarget = "HierarchyTarget", HorizonBreakeven = "HorizonBreakeven", HorizonResult = "HorizonResult", OperationSpec = "OperationSpec", RateBindingSpec = "RateBindingSpec", ScenarioSpec = "ScenarioSpec", ScenarioValidationReport = "ScenarioValidationReport", TemplateMetadata = "TemplateMetadata", TenorMatchMode = "TenorMatchMode", TimeRollMode = "TimeRollMode" }
 constructors = { ScenarioSpec = "scenarios.parseScenarioSpec" }
+excluded = { builtin_template_table = "arrow" }
 
 [parity.modules."finstack_quant.scenarios.schema"]
 js = "scenarios.schema"
@@ -3338,6 +3388,7 @@ excluded = { iterations = "literal", report = "literal", success = "literal" }
 excluded = { params = "literal" }
 
 [parity.members."finstack_quant.calibration.CalibrationValidationReport"]
+excluded = { to_dependency_table = "arrow" }
 renames = { is_valid = { js = "calibration.calibrationValidationReportIsValid", reason = "Checks whether the Rust structural validation report contains errors" } }
 
 [parity.members."finstack_quant.calibration.CdsQuote"]
@@ -3395,7 +3446,7 @@ is_valid = { js = "models.bsGreeksIsValid", reason = "free-function twin of the 
 [parity.members."finstack_quant.models.factor.FactorCovarianceMatrix"]
 renames = { correlation = { js = "models.factor.factorCorrelation", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, covariance = { js = "models.factor.factorCovariance", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, to_numpy = { js = "models.factor.factorCovarianceRows", reason = "nested-row twin of the NumPy matrix exit (Rust FactorCovarianceMatrix::to_rows)" }, variance = { js = "models.factor.factorVariance", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
 # from_dataframe uses the shared pandas exclusion above.
-excluded = { n_factors = "literal" }
+excluded = { n_factors = "literal", variance_table = "arrow" }
 
 [parity.members."finstack_quant.models.factor.FactorModelConfig"]
 renames = { validate = { js = "models.factor.validateFactorModelConfig", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
@@ -3406,6 +3457,10 @@ source_issuer_id = "literal"
 source_kind = "literal"
 
 [parity.members."finstack_quant.models.monte_carlo.Estimate".excluded]
+ci_lower = "literal"
+ci_upper = "literal"
+
+[parity.members."finstack_quant.models.monte_carlo.FiniteDiffEstimate".excluded]
 ci_lower = "literal"
 ci_upper = "literal"
 
@@ -3455,6 +3510,7 @@ spread = { js = "models.liquidity.liquidityProfileSpread", reason = "free-functi
 [parity.members."finstack_quant.models.volatility.SviParams".renames]
 durrleman_g = { js = "models.volatility.sviDurrlemanG", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }
 implied_vol = { js = "models.volatility.sviImpliedVol", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }
+smile_table = { js = "models.volatility.sviSmileTable", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }
 total_variance = { js = "models.volatility.sviTotalVariance", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }
 
 [parity.members."finstack_quant.models.credit.migration.RatingPaths"]
@@ -3487,7 +3543,7 @@ renames = { effective_as_of = { js = "scenarios.applicationReportEffectiveAsOf",
 excluded = { from_name = "literal" }
 
 [parity.members."finstack_quant.scenarios.HorizonResult"]
-excluded = { currency = "literal", warnings = "literal" }
+excluded = { compare = "arrow", currency = "literal", warnings = "literal" }
 renames = { explain = { js = "scenarios.horizonResultExplainText", reason = "WASM horizon results are plain objects; Rust Display for HorizonResult is a free function taking the object" }, factor_contribution = { js = "scenarios.horizonResultFactorContribution", reason = "WASM horizon results are plain objects; Rust HorizonResult::factor_contribution is a free function taking the object" }, annualized_return = { js = "scenarios.horizonResultAnnualizedReturn", reason = "Rust HorizonResult::annualized_return computes the compounded return from the wire result" }, total_return = { js = "scenarios.horizonResultTotalReturn", reason = "Rust HorizonResult::total_return computes the decimal return from the wire result" } }
 
 [parity.members."finstack_quant.scenarios.OperationSpec"]
@@ -3576,7 +3632,7 @@ renames = { cases_table = { js = "statements_analytics.recoveryWaterfallCasesTab
 renames = { from_rows = { js = "statements.sourceTableFromRows", reason = "WASM source tables are plain objects; the Rust SourceTable::from_rows constructor validates in Rust and is a free function returning the object" }, from_markdown = { js = "statements.sourceTableFromMarkdown", reason = "WASM source tables are plain objects; the Rust SourceTable::from_markdown reader is a free function returning the object" }, append = { js = "statements.sourceTableAppend", reason = "WASM source tables are plain objects; the Rust SourceTable::append method is a free function on the wire value" } }
 
 [parity.members."finstack_quant.statements.SourceMapping"]
-renames = { diff = { js = "statements.sourceMappingDiff", reason = "WASM source mappings are plain objects; the Rust SourceMapping::diff method is a free function on the wire value" } }
+renames = { diff = { js = "statements.sourceMappingDiff", reason = "WASM source mappings are plain objects; the Rust SourceMapping::diff method is a free function on the wire value" }, from_suggestions = { js = "statements.sourceMappingFromSuggestions", reason = "WASM source mappings are plain objects; the Rust SourceMapping::from_suggestions associated function is a free function returning the object" } }
 
 [parity.members."finstack_quant.statements.Taxonomy"]
 renames = { suggest = { js = "statements.taxonomySuggest", reason = "WASM taxonomies are plain objects; the Rust Taxonomy::suggest method is a free function on the wire value" }, with_aliases = { js = "statements.taxonomyWithAliases", reason = "WASM taxonomies are plain objects; the Rust Taxonomy::with_aliases method is a free function returning the object" }, load = { js = "statements.taxonomyLoad", reason = "WASM taxonomies are plain objects; the Rust Taxonomy::load associated function is a free function returning the object" }, builtin_ids = { js = "statements.taxonomyBuiltinIds", reason = "WASM taxonomies are plain objects; the Rust Taxonomy::builtin_ids associated function is a free function" } }
@@ -3710,7 +3766,7 @@ renames = { from_json = { js = "fromSpec", reason = "WASM Portfolio.fromSpec tak
 wasm_only = { numPositions = "Rust position count; twin of Python len(portfolio) (__len__)", toSpec = "JavaScript plain-object PortfolioSpec projection; Python serializes through Portfolio.to_json()" }
 
 [parity.members."finstack_quant.portfolio.PortfolioAttribution"]
-excluded = { to_position_table = "arrow" }
+excluded = { compare = "arrow", to_position_table = "arrow" }
 renames = { explain = { js = "portfolio.portfolioAttributionExplainText", reason = "WASM results are plain objects; the Rust PortfolioAttribution::explain method is a free function taking the object" }, explained_pct_of_total = { js = "portfolio.portfolioAttributionExplainedPctOfTotal", reason = "WASM results are plain objects; the Rust PortfolioAttribution::explained_pct_of_total method is a free function taking the object" }, pct_of_total = { js = "portfolio.portfolioAttributionPctOfTotal", reason = "WASM results are plain objects; the Rust PortfolioAttribution::pct_of_total method is a free function taking the object" }, pct_of_total_by_bucket = { js = "portfolio.portfolioAttributionPctOfTotalByBucket", reason = "WASM results are plain objects; the Rust PortfolioAttribution::pct_of_total_by_bucket method is a free function taking the object" }, reconciliation_check = { js = "portfolio.portfolioAttributionReconciliationCheck", reason = "WASM results are plain objects; the Rust PortfolioAttribution::reconciliation_check method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.PortfolioCashflows"]
@@ -3718,7 +3774,7 @@ excluded = { to_issues_table = "arrow", to_position_table = "arrow" }
 renames = { collapse_to_base_by_date_kind = { js = "portfolio.collapseToBaseByDateKind", reason = "WASM results are plain objects; the Rust PortfolioCashflows::collapse_to_base_by_date_kind method is a free function taking the object" }, net_in_currency_by_date = { js = "portfolio.netInCurrencyByDate", reason = "WASM results are plain objects; the Rust PortfolioCashflows::net_in_currency_by_date method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.PortfolioMetrics"]
-excluded = { bucketed_table = "arrow", position_metrics_table = "arrow", to_position_table = "arrow" }
+excluded = { bucketed_table = "arrow", bucketed_wide_table = "arrow", position_metrics_table = "arrow", to_position_table = "arrow" }
 renames = { get_metric = { js = "portfolio.portfolioMetricsGetMetric", reason = "WASM results are plain objects; the Rust PortfolioMetrics::get_metric method is a free function taking the object" }, get_position_metrics = { js = "portfolio.portfolioMetricsGetPositionMetrics", reason = "WASM results are plain objects; the Rust PortfolioMetrics::get_position_metrics method is a free function taking the object" }, get_total = { js = "portfolio.portfolioMetricsGetTotal", reason = "WASM results are plain objects; the Rust PortfolioMetrics::get_total method is a free function taking the object" }, metric_series = { js = "portfolio.portfolioMetricsSeries", reason = "WASM results are plain objects; the Rust PortfolioMetrics::metric_series method is a free function taking the object" }, require_total = { js = "portfolio.portfolioMetricsRequireTotal", reason = "WASM results are plain objects; the Rust PortfolioMetrics::require_total method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.PortfolioOptimizationResult"]

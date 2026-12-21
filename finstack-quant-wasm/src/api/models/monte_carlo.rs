@@ -151,6 +151,39 @@ pub fn strong_error(
         .map_err(to_js_err)
 }
 
+/// Strong error of several schemes at several step counts against the exact step.
+///
+/// Twin of the Rust and Python `strong_error_table`. For each step count the spec
+/// runs once on its default scheme and once per listed scheme on the same draws.
+/// @param spec - `PathSimulationSpec` object or JSON with a `uniform` time grid; its `scheme` is ignored.
+/// @param schemes - Scheme labels to measure, one output column each.
+/// @param steps - Positive step counts over the horizon, one row each.
+/// @param factor - Zero-based factor index within the state vector.
+/// @returns `TableEnvelope` with `num_steps` and one column per scheme of root-mean-square horizon gaps.
+/// @throws A `validation` error for a non-uniform grid, an unsupported scheme, a zero step count, an out-of-range factor or a failed simulation.
+#[wasm_bindgen(js_name = strongErrorTable, unchecked_return_type = "TableEnvelope")]
+pub fn strong_error_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.PathSimulationSpec | string")]
+    spec: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly generated.models.SchemeSpec[]")]
+    schemes: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly number[]")] steps: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] factor: JsValue,
+) -> Result<JsValue, JsValue> {
+    use finstack_quant_models::monte_carlo::simulate::{PathSimulationSpec, SchemeSpec};
+    let spec: PathSimulationSpec = from_js_json(&spec, "spec")?;
+    let schemes: Vec<SchemeSpec> = from_js_json(&schemes, "schemes")?;
+    let steps: Vec<usize> = from_js_json(&steps, "steps")?;
+    let table = finstack_quant_models::monte_carlo::simulate::strong_error_table(
+        &spec,
+        &schemes,
+        &steps,
+        js_uint(&factor, "factor")?,
+    )
+    .map_err(to_js_err)?;
+    crate::utils::to_js_value(&table)
+}
+
 /// Cross-sectional statistics of every factor at every simulation time.
 ///
 /// Twin of the Rust and Python `PathSummary.statistics`. One row per factor and
@@ -216,7 +249,7 @@ pub fn relative_stderr(
 /// covers conditional sampling uncertainty. It excludes model and bump errors.
 /// Constant groups give a point interval even when a rare crossing was missed.
 /// @param spec - Required `GbmEuropeanFdSpec` object or JSON text. Provide positive `spot` and `strike` in payoff units, positive `time_to_expiry` in years, signed continuous annual decimal `rate` and `dividend_yield`, nonnegative annual decimal `volatility`, `option_type` ("call" or "put") and ISO `currency`. Use a decimal relative `bump_fraction` strictly between zero and one, `num_paths` from 2 through 10,000,000 independent groups, a decimal string `seed`, Boolean `antithetic` and `use_parallel: false`.
-/// @returns A `FiniteDiffEstimate` with `mean` in PV currency per unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
+/// @returns A `FiniteDiffEstimate` with `mean` in PV currency per unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, `independent_stderr` (the stencil's standard error on independent draws per spot), actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
 /// @throws A `validation` error for malformed inputs, collapsed nodes, unsupported parallel execution or invalid paths. A `computation` error for unresolved sampling statistics.
 ///
 /// @example
@@ -245,7 +278,7 @@ pub fn finite_diff_delta(
 /// covers conditional sampling uncertainty. It excludes model and bump errors.
 /// Constant groups give a point interval even when a rare crossing was missed.
 /// @param spec - Required `GbmEuropeanFdSpec` object or JSON text. Provide positive `spot` and `strike` in payoff units, positive `time_to_expiry` in years, signed continuous annual decimal `rate` and `dividend_yield`, nonnegative annual decimal `volatility`, `option_type` ("call" or "put") and ISO `currency`. Use a decimal relative `bump_fraction` strictly between zero and one, `num_paths` from 2 through 10,000,000 independent groups, a decimal string `seed`, Boolean `antithetic` and `use_parallel: false`.
-/// @returns A `FiniteDiffEstimate` with `mean` in PV currency per squared unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
+/// @returns A `FiniteDiffEstimate` with `mean` in PV currency per squared unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, `independent_stderr` (the stencil's standard error on independent draws per spot), actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
 /// @throws A `validation` error for malformed inputs, collapsed nodes, unsupported parallel execution or invalid paths. A `computation` error for unresolved sampling statistics.
 ///
 /// @example

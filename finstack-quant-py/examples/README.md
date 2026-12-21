@@ -21,13 +21,13 @@ examples/
 ## `notebooks/`
 
 Nine levels of notebooks, from core types through pricing, analytics, statement
-modeling, portfolio, scenarios, advanced quant, a capstone, and reporting, plus
-an example-only `_shared/` helper package.
+modeling, portfolio, scenarios, advanced quant, a capstone, and reporting. Each
+notebook builds its own inputs from the library.
 
 It has its own documentation — see
 [`notebooks/README.md`](notebooks/README.md) for the reading order, the
-per-notebook topic tables, the `_shared` helper API, and the data-file
-conventions. Not repeated here.
+per-notebook topic tables, the input and setup-cell conventions, and the
+style rules. Not repeated here.
 
 Batch execution:
 
@@ -108,7 +108,7 @@ The examples are tested, not merely shipped. From
   constructs around `finstack_quant` calls. A cell that demonstrates a failure
   on purpose must carry the `intentional-negative` tag.
 - `test_notebook_style.py` — the notebook style rules (short forms, paragraphs,
-  objects built in the lesson cell, names in prose); see
+  no `_shared` imports, names in prose); see
   [`notebooks/README.md`](notebooks/README.md#notebook-style-rules).
 - `test_run_all_notebooks.py` — unit-tests the notebook runner and executes a
   few notebooks end to end.
@@ -116,9 +116,6 @@ The examples are tested, not merely shipped. From
   symbols the scripts import from `finstack_quant.{analytics, portfolio,
   statements_analytics, valuations}`, so a binding rename breaks the test
   rather than the example.
-- `test_notebook_instrument_fixtures.py` — every instrument factory in
-  `notebooks/_shared/instrument_fixtures.py` returns a typed instrument and a
-  label, and a book holding it survives `to_json()` / `from_json()`.
 - `test_statements_test_a_example.py` — drives `statements_test_a.py` as a
   subprocess and asserts the report write is atomic and that a default run
   leaves `reports/statements_test_a_report.md` untouched.

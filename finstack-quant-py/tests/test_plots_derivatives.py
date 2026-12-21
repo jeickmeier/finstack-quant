@@ -93,6 +93,29 @@ def test_price_profile_orders_marks_and_rejects_different_dates() -> None:
         plots.price_profile({**marks, 80: _sparse_report()}, xlabel="Spot", ax=ax)
 
 
+def test_price_profile_draws_references_on_a_log_axis() -> None:
+    marks = {spot: _equity_mark(spot) for spot in (95.0, 100.0, 115.0)}
+    ax = plots.price_profile(marks, xlabel="Spot", references={"Formula": 20.0}, logx=True, ax=Figure().subplots())
+    assert ax.get_xscale() == "log"
+    assert list(ax.lines[1].get_ydata()) == [20.0, 20.0]
+    assert ax.get_legend_handles_labels()[1][1] == "Formula"
+    assert [ax.xaxis.get_major_formatter()(x) for x in (95.0, 100.0, 115.0)] == ["95", "100", "115"]
+
+
+def test_estimate_profile_draws_engine_intervals_by_level() -> None:
+    marks = {spot: EuropeanPricer(64, 7).price_gbm({**_CALL, "spot": spot}, _GRID).estimate for spot in (110.0, 90.0)}
+    ax = plots.estimate_profile(marks, xlabel="Spot", label="Call", references={"Exact": 10.0}, ax=Figure().subplots())
+    assert ax.get_ylabel() == "Price (USD)"
+    np.testing.assert_array_equal(ax.lines[1].get_xdata(), [90.0, 110.0])
+    np.testing.assert_array_equal(ax.lines[1].get_ydata(), [marks[90.0].mean.amount, marks[110.0].mean.amount])
+    np.testing.assert_array_equal(
+        ax.collections[0].get_segments()[0], [[90.0, marks[90.0].ci_lower.amount], [90.0, marks[90.0].ci_upper.amount]]
+    )
+    assert ax.get_legend_handles_labels()[1] == ["Exact", "Call · 95% pointwise CI"]
+    with pytest.raises(ValueError, match="finite"):
+        plots.estimate_profile({}, xlabel="Spot", ax=Figure().subplots())
+
+
 def test_vega_heatmap_matches_nonlexicographic_strikes_and_marks_holes() -> None:
     mark = _equity_mark(100)
     ax = plots.vega_heatmap(mark, ax=Figure().subplots())
@@ -176,6 +199,8 @@ def test_paths_select_factor_and_keep_irregular_times() -> None:
     })
     ax = plots.simulated_paths(paths, factor="variance", count=3, ax=Figure().subplots())
     assert len(ax.lines) == 3
+    grey = plots.simulated_paths(paths, factor="variance", count=3, color="0.45", alpha=0.35, ax=Figure().subplots())
+    assert {(line.get_color(), line.get_alpha()) for line in grey.lines} == {("0.45", 0.35)}
     # NumPy worksheet using Random123 Philox4x32-10 and Box-Muller draws.
     # Andersen QE uses the quadratic branch at all three dates. Allow for
     # binary64 differences in exp, sqrt and the normal transform.
@@ -238,8 +263,11 @@ def test_convergence_preserves_physical_path_counts_and_missing_intervals() -> N
     euro = EuropeanPricer(8, 7).price_gbm(_CALL, _GRID, currency="EUR").estimate
     with pytest.raises(ValueError, match="currency"):
         plots.mc_convergence([pair, euro], ax=ax)
-    with pytest.raises(ValueError, match="one estimate"):
-        plots.mc_convergence([pair, pair], ax=ax)
+    seeds = plots.mc_convergence([pair, pair], intervals=False, logx=True, ax=Figure().subplots())
+    np.testing.assert_array_equal(seeds.lines[0].get_xdata(), [32, 32])
+    np.testing.assert_array_equal(seeds.lines[0].get_ydata(), [pair.mean.amount, pair.mean.amount])
+    assert not seeds.collections
+    assert seeds.get_xscale() == "log"
 
 
 def test_exercise_boundary_marks_missing_crossings_without_filling_zero() -> None:

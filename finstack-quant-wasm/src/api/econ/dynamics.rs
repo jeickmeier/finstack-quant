@@ -129,7 +129,7 @@ pub fn threshold(
 }
 
 /// Estimate a reduced-rank vector error correction model.
-/// @param spec - Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods.
+/// @param spec - `levels` as one row per consecutive date (oldest first) with one value per series in `system.names` order, plus the lag order, cointegrating rank and forecast horizon in periods.
 /// @returns Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts.
 /// @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
 #[wasm_bindgen(js_name = vecm, unchecked_return_type = "generated.econ.VecmFit")]
@@ -150,4 +150,43 @@ pub fn vecm_table(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.VecmFit")] fit: JsValue,
 ) -> Result<JsValue, JsValue> {
     super::input::table(&fit, "fit", econ::VecmFit::to_table)
+}
+
+/// Tabulate the release contributions of a nowcast news decomposition.
+///
+/// Free-function twin of Python `econ.news_table` (Rust `NewsFit::to_table`).
+/// @param fit - `NewsFit` returned by `news`.
+/// @returns `TableEnvelope` with one row per changed cell: `id`, `previous_id` (null for a new observation), `surprise`, `weight` and `impact` (target units).
+/// @throws Error - Throws if `fit` does not match the `NewsFit` schema.
+#[wasm_bindgen(js_name = newsTable, unchecked_return_type = "TableEnvelope")]
+pub fn news_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.NewsFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::NewsFit::to_table)
+}
+
+/// Tabulate the release used for each month and series of a dynamic factor fit.
+///
+/// Free-function twin of Python `econ.dynamic_factor_table` (Rust `DynamicFactorFit::to_table`).
+/// @param fit - `DynamicFactorFit` returned by `dynamicFactor`.
+/// @returns `TableEnvelope` with `month` (monthly ordinal from `first_month`) and one nullable text column per series in `names` order holding the release id.
+/// @throws Error - Throws if `fit` does not match the `DynamicFactorFit` schema, the ids are not whole months, or a series is named `month`.
+#[wasm_bindgen(js_name = dynamicFactorTable, unchecked_return_type = "TableEnvelope")]
+pub fn dynamic_factor_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.DynamicFactorFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::DynamicFactorFit::to_table)
+}
+
+/// Tabulate mean holdout losses of a DCC fit against its benchmarks.
+///
+/// Free-function twin of Python `econ.dcc_scores_table` (Rust `DccFit::to_scores_table`).
+/// @param fit - `DccFit` returned by `dcc`.
+/// @returns `TableEnvelope` with one row per covariance model (`model`, `ewma`, `shrinkage`, `historical`): `model`, `periods`, mean `qlike` and mean `negative_log_score` (null without a holdout).
+/// @throws Error - Throws if `fit` does not match the `DccFit` schema or a loss is nonfinite.
+#[wasm_bindgen(js_name = dccScoresTable, unchecked_return_type = "TableEnvelope")]
+pub fn dcc_scores_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.DccFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::DccFit::to_scores_table)
 }

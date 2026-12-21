@@ -5,8 +5,8 @@ use finstack_quant_core::dates::{Date, PeriodId, ltm_window};
 use finstack_quant_core::money::Money;
 use finstack_quant_models::credit::scoring::{
     AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, OhlsonOScoreInput,
-    ScoringResult, ZmijewskiInput, altman_em_score, altman_z_double_prime, altman_z_prime,
-    altman_z_score, ohlson_o_score, zmijewski_score,
+    ScoringResult, ScoringZone, ZmijewskiInput, altman_em_score, altman_z_double_prime,
+    altman_z_prime, altman_z_score, ohlson_o_score, zmijewski_score,
 };
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::{Error, Result};
@@ -300,6 +300,65 @@ pub fn score_statement_series(
         .collect()
 }
 
+/// Export a score series as one row per period, in the order given.
+///
+/// Columns: `period` (the scored period), `model` (the model that produced
+/// the score), `score` (the raw Z, Z', Z'', O or Zmijewski Y), `zone`
+/// (`safe`, `grey` or `distress`) and `implied_pd` (decimal probability of
+/// default, null for an Altman score without a calibration).
+///
+/// # Arguments
+/// * `periods` - The periods the scores belong to, one per score and in the
+///   same order, as passed to [`score_statement_series`].
+/// * `scores` - The scores [`score_statement_series`] returned.
+///
+/// # Errors
+/// Rejects a period count that differs from the score count, or a table
+/// that fails validation.
+pub fn score_series_table(
+    periods: &[PeriodId],
+    scores: &[ScoringResult],
+) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    if periods.len() != scores.len() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Score series table needs one period per score, got {} periods for {} scores",
+            periods.len(),
+            scores.len()
+        )));
+    }
+    let zone = |score: &ScoringResult| match score.zone {
+        ScoringZone::Safe => "safe",
+        ScoringZone::Grey => "grey",
+        ScoringZone::Distress => "distress",
+    };
+    TableEnvelope::new(
+        vec![
+            TableColumn::new(
+                "period",
+                TableColumnData::String(periods.iter().map(ToString::to_string).collect()),
+            ),
+            TableColumn::new(
+                "model",
+                TableColumnData::String(scores.iter().map(|s| s.model.clone()).collect()),
+            ),
+            TableColumn::new(
+                "score",
+                TableColumnData::Float64(scores.iter().map(|s| s.score).collect()),
+            ),
+            TableColumn::new(
+                "zone",
+                TableColumnData::String(scores.iter().map(|s| zone(s).to_owned()).collect()),
+            ),
+            TableColumn::new(
+                "implied_pd",
+                TableColumnData::NullableFloat64(scores.iter().map(|s| s.implied_pd).collect()),
+            ),
+        ],
+        Default::default(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,5 +500,38 @@ mod tests {
             score_statement(&results, &qs[3], &CreditScoringModel::AltmanZDoublePrime).unwrap();
         let expected_zpp = 3.4924;
         assert!((zpp.score - expected_zpp).abs() < 1e-12);
+    }
+
+    #[test]
+    fn score_series_table_pairs_each_period_with_its_score() {
+        use finstack_quant_core::table::TableColumnData;
+        let score = |value, zone, pd| ScoringResult {
+            score: value,
+            zone,
+            implied_pd: pd,
+            model: "Zmijewski".into(),
+        };
+        let periods = [
+            PeriodId::annual(2024).unwrap(),
+            PeriodId::annual(2025).unwrap(),
+        ];
+        let scores = [
+            score(-1.5, ScoringZone::Safe, Some(0.06)),
+            score(0.5, ScoringZone::Distress, None),
+        ];
+        let table = score_series_table(&periods, &scores).unwrap();
+        assert_eq!(
+            table.column("period").unwrap().data,
+            TableColumnData::String(vec!["2024".into(), "2025".into()])
+        );
+        assert_eq!(
+            table.column("zone").unwrap().data,
+            TableColumnData::String(vec!["safe".into(), "distress".into()])
+        );
+        assert_eq!(
+            table.column("implied_pd").unwrap().data,
+            TableColumnData::NullableFloat64(vec![Some(0.06), None])
+        );
+        assert!(score_series_table(&periods[..1], &scores).is_err());
     }
 }

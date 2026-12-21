@@ -1331,7 +1331,7 @@
     "constructor": false,
     "statics": ["builder", "fromJson", "fromSpec"],
     "methods": ["free", "toJson"],
-    "getters": ["dates", "fixingDates", "paymentDates"]
+    "getters": ["dates", "distinctPaymentDates", "fixingDates", "paymentDates"]
   },
   "core.ScheduleBuilder": {
     "kind": "class",
@@ -1460,6 +1460,7 @@
       "instantaneousForward",
       "rateBetween",
       "rateBetweenDates",
+      "rateChangeTable",
       "toJson"
     ],
     "getters": [
@@ -2002,6 +2003,7 @@
       "ardlSimulationTable",
       "arima",
       "balance",
+      "balanceTable",
       "bellman",
       "breaks",
       "bvar",
@@ -2014,17 +2016,21 @@
       "correlogram",
       "cusumTest",
       "dcc",
+      "dccScoresTable",
       "decompose",
       "deflatedSharpe",
       "did",
       "distributionFit",
       "dynamicFactor",
+      "dynamicFactorTable",
       "dynamicPanel",
       "dynamicRegression",
       "ecm",
       "encompassing",
+      "encompassingTable",
       "engleGranger",
       "equilibrium",
+      "equilibriumTable",
       "evaluateEvents",
       "evaluateForecasts",
       "evaluateMigration",
@@ -2034,6 +2040,7 @@
       "eventStudy",
       "eventStudyTable",
       "explainForecast",
+      "explainForecastTable",
       "facilityPath",
       "factorNowcast",
       "famaMacbeth",
@@ -2050,6 +2057,7 @@
       "inverseTransform",
       "iv",
       "johansen",
+      "jointMetricTable",
       "jointMetricTest",
       "kalman",
       "kpss",
@@ -2061,16 +2069,21 @@
       "metricTest",
       "migration",
       "mixedEffects",
+      "mixedEffectsTable",
       "modelConfidenceSet",
+      "modelConfidenceSetTable",
       "nardl",
       "news",
+      "newsTable",
       "nowcast",
       "nowcastTable",
       "ouFit",
       "panelDependence",
       "panelProjection",
       "pca",
+      "pcaTable",
       "penalized",
+      "penalizedTable",
       "predict",
       "predictArdl",
       "predictLogit",
@@ -2084,6 +2097,7 @@
       "predictiveTable",
       "projectPca",
       "quantile",
+      "quantileTable",
       "rd",
       "realityCheck",
       "recalibrate",
@@ -2109,7 +2123,9 @@
       "survival",
       "threshold",
       "transform",
+      "trialStdDev",
       "var",
+      "varFevdTable",
       "varianceRatio",
       "varianceRatioTable",
       "vecm",
@@ -2237,6 +2253,51 @@
     "kind": "function"
   },
   "econ.vecmTable": {
+    "kind": "function"
+  },
+  "econ.varFevdTable": {
+    "kind": "function"
+  },
+  "econ.penalizedTable": {
+    "kind": "function"
+  },
+  "econ.encompassingTable": {
+    "kind": "function"
+  },
+  "econ.modelConfidenceSetTable": {
+    "kind": "function"
+  },
+  "econ.mixedEffectsTable": {
+    "kind": "function"
+  },
+  "econ.newsTable": {
+    "kind": "function"
+  },
+  "econ.dynamicFactorTable": {
+    "kind": "function"
+  },
+  "econ.quantileTable": {
+    "kind": "function"
+  },
+  "econ.pcaTable": {
+    "kind": "function"
+  },
+  "econ.equilibriumTable": {
+    "kind": "function"
+  },
+  "econ.balanceTable": {
+    "kind": "function"
+  },
+  "econ.explainForecastTable": {
+    "kind": "function"
+  },
+  "econ.dccScoresTable": {
+    "kind": "function"
+  },
+  "econ.jointMetricTable": {
+    "kind": "function"
+  },
+  "econ.trialStdDev": {
     "kind": "function"
   },
   "econ.dcc": {
@@ -2994,6 +3055,7 @@
       "pathCashflowsTable",
       "pathDatasetStatistics",
       "pathDense",
+      "pathEventCounts",
       "pathEventsTable",
       "pathIsComplete",
       "pathOutcomeStatistics",
@@ -3042,6 +3104,9 @@
     "kind": "function"
   },
   "models.capture.pathEventsTable": {
+    "kind": "function"
+  },
+  "models.capture.pathEventCounts": {
     "kind": "function"
   },
   "models.capture.pathCashflowsTable": {
@@ -3101,7 +3166,7 @@
     "kind": "class",
     "constructor": false,
     "statics": [],
-    "methods": ["conditionalDefaultProb", "free", "tailDependence"],
+    "methods": ["conditionalDefaultCurve", "conditionalDefaultProb", "free", "tailDependence"],
     "getters": ["modelName", "numFactors"]
   },
   "models.correlation.RecoverySpec": {
@@ -3115,7 +3180,13 @@
     "kind": "class",
     "constructor": false,
     "statics": [],
-    "methods": ["conditionalLgd", "conditionalRecovery", "free", "sampleRecovery"],
+    "methods": [
+      "conditionalLgd",
+      "conditionalRecovery",
+      "conditionalRecoveryCurve",
+      "free",
+      "sampleRecovery"
+    ],
     "getters": [
       "expectedRecovery",
       "hasIdiosyncraticDispersion",
@@ -3864,7 +3935,8 @@
       "priceHeston",
       "relativeStderr",
       "simulatePaths",
-      "strongError"
+      "strongError",
+      "strongErrorTable"
     ]
   },
   "models.monteCarlo.EuropeanPricer": {
@@ -3898,6 +3970,9 @@
     "kind": "function"
   },
   "models.monteCarlo.strongError": {
+    "kind": "function"
+  },
+  "models.monteCarlo.strongErrorTable": {
     "kind": "function"
   },
   "models.monteCarlo.pathStatistics": {
@@ -4039,6 +4114,7 @@
       "sviDurrlemanG",
       "sviImpliedVol",
       "sviParamsNew",
+      "sviSmileTable",
       "sviTotalVariance"
     ]
   },
@@ -4142,6 +4218,9 @@
     "kind": "function"
   },
   "models.volatility.sviDurrlemanG": {
+    "kind": "function"
+  },
+  "models.volatility.sviSmileTable": {
     "kind": "function"
   },
   "models.volatility.checkSurface": {
@@ -4790,6 +4869,7 @@
       "rollupSpecDeclaredMethods",
       "schema",
       "sourceMappingDiff",
+      "sourceMappingFromSuggestions",
       "sourceTableAppend",
       "sourceTableFromMarkdown",
       "sourceTableFromRows",
@@ -5004,6 +5084,9 @@
   "statements.sourceMappingDiff": {
     "kind": "function"
   },
+  "statements.sourceMappingFromSuggestions": {
+    "kind": "function"
+  },
   "statements.sourceTableTable": {
     "kind": "function"
   },
@@ -5190,6 +5273,7 @@
       "explainFormulaText",
       "explanationToText",
       "financialReview",
+      "financialReviewFlagsTable",
       "financialReviewTable",
       "financialReviewVarianceTable",
       "forecastMetricsSummaryText",
@@ -5232,6 +5316,7 @@
       "scenarioSetNames",
       "scenarioSetTrace",
       "scoreRelativeValue",
+      "scoreSeriesTable",
       "scoreStatement",
       "scoreStatementSeries",
       "scoringDimensionX",
@@ -5340,6 +5425,9 @@
   "statements_analytics.financialReviewVarianceTable": {
     "kind": "function"
   },
+  "statements_analytics.financialReviewFlagsTable": {
+    "kind": "function"
+  },
   "statements_analytics.evaluateCreditContext": {
     "kind": "function"
   },
@@ -5347,6 +5435,9 @@
     "kind": "function"
   },
   "statements_analytics.scoreStatementSeries": {
+    "kind": "function"
+  },
+  "statements_analytics.scoreSeriesTable": {
     "kind": "function"
   },
   "statements_analytics.creditAssessment": {
@@ -7089,6 +7180,7 @@
       "free",
       "impliedVol",
       "marketDependencies",
+      "optionMarketParams",
       "price",
       "toBuilder",
       "toDict",

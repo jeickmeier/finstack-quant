@@ -23,7 +23,22 @@ if TYPE_CHECKING:
     from finstack_quant.margin import ExposureProfile, ImProfile, XvaResult
 
 
-def exposure_profile(profile: ExposureProfile, *, ax: Axes | None = None) -> Axes:
+_DENSE_GRID = 40
+
+
+def _marker(markers: bool | None, count: int, shape: str) -> str | None:
+    """Mark each date on sparse grids only, unless the caller chooses."""
+    show = count <= _DENSE_GRID if markers is None else markers
+    return shape if show else None
+
+
+def exposure_profile(
+    profile: ExposureProfile,
+    *,
+    markers: bool | None = None,
+    legend_loc: str = "outside",
+    ax: Axes | None = None,
+) -> Axes:
     """Compare positive and negative exposure magnitudes with signed expected marks.
 
     Parameters
@@ -31,6 +46,14 @@ def exposure_profile(profile: ExposureProfile, *, ax: Axes | None = None) -> Axe
     profile : ExposureProfile
         External or simulated exposure on the supplied model clock. EPE and ENE
         are nonnegative expectations in the profile's reporting currency.
+    markers : bool or None
+        Mark each exposure date. None (default) marks grids of up to 40
+        dates and draws plain lines on denser grids, such as daily margin
+        call dates.
+    legend_loc : str
+        "outside" (default) places the legend to the right of the plotting
+        area, clear of the data. Any Matplotlib legend location, such as
+        "upper right", places it inside.
     ax : Axes or None
         Existing panel to draw on. Omit to create a new figure.
 
@@ -66,14 +89,22 @@ def exposure_profile(profile: ExposureProfile, *, ax: Axes | None = None) -> Axe
         ax, title=f"Expected exposure · {basis}", xlabel="Model time (years)", ylabel=f"{profile.currency}{suffix}"
     )
     _money_axis(ax, factor)
-    ax.plot(times, profile.epe, marker="o", label="EPE")
-    ax.plot(times, profile.ene, marker="s", label="ENE magnitude")
-    ax.plot(times, profile.mtm_values, ls="--", marker=".", color=_MUTED, label="Expected MTM")
-    _legend(ax)
+    count = len(times)
+    ax.plot(times, profile.epe, marker=_marker(markers, count, "o"), label="EPE")
+    ax.plot(times, profile.ene, marker=_marker(markers, count, "s"), label="ENE magnitude")
+    ax.plot(times, profile.mtm_values, ls="--", marker=_marker(markers, count, "."), color=_MUTED, label="Expected MTM")
+    _legend(ax, legend_loc)
     return ax
 
 
-def effective_exposure(result: XvaResult, *, unit: str, ax: Axes | None = None) -> Axes:
+def effective_exposure(
+    result: XvaResult,
+    *,
+    unit: str,
+    markers: bool | None = None,
+    legend_loc: str = "outside",
+    ax: Axes | None = None,
+) -> Axes:
     """Compare expected positive exposure with the engine's effective exposure.
 
     Parameters
@@ -83,13 +114,23 @@ def effective_exposure(result: XvaResult, *, unit: str, ax: Axes | None = None) 
         time-weighted effective EPE over at most the first year.
     unit : str
         Reporting currency label from the exposure run. No values are rescaled.
+    markers : bool or None
+        Mark each EPE date. None (default) marks grids of up to 40 dates and
+        draws a plain line on denser grids.
+    legend_loc : str
+        "outside" (default) places the legend to the right of the plotting
+        area, clear of the data. Any Matplotlib legend location, such as
+        "upper right", places it inside.
     ax : Axes or None
         Existing panel to draw on. Omit to create a new figure.
 
     Returns:
     -------
     Axes
-        Exposure paths in model years with a horizontal effective EPE reference.
+        Exposure paths in model years with a horizontal effective EPE
+        reference. The running maximum is drawn as a wide translucent band
+        under a thin dashed effective EPE line, so both stay visible where
+        they nearly coincide.
 
     Raises:
     ------
@@ -115,10 +156,18 @@ def effective_exposure(result: XvaResult, *, unit: str, ax: Axes | None = None) 
         raise ValueError("Both positive and effective exposure profiles are required")
     ax = _axes(ax, title="Effective exposure", xlabel="Model time (years)", ylabel=unit)
     _money_axis(ax, 1.0)
-    ax.plot([t for t, _ in epe], [v for _, v in epe], label="EPE", marker="o")
-    ax.step([t for t, _ in effective], [v for _, v in effective], where="pre", label="Running maximum")
-    ax.axhline(result.effective_epe, linestyle="--", color=_INK, label="Effective EPE")
-    _legend(ax)
+    ax.plot([t for t, _ in epe], [v for _, v in epe], label="EPE", marker=_marker(markers, len(epe), "o"))
+    ax.step(
+        [t for t, _ in effective],
+        [v for _, v in effective],
+        where="pre",
+        linewidth=4,
+        alpha=0.55,
+        zorder=2,
+        label="Running maximum",
+    )
+    ax.axhline(result.effective_epe, linestyle="--", linewidth=1.1, color=_INK, zorder=4, label="Effective EPE")
+    _legend(ax, legend_loc)
     return ax
 
 

@@ -211,6 +211,25 @@ impl PyForwardCurve {
             .map_err(core_to_py)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.forward", "ForwardCurve.rate_change_table")]
+    #[pyo3(text_signature = "($self, moved, periods, day_count)")]
+    fn rate_change_table(
+        &self,
+        moved: PyRef<'_, PyForwardCurve>,
+        periods: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
+        day_count: &Bound<'_, PyAny>,
+    ) -> PyResult<PyArrowTable> {
+        let periods = periods
+            .iter()
+            .map(|(start, end)| Ok((py_to_date(start)?, py_to_date(end)?)))
+            .collect::<PyResult<Vec<_>>>()?;
+        let table = self
+            .inner
+            .rate_change_table(&moved.inner, &periods, extract_day_count(day_count)?)
+            .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.forward", "ForwardCurve.instantaneous_forward")]
     #[pyo3(text_signature = "($self, t)")]
     fn instantaneous_forward(&self, #[pyo3(from_py_with = real)] t: f64) -> PyResult<f64> {

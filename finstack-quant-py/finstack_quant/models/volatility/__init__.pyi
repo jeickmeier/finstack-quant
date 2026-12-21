@@ -2655,6 +2655,42 @@ class SviParams:
         """
         ...
 
+    def smile_table(self, strikes: Sequence[float], forward: float, t: float) -> ArrowTable:
+        """
+        Evaluate this slice by strike: log-moneyness, implied volatility and Durrleman's ``g``.
+
+        Parameters
+        ----------
+        strikes : Sequence[float]
+            Positive strikes in the forward's price units, in row order.
+        forward : float
+            Positive forward at the slice's expiry; each row's log-moneyness is
+            ``ln(K / F)``.
+        t : float
+            Positive time to expiry in years.
+
+        Returns
+        -------
+        ArrowTable
+            One row per strike with columns ``strike``, ``log_moneyness``,
+            ``vol`` (annualized Black volatility as a decimal) and
+            ``durrleman_g``.
+
+        Raises
+        ------
+        ValueError
+            If a strike or the forward is not finite and positive, ``t`` is not
+            positive, or a total variance is negative.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.volatility import SviParams
+        >>> table = SviParams(0.04, 0.1, -0.3, 0.0, 0.2).smile_table([100.0], 100.0, 1.0).to_pandas()
+        >>> round(float(table["vol"].iloc[0]), 12), round(float(table["durrleman_g"].iloc[0]), 8)
+        (0.244948974278, 1.24619375)
+        """
+        ...
+
     def to_json(self) -> str:
         """
         Serialize to compact JSON (``a, b, rho, m, sigma``).

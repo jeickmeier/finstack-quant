@@ -440,6 +440,40 @@ impl EquityOption {
             .build()
     }
 
+    /// Black-Scholes inputs for one unit of this option, resolved from the
+    /// market as the Black pricer reads them.
+    ///
+    /// Spot is net of the present value of discrete dividends before expiry
+    /// when the option has any; the dividend yield is the continuous yield of
+    /// the option's dividend source; rate and volatility are those of the
+    /// option's discount curve and volatility surface (or quoted override)
+    /// at the model time to expiry.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Spot, dividend, discount and volatility inputs named by the option.
+    /// * `as_of` - Valuation date; the time to expiry runs from it on the option's day count.
+    ///
+    /// # Errors
+    ///
+    /// Propagates missing market data and the input validation of the Black pricer.
+    pub fn option_market_params(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_models::types::OptionMarketParams> {
+        let inputs = super::pricing::collect_inputs(self, market, as_of)?;
+        Ok(finstack_quant_models::types::OptionMarketParams {
+            spot: inputs.spot,
+            strike: self.strike,
+            rate: inputs.r,
+            dividend_yield: inputs.q,
+            volatility: inputs.sigma,
+            time_to_expiry: inputs.t_vol,
+            option_type: self.option_type,
+        })
+    }
+
     /// Recover decimal volatility annualized on the option's model day count using its exercise and dividend model.
     ///
     /// # Arguments

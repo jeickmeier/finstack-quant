@@ -428,8 +428,9 @@ def vecm(spec: VecmSpec) -> VecmFit:
     Parameters
     ----------
     spec : VecmSpec
-        Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in
-        periods.
+        ``levels`` with one row per consecutive date (oldest first) and one value per series in
+        ``system["names"]`` order (a two-dimensional array works), plus the lag order, cointegrating
+        rank and forecast horizon in periods.
 
     Returns
     -------
@@ -488,6 +489,111 @@ def vecm_table(fit: VecmFit) -> ArrowTable:
     >>> list(table.columns) == ["step", *spec["system"]["names"]]
     True
     >>> len(table) == spec["horizon"]
+    True
+    """
+    ...
+
+def news_table(fit: NewsFit) -> ArrowTable:
+    """Tabulate the release contributions of a nowcast news decomposition.
+
+    Parameters
+    ----------
+    fit : NewsFit
+        Result of :func:`news`.
+
+    Returns
+    -------
+    ArrowTable
+        One row per changed cell, chronological then in series order. Columns
+        ``id`` (latest publication), ``previous_id`` (superseded publication,
+        null for a new observation), ``surprise`` (series units), ``weight``
+        (target units per series unit) and ``impact`` (weight times surprise,
+        target units).
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``NewsFit`` schema.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("news_fit.schema.json"))["examples"][0]
+    >>> table = econ.news_table(fit).to_pandas()
+    >>> list(table.columns) == ["id", "previous_id", "surprise", "weight", "impact"]
+    True
+    >>> len(table) == len(fit["contributions"])
+    True
+    """
+    ...
+
+def dynamic_factor_table(fit: DynamicFactorFit) -> ArrowTable:
+    """Tabulate the release used for each month and series of a dynamic factor fit.
+
+    Parameters
+    ----------
+    fit : DynamicFactorFit
+        Result of :func:`dynamic_factor`.
+
+    Returns
+    -------
+    ArrowTable
+        One row per month of the grid. Columns ``month`` (monthly ordinal from
+        ``first_month``) and one column per series, in ``names`` order, holding
+        the id of the release used for that cell (null where nothing was
+        published by the cutoff).
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``DynamicFactorFit`` schema, the identifiers
+        are not whole months of the series, or a series is named ``month``.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("dynamic_factor_fit.schema.json"))["examples"][0]
+    >>> table = econ.dynamic_factor_table(fit).to_pandas()
+    >>> list(table.columns) == ["month", *fit["names"]]
+    True
+    >>> int(table["month"].iloc[0]) == fit["first_month"]
+    True
+    """
+    ...
+
+def dcc_scores_table(fit: DccFit) -> ArrowTable:
+    """Tabulate mean holdout losses of a DCC fit against its benchmarks.
+
+    Parameters
+    ----------
+    fit : DccFit
+        Result of :func:`dcc` with an ``evaluation`` holdout.
+
+    Returns
+    -------
+    ArrowTable
+        One row per covariance model: ``model`` (the fitted CCC or DCC), then
+        ``ewma``, ``shrinkage`` and ``historical``. Columns ``model``,
+        ``periods`` (held-out observations), ``qlike`` and
+        ``negative_log_score`` (means of the one-step losses over the holdout;
+        lower is better). Means are null without a holdout.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``DccFit`` schema or a loss is nonfinite.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("dcc_fit.schema.json"))["examples"][0]
+    >>> table = econ.dcc_scores_table(fit).to_pandas()
+    >>> table["model"].tolist() == ["model", "ewma", "shrinkage", "historical"]
+    True
+    >>> int(table["periods"].iloc[0]) == len(fit["scores"])
     True
     """
     ...

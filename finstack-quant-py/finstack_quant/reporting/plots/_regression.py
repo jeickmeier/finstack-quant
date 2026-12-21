@@ -14,38 +14,63 @@ True
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from math import isfinite
+from typing import TYPE_CHECKING, Literal, cast
 
 from ._style import _INK, _MUTED, _axes, _integer_ticks, _intervals, _legend
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from matplotlib.axes import Axes
 
-    from finstack_quant._wire.econ import CorrelogramFit, DidFit, LinearFit, RollingFit
+    from finstack_quant._wire.econ import CorrelogramFit, DidFit, LinearFit, MetricTest, RollingFit
 
 
-def coefficients(fit: LinearFit, *, ax: Axes | None = None) -> Axes:
+def coefficients(
+    fit: LinearFit | Mapping[str, LinearFit],
+    *,
+    term: str | None = None,
+    reference: float = 0.0,
+    xlabel: str = "Estimate",
+    ax: Axes | None = None,
+) -> Axes:
     """Compare regression coefficients and pointwise confidence intervals in a forest plot.
 
     Parameters
     ----------
-    fit : LinearFit
-        Result from econ.linear. Estimates retain each predictor's original
-        coefficient units and fitted order. A cross marks a missing interval.
+    fit : LinearFit or mapping of str to LinearFit
+        Result from econ.linear, or the ``"fit"`` of an estimator such as
+        econ.iv. Estimates retain each predictor's original coefficient
+        units and fitted order. A mapping compares one coefficient across
+        labelled fits, such as OLS against IV, one row per fit in mapping
+        order. A cross marks a missing interval.
+    term : str or None
+        Coefficient name to compare across a mapping of fits. Omit when each
+        fit has a single coefficient. Ignored for a single fit, which shows
+        every coefficient.
+    reference : float
+        Vertical reference value in coefficient units, such as a known true
+        effect. Defaults to zero.
+    xlabel : str
+        Horizontal axis label naming the coefficient units. Defaults to
+        "Estimate".
     ax : Axes or None
         Matplotlib panel to draw on. Omit to create a new figure.
 
     Returns:
     -------
     Axes
-        Panel showing each estimate against a vertical zero reference.
+        Panel showing each estimate against the vertical reference.
 
     Raises:
     ------
     ModuleNotFoundError
         If Matplotlib is unavailable. Install finstack-quant-py[plots].
     ValueError
-        If coefficient names, estimates and confidence limits differ in length.
+        If coefficient names, estimates and confidence limits differ in
+        length, a mapping is empty, its fits use different confidence levels,
+        or ``term`` is absent from a fit or needed to choose a coefficient.
 
     Examples:
     --------
@@ -57,13 +82,117 @@ def coefficients(fit: LinearFit, *, ax: Axes | None = None) -> Axes:
     >>> ax = Figure().subplots()
     >>> plots.coefficients(fit, ax=ax) is ax
     True
+    >>> other = econ.linear([[-2], [-1], [0], [1], [2]], [1, 0, 2, 4, 5], spec)
+    >>> ax = plots.coefficients({"A": fit, "B": other}, term="market", reference=1.0, ax=Figure().subplots())
+    >>> [label.get_text() for label in ax.get_yticklabels()]
+    ['A', 'B']
     """
-    ax = _axes(ax, title="Regression coefficients", xlabel="Estimate", ylabel="", grid="x")
-    ax.axvline(0, color=_MUTED, linewidth=0.9)
-    positions = range(len(fit["names"]) - 1, -1, -1)
-    ax.set_yticks(positions, labels=fit["names"])
-    rows = zip(positions, fit["coefficients"], fit["lower"], fit["upper"], strict=True)
-    _intervals(ax, rows, fit["level"], horizontal=True)
+    # A LinearFit is itself a dict; a comparison maps labels to fits.
+    if "coefficients" in fit:
+        single = cast("LinearFit", fit)
+        names, estimates, lower, upper = single["names"], single["coefficients"], single["lower"], single["upper"]
+        level, title = single["level"], "Regression coefficients"
+    else:
+        fits = fit
+        if not fits:
+            raise ValueError("Supply at least one fit.")
+        levels = {model["level"] for model in fits.values()}
+        if len(levels) != 1:
+            raise ValueError("Compare fits estimated at one confidence level.")
+        names, estimates, lower, upper = [], [], [], []
+        for label, model in fits.items():
+            if term is None and len(model["names"]) != 1:
+                raise ValueError("Name the term to compare across fits with several coefficients.")
+            if term is not None and term not in model["names"]:
+                raise ValueError(f"Coefficient {term!r} is absent from the {label!r} fit.")
+            i = 0 if term is None else model["names"].index(term)
+            names.append(label)
+            estimates.append(model["coefficients"][i])
+            lower.append(model["lower"][i])
+            upper.append(model["upper"][i])
+        level = levels.pop()
+        title = f"Coefficient comparison · {term}" if term else "Coefficient comparison"
+    ax = _axes(ax, title=title, xlabel=xlabel, ylabel="", grid="x")
+    ax.axvline(reference, color=_MUTED, linewidth=0.9)
+    positions = range(len(names) - 1, -1, -1)
+    ax.set_yticks(positions, labels=names)
+    rows = zip(positions, estimates, lower, upper, strict=True)
+    _intervals(ax, rows, level, horizontal=True)
+    ax.margins(y=0.16)
+    return ax
+
+
+def metric_tests(
+    tests: Mapping[str, MetricTest], *, xlabel: str = "Estimate", factor: float = 1.0, ax: Axes | None = None
+) -> Axes:
+    """Compare bootstrap metric estimates and their confidence intervals across labelled tests.
+
+    Parameters
+    ----------
+    tests : mapping of str to MetricTest
+        Results of econ.metric_test keyed by label, such as one manager per
+        test, drawn top to bottom in mapping order. Every test must use one
+        confidence level and one hypothesized value.
+    xlabel : str
+        Horizontal axis label naming the displayed units, such as
+        "Monthly return over the index (bp)". Defaults to "Estimate".
+    factor : float
+        Positive display multiplier for the tick labels only, such as
+        ``1e4`` to read decimal returns in basis points. The plotted data
+        keep the tests' native units. Defaults to 1.
+    ax : Axes or None
+        Matplotlib panel to draw on. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Each estimate with its interval and a dashed line at the tested
+        null value.
+
+    Raises:
+    ------
+    ValueError
+        If no tests are supplied, the factor is not positive and finite, or
+        the tests differ in confidence level or null value.
+    ModuleNotFoundError
+        If Matplotlib is unavailable. Install finstack-quant-py[plots].
+
+    Examples:
+    --------
+    >>> from statistics import fmean
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant import econ
+    >>> from finstack_quant.reporting import plots
+    >>> spec = {"block_length": 2, "replications": 99, "seed": 7}
+    >>> test = econ.metric_test([0.01, 0.02, -0.01, 0.03, 0.0, 0.02], None, fmean, spec)
+    >>> ax = plots.metric_tests({"Fund": test}, xlabel="Mean return (bp)", factor=1e4, ax=Figure().subplots())
+    >>> ax.get_xlabel()
+    'Mean return (bp)'
+    """
+    if not tests:
+        raise ValueError("Supply at least one metric test.")
+    if not (isfinite(factor) and factor > 0):
+        raise ValueError("The display factor must be positive and finite.")
+    levels = {test["level"] for test in tests.values()}
+    nulls = {test["null_value"] for test in tests.values()}
+    if len(levels) != 1 or len(nulls) != 1:
+        raise ValueError("Compare tests with one confidence level and one null value.")
+    ax = _axes(ax, title="Metric tests", xlabel=xlabel, ylabel="", grid="x")
+    ax.axvline(nulls.pop(), color=_MUTED, linewidth=0.9, linestyle="--")
+    positions = range(len(tests) - 1, -1, -1)
+    ax.set_yticks(positions, labels=list(tests))
+    rows = zip(
+        positions,
+        [t["estimate"] for t in tests.values()],
+        [t["lower"] for t in tests.values()],
+        [t["upper"] for t in tests.values()],
+        strict=True,
+    )
+    _intervals(ax, rows, levels.pop(), horizontal=True)
+    if factor != 1.0:
+        from matplotlib.ticker import FuncFormatter
+
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x * factor:z,.6g}"))
     ax.margins(y=0.16)
     return ax
 

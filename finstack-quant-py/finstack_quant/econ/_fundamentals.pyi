@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.core.table import ArrowTable
+
 from finstack_quant._wire.econ import (
     BreaksFit,
     BreaksSpec,
@@ -190,6 +192,40 @@ def predict_mixed(spec: PredictMixedSpec) -> PredictMixedFit:
     >>> np.testing.assert_allclose(econ.predict_mixed(spec)["mean"], 2.25, atol=1e-10, rtol=0)
     >>> spec["issuer"] = "new"
     >>> econ.predict_mixed(spec)["offset"] is None
+    True
+    """
+    ...
+
+def mixed_effects_table(fit: MixedEffectsFit) -> ArrowTable:
+    """Tabulate the issuer effects of a mixed-effects fit.
+
+    Parameters
+    ----------
+    fit : MixedEffectsFit
+        Result of :func:`mixed_effects`.
+
+    Returns
+    -------
+    ArrowTable
+        One row per training issuer in lexical order. Columns ``issuer``,
+        ``sector``, ``count`` (retained observations), ``weight`` (shrinkage
+        weight on the issuer's mean residual; zero is complete pooling) and
+        ``offset`` (conditional intercept adjustment, outcome units).
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``MixedEffectsFit`` schema.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("mixed_effects_fit.schema.json"))["examples"][0]
+    >>> table = econ.mixed_effects_table(fit).to_pandas()
+    >>> list(table.columns) == ["issuer", "sector", "count", "weight", "offset"]
+    True
+    >>> len(table) == len(fit["random"]["effects"])
     True
     """
     ...

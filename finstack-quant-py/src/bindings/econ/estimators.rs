@@ -341,3 +341,12 @@ pub(super) fn rd<'py>(
         .map_err(core_to_py)?;
     serde_to_py(py, &fit)
 }
+
+#[doc = pydoc!("finstack_quant.econ._estimators", "quantile_table")]
+#[pyfunction]
+pub(super) fn quantile_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "QuantileFit", econ::QuantileFit::to_table)
+}

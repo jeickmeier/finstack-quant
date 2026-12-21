@@ -29,14 +29,14 @@ use crate::invalid_input;
 
 pub use types::{
     LiquidationHorizon, LiquidityProfile, LiquidityTier, SpreadVolatility, days_to_liquidate,
-    liquidity_tier,
+    liquidation_table, liquidity_tier,
 };
 
 pub use estimators::{amihud_illiquidity, roll_effective_spread};
 
 pub use history::{TradingLiquidity, trading_liquidity};
 
-pub use lvar::{LvarBangiaScalar, lvar_bangia, lvar_bangia_from_return_var};
+pub use lvar::{LvarBangiaScalar, lvar_bangia, lvar_bangia_from_return_var, lvar_bangia_table};
 
 pub use almgren_chriss::AlmgrenChrissModel;
 pub use impact::{ExecutionTrajectory, ImpactEstimate, TradeParams};

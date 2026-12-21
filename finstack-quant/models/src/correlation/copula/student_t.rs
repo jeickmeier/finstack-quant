@@ -494,6 +494,25 @@ mod tests {
     }
 
     #[test]
+    fn conditional_default_curve_holds_the_other_factors_fixed() {
+        // Same independent reference as above: df 5, PD 5%, rho 0.30 at
+        // (Z, W) = (0, 1) gives 0.008010353692515487.
+        let copula = StudentTCopula::new(5.0).unwrap();
+        let curve = copula
+            .conditional_default_curve(0.05, &[0.0, 0.0], &[1.0], 0.30)
+            .unwrap();
+        assert_eq!(curve.len(), 2);
+        for value in curve {
+            assert!((value - 0.008010353692515487).abs() < 1e-10, "{value}");
+        }
+        assert!(
+            copula
+                .conditional_default_curve(0.05, &[0.0], &[], 0.30)
+                .is_err()
+        );
+    }
+
+    #[test]
     fn test_tail_dependence_golden_values() {
         let test_cases = [
             (4.0, 0.5, 0.25316999510032223),

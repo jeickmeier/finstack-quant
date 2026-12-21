@@ -157,6 +157,7 @@ py_py_getters!(PySchedule("Schedule", module = "finstack_quant.core.dates._sched
     dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, s.inner.get_dates());
     payment_dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, s.inner.get_payment_dates());
     fixing_dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, s.inner.get_fixing_dates());
+    distinct_payment_dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, &s.inner.distinct_payment_dates());
 });
 
 impl PySchedule {

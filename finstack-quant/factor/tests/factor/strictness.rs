@@ -109,7 +109,8 @@ fn closed_risk_wires_reject_unknown_fields() {
             "breach": false
         }],
         "total_overbudget": 0.0,
-        "has_breach": false
+        "has_breach": false,
+        "utilization_threshold": 1.1
     });
     assert_rejects_unknown_at::<RiskBudgetResult>(budget.clone(), "");
     assert_rejects_unknown_at::<RiskBudgetResult>(budget, "/positions/0");

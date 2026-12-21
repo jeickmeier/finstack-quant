@@ -113,3 +113,15 @@ fn test_recovery_spec_rejects_frye_variant() {
 
     assert!(err.to_string().contains("unknown variant"));
 }
+
+#[test]
+fn conditional_recovery_curve_evaluates_each_factor_in_order() {
+    let constant = RecoverySpec::constant(0.4).unwrap().build().unwrap();
+    assert_eq!(
+        constant
+            .conditional_recovery_curve(&[-2.0, 0.0, 2.0])
+            .unwrap(),
+        vec![0.4, 0.4, 0.4]
+    );
+    assert!(constant.conditional_recovery_curve(&[f64::NAN]).is_err());
+}

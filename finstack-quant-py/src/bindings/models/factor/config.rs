@@ -69,6 +69,11 @@ impl PyFactorCovarianceMatrix {
         self.inner.variance(&FactorId::new(factor_id))
     }
 
+    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.variance_table")]
+    fn variance_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.variance_table().map_err(core_to_py)?)
+    }
+
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.covariance")]
     fn covariance(&self, lhs: &str, rhs: &str) -> f64 {
         self.inner

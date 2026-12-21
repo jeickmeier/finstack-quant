@@ -9,7 +9,12 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, PeFundWaterfallSpec, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    FundEvent,
+    InstrumentPricingOverrides,
+    PeFundWaterfallSpec,
+    ScenarioPricingOverrides,
+)
 
 class PrivateMarketsFund(_FactoryOnly):
     """Private markets fund interest valued from its capital and distribution cashflows.
@@ -325,12 +330,12 @@ class PrivateMarketsFund(_FactoryOnly):
         ...
 
     @property
-    def events(self) -> list[dict[str, object]]:
+    def events(self) -> list[FundEvent]:
         """Read the contract's events.
 
         Returns
         -------
-        list[dict[str, object]]
+        list[FundEvent]
             Time-ordered list of fund events (contributions, proceeds, distributions).
 
         Notes
@@ -458,12 +463,12 @@ class PrivateMarketsFundBuilder(_FactoryOnly):
         """
         ...
 
-    def events(self, value: list[dict[str, object]]) -> PrivateMarketsFundBuilder:
+    def events(self, value: list[FundEvent]) -> PrivateMarketsFundBuilder:
         """Set the contract's events.
 
         Parameters
         ----------
-        value : list[dict[str, object]]
+        value : list[FundEvent]
             Time-ordered list of fund events (contributions, proceeds, distributions).
 
         Returns

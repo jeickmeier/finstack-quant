@@ -17,7 +17,8 @@ import pytest
 
 from finstack_quant.calibration import CalibrationDiagnostics, CalibrationReport, calibrate
 from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, HazardCurve, MarketContext
-from finstack_quant.valuations.instruments import price_instrument
+from finstack_quant.core.money import Money
+from finstack_quant.valuations.instruments import CreditDefaultSwap, price_instrument
 
 GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "calibration_wasm_parity.json").read_text())
 
@@ -159,6 +160,45 @@ def test_cds_dv01_replays_the_restored_discount_curve() -> None:
     discount["knot_points"][-1][1] *= 0.95
     with pytest.raises((ValueError, RuntimeError), match="source factor"):
         dv01()
+
+
+def test_cds_cs01_replays_the_restored_hazard_curve() -> None:
+    """CS01 recalibrates the hazard curve from the quotes its recipe carries through JSON."""
+    envelope = json.loads(
+        (
+            Path(__file__).resolve().parents[2]
+            / "finstack-quant/calibration/examples/market_bootstrap/03_single_name_hazard.json"
+        ).read_text()
+    )
+    envelope.pop("$schema")
+    market = calibrate(envelope).market
+    before = market.to_json()
+    restored = MarketContext.from_json(before)
+    cds = CreditDefaultSwap.from_convention(
+        "isda_na",
+        100.0,
+        {
+            "id": "ISSUER-A-5Y",
+            "notional": Money(10_000_000.0, "USD"),
+            "side": "pay",
+            "start": "2026-03-20",
+            "end": "2031-06-20",
+            "recovery_rate": 0.4,
+            "discount_curve_id": "USD-OIS",
+            "include_valuation_date_cashflows": False,
+            "credit_curve_id": "ISSUER-A-CDS",
+        },
+    )
+
+    first, replayed = (
+        price_instrument(cds, context, "2026-05-08", metrics=["cs01", "bucketed_cs01"]).metrics
+        for context in (market, restored)
+    )
+
+    assert first == replayed
+    # Protection bought gains when spreads widen.
+    assert first["cs01::ISSUER-A-CDS"] > 0
+    assert market.to_json() == before
 
 
 def test_directly_built_curves_have_no_calibration_recipe() -> None:

@@ -622,7 +622,7 @@ pub fn dcf_sensitivity_on_results(
 
 /// Export the requested low and high sensitivity endpoints in native ranked order.
 /// @param report - DCF shock report with its baseline and signed changes in a single currency.
-/// @returns Table with parameter, direction, requested level, status, exact monetary text and unavailability reason.
+/// @returns Table with parameter, direction, requested level, status, enterprise value and signed change as floats in major units of the baseline currency (null when unavailable), and unavailability reason.
 /// @throws Error if the report's typed fields cannot be decoded or its table cannot be serialized.
 #[wasm_bindgen(js_name = dcfShockReportToTable, unchecked_return_type = "TableEnvelope")]
 pub fn dcf_shock_report_to_table(
@@ -783,6 +783,28 @@ pub fn score_statement_series(
     let results: StatementResult = from_js_json(&results, "results")?;
     let rows = from_js_json::<Vec<(PeriodId, fa::CreditScoringModel)>>(&rows, "rows")?;
     to_js_value(&fa::score_statement_series(&results, &rows).map_err(to_js_err)?)
+}
+
+/// Tabulate a credit score series: one row per period, in the order given.
+///
+/// Free-function twin of Python `score_series_table` (Rust `score_series_table`).
+/// @param periods - Period labels, one per score and in the same order as the rows passed to `scoreStatementSeries`.
+/// @param scores - Scores returned by `scoreStatementSeries`.
+/// @returns `TableEnvelope` with columns `period`, `model`, `score` (raw Z, Z', Z'', O or Zmijewski Y), `zone` (`safe`, `grey` or `distress`) and `implied_pd` (decimal probability of default, null for an uncalibrated Altman score).
+/// @throws Error if a period label does not parse, `scores` does not match the `ScoringResult` schema, or the period and score counts differ.
+#[wasm_bindgen(js_name = scoreSeriesTable, unchecked_return_type = "TableEnvelope")]
+pub fn score_series_table(
+    #[wasm_bindgen(unchecked_param_type = "readonly string[]")] periods: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly generated.models.ScoringResult[]")]
+    scores: JsValue,
+) -> Result<JsValue, JsValue> {
+    let periods = from_js_json::<Vec<PeriodId>>(&periods, "periods")?;
+    let scores = from_js_json::<Vec<finstack_quant_models::credit::scoring::ScoringResult>>(
+        &scores, "scores",
+    )?;
+    crate::utils::to_js_table_numeric(
+        &fa::score_series_table(&periods, &scores).map_err(to_js_err)?,
+    )
 }
 
 /// Export the LboResult using the Rust table contract.

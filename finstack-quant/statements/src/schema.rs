@@ -10,7 +10,7 @@ use crate::evaluator::{
     PricingFlowSelection, RollupSpec, StatementResult,
 };
 use crate::registry::MetricRegistry;
-use crate::source::{MappingDiff, RowSuggestion, SourceMapping, SourceTable};
+use crate::source::{MappingDiff, RowDecision, RowSuggestion, SourceMapping, SourceTable};
 use crate::taxonomy::Taxonomy;
 use crate::types::{FinancialModelSpec, ForecastMethod, ForecastSpec, ModelEdit};
 
@@ -355,6 +355,19 @@ fn row_suggestion_examples() -> finstack_quant_core::Result<Vec<Value>> {
     Ok(examples)
 }
 
+/// A ranked row given its item, and a reported-negative row given its sign.
+fn row_decision_examples() -> finstack_quant_core::Result<Vec<Value>> {
+    let mut examples = finstack_quant_core::schema::example_from_json::<RowDecision>(
+        serde_json::json!({ "to": "ebitda" }),
+    )?;
+    examples.extend(
+        finstack_quant_core::schema::example_from_json::<RowDecision>(
+            serde_json::json!({ "to": "capex", "sign": -1 }),
+        )?,
+    );
+    Ok(examples)
+}
+
 /// A next-period document with a new column, a renamed row and a row no
 /// longer reported.
 fn mapping_diff_examples() -> finstack_quant_core::Result<Vec<Value>> {
@@ -615,6 +628,14 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "The standard item proposed for one reported row, or the ranked candidates when none is certain."
     )
     .with_examples(row_suggestion_examples),
+    finstack_quant_core::schema_artifact!(
+        RowDecision,
+        "statements",
+        "row_decision",
+        Input,
+        "An analyst's decision for every reported row with one label: its item, sign, scale, kind, unit, total or reason to ignore it."
+    )
+    .with_examples(row_decision_examples),
     finstack_quant_core::schema_artifact!(
         MappingDiff,
         "statements",

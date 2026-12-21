@@ -114,6 +114,12 @@ impl PyPortfolioMetrics {
         PyArrowTable::from_envelope(&self.inner.bucketed_table(&base).map_err(core_to_py)?)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.bucketed_wide_table")]
+    fn bucketed_wide_table(&self, base: &str) -> PyResult<PyArrowTable> {
+        let base = base.parse().map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&self.inner.bucketed_wide_table(&base).map_err(core_to_py)?)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.position_metrics_table")]
     #[pyo3(signature = (metrics))]
     fn position_metrics_table(&self, metrics: Vec<String>) -> PyResult<PyArrowTable> {

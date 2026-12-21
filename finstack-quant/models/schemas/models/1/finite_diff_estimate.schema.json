@@ -851,6 +851,7 @@
         0.0,
         1.0
       ],
+      "independent_stderr": 0.0,
       "initial_spot": 100.0,
       "mean": 0.5,
       "num_paths": 2,
@@ -919,6 +920,11 @@
       },
       "type": "array"
     },
+    "independent_stderr": {
+      "description": "Standard error the same stencil would have if each spot were priced\non its own independent draws with the same group count: the\nstencil weights applied to each spot's own price standard error,\ncombined as independent. Its ratio to `stderr` is what the shared\ndraws save.",
+      "format": "double",
+      "type": "number"
+    },
     "initial_spot": {
       "description": "Original unbumped spot.",
       "format": "double",
@@ -985,6 +991,7 @@
     "std_dev",
     "stderr",
     "ci_95",
+    "independent_stderr",
     "num_paths",
     "num_simulated_paths",
     "num_valuations",

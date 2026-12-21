@@ -86,3 +86,27 @@ test('econ: varianceRatioTable keeps the requested horizon order', () => {
   assert.deepEqual(column(table, 'horizon'), [4, 2]);
   assert.deepEqual(column(table, 'adjusted_p_value'), [0.08, 0.3]);
 });
+
+test('equilibriumTable unstacks period-major simulated levels', () => {
+  const fit = econ.schema.get('equilibrium_fit.schema.json').examples[0];
+  const table = econ.equilibriumTable({
+    ...fit,
+    variables: ['a', 'b'],
+    periods: 2,
+    simulation: [100, 60, 97, 58],
+  });
+  assert.deepEqual(column(table, 'a'), [100, 97]);
+  assert.deepEqual(column(table, 'b'), [60, 58]);
+});
+
+test('trialStdDev is zero for scaled copies of one trial', () => {
+  const rows = [
+    [0.02, 0.04],
+    [-0.01, -0.02],
+    [0.03, 0.06],
+    [0, 0],
+    [0.01, 0.02],
+  ];
+  assert.equal(econ.trialStdDev(rows), 0);
+  assert.throws(() => econ.trialStdDev([[0.01], [0.02], [0.03], [0.04]]));
+});

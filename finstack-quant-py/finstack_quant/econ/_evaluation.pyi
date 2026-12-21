@@ -1075,3 +1075,39 @@ def event_reviews_table(evaluation: EventEvaluation) -> ArrowTable:
     10.0
     """
     ...
+
+def explain_forecast_table(fit: ForecastExplanation) -> ArrowTable:
+    """Tabulate a forecast explanation's update and error breakdowns.
+
+    Parameters
+    ----------
+    fit : ForecastExplanation
+        Result of :func:`explain_forecast`.
+
+    Returns
+    -------
+    ArrowTable
+        Long table with columns ``section`` (``update`` or ``error``),
+        ``component`` and ``value`` (target units, null when absent). Update
+        rows are ``change``, ``revisions``, ``news``, ``assumptions``, ``refit``,
+        ``reweight`` and ``membership``; error rows are ``first_error``,
+        ``latest_error``, ``driver_error``, ``residual_error``, ``unattributed``
+        and ``revision``. A section is omitted when the explanation has none.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``ForecastExplanation`` schema.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("forecast_explanation.schema.json"))["examples"][0]
+    >>> table = econ.explain_forecast_table(fit).to_pandas()
+    >>> list(table.columns) == ["section", "component", "value"]
+    True
+    >>> set(table["section"]) <= {"update", "error"}
+    True
+    """
+    ...

@@ -111,6 +111,20 @@ impl PyCopula {
             .map_err(core_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.models.correlation._copula", "Copula.conditional_default_curve")]
+    #[pyo3(text_signature = "($self, marginal_pd, factor_values, other_factors, correlation)")]
+    fn conditional_default_curve(
+        &self,
+        marginal_pd: f64,
+        factor_values: Vec<f64>,
+        other_factors: Vec<f64>,
+        correlation: f64,
+    ) -> PyResult<Vec<f64>> {
+        self.inner
+            .conditional_default_curve(marginal_pd, &factor_values, &other_factors, correlation)
+            .map_err(core_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.models.correlation._copula", "Copula.tail_dependence")]
     #[pyo3(text_signature = "($self, correlation)")]
     fn tail_dependence(&self, correlation: f64) -> PyResult<f64> {

@@ -599,7 +599,6 @@ files = [
     "finstack-quant/core/tests/data/effective_rates.bounds.csv",
     "finstack-quant/core/tests/data/ratio_certificates_v1.json",
     "finstack-quant-py/tests/data/analyst_barrier.json",
-    "finstack-quant-py/tests/data/analyst_references.json",
     "finstack-quant-py/tests/data/calibration_risk_references.json",
     "finstack-quant-py/tests/data/core_independent.json",
     "finstack-quant-py/tests/data/credit_factor_references.json",

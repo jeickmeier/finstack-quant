@@ -81,6 +81,47 @@ impl CalibrationValidationReport {
             Default::default(),
         )
     }
+
+    /// Export the dependency graph, one row per step in plan order.
+    ///
+    /// Columns are `step_index`, `step_id`, `kind`, `reads` and `writes`;
+    /// the last two list the market-object ids the step consumes and
+    /// produces, comma-separated in graph order. An empty plan gives zero rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a step index exceeds the signed 64-bit
+    /// column range or the table columns cannot be constructed.
+    pub fn to_dependency_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let nodes = &self.dependency_graph.nodes;
+        let text = |name: &str, value: &dyn Fn(&DependencyNode) -> String| {
+            TableColumn::new(
+                name,
+                TableColumnData::String(nodes.iter().map(value).collect()),
+            )
+        };
+        let indices = nodes
+            .iter()
+            .map(|node| {
+                i64::try_from(node.step_index).map_err(|_| {
+                    finstack_quant_core::Error::Validation("step index exceeds i64".into())
+                })
+            })
+            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("step_index", TableColumnData::Int64(indices)),
+                text("step_id", &|node| node.step_id.clone()),
+                text("kind", &|node| node.kind.clone()),
+                text("reads", &|node| node.reads.join(", ")),
+                text("writes", &|node| node.writes.join(", ")),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Static dependency graph derived from a [`CalibrationEnvelope`].

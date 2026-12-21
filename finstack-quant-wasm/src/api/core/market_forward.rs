@@ -461,6 +461,45 @@ impl JsForwardCurve {
             .map_err(to_js_err)
     }
 
+    /// Tabulate the simple forward rates of this curve and `moved` over the same date periods
+    /// (Rust `ForwardCurve::rate_change_table`).
+    ///
+    /// Both curves use `rateBetweenDates` with the same accrual year fraction, so the change is the
+    /// basis between the two projections over each period.
+    ///
+    /// # Arguments
+    ///
+    /// * `moved` - The curve to compare against this one, for example an index projection curve.
+    /// * `periods` - `[start, end]` ISO-8601 date pairs with `end` after `start`, in row order.
+    /// * `day_count` - Contractual accrual day-count label of the index, for example `"act_360"`.
+    ///
+    /// @param moved - The curve to compare against this one, for example an index projection curve.
+    /// @param periods - `[start, end]` ISO-8601 date pairs with `end` after `start`, in row order.
+    /// @param dayCount - Contractual accrual day-count label of the index, for example `"act_360"`.
+    /// @returns `TableEnvelope` with columns `start`, `end`, `rate`, `moved_rate` (simple annual decimals) and `rate_change_bp` (`moved_rate` less `rate` in basis points).
+    /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for a period that does not end after it starts, an unknown day count, or a period either curve cannot project.
+    #[wasm_bindgen(js_name = rateChangeTable, unchecked_return_type = "TableEnvelope")]
+    pub fn rate_change_table(
+        &self,
+        moved: &JsForwardCurve,
+        #[wasm_bindgen(unchecked_param_type = "readonly (readonly [string, string])[]")]
+        periods: JsValue,
+        #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "string")] day_count: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let periods = from_js_json::<Vec<(String, String)>>(&periods, "periods")?
+            .iter()
+            .map(|(start, end)| Ok((parse_iso_date(start)?, parse_iso_date(end)?)))
+            .collect::<Result<Vec<_>, JsValue>>()?;
+        let day_count = js_string(&day_count, "dayCount")?
+            .parse::<DayCount>()
+            .map_err(to_js_err)?;
+        let table = self
+            .inner
+            .rate_change_table(&moved.inner, &periods, day_count)
+            .map_err(to_js_err)?;
+        crate::utils::to_js_value(&table)
+    }
+
     /// Instantaneous projection forward `-P_x'(t) / P_x(t)` at year fraction `t`.
     ///
     /// # Arguments

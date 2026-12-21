@@ -62,8 +62,8 @@ pub use mapping::{
 };
 pub(crate) use mapping::{ColumnKey, describe_row};
 pub use suggest::{
-    CANDIDATE_THRESHOLD, MAX_CANDIDATES, RowSuggestion, SuggestedItem, SuggestionStatus,
-    suggestions_table,
+    CANDIDATE_THRESHOLD, MAX_CANDIDATES, RowDecision, RowSuggestion, SuggestedItem,
+    SuggestionStatus, suggestions_table,
 };
 pub(crate) use table::cell_is_blank;
 pub use table::{SourceCell, SourceRow, SourceSection, SourceTable};

@@ -271,6 +271,38 @@ class RecoveryModel(_FactoryOnly):
         """
         ...
 
+    def conditional_recovery_curve(self, market_factors: Sequence[float]) -> list[float]:
+        """
+        Conditional recovery rates along a grid of the market factor.
+
+        Evaluates :meth:`conditional_recovery` at each value, in order.
+
+        Parameters
+        ----------
+        market_factors : Sequence[float]
+            Finite systematic standard-normal realizations; low values
+            represent stress.
+
+        Returns
+        -------
+        list[float]
+            One conditional recovery rate per factor value.
+
+        Raises
+        ------
+        ValueError
+            If a factor is non-finite.
+        RuntimeError
+            If numerical integration of conditional recovery fails.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.correlation import RecoverySpec
+        >>> RecoverySpec.constant(0.4).build().conditional_recovery_curve([-2.0, 0.0])
+        [0.4, 0.4]
+        """
+        ...
+
     @property
     def lgd(self) -> float:
         """

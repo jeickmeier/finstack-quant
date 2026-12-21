@@ -92,6 +92,7 @@
       }
     ],
     "total_overbudget": 0.08322374206008919,
-    "has_breach": true
+    "has_breach": true,
+    "utilization_threshold": 1.1
   }
 }

@@ -154,6 +154,15 @@
       "type_name": "RollupSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements/1/row_decision.schema.json",
+      "bytes": 3931,
+      "kind": "input",
+      "path": "schemas/statements/1/row_decision.schema.json",
+      "summary": "An analyst's decision for every reported row with one label: its item, sign, scale, kind, unit, total or reason to ignore it.",
+      "title": "RowDecision",
+      "type_name": "RowDecision"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements/1/row_suggestion.schema.json",
       "bytes": 4207,
       "kind": "output",

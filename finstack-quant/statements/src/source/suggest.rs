@@ -1,8 +1,9 @@
 //! Standard items proposed for the rows of a reported table.
 
-use super::SourceTable;
 use super::layout::row_keys;
-use crate::taxonomy::{Taxonomy, fold_label};
+use super::{MappedRow, RowUnit, SourceMapping, SourceTable, TotalChild};
+use crate::error::{Error, Result};
+use crate::taxonomy::{ItemKind, Taxonomy, fold_label};
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 
@@ -122,6 +123,153 @@ pub struct SuggestedItem {
     /// The alias, name or id of the item that scored, as the taxonomy
     /// writes it.
     pub alias: String,
+}
+
+/// What an analyst or agent decides for every row with one label, laid
+/// over the suggestion by [`SourceMapping::from_suggestions`].
+///
+/// Each field states one [`MappedRow`] field; an absent field leaves the
+/// suggestion's. Setting any of `to`, `kind` and `ignore` replaces the
+/// suggested target with exactly what the decision sets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RowDecision {
+    /// Taxonomy item the row is part of, in place of the suggested one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+
+    /// `1` or `-1`: the row's sign against its item, as [`MappedRow::sign`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign: Option<i8>,
+
+    /// Scale of the row, replacing the mapping's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+
+    /// Flow or balance, for a row kept without a target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ItemKind>,
+
+    /// `scalar` for a row that is not money.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<RowUnit>,
+
+    /// Why the row is not imported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignore: Option<String>,
+
+    /// The rows of the same section the row is the reported total of.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub total_of: Vec<TotalChild>,
+
+    /// Why the row's item is not compared with its derivation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_tie_out: Option<String>,
+}
+
+impl SourceMapping {
+    /// Write the rows of a mapping from the suggestions and the decisions
+    /// on them.
+    ///
+    /// Each suggestion becomes one row named by its label, its section (the
+    /// short name `mapping.sections` gives it, compared as [`fold_label`]
+    /// folds it, else the section's id) and its occurrence. An `exact`
+    /// suggestion keeps its proposed item; any other row has no target until
+    /// a decision gives it one. The decision for the row's label is then laid
+    /// over it, as [`RowDecision`] describes. The library proposes no sign,
+    /// scale or total: those come only from the decisions.
+    ///
+    /// # Arguments
+    ///
+    /// * `mapping` - The mapping's taxonomy, scale, currency, dates, number
+    ///   format, sections and columns, with no rows.
+    /// * `suggestions` - [`Taxonomy::suggest`] output for the table, in
+    ///   table order; the rows keep that order.
+    /// * `decisions` - Decisions keyed by source label, compared after
+    ///   [`fold_label`]; one decision applies to every row with that label.
+    ///
+    /// # Errors
+    ///
+    /// Returns an invalid-input error if `mapping` already has rows, a
+    /// decision names a label no suggestion has, or the written mapping fails
+    /// [`SourceMapping::validate`] (for example a ranked row with no
+    /// decision, which has no target).
+    pub fn from_suggestions(
+        mapping: SourceMapping,
+        suggestions: &[RowSuggestion],
+        decisions: &IndexMap<String, RowDecision>,
+    ) -> Result<Self> {
+        if !mapping.rows.is_empty() {
+            return Err(Error::invalid_input(
+                "A mapping written from suggestions must start without rows",
+            ));
+        }
+        let decided: IndexMap<String, &RowDecision> = decisions
+            .iter()
+            .map(|(label, decision)| (fold_label(label), decision))
+            .collect();
+        let labels: IndexSet<String> = suggestions
+            .iter()
+            .map(|suggestion| fold_label(&suggestion.source))
+            .collect();
+        let unknown: Vec<&str> = decisions
+            .keys()
+            .filter(|label| !labels.contains(&fold_label(label)))
+            .map(String::as_str)
+            .collect();
+        if !unknown.is_empty() {
+            return Err(Error::invalid_input(format!(
+                "Decisions name labels no suggestion has: {}",
+                unknown.join(", ")
+            )));
+        }
+        let sections: IndexMap<String, &String> = mapping
+            .sections
+            .iter()
+            .map(|(id, name)| (fold_label(id), name))
+            .collect();
+        let rows = suggestions
+            .iter()
+            .map(|suggestion| {
+                let section = sections
+                    .get(&fold_label(&suggestion.section))
+                    .map_or_else(|| suggestion.section.clone(), |name| (*name).clone());
+                let mut row = MappedRow {
+                    source: suggestion.source.clone(),
+                    section,
+                    occurrence: suggestion.occurrence,
+                    to: match suggestion.status {
+                        SuggestionStatus::Exact => suggestion.to.clone(),
+                        _ => None,
+                    },
+                    sign: 1,
+                    scale: None,
+                    kind: None,
+                    unit: None,
+                    ignore: None,
+                    total_of: Vec::new(),
+                    no_tie_out: None,
+                };
+                if let Some(decision) = decided.get(&fold_label(&suggestion.source)) {
+                    if decision.to.is_some() || decision.kind.is_some() || decision.ignore.is_some()
+                    {
+                        row.to.clone_from(&decision.to);
+                        row.kind = decision.kind;
+                        row.ignore.clone_from(&decision.ignore);
+                    }
+                    row.sign = decision.sign.unwrap_or(row.sign);
+                    row.scale = decision.scale.or(row.scale);
+                    row.unit = decision.unit.or(row.unit);
+                    row.total_of.clone_from(&decision.total_of);
+                    row.no_tie_out.clone_from(&decision.no_tie_out);
+                }
+                row
+            })
+            .collect();
+        let written = Self { rows, ..mapping };
+        written.validate()?;
+        Ok(written)
+    }
 }
 
 /// The distinct words of a label as suggestions compare them: folded,
@@ -491,5 +639,94 @@ mod tests {
         ] {
             assert_eq!(singular(plural), single);
         }
+    }
+
+    #[test]
+    fn from_suggestions_writes_rows_and_lays_decisions_over_them() {
+        use super::{RowDecision, SourceMapping};
+        use crate::source::TotalChild;
+        use indexmap::IndexMap;
+        let suggestion = |source: &str, status, to: Option<&str>| RowSuggestion {
+            source: source.into(),
+            section: "Profit and loss".into(),
+            occurrence: 1,
+            row: 1,
+            status,
+            to: to.map(Into::into),
+            candidates: Vec::new(),
+        };
+        let suggestions = [
+            suggestion("Turnover", SuggestionStatus::Exact, Some("revenue")),
+            suggestion("Adjusted EBITDA", SuggestionStatus::Ranked, None),
+            suggestion(
+                "Depreciation",
+                SuggestionStatus::Exact,
+                Some("depreciation"),
+            ),
+            suggestion("Profit", SuggestionStatus::Exact, Some("net_income")),
+        ];
+        let mapping: SourceMapping = serde_json::from_value(serde_json::json!({
+            "taxonomy": "corporate",
+            "sections": { "Profit and loss": "income" },
+            "columns": [{ "header": "FY25", "period": "2025" }],
+            "rows": []
+        }))
+        .unwrap();
+        let decisions = IndexMap::from([
+            (
+                "Adjusted EBITDA".to_string(),
+                RowDecision {
+                    to: Some("ebitda".into()),
+                    ..RowDecision::default()
+                },
+            ),
+            (
+                "depreciation".to_string(),
+                RowDecision {
+                    sign: Some(-1),
+                    ..RowDecision::default()
+                },
+            ),
+            (
+                "Profit".to_string(),
+                RowDecision {
+                    total_of: vec![TotalChild::Label("Turnover".into())],
+                    ..RowDecision::default()
+                },
+            ),
+        ]);
+        let written =
+            SourceMapping::from_suggestions(mapping.clone(), &suggestions, &decisions).unwrap();
+        let rows: Vec<_> = written
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.section.as_str(),
+                    row.to.as_deref(),
+                    row.sign,
+                    row.total_of.len(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("income", Some("revenue"), 1, 0),
+                ("income", Some("ebitda"), 1, 0),
+                ("income", Some("depreciation"), -1, 0),
+                ("income", Some("net_income"), 1, 1),
+            ]
+        );
+
+        // A ranked row without a decision has no target and fails validation.
+        let mut undecided = decisions;
+        undecided.shift_remove("Adjusted EBITDA");
+        assert!(
+            SourceMapping::from_suggestions(mapping.clone(), &suggestions, &undecided).is_err()
+        );
+        // A decision for a label no row has is rejected.
+        let stray = IndexMap::from([("Goodwill".to_string(), RowDecision::default())]);
+        assert!(SourceMapping::from_suggestions(mapping, &suggestions, &stray).is_err());
     }
 }

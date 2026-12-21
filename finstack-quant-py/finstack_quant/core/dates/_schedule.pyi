@@ -307,6 +307,46 @@ class Schedule(_FactoryOnly):
         ...
 
     @property
+    def distinct_payment_dates(self) -> list[datetime.date]:
+        """
+        Distinct payment dates in ascending order.
+
+        Business-day adjustment can move several period ends onto one date: a
+        daily grid adjusted ``"following"`` puts Saturday, Sunday and Monday
+        on Monday. ``payment_dates`` keeps one entry per period; this list
+        keeps each date once. With an adjusted daily grid it is the calendar's
+        business days after the start, the usual observation dates of an
+        averaging or barrier contract.
+
+        Returns
+        -------
+        list[datetime.date]
+            Each payment date once, earliest first.
+
+        Notes
+        -----
+        This accessor does not raise.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.dates import Schedule
+        >>> daily = (
+        ...     Schedule
+        ...     .builder("2025-01-03", "2025-01-08")
+        ...     .frequency("1D")
+        ...     .stub_rule("none")
+        ...     .grid("natural")
+        ...     .adjust_with("following", "nyse")
+        ...     .build()
+        ... )
+        >>> [d.isoformat() for d in daily.payment_dates]
+        ['2025-01-06', '2025-01-06', '2025-01-06', '2025-01-07', '2025-01-08']
+        >>> [d.isoformat() for d in daily.distinct_payment_dates]
+        ['2025-01-06', '2025-01-07', '2025-01-08']
+        """
+        ...
+
+    @property
     def fixing_dates(self) -> list[datetime.date]:
         """
         Fixing dates for each accrual period.

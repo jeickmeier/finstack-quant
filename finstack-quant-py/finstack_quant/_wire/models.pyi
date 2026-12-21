@@ -2500,6 +2500,11 @@ class RiskBudgetResultDict(TypedDict):
     """
     Total over-budget amount: sum of positive consuming-side exceedances.
     """
+    utilization_threshold: float
+    """
+    Utilization ratio above which a position breaches, as supplied to the
+    evaluation (`1.10` flags component VaR more than 10% above target).
+    """
 
 class RoughBergomiParams(TypedDict):
     """
@@ -3469,6 +3474,14 @@ class FiniteDiffEstimateDict(TypedDict):
     grid: list[float]
     """
     Exact time grid in year fractions, including zero and the horizon.
+    """
+    independent_stderr: float
+    """
+    Standard error the same stencil would have if each spot were priced
+    on its own independent draws with the same group count: the
+    stencil weights applied to each spot's own price standard error,
+    combined as independent. Its ratio to `stderr` is what the shared
+    draws save.
     """
     initial_spot: float
     """

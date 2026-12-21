@@ -2998,6 +2998,10 @@ class ScenarioPnlBatchItemDict(TypedDict):
     """
     Identifier copied from the input scenario.
     """
+    scenario_name: NotRequired[str | None]
+    """
+    Display name copied from the input scenario, when it has one.
+    """
 
 class SectorEffect(TypedDict):
     """
@@ -4550,8 +4554,9 @@ class PortfolioOptimizationResultDict(TypedDict):
 
     binding_constraints: list[str]
     """
-    Names of the approximately binding constraints (slack ≈ 0), in slack
-    order, including any position held at a declared weight bound
+    Names of the approximately binding constraints (slack within
+    `SLACK_TOL` of zero, stored as exactly `0.0` in `constraint_slacks`),
+    in slack order, including any position held at a declared weight bound
     (`position_limits[BBB].max`); empty for an infeasible solve.
     """
     constraint_slacks: dict[str, NonFiniteF64Wire]

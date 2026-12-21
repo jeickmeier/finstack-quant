@@ -115,6 +115,13 @@ impl JsSchedule {
     pub fn fixing_dates(&self) -> Box<[i32]> {
         epoch_day_array(self.inner.get_fixing_dates())
     }
+
+    /// Distinct payment dates in ascending order as epoch days: business-day
+    /// adjustment can put several period ends on one date, which appears once.
+    #[wasm_bindgen(getter, js_name = distinctPaymentDates)]
+    pub fn distinct_payment_dates(&self) -> Box<[i32]> {
+        epoch_day_array(&self.inner.distinct_payment_dates())
+    }
 }
 
 json_round_trip!(JsSchedule, Schedule);

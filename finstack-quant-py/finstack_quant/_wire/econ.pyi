@@ -1068,6 +1068,10 @@ class DynamicFactorFit(TypedDict):
     Month by factor, conditioned on measurements through that month at
     this vintage's parameters. Refit by vintage for historical decisions.
     """
+    first_month: int
+    """
+    First monthly ordinal of the grid, the month of the first `source_ids` row.
+    """
     iterations: int
     """
     Number of completed EM updates at convergence.
@@ -1083,6 +1087,10 @@ class DynamicFactorFit(TypedDict):
     means: list[float]
     """
     Training means in original series units.
+    """
+    names: list[str]
+    """
+    Series names in declared order, the inner axis of `source_ids`.
     """
     persistence: list[float]
     """
@@ -5880,9 +5888,10 @@ class VecmSpec(TypedDict):
     """
     Number of periods to project, zero for estimation only.
     """
-    levels: list[float]
+    levels: list[list[float]]
     """
-    Consecutive equally spaced levels, flattened by date then series, oldest first.
+    Consecutive equally spaced levels, one row per date (oldest first) with
+    one value per series in `system.names` order.
     """
     rank: int
     """

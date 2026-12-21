@@ -55,7 +55,7 @@ once at the end.
 | `benchmarks/` | Portfolio-materialization benchmark runner (`materialization_bench.sh`) and regression gates |
 | `golden/` | QuantLib pricing/attribution generators (`quantlib/`), Bloomberg screen tools (`bloomberg/`), cited academic/SciPy references (`academic/`), and `fixtures.toml` |
 | `release/` | Cargo publish checks, release upstream checks, Python wheel smoke test, and version stamping |
-| `ci/` | `slice_gate.py`, `ci_report.py`, `clean_workspace.py`, `install_notebook_path.py`, and `measure_credit_coverage.py` |
+| `ci/` | `slice_gate.py`, `ci_report.py`, `clean_workspace.py`, and `measure_credit_coverage.py` |
 | `serde_audit/` | Rust `Serialize`/`Deserialize`/`JsonSchema` contract audit package |
 | `tests/` | Pytest coverage for the scripts and checkers |
 
@@ -275,12 +275,6 @@ gives the scoped Rust command that checks current prices against those pins.
 | `release/smoke_python_wheel.py` | Imports the installed `finstack_quant` wheel, walks every public subpackage, and exercises `Currency`/`Money`, `models.bs_price`, and `EuropeanPricer.price_gbm`. Runs against the built wheel on every release platform except linux-arm64. | `.github/workflows/build-artifacts.yml`; `finstack-quant-py/tests/test_smoke_python_wheel.py` (PR) |
 | `release/stamp_version.py` | Writes a SemVer version into the workspace `Cargo.toml`, every intra-workspace path dependency requirement, and the WASM `package.json` and lockfile. CI stamps nightly (`X.Y.Z-dev.N`), candidate, and release versions before building; maintainers use it to bump `master`. | `mise run stamp-version`, `.github/workflows/build-artifacts.yml`, `.github/workflows/release.yml` |
 | `release/check_release_upstream.py` | `check`: fails when a release-branch commit has no counterpart on `master` (same patch, `cherry-pick -x` trailer, or squash-merged `(#N)`). `missing`: lists the `master` commits a release candidate leaves out. | `release-check-upstream`; `.github/workflows/pr.yml` (pull requests into `release/**`), `.github/workflows/release.yml` |
-
-## Notebook examples
-
-| Script | Purpose | Driven by |
-| --- | --- | --- |
-| `ci/install_notebook_path.py` | Writes `finstack_notebooks.pth` into the active environment so `import _shared` works from any notebook working directory. | `mise run python-sync`, `mise run python-build` |
 
 ## Code health and hygiene
 

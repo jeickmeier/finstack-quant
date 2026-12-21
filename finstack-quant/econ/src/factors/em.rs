@@ -103,6 +103,8 @@ impl Estimated {
             );
         }
         Ok(DynamicFactorFit {
+            names: v.names.clone(),
+            first_month: v.first_month,
             source_ids: v
                 .cells
                 .iter()

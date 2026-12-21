@@ -99,4 +99,5 @@ crate::bindings::macros::py_getters!(PyStochasticPricingResult("StochasticPricin
     expected_collateral_draws -> PyMoney = PyMoney::from_inner(s.inner.expected_collateral_draws);
 
     draw_option_cost -> PyMoney = PyMoney::from_inner(s.inner.draw_option_cost);
+    draw_option_cost_std_error -> f64 = s.inner.draw_option_cost_std_error;
 });

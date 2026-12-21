@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 from pathlib import Path
 from types import ModuleType
 
@@ -49,38 +48,15 @@ def test_find_notebooks_skips_checkpoints(module: ModuleType, tmp_path: Path) ->
     assert [path.name for path in notebooks] == ["01_ok.ipynb"]
 
 
-def test_configure_pythonpath_promotes_selected_root(
-    module: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A selected copy must outrank every previously configured notebook tree."""
-    selected = (tmp_path / "selected").resolve()
-    selected.mkdir()
-    package = module.NOTEBOOKS_DIR.parents[2] / "finstack-quant-py"
-    repository = module.NOTEBOOKS_DIR.parents[2]
-    monkeypatch.setenv(
-        "PYTHONPATH",
-        os.pathsep.join([str(module.NOTEBOOKS_DIR), str(selected), str(package), "/other"]),
-    )
-
-    module._configure_pythonpath(selected)
-
-    paths = os.environ["PYTHONPATH"].split(os.pathsep)
-    assert paths[:3] == [str(selected), str(package), str(repository)]
-    assert paths.count(str(selected)) == 1
-
-
 def test_cli_executes_copy_outside_original_root(
     module: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A copied tree supplies its own shared inputs while retaining package discovery."""
+    """Saved outputs go to the copied tree; the authored notebook is unchanged."""
     source = tmp_path / "authored.ipynb"
-    _write_notebook(source, "from _shared import DEMO_AS_OF\nassert DEMO_AS_OF.year == 2031\nprint('copied tree')")
+    _write_notebook(source, "import finstack_quant\nprint('copied tree')")
     before = source.read_bytes()
     copy_root = tmp_path / "build"
     copy_root.mkdir()
-    shared = copy_root / "_shared"
-    shared.mkdir()
-    (shared / "__init__.py").write_text("from datetime import date\nDEMO_AS_OF = date(2031, 1, 15)\n")
     copy = copy_root / source.name
     copy.write_bytes(before)
     monkeypatch.setattr("sys.argv", [str(RUNNER_PATH), "--notebook-root", str(copy_root), "--save-outputs"])
@@ -114,13 +90,12 @@ def test_run_notebook_reports_success(module: ModuleType, tmp_path: Path) -> Non
 
 
 def test_run_notebook_uses_ipc_transport(module: ModuleType, tmp_path: Path) -> None:
-    """Notebook kernels use local IPC and can import the shared example package."""
+    """Notebook kernels use local IPC."""
     notebook = tmp_path / "ipc_transport.ipynb"
     _write_notebook(
         notebook,
         "from ipykernel.connect import get_connection_info\n"
-        "assert get_connection_info(unpack=True)['transport'] == 'ipc'\n"
-        "from _shared import DEMO_AS_OF\nassert DEMO_AS_OF.isoformat() == '2025-01-15'",
+        "assert get_connection_info(unpack=True)['transport'] == 'ipc'",
     )
 
     ok, message, _elapsed = module.run_notebook(notebook, timeout=30)
@@ -308,10 +283,9 @@ def test_main_hashes_extension_once_for_multiple_notebooks(
         notebook_path: Path,
         timeout: int,
         save_outputs: bool = False,
-        notebook_root: Path = tmp_path,
         expected_extension_sha256: str | None = None,
     ) -> tuple[bool, str, float]:
-        del notebook_path, timeout, save_outputs, notebook_root
+        del notebook_path, timeout, save_outputs
         received_digests.append(expected_extension_sha256)
         return True, "Executed 1 code cells", 0.01
 

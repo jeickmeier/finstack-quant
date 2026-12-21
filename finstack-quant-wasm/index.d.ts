@@ -4194,7 +4194,7 @@ export interface EconNamespace {
   readonly ecm: typeof wasm.ecm;
   /**
    * Estimate a reduced-rank vector error correction model.
-   * @param spec - Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods.
+   * @param spec - `levels` as one row per consecutive date (oldest first) with one value per series in `system.names` order, plus the lag order, cointegrating rank and forecast horizon in periods.
    * @returns Cointegrating relations, adjustment coefficients, short-run dynamics and level forecasts.
    * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
    */
@@ -4208,6 +4208,139 @@ export interface EconNamespace {
    * @throws Error - Throws if `fit` does not match the `VecmFit` schema, the forecasts are not whole rows of the series, or a series is named `step`.
    */
   readonly vecmTable: typeof wasm.vecmTable;
+  /**
+   * Tabulate a VAR variance decomposition: one row per horizon and response.
+   *
+   * Free-function twin of Python `econ.var_fevd_table` (Rust `VarFit::to_fevd_table`).
+   * @param fit - `VarFit` returned by `var`.
+   * @returns `TableEnvelope` with columns `horizon` (from one), `response` and one column per shock in `spec.names` order holding its decimal share of the response's forecast error variance.
+   * @throws Error - Throws if `fit` does not match the `VarFit` schema, the shares are not whole horizons, or a series is named `horizon` or `response`.
+   */
+  readonly varFevdTable: typeof wasm.varFevdTable;
+  /**
+   * Tabulate a penalized fit's path: one row per penalty, strongest first.
+   *
+   * Free-function twin of Python `econ.penalized_table` (Rust `PenalizedFit::to_table`).
+   * @param fit - `PenalizedFit` returned by `penalized`.
+   * @returns `TableEnvelope` with columns `lambda`, `selected`, `validation_mse` (null without validation), `objective`, `intercept` and one slope column per predictor in `model.names` order.
+   * @throws Error - Throws if `fit` does not match the `PenalizedFit` schema, a path point does not hold one slope per predictor, or a predictor repeats a key column.
+   */
+  readonly penalizedTable: typeof wasm.penalizedTable;
+  /**
+   * Tabulate forecast encompassing tests with Holm-adjusted p-values.
+   *
+   * Free-function twin of Python `econ.encompassing_table` (Rust `EncompassingFit::to_table`).
+   * @param fit - `EncompassingFit` returned by `encompassing`.
+   * @returns `TableEnvelope` with one row per group and model pair: `group`, `baseline`, `challenger`, `intercept`, `slope`, `std_error`, `p_value`, `adjusted_p_value` (Holm within the group) and `unavailable`.
+   * @throws Error - Throws if `fit` does not match the `EncompassingFit` schema or a probability lies outside [0, 1].
+   */
+  readonly encompassingTable: typeof wasm.encompassingTable;
+  /**
+   * Tabulate the elimination steps of a model confidence set.
+   *
+   * Free-function twin of Python `econ.model_confidence_set_table` (Rust `ModelConfidenceSetFit::to_table`).
+   * @param fit - `ModelConfidenceSetFit` returned by `modelConfidenceSet`.
+   * @returns `TableEnvelope` with one row per group and range test: `group`, `step` (from one), `statistic`, `p_value`, `adjusted_p_value` and `eliminated` (null when the test stopped).
+   * @throws Error - Throws if `fit` does not match the `ModelConfidenceSetFit` schema.
+   */
+  readonly modelConfidenceSetTable: typeof wasm.modelConfidenceSetTable;
+  /**
+   * Tabulate the issuer effects of a mixed-effects fit.
+   *
+   * Free-function twin of Python `econ.mixed_effects_table` (Rust `MixedEffectsFit::to_table`).
+   * @param fit - `MixedEffectsFit` returned by `mixedEffects`.
+   * @returns `TableEnvelope` with one row per training issuer: `issuer`, `sector`, `count`, `weight` (shrinkage weight) and `offset` (outcome units).
+   * @throws Error - Throws if `fit` does not match the `MixedEffectsFit` schema.
+   */
+  readonly mixedEffectsTable: typeof wasm.mixedEffectsTable;
+  /**
+   * Tabulate the release contributions of a nowcast news decomposition.
+   *
+   * Free-function twin of Python `econ.news_table` (Rust `NewsFit::to_table`).
+   * @param fit - `NewsFit` returned by `news`.
+   * @returns `TableEnvelope` with one row per changed cell: `id`, `previous_id` (null for a new observation), `surprise`, `weight` and `impact` (target units).
+   * @throws Error - Throws if `fit` does not match the `NewsFit` schema.
+   */
+  readonly newsTable: typeof wasm.newsTable;
+  /**
+   * Tabulate the release used for each month and series of a dynamic factor fit.
+   *
+   * Free-function twin of Python `econ.dynamic_factor_table` (Rust `DynamicFactorFit::to_table`).
+   * @param fit - `DynamicFactorFit` returned by `dynamicFactor`.
+   * @returns `TableEnvelope` with `month` (monthly ordinal from `first_month`) and one nullable text column per series in `names` order holding the release id.
+   * @throws Error - Throws if `fit` does not match the `DynamicFactorFit` schema, the ids are not whole months, or a series is named `month`.
+   */
+  readonly dynamicFactorTable: typeof wasm.dynamicFactorTable;
+  /**
+   * Tabulate quantile regression coefficients and bootstrap errors.
+   *
+   * Free-function twin of Python `econ.quantile_table` (Rust `QuantileFit::to_table`).
+   * @param fit - `QuantileFit` returned by `quantile`.
+   * @returns `TableEnvelope` with one row per quantile and term: `quantile`, `term`, `estimate`, and the bootstrap `std_error`, `lower` and `upper` (null without a bootstrap).
+   * @throws Error - Throws if `fit` does not match the `QuantileFit` schema or the coefficients are not one value per term and quantile.
+   */
+  readonly quantileTable: typeof wasm.quantileTable;
+  /**
+   * Tabulate principal component loadings: one row per original series.
+   *
+   * Free-function twin of Python `econ.pca_table` (Rust `PcaFit::to_table`).
+   * @param fit - `PcaFit` returned by `pca`.
+   * @returns `TableEnvelope` with `name` and `pc1` through `pcK` loadings in decreasing variance order.
+   * @throws Error - Throws if `fit` does not match the `PcaFit` schema or a loading row does not hold one value per component.
+   */
+  readonly pcaTable: typeof wasm.pcaTable;
+  /**
+   * Tabulate a simulated equilibrium path: one row per period.
+   *
+   * Free-function twin of Python `econ.equilibrium_table` (Rust `EquilibriumFit::to_table`).
+   * @param fit - `EquilibriumFit` returned by `equilibrium`.
+   * @returns `TableEnvelope` with `period` (zero on impact) and one column per variable holding its simulated level.
+   * @throws Error - Throws if `fit` does not match the `EquilibriumFit` schema, the simulation is not whole periods, or a variable is named `period`.
+   */
+  readonly equilibriumTable: typeof wasm.equilibriumTable;
+  /**
+   * Tabulate a balanced flow matrix: one row per supplier.
+   *
+   * Free-function twin of Python `econ.balance_table` (Rust `BalanceFit::to_table`).
+   * @param fit - `BalanceFit` returned by `balance`.
+   * @returns `TableEnvelope` with `sector`, one column per purchaser holding the balanced flow, `row_target` and `row_residual`.
+   * @throws Error - Throws if `fit` does not match the `BalanceFit` schema, a row does not hold one flow per purchaser, or a purchaser repeats a key column.
+   */
+  readonly balanceTable: typeof wasm.balanceTable;
+  /**
+   * Tabulate a forecast explanation's update and error breakdowns.
+   *
+   * Free-function twin of Python `econ.explain_forecast_table` (Rust `ForecastExplanation::to_table`).
+   * @param fit - `ForecastExplanation` returned by `explainForecast`.
+   * @returns Long `TableEnvelope` with `section` (`update` or `error`), `component` and `value` (target units, null when absent).
+   * @throws Error - Throws if `fit` does not match the `ForecastExplanation` schema.
+   */
+  readonly explainForecastTable: typeof wasm.explainForecastTable;
+  /**
+   * Tabulate mean holdout losses of a DCC fit against its benchmarks.
+   *
+   * Free-function twin of Python `econ.dcc_scores_table` (Rust `DccFit::to_scores_table`).
+   * @param fit - `DccFit` returned by `dcc`.
+   * @returns `TableEnvelope` with one row per covariance model (`model`, `ewma`, `shrinkage`, `historical`): `model`, `periods`, mean `qlike` and mean `negative_log_score` (null without a holdout).
+   * @throws Error - Throws if `fit` does not match the `DccFit` schema or a loss is nonfinite.
+   */
+  readonly dccScoresTable: typeof wasm.dccScoresTable;
+  /**
+   * Tabulate a joint metric test: one row per metric.
+   *
+   * Free-function twin of Python `econ.joint_metric_table` (Rust `JointMetricTest::to_table`).
+   * @param fit - `JointMetricTest` returned by `jointMetricTest`.
+   * @returns `TableEnvelope` with `name`, `estimate`, `null_value`, `std_error`, `statistic`, `p_value`, `adjusted_p_value`, `lower`, `upper`, `simultaneous_lower` and `simultaneous_upper` (null when unbounded).
+   * @throws Error - Throws if `fit` does not match the `JointMetricTest` schema.
+   */
+  readonly jointMetricTable: typeof wasm.jointMetricTable;
+  /**
+   * Measure the cross-trial dispersion of per-period Sharpe ratios for `deflatedSharpe`.
+   * @param returns - Decimal excess returns as one row per period (oldest first) with one value per trial; at least two trials of four finite nonconstant returns.
+   * @returns Sample standard deviation (divisor T - 1) of the trials' per-period Sharpe ratios, computed as `deflatedSharpe` reports each one; pass it as `trial_std_dev`.
+   * @throws Error - Throws for fewer than two trials or four periods, ragged rows, or nonfinite or constant returns.
+   */
+  readonly trialStdDev: typeof wasm.trialStdDev;
   /**
    * Forecast conditional covariance using fitted volatility margins and constant or dynamic correlation.
    * @param spec - Aligned decimal return series, marginal volatility specifications, correlation model and horizon in observation periods.
@@ -5339,7 +5472,7 @@ export interface ModelsCaptureNamespace {
    *
    * Twin of Python `PathDataset.outcome_statistics`: one row per outcome (`pv`, `settlement`, `draw_option_cost`, `control`, `termination_step`, then named outcomes). The `termination_step` count is the number of paths that stopped early.
    * @param dataset - Captured path dataset as an object or canonical JSON string.
-   * @returns `TableEnvelope` with columns `outcome`, `count`, `mean`, `std_dev`, `min`, `max`, `zero_count` and `share_zero`.
+   * @returns `TableEnvelope` with columns `outcome`, `count`, `mean`, `std_dev`, `min`, `q25`, `q50`, `q75` (R7 quartiles), `max`, `zero_count` and `share_zero`.
    * @throws FinstackError for malformed data or non-finite outcomes.
    */
   readonly pathOutcomeStatistics: typeof wasm.pathOutcomeStatistics;
@@ -5350,6 +5483,15 @@ export interface ModelsCaptureNamespace {
    * @throws FinstackError for malformed data or a failed table projection.
    */
   readonly pathEventsTable: typeof wasm.pathEventsTable;
+  /**
+   * Count path events by kind.
+   *
+   * Twin of Python `PathDataset.event_counts`: one row per event kind in alphabetical order.
+   * @param dataset - Captured path dataset as an object or canonical JSON string.
+   * @returns `TableEnvelope` with columns `kind`, `events` (number of events) and `paths` (retained paths recording at least one).
+   * @throws FinstackError for malformed data or a count above `u32`.
+   */
+  readonly pathEventCounts: typeof wasm.pathEventCounts;
   /**
    * Signed cashflows with distinct event times and payment dates or times.
    * @param dataset - Captured path dataset as an object or canonical JSON string.
@@ -6783,6 +6925,19 @@ export interface ModelsMonteCarloNamespace {
    */
   readonly strongError: typeof wasm.strongError;
   /**
+   * Strong error of several schemes at several step counts against the exact step.
+   *
+   * Twin of the Rust and Python `strong_error_table`. For each step count the spec
+   * runs once on its default scheme and once per listed scheme on the same draws.
+   * @param spec - `PathSimulationSpec` object or JSON with a `uniform` time grid; its `scheme` is ignored.
+   * @param schemes - Scheme labels to measure, one output column each.
+   * @param steps - Positive step counts over the horizon, one row each.
+   * @param factor - Zero-based factor index within the state vector.
+   * @returns `TableEnvelope` with `num_steps` and one column per scheme of root-mean-square horizon gaps.
+   * @throws A `validation` error for a non-uniform grid, an unsupported scheme, a zero step count, an out-of-range factor or a failed simulation.
+   */
+  readonly strongErrorTable: typeof wasm.strongErrorTable;
+  /**
    * Cross-sectional statistics of every factor at every simulation time.
    *
    * Twin of the Rust and Python `PathSummary.statistics`. One row per factor and
@@ -6811,7 +6966,7 @@ export interface ModelsMonteCarloNamespace {
    * covers conditional sampling uncertainty. It excludes model and bump errors.
    * Constant groups give a point interval even when a rare crossing was missed.
    * @param spec - Required `GbmEuropeanFdSpec` object or JSON text. Provide positive `spot` and `strike` in payoff units, positive `time_to_expiry` in years, signed continuous annual decimal `rate` and `dividend_yield`, nonnegative annual decimal `volatility`, `option_type` ("call" or "put") and ISO `currency`. Use a decimal relative `bump_fraction` strictly between zero and one, `num_paths` from 2 through 10,000,000 independent groups, a decimal string `seed`, Boolean `antithetic` and `use_parallel: false`.
-   * @returns A `FiniteDiffEstimate` with `mean` in PV currency per unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
+   * @returns A `FiniteDiffEstimate` with `mean` in PV currency per unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, `independent_stderr` (the stencil's standard error on independent draws per spot), actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
    * @throws A `validation` error for malformed inputs, collapsed nodes, unsupported parallel execution or invalid paths. A `computation` error for unresolved sampling statistics.
    *
    * @example
@@ -6834,7 +6989,7 @@ export interface ModelsMonteCarloNamespace {
    * covers conditional sampling uncertainty. It excludes model and bump errors.
    * Constant groups give a point interval even when a rare crossing was missed.
    * @param spec - Required `GbmEuropeanFdSpec` object or JSON text. Provide positive `spot` and `strike` in payoff units, positive `time_to_expiry` in years, signed continuous annual decimal `rate` and `dividend_yield`, nonnegative annual decimal `volatility`, `option_type` ("call" or "put") and ISO `currency`. Use a decimal relative `bump_fraction` strictly between zero and one, `num_paths` from 2 through 10,000,000 independent groups, a decimal string `seed`, Boolean `antithetic` and `use_parallel: false`.
-   * @returns A `FiniteDiffEstimate` with `mean` in PV currency per squared unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
+   * @returns A `FiniteDiffEstimate` with `mean` in PV currency per squared unit of spot, paired `stderr`, the `ci_95` pair of lower and upper bounds, `independent_stderr` (the stencil's standard error on independent draws per spot), actual spot nodes and widths, grid and seed. `num_simulated_paths` counts physical paths per scenario and `num_valuations` counts all scenario trajectories.
    * @throws A `validation` error for malformed inputs, collapsed nodes, unsupported parallel execution or invalid paths. A `computation` error for unresolved sampling statistics.
    *
    * @example
@@ -7371,6 +7526,18 @@ export interface ModelsVolatilityNamespace {
    * Throws a `validation` error if `params` is malformed or fails validation.
    */
   readonly sviDurrlemanG: typeof wasm.sviDurrlemanG;
+  /**
+   * Evaluate an SVI slice by strike: log-moneyness, implied volatility and Durrleman's `g`.
+   *
+   * Twin of the Rust and Python `SviParams.smile_table`.
+   * @param params - `SviParams` object or JSON (`a`, `b`, `rho`, `m`, `sigma`).
+   * @param strikes - Positive strikes in the forward's price units, in row order.
+   * @param forward - Positive forward at the slice's expiry; `k = ln(K / F)`.
+   * @param t - Positive time to expiry in years.
+   * @returns `TableEnvelope` with columns `strike`, `log_moneyness`, `vol` (annualized Black volatility as a decimal) and `durrleman_g`.
+   * @throws A `validation` error if `params` is malformed, a strike or the forward is not positive, `t` is not positive, or a total variance is negative.
+   */
+  readonly sviSmileTable: typeof wasm.sviSmileTable;
   /**
    * Report the requested arbitrage and volatility-bound checks on a volatility surface.
    * @param surface - `core.VolSurface` handle. Forward-dependent checks require unshifted Black lognormal volatilities on a strike axis. Bounds-only checks accept all volatility quote conventions and secondary axes.
@@ -11267,6 +11434,23 @@ export interface StatementsNamespace {
    */
   readonly sourceMappingDiff: typeof wasm.sourceMappingDiff;
   /**
+   * Write a mapping's rows from the taxonomy's suggestions and the decisions on them.
+   *
+   * Free-function twin of Python `SourceMapping.from_suggestions` (Rust
+   * `SourceMapping::from_suggestions`). Each suggestion becomes one row, named
+   * by its label, its section (the short name `mapping.sections` gives it,
+   * else the section id) and occurrence. An `exact` suggestion keeps its
+   * item; the decision for the row's label is then laid over it. Setting any
+   * of `to`, `kind` and `ignore` replaces the suggested target. No sign,
+   * scale or total is proposed: those come only from the decisions.
+   * @param mapping - `SourceMapping` header (object or JSON) with taxonomy, scale, currency, sections and columns, and an empty `rows`.
+   * @param suggestions - `RowSuggestion` list returned by `taxonomySuggest` for the table.
+   * @param decisions - Object keyed by source label (case and punctuation ignored) of `RowDecision` objects; one decision applies to every row with that label.
+   * @returns `SourceMapping` plain object with one row per suggestion, in table order.
+   * @throws Error with kind `validation` if `mapping` already has rows, a decision names a label no suggestion has, or the written mapping fails validation (such as a ranked row without a decision).
+   */
+  readonly sourceMappingFromSuggestions: typeof wasm.sourceMappingFromSuggestions;
+  /**
    * Export a source table's layout: one row per section.
    *
    * Free-function twin of Python `SourceTable.to_arrow` / `to_pandas` (Rust
@@ -11984,7 +12168,7 @@ export interface StatementsAnalyticsNamespace {
    *
    * Free-function twin of Python `credit_downside_table` (Rust `CreditDownside::to_table`).
    * @param downside - `CreditDownside` returned by `creditDownside`.
-   * @returns `TableEnvelope` in `base`, `downside`, `severe` order with columns `path`, `run_id`, `date`, `pd`, `expected_loss`, `estate`, `recovery` (total distributed from the estate), the period inputs `debt`, `ebitda`, `cash_available`, `cash_due`, `principal_due` and `refinancing`, and the tests `leverage`, `breach`, `ebitda_boundary`, `ebitda_headroom`, `refinancing_need`, `maturity_gap` and `cash_shortfall`. Unavailable measures are null.
+   * @returns `TableEnvelope` in `base`, `downside`, `severe` order with columns `path`, `run_id`, `date`, `pd`, `expected_loss`, `estate`, `recovery` (total distributed from the estate), the period inputs `debt`, `ebitda`, `cash_available`, `cash_due`, `principal_due` and `refinancing`, and the tests `leverage`, `breach`, `ebitda_boundary`, `ebitda_headroom`, `refinancing_need`, `maturity_gap`, `cash_shortfall` and `cash_headroom` (signed; negative is the shortfall). Unavailable measures are null.
    * @throws Error if `downside` does not match the `CreditDownside` schema.
    */
   readonly creditDownsideTable: typeof wasm.creditDownsideTable;
@@ -11993,7 +12177,7 @@ export interface StatementsAnalyticsNamespace {
    *
    * Free-function twin of Python `financial_review_table` (Rust `FinancialReview::to_table`).
    * @param review - `FinancialReview` returned by `financialReview`.
-   * @returns `TableEnvelope` with columns `period`, `source`, `revision`, `available`, `revenue`, `reported_ebitda`, `adjusted_ebitda`, `contractual_ebitda`, `free_cash_flow`, `operating_cash_flow`, the decimal ratios `ebitda_margin`, `cogs_share`, `net_margin`, `debt_share`, `cash_share`, `cash_conversion` and `accruals`, the gaps `balance_gap`, `cash_gap` and `free_cash_flow_gap`, the peer margin quartiles `peer_count`, `peer_q1_margin`, `peer_median_margin` and `peer_q3_margin`, and `flags` joined by `"; "`. Unavailable measures are null.
+   * @returns `TableEnvelope` with columns `period`, `source`, `revision`, `available`, `revenue`, `reported_ebitda`, `adjusted_ebitda`, `contractual_ebitda`, `free_cash_flow`, `operating_cash_flow`, the decimal ratios `ebitda_margin`, `cogs_share`, `net_margin`, `debt_share`, `cash_share`, `cash_conversion` and `accruals`, the gaps `balance_gap`, `cash_gap` and `free_cash_flow_gap`, the peer margin quartiles `peer_count`, `peer_q1_margin`, `peer_median_margin` and `peer_q3_margin`, and the trailing four-quarter results `ttm_revenue`, `ttm_reported_ebitda`, `ttm_adjusted_ebitda`, `ttm_contractual_ebitda`, `ttm_free_cash_flow`, `ttm_cash_conversion`, `ttm_net_leverage`, `ttm_cash_interest_coverage`, `ttm_dso`, `ttm_dio`, `ttm_dpo` and `ttm_cash_conversion_cycle` (null across a data gap). Unavailable measures are null; flags are in `financialReviewFlagsTable`.
    * @throws Error if `review` does not match the `FinancialReview` schema.
    */
   readonly financialReviewTable: typeof wasm.financialReviewTable;
@@ -12006,6 +12190,15 @@ export interface StatementsAnalyticsNamespace {
    * @throws Error if `review` does not match the `FinancialReview` schema.
    */
   readonly financialReviewVarianceTable: typeof wasm.financialReviewVarianceTable;
+  /**
+   * Tabulate a financial review's warning flags: one row per quarter and flag.
+   *
+   * Free-function twin of Python `financial_review_flags_table` (Rust `FinancialReview::to_flags_table`).
+   * @param review - `FinancialReview` returned by `financialReview`.
+   * @returns `TableEnvelope` with columns `period` (the reviewed quarter) and `flag` (one evidence flag, such as `missing:total_assets`), in date order and then the order the review raised them; a quarter without flags has no row.
+   * @throws Error if `review` does not match the `FinancialReview` schema.
+   */
+  readonly financialReviewFlagsTable: typeof wasm.financialReviewFlagsTable;
   /**
    * Measure qualified same-currency credit ratios for one borrowing in a dated statement run.
    * @param results - Statement run and capital cash flows with verified observation metadata.
@@ -12045,6 +12238,16 @@ export interface StatementsAnalyticsNamespace {
    * @throws If any selected year repeats or lacks an admissible scoring observation.
    */
   readonly scoreStatementSeries: typeof wasm.scoreStatementSeries;
+  /**
+   * Tabulate a credit score series: one row per period, in the order given.
+   *
+   * Free-function twin of Python `score_series_table` (Rust `score_series_table`).
+   * @param periods - Period labels, one per score and in the same order as the rows passed to `scoreStatementSeries`.
+   * @param scores - Scores returned by `scoreStatementSeries`.
+   * @returns `TableEnvelope` with columns `period`, `model`, `score` (raw Z, Z', Z'', O or Zmijewski Y), `zone` (`safe`, `grey` or `distress`) and `implied_pd` (decimal probability of default, null for an uncalibrated Altman score).
+   * @throws Error if a period label does not parse, `scores` does not match the `ScoringResult` schema, or the period and score counts differ.
+   */
+  readonly scoreSeriesTable: typeof wasm.scoreSeriesTable;
   /**
    * Compute a structured credit assessment (leverage, coverage, FCF).
    *
@@ -12705,7 +12908,7 @@ export interface StatementsAnalyticsNamespace {
   /**
    * Export the requested low and high sensitivity endpoints in native ranked order.
    * @param report - DCF shock report with its baseline and signed changes in a single currency.
-   * @returns Table with parameter, direction, requested level, status, exact monetary text and unavailability reason.
+   * @returns Table with parameter, direction, requested level, status, enterprise value and signed change as floats in major units of the baseline currency (null when unavailable), and unavailability reason.
    * @throws Error if the report's typed fields cannot be decoded or its table cannot be serialized.
    */
   readonly dcfShockReportToTable: typeof wasm.dcfShockReportToTable;

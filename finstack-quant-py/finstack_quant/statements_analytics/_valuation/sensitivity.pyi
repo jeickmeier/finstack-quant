@@ -1339,7 +1339,8 @@ class DcfShockReport(_FactoryOnly):
 
         Columns are ``parameter_id``, ``direction``, ``status``, ``level``,
         ``enterprise_value``, ``change``, and ``reason``. Values and changes
-        are exact decimal strings in the table's currency. Each parameter
+        are floats in major units of the table's currency (null for an
+        unavailable endpoint), like the grid table. Each parameter
         has a low row followed by a high row, in report order.
 
         Returns

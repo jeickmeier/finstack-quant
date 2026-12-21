@@ -243,3 +243,13 @@ def test_signed_dv01_sorting_and_curve_selection(ax: Axes) -> None:
     assert [p.get_height() for p in one.patches if isinstance(p, Rectangle)] == [23.0]
     with pytest.raises(ValueError, match="bucketed_dv01"):
         plots.key_rate_dv01(multi, curve_id="absent", ax=ax)
+
+
+def test_sabr_smile_draws_the_engine_smile_with_its_quotes() -> None:
+    from finstack_quant.models.volatility import SabrParameters, SabrSmile
+
+    smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+    ax = plots.sabr_smile(smile, [90.0, 100.0, 110.0], quotes={95.0: 0.21}, ax=Figure().subplots())
+    np.testing.assert_array_equal(ax.lines[0].get_ydata(), smile.generate_smile([90.0, 100.0, 110.0]))
+    np.testing.assert_array_equal(ax.collections[0].get_offsets(), [[95.0, 0.21]])
+    assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)

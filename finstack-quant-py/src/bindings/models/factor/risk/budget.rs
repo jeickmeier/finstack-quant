@@ -84,6 +84,7 @@ wire_methods!(
 py_getters!(PyRiskBudgetResult("RiskBudgetResult", module = "finstack_quant.models.factor.risk._budget") |s| {
     total_overbudget -> f64 = s.inner.total_overbudget;
     has_breach -> bool = s.inner.has_breach;
+    utilization_threshold -> f64 = s.inner.utilization_threshold;
     positions -> Vec<PyPositionBudgetEntry> = s
         .inner
         .positions

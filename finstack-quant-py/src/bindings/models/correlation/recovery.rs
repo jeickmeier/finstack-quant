@@ -101,6 +101,14 @@ impl PyRecoveryModel {
             .map_err(correlation_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.conditional_recovery_curve")]
+    #[pyo3(text_signature = "($self, market_factors)")]
+    fn conditional_recovery_curve(&self, market_factors: Vec<f64>) -> PyResult<Vec<f64>> {
+        self.inner
+            .conditional_recovery_curve(&market_factors)
+            .map_err(correlation_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoveryModel.conditional_lgd")]
     #[pyo3(text_signature = "($self, market_factor)")]
     fn conditional_lgd(&self, market_factor: f64) -> PyResult<f64> {

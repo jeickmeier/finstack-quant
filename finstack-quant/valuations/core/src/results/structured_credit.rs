@@ -98,6 +98,12 @@ finstack_quant_core::wire_fields! {
         /// widen; zero for pools without stochastic revolvers.
         pub draw_option_cost: Money,
 
+        /// Standard error of `draw_option_cost` in the NPV currency, from the
+        /// same independent estimators as `pv_std_error` (antithetic pairs
+        /// averaged); zero for pools without stochastic revolvers or when
+        /// every path is identical.
+        pub draw_option_cost_std_error: f64,
+
         /// Requested physical paths for direct stochastic prices. Registry
         /// prices attach the same capture once to the outer valuation result.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -199,6 +205,7 @@ impl StochasticPricingResult {
             unfunded_draw_path_fraction: 0.0,
             expected_collateral_draws: Money::from((0_i64, currency)),
             draw_option_cost: Money::from((0_i64, currency)),
+            draw_option_cost_std_error: 0.0,
             capture: None,
         }
     }

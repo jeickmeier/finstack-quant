@@ -295,6 +295,12 @@ mod tests {
         assert_eq!(delta.grid, [0.0, 1.0]);
         assert_eq!(delta.ci_95, (1.0, 1.0));
         assert_eq!(gamma.ci_95, (0.0, 0.0));
+        // Without volatility every spot node prices identically on every
+        // path, so separate draws would add no error either.
+        assert_eq!(
+            (delta.independent_stderr, gamma.independent_stderr),
+            (0.0, 0.0)
+        );
         assert_eq!((delta.num_paths, delta.num_simulated_paths), (3, 6));
         assert_eq!((delta.num_valuations, gamma.num_valuations), (12, 18));
         let mut wire = serde_json::to_value(&gamma).unwrap();
@@ -374,6 +380,7 @@ mod tests {
         let valid = serde_json::to_value(&result).unwrap();
         for (field, replacement) in [
             ("num_valuations", serde_json::json!(1)),
+            ("independent_stderr", serde_json::json!(-1.0)),
             ("std_dev", serde_json::json!(0.37119038407985977)),
             (
                 "ci_95",
@@ -405,6 +412,23 @@ mod tests {
         assert!((delta.std_dev - 0.18559519203992988).abs() < 1e-14);
         assert!((delta.ci_95.0 - 0.18989885283118269).abs() < 1e-8);
         assert!((delta.ci_95.1 - 1.111986884163167).abs() < 1e-8);
+    }
+
+    #[test]
+    fn shared_draws_beat_independent_repricing() {
+        // A smooth payoff priced at two nearby spots on the same draws moves
+        // almost one for one, so the paired stencil is far less noisy than
+        // the same stencil on independent draws.
+        let spec = GbmEuropeanFdSpec {
+            num_paths: 2_000,
+            ..atm_spec()
+        };
+        for estimate in [
+            finite_diff_delta(spec.clone()).unwrap(),
+            finite_diff_gamma(spec).unwrap(),
+        ] {
+            assert!(estimate.independent_stderr > 10.0 * estimate.stderr);
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]

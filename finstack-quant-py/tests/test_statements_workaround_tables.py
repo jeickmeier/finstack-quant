@@ -42,6 +42,7 @@ from finstack_quant.statements_analytics import (
     evaluate_dcf,
     evaluate_dcf_scenarios,
     financial_review,
+    financial_review_flags_table,
     financial_review_table,
     financial_review_variance_table,
 )
@@ -183,6 +184,11 @@ def test_financial_review_tables() -> None:
     assert gaps[["comparison", "source", "revenue_change", "free_cash_flow_change"]].values.tolist() == [
         ["budget", "FY25 budget", 100.0, 20.0]
     ]
+    # One filed quarter cannot make a four-quarter trailing window.
+    assert quarters["ttm_revenue"].isna().tolist() == [True]
+    flags = financial_review_flags_table(review).to_pandas()
+    assert flags.columns.tolist() == ["period", "flag"]
+    assert "missing:total_assets" in flags["flag"].tolist()
 
 
 def test_credit_downside_table() -> None:

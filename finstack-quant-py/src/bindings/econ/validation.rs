@@ -64,3 +64,35 @@ pub(super) fn recalibrate<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     estimate(py, spec, "RecalibrateSpec", econ::recalibrate)
 }
+
+#[doc = pydoc!("finstack_quant.econ._validation", "penalized_table")]
+#[pyfunction]
+pub(super) fn penalized_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "PenalizedFit", econ::PenalizedFit::to_table)
+}
+
+#[doc = pydoc!("finstack_quant.econ._validation", "encompassing_table")]
+#[pyfunction]
+pub(super) fn encompassing_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "EncompassingFit", econ::EncompassingFit::to_table)
+}
+
+#[doc = pydoc!("finstack_quant.econ._validation", "model_confidence_set_table")]
+#[pyfunction]
+pub(super) fn model_confidence_set_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        fit,
+        "ModelConfidenceSetFit",
+        econ::ModelConfidenceSetFit::to_table,
+    )
+}

@@ -1275,3 +1275,50 @@ fn statistics_report_cross_sections_and_running_extremes() {
         .statistics(&[0.5, 0.5])
         .expect_err("repeated quantile");
 }
+
+#[test]
+fn strong_error_table_matches_each_pair_of_runs() {
+    use finstack_quant_core::table::TableColumnData;
+    let base = PathSimulationSpec {
+        num_paths: 256,
+        scheme: SchemeSpec::Euler,
+        ..spec(gbm(), &[100.0], 4)
+    };
+    let schemes = [SchemeSpec::Euler, SchemeSpec::Milstein, SchemeSpec::Default];
+    let table = strong_error_table(&base, &schemes, &[4, 16], 0).unwrap();
+    assert_eq!(
+        table.column("num_steps").unwrap().data,
+        TableColumnData::Int64(vec![4, 16])
+    );
+    for (index, &num_steps) in [4_usize, 16].iter().enumerate() {
+        let exact = simulate_paths(&PathSimulationSpec {
+            num_paths: 256,
+            ..spec(gbm(), &[100.0], num_steps)
+        })
+        .unwrap();
+        for scheme in schemes {
+            let paths = simulate_paths(&PathSimulationSpec {
+                num_paths: 256,
+                scheme,
+                ..spec(gbm(), &[100.0], num_steps)
+            })
+            .unwrap();
+            let TableColumnData::Float64(column) = &table.column(scheme_tag(scheme)).unwrap().data
+            else {
+                panic!("{}", scheme_tag(scheme));
+            };
+            assert_eq!(column[index], paths.strong_error(&exact, 0).unwrap());
+        }
+    }
+    let TableColumnData::Float64(exact_column) = &table.column("default").unwrap().data else {
+        panic!("default");
+    };
+    assert_eq!(exact_column, &vec![0.0, 0.0]);
+    let explicit = PathSimulationSpec {
+        time_grid: TimeGridSpec::Times {
+            times: vec![0.0, 1.0],
+        },
+        ..base
+    };
+    assert!(strong_error_table(&explicit, &schemes, &[4], 0).is_err());
+}

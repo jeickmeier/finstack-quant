@@ -6,7 +6,7 @@ import datetime
 from typing import Any
 import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.cashflows.builder import CashFlowSchedule
+from finstack_quant.cashflows.builder import CashFlowSchedule, FloatingRateSpec
 from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.math import Compounding
@@ -311,19 +311,21 @@ class RevolvingCredit(_FactoryOnly):
         """
         ...
     @property
-    def rate(self) -> dict[str, Any]:
+    def rate(self) -> float | FloatingRateSpec:
         """
-        Coupon specification as its ``RateSpec`` serde ``dict``.
+        Coupon: the decimal of a fixed rate, or the floating-rate terms.
 
         Returns
         -------
-        dict[str, Any]
-            ``{"fixed": {"rate": r}}`` with a decimal rate, or ``{"floating": {...}}``.
+        float | FloatingRateSpec
+            The annual decimal rate of a fixed facility (``0.06`` is 6%), or
+            the typed index, spread, floor, cap and reset terms of a floating
+            one. Either value can be passed back to
+            :meth:`RevolvingCreditBuilder.rate`.
 
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
     @property
@@ -394,13 +396,13 @@ class RevolvingCredit(_FactoryOnly):
         """
         ...
     @property
-    def fees(self) -> dict[str, Any]:
+    def fees(self) -> RevolvingCreditFees:
         """
         Fee structure as its serde ``dict`` (including dated ``steps``).
 
         Returns
         -------
-        dict[str, Any]
+        RevolvingCreditFees
             ``upfront_fee``, ``commitment_fee_tiers``, ``usage_fee_tiers``,
             ``facility_fee_bp`` and ``steps``.
 
@@ -539,13 +541,13 @@ class RevolvingCredit(_FactoryOnly):
         """
         ...
     @property
-    def draw_repay_spec(self) -> dict[str, Any]:
+    def draw_repay_spec(self) -> DrawRepaySpec:
         """
         Draw/repay specification as its serde ``dict``.
 
         Returns
         -------
-        dict[str, Any]
+        DrawRepaySpec
             ``{"deterministic": [...]}`` or ``{"stochastic": {...}}``.
 
         Raises
@@ -951,14 +953,15 @@ class RevolvingCreditBuilder(_FactoryOnly):
             If ``value`` is not a date or the builder was already consumed.
         """
         ...
-    def rate(self, value: float | Rate | Bps | dict[str, Any]) -> RevolvingCreditBuilder:
+    def rate(self, value: float | Rate | Bps | FloatingRateSpec | dict[str, Any]) -> RevolvingCreditBuilder:
         """
         Set the facility coupon.
 
         Parameters
         ----------
-        value : float | Rate | Bps | dict[str, Any]
-            A bare decimal, ``Rate`` or ``Bps`` builds a fixed rate (``0.06`` = 6%); a ``dict`` in the ``RateSpec`` serde shape
+        value : float | Rate | Bps | FloatingRateSpec | dict[str, Any]
+            A bare decimal, ``Rate`` or ``Bps`` builds a fixed rate (``0.06`` = 6%); a
+            ``FloatingRateSpec`` a floating rate; a ``dict`` in the ``RateSpec`` serde shape
             (``{"fixed": {"rate": 0.06}}`` or ``{"floating": {...}}`` with a
             ``FloatingRateSpec``) is used verbatim.
 

@@ -1,6 +1,6 @@
 //! Columnar views of a dated financial review.
 
-use super::{FinancialQuarter, FinancialReview, ReviewVariance};
+use super::{FinancialQuarter, FinancialReview, ReviewTotals, ReviewVariance};
 use finstack_quant_core::Result;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
@@ -32,6 +32,12 @@ impl FinancialReview {
             TableColumn::new(
                 name,
                 TableColumnData::String(rows.iter().map(read).collect()),
+            )
+        };
+        let ttm = |name: &str, read: fn(&ReviewTotals) -> Option<f64>| {
+            TableColumn::nullable_finite_f64(
+                name,
+                rows.iter().map(|row| row.ttm.as_ref().and_then(read)),
             )
         };
         fn margins(row: &FinancialQuarter) -> Option<&crate::analysis::PeerStats> {
@@ -94,7 +100,51 @@ impl FinancialReview {
                     "peer_q3_margin",
                     rows.iter().map(|row| margins(row).map(|stats| stats.q3)),
                 ),
-                text("flags", |row| row.flags.join("; ")),
+                ttm("ttm_revenue", |t| t.revenue),
+                ttm("ttm_reported_ebitda", |t| t.reported_ebitda),
+                ttm("ttm_adjusted_ebitda", |t| t.adjusted_ebitda),
+                ttm("ttm_contractual_ebitda", |t| t.contractual_ebitda),
+                ttm("ttm_free_cash_flow", |t| t.free_cash_flow),
+                ttm("ttm_cash_conversion", |t| t.cash_conversion),
+                ttm("ttm_net_leverage", |t| t.net_leverage),
+                ttm("ttm_cash_interest_coverage", |t| t.cash_interest_coverage),
+                ttm("ttm_dso", |t| t.dso),
+                ttm("ttm_dio", |t| t.dio),
+                ttm("ttm_dpo", |t| t.dpo),
+                ttm("ttm_cash_conversion_cycle", |t| t.cash_conversion_cycle),
+            ],
+            Default::default(),
+        )
+    }
+
+    /// Export the warning flags: one row per quarter and flag, in
+    /// chronological order and then the order the review raised them.
+    ///
+    /// Columns: `period` (the reviewed quarter) and `flag` (the evidence
+    /// for review, such as an unavailable denominator or a reconciliation
+    /// break). A quarter without flags has no row.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the columns fail table validation.
+    pub fn to_flags_table(&self) -> Result<TableEnvelope> {
+        let rows: Vec<(&FinancialQuarter, &String)> = self
+            .quarters
+            .iter()
+            .flat_map(|quarter| quarter.flags.iter().map(move |flag| (quarter, flag)))
+            .collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "period",
+                    TableColumnData::String(
+                        rows.iter().map(|(q, _)| q.period.to_string()).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "flag",
+                    TableColumnData::String(rows.iter().map(|(_, f)| (*f).clone()).collect()),
+                ),
             ],
             Default::default(),
         )

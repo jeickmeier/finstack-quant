@@ -34,9 +34,11 @@ __all__ = [
     "amihud_illiquidity",
     "days_to_liquidate",
     "kyle_volume_proxy",
+    "liquidation_table",
     "liquidity_tier",
     "lvar_bangia",
     "lvar_bangia_from_return_var",
+    "lvar_bangia_table",
     "roll_effective_spread",
     "trading_liquidity",
 ]
@@ -2103,6 +2105,111 @@ def lvar_bangia_from_return_var(var_return: float, position_value: float, stress
     >>> result = lvar_bangia_from_return_var(-0.01, 2_000_000, 0.006)
     >>> (result.var, result.spread_cost, result.lvar)
     (-20000.0, 6000.0, -26000.0)
+    """
+    ...
+
+def lvar_bangia_table(
+    position_ids: Sequence[str],
+    var_returns: Sequence[float],
+    position_values: Sequence[float],
+    stressed_spreads: Sequence[float],
+) -> ArrowTable:
+    """Charge a stressed spread to each position's return VaR, one row each.
+
+    Applies :func:`lvar_bangia_from_return_var` to every position in input
+    order.
+
+    Parameters
+    ----------
+    position_ids : Sequence[str]
+        Row labels, one per position.
+    var_returns : Sequence[float]
+        Finite nonpositive VaR of each position's own returns as a decimal
+        fraction of its value, aligned with ``position_ids``; for example the
+        entries of ``Performance.parametric_var(0.99)``.
+    position_values : Sequence[float]
+        Signed finite position values in currency, aligned with
+        ``position_ids``.
+    stressed_spreads : Sequence[float]
+        Nonnegative finite stressed full relative spreads as decimal
+        fractions, aligned with ``position_ids``.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``position_id``, ``value``, ``var``, ``spread_cost``,
+        ``lvar`` (currency, losses negative) and ``lvar_ratio`` (null at zero
+        VaR).
+
+    Raises
+    ------
+    TypeError
+        If an input is Boolean or nonnumeric.
+    ValueError
+        If the inputs have different lengths or one violates the
+        :func:`lvar_bangia_from_return_var` contract.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.liquidity import lvar_bangia_table
+    >>> table = lvar_bangia_table(["CORP"], [-0.01], [2_000_000], [0.006]).to_pandas()
+    >>> table[["var", "spread_cost", "lvar"]].values.tolist()
+    [[-20000.0, 6000.0, -26000.0]]
+    """
+    ...
+
+def liquidation_table(
+    position_ids: Sequence[str],
+    quantities: Sequence[float],
+    daily_volumes: Sequence[float],
+    participation_rate: float,
+    tier_thresholds: Sequence[float],
+) -> ArrowTable:
+    """Tabulate days to exit and liquidity tier for several positions.
+
+    Applies :func:`days_to_liquidate` and, for a finite horizon,
+    :func:`liquidity_tier` to every position in input order.
+
+    Parameters
+    ----------
+    position_ids : Sequence[str]
+        Row labels, one per position.
+    quantities : Sequence[float]
+        Finite signed quantities held, each in the same unit as its daily
+        volume (face, notional, shares or contracts).
+    daily_volumes : Sequence[float]
+        Finite nonnegative volumes that trade on a typical day.
+    participation_rate : float
+        Fraction of each day's volume the desk may trade, in ``[0, 1]``.
+    tier_thresholds : Sequence[float]
+        Four strictly increasing positive trading-day cutoffs; a horizon equal
+        to a cutoff enters the next tier.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``position_id``, ``quantity``, ``daily_volume``,
+        ``days_to_exit`` (fractional trading days, null when the position
+        cannot trade at the given capacity) and ``tier`` (``tier1`` to
+        ``tier5``, null with no capacity).
+
+    Raises
+    ------
+    TypeError
+        If an input is Boolean or nonnumeric, or ``tier_thresholds`` does not
+        hold four cutoffs.
+    ValueError
+        If the inputs have different lengths, or a quantity, volume, rate or
+        cutoff is invalid.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.liquidity import liquidation_table
+    >>> table = liquidation_table(
+    ...     ["CORP", "CDS"], [2_000_000, 1_000_000], [1_500_000, 5_000_000], 0.10, [1, 5, 20, 60]
+    ... ).to_pandas()
+    >>> [(row.position_id, round(row.days_to_exit, 2), row.tier) for row in table.itertuples()]
+    [('CORP', 13.33, 'tier3'), ('CDS', 2.0, 'tier2')]
     """
     ...
 

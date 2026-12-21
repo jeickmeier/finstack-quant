@@ -1,4 +1,4 @@
-# Notebook cells and their helper modules use the repository formatter and a
+# Notebook cells use the repository formatter and a
 # short lint list. The repository rule set is not applied: lessons print and
 # assert on purpose. F401 and F811 are left out because ruff reads a notebook as
 # one module, and their autofix removes an import from a cell that a lesson or

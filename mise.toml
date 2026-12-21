@@ -631,15 +631,12 @@ uv run --no-sync python scripts/codegen/check_generated_instrument_fixtures.py \
 
 [tasks.python-sync]
 description = "Create the virtualenv and install Python dev dependencies"
-run = [
-  "uv sync --group dev --no-install-project",
-  "uv run --no-sync python scripts/ci/install_notebook_path.py",
-]
+run = "uv sync --group dev --no-install-project"
 
 [tasks.python-build]
 description = "Build the Python bindings in place (--release for an optimized build)"
 usage = 'flag "--release" help="Release profile (slower compile, faster runtime)"'
-run = 'uv run --no-sync maturin develop{% if usage.release %} --release{% endif %} && uv run --no-sync python scripts/ci/install_notebook_path.py'
+run = 'uv run --no-sync maturin develop{% if usage.release %} --release{% endif %}'
 
 [tasks.python-test]
 description = "Build the bindings, then run the fast Python tests (--all for the full suite)"
@@ -733,9 +730,7 @@ run = "uv run --no-sync ty check finstack-quant-py/finstack_quant"
 
 [tasks.python-examples]
 # A stage of `mise run all`. The notebooks run on a copy, so the files they
-# export leave the checkout unchanged. The copy sits three directories below the
-# repository root, as the source tree does: `_shared` and one notebook find
-# repository data from their own path. Matplotlib builds its font cache first: a
+# export leave the checkout unchanged. Matplotlib builds its font cache first: a
 # kernel that builds it says so on stderr, which the runner counts as a failure,
 # and every CI runner starts without the cache. The task does not build the
 # extension; `python-test` runs before it in the gate and does.

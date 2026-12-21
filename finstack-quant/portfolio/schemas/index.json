@@ -353,7 +353,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_result.schema.json",
-      "bytes": 20414,
+      "bytes": 20484,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_optimization_result.schema.json",
       "summary": "Optimizer weights and diagnostics.",
@@ -452,7 +452,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
-      "bytes": 82098,
+      "bytes": 82271,
       "kind": "output",
       "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
       "summary": "One scenario's P&L with its provenance: one entry of `scenario_pnl`.",

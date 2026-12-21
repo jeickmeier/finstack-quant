@@ -118,6 +118,10 @@ def test_replay_preserves_unknown_first_change_and_skipped_snapshots(book: portf
         marks.lines[0].get_ydata(), [summary.start_value.amount, np.nan, summary.end_value.amount]
     )
     np.testing.assert_array_equal(changes.lines[0].get_ydata(), [np.nan, np.nan, summary.total_mtm_pnl.amount])
+    daily = plots.portfolio_replay(replay, series="daily_mtm_pnl", ax=Figure().subplots())
+    assert not daily.lines[:-1]
+    np.testing.assert_array_equal(daily.lines[-1].get_ydata(), [0, 0])
+    assert len(daily.patches) == 3
     values_only = portfolio.replay_portfolio(book, snapshots[:1], {"mode": "pv_only"})
     with pytest.raises(ValueError, match="No daily"):
         plots.portfolio_replay(values_only, series="daily_mtm_pnl", ax=changes)
@@ -193,6 +197,8 @@ def test_budget_uses_engine_threshold_diversifiers_and_zero_targets() -> None:
     assert [bar.get_width() for bar in ax.patches] == [budget.positions[0].utilization, budget.positions[2].utilization]
     assert ax.patches[0].get_width() > 1
     assert ax.patches[-1].get_width() < 0
+    assert list(ax.lines[-1].get_xdata()) == [1.3, 1.3]
+    assert ax.get_legend_handles_labels()[1] == ["Breach threshold (130%)"]
     FigureCanvasAgg(ax.figure).draw()
 
 

@@ -68,6 +68,19 @@ fn swaption_example_has_identical_sequential_and_parallel_outputs()
     let swaption_node = &validation.dependency_graph.nodes[2];
     assert!(swaption_node.reads.iter().any(|id| id == "USD-OIS"));
     assert!(swaption_node.reads.iter().any(|id| id == "USD-SOFR-3M"));
+    let table = validation.to_dependency_table()?;
+    assert_eq!(table.row_count, validation.dependency_graph.nodes.len());
+    assert_eq!(
+        table.column("reads").map(|column| &column.data),
+        Some(&finstack_quant_core::table::TableColumnData::String(
+            validation
+                .dependency_graph
+                .nodes
+                .iter()
+                .map(|node| node.reads.join(", "))
+                .collect()
+        )),
+    );
     assert_parallel_matches_sequential(envelope)
 }
 

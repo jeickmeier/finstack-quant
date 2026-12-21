@@ -350,3 +350,75 @@ pub fn liquidity_tier(days_to_liquidate: f64, thresholds: [f64; 4]) -> Result<Li
     };
     Ok(tier)
 }
+
+/// Tabulate days to exit and liquidity tier for several positions.
+///
+/// Applies [`days_to_liquidate`] and, for a finite horizon, [`liquidity_tier`]
+/// to each position in input order.
+///
+/// # Arguments
+///
+/// * `position_ids` - Row labels, one per position.
+/// * `quantities` - Finite signed quantities held, aligned with
+///   `position_ids`, each in the same unit as its daily volume (face,
+///   notional, shares or contracts).
+/// * `daily_volumes` - Finite nonnegative volumes that trade on a typical
+///   day, aligned with `position_ids`.
+/// * `participation_rate` - Fraction of each day's volume the desk may trade,
+///   in `[0, 1]`.
+/// * `tier_thresholds` - Four strictly increasing finite positive trading-day
+///   cutoffs; equality enters the next tier.
+///
+/// # Returns
+///
+/// Columns `position_id`, `quantity`, `daily_volume`, `days_to_exit`
+/// (fractional trading days, null when the position cannot trade at the given
+/// capacity) and `tier` (`tier1` ... `tier5`, null with no capacity).
+///
+/// # Errors
+///
+/// Rejects inputs of different lengths and the inputs [`days_to_liquidate`]
+/// and [`liquidity_tier`] reject.
+pub fn liquidation_table(
+    position_ids: &[String],
+    quantities: &[f64],
+    daily_volumes: &[f64],
+    participation_rate: f64,
+    tier_thresholds: [f64; 4],
+) -> Result<finstack_quant_core::table::TableEnvelope> {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    if quantities.len() != position_ids.len() || daily_volumes.len() != position_ids.len() {
+        return Err(invalid_input(
+            "position_ids, quantities and daily_volumes must have the same length",
+        ));
+    }
+    validate_tier_thresholds(tier_thresholds)?;
+    let mut days = Vec::with_capacity(position_ids.len());
+    let mut tiers = Vec::with_capacity(position_ids.len());
+    for (&quantity, &volume) in quantities.iter().zip(daily_volumes) {
+        let horizon = days_to_liquidate(quantity, volume, participation_rate)?.days();
+        let tier = horizon
+            .map(|d| liquidity_tier(d, tier_thresholds))
+            .transpose()?
+            .map(|tier| finstack_quant_core::wire::serde_label(&tier))
+            .transpose()?;
+        days.push(horizon);
+        tiers.push(tier);
+    }
+    TableEnvelope::new(
+        vec![
+            TableColumn::new(
+                "position_id",
+                TableColumnData::String(position_ids.to_vec()),
+            ),
+            TableColumn::new("quantity", TableColumnData::Float64(quantities.to_vec())),
+            TableColumn::new(
+                "daily_volume",
+                TableColumnData::Float64(daily_volumes.to_vec()),
+            ),
+            TableColumn::new("days_to_exit", TableColumnData::NullableFloat64(days)),
+            TableColumn::new("tier", TableColumnData::NullableString(tiers)),
+        ],
+        Default::default(),
+    )
+}

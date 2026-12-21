@@ -234,3 +234,83 @@ def test_predictive_and_event_study_tables_list_each_row() -> None:
     }
     table = econ.event_study_table(events).to_pandas()
     assert table[["issuer", "session", "beta", "car"]].values.tolist() == [["A", 51, 0.85, 0.004]]
+
+
+def test_vecm_accepts_levels_as_date_rows() -> None:
+    spec = json.loads(econ.schema.get("vecm_spec.schema.json"))["examples"][0]
+    assert all(len(row) == 2 for row in spec["levels"])
+    ragged = {**spec, "levels": [*spec["levels"][:-1], [1.0]]}
+    with pytest.raises(ValueError, match="one value per series"):
+        econ.vecm(ragged)
+
+
+def test_var_fevd_table_lists_each_horizon_and_response() -> None:
+    # Hand-made shares (horizon, response, shock): two series, two horizons.
+    fit = json.loads(econ.schema.get("var_fit.schema.json"))["examples"][0]
+    names = fit["spec"]["names"][:2]
+    fit["spec"]["names"] = names
+    fit["fevd"] = [1.0, 0.0, 0.25, 0.75, 0.9, 0.1, 0.3, 0.7]
+    table = econ.var_fevd_table(fit).to_pandas()
+    assert table.columns.tolist() == ["horizon", "response", *names]
+    assert table.values.tolist() == [
+        [1, names[0], 1.0, 0.0],
+        [1, names[1], 0.25, 0.75],
+        [2, names[0], 0.9, 0.1],
+        [2, names[1], 0.3, 0.7],
+    ]
+
+
+def test_equilibrium_table_unstacks_period_major_levels() -> None:
+    fit = json.loads(econ.schema.get("equilibrium_fit.schema.json"))["examples"][0]
+    fit["variables"] = ["a", "b"]
+    fit["periods"] = 2
+    fit["simulation"] = [100.0, 60.0, 97.0, 58.0]
+    table = econ.equilibrium_table(fit).to_pandas()
+    assert table.values.tolist() == [[0, 100.0, 60.0], [1, 97.0, 58.0]]
+
+
+def test_dcc_scores_table_averages_holdout_losses() -> None:
+    fit = json.loads(econ.schema.get("dcc_fit.schema.json"))["examples"][0]
+    template = fit["scores"][0]
+    fit["scores"] = [
+        {**template, **{m: {"qlike": q, "negative_log_score": s} for m in ("model", "ewma", "shrinkage", "historical")}}
+        for q, s in [(1.0, 2.0), (3.0, 4.0)]
+    ]
+    table = econ.dcc_scores_table(fit).to_pandas()
+    assert table["model"].tolist() == ["model", "ewma", "shrinkage", "historical"]
+    assert table["periods"].tolist() == [2, 2, 2, 2]
+    assert table["qlike"].tolist() == [2.0, 2.0, 2.0, 2.0]
+    assert table["negative_log_score"].tolist() == [3.0, 3.0, 3.0, 3.0]
+
+
+def test_quantile_table_pairs_bootstrap_errors_with_terms() -> None:
+    fit = json.loads(econ.schema.get("quantile_fit.schema.json"))["examples"][0]
+    fit["names"] = ["intercept", "x"]
+    fit["quantiles"] = [0.1, 0.5]
+    fit["coefficients"] = [[1.0, 2.0], [3.0, 4.0]]
+    fit["uncertainty"] = {
+        "seed": 1,
+        "replications": 9,
+        "level": 0.9,
+        "cluster_count": None,
+        "failed": 0,
+        "std_errors": [0.1, 0.2, 0.3, 0.4],
+        "lower": None,
+        "upper": None,
+        "warnings": [],
+    }
+    table = econ.quantile_table(fit).to_pandas()
+    assert table[["quantile", "term", "estimate", "std_error"]].values.tolist() == [
+        [0.1, "intercept", 1.0, 0.1],
+        [0.1, "x", 2.0, 0.2],
+        [0.5, "intercept", 3.0, 0.3],
+        [0.5, "x", 4.0, 0.4],
+    ]
+    assert table["lower"].isna().all()
+
+
+def test_trial_std_dev_is_zero_for_scaled_copies() -> None:
+    returns = [[0.02, 0.04], [-0.01, -0.02], [0.03, 0.06], [0.0, 0.0], [0.01, 0.02]]
+    assert econ.trial_std_dev(returns) == 0.0
+    with pytest.raises(ValueError, match="two trials"):
+        econ.trial_std_dev([[0.01], [0.02], [0.03], [0.04]])

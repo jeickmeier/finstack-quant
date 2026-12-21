@@ -1,12 +1,12 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/statements/source.rs``."""
 
 from __future__ import annotations
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.statements import SourceMappingDict
+from finstack_quant._wire.statements import RowDecision, RowSuggestion, SourceMappingDict
 from finstack_quant.core.table import ArrowTable
 
 class SourceTable(_FactoryOnly):
@@ -548,6 +548,73 @@ class SourceMapping:
         -------
         float
             The mapping's scale.
+        """
+        ...
+
+    @staticmethod
+    def from_suggestions(
+        mapping: SourceMappingDict,
+        suggestions: Sequence[RowSuggestion],
+        decisions: Mapping[str, RowDecision],
+    ) -> SourceMapping:
+        """Write a mapping's rows from the taxonomy's suggestions and the decisions on them.
+
+        Each suggestion becomes one row, named by its label, its section (the
+        short name ``mapping["sections"]`` gives it, compared ignoring case
+        and punctuation, else the section's id) and its occurrence. An
+        ``exact`` suggestion keeps its proposed item; any other row has no
+        target until a decision gives it one. The decision for the row's
+        label is then laid over it: setting any of ``to``, ``kind`` and
+        ``ignore`` replaces the suggested target with exactly what the
+        decision sets, and ``sign``, ``scale``, ``unit``, ``total_of`` and
+        ``no_tie_out`` set those fields. The library proposes no sign, scale
+        or total: those come only from the decisions.
+
+        Parameters
+        ----------
+        mapping : SourceMappingDict
+            The mapping document's taxonomy, scale, currency, dates, number
+            format, sections and columns, with ``"rows": []``.
+        suggestions : Sequence[RowSuggestion]
+            :meth:`Taxonomy.suggest` output for the table; the rows keep its
+            order.
+        decisions : Mapping[str, RowDecision]
+            Decisions keyed by source label, compared ignoring
+            case and punctuation; one decision applies to every row with that
+            label.
+
+        Returns
+        -------
+        SourceMapping
+            The validated mapping, one row per suggestion.
+
+        Raises
+        ------
+        ValueError
+            If ``mapping`` already has rows, a decision names a label no
+            suggestion has, an argument does not match its schema, or the
+            written mapping fails validation (for example a ranked row with
+            no decision, which has no target).
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import SourceMapping, SourceTable, Taxonomy
+        >>> source = SourceTable.from_rows(
+        ...     "Profit and loss", ["FY25"], [("Revenue", [1200.0]), ("Adjusted EBITDA", [300.0])]
+        ... )
+        >>> suggestions = Taxonomy.load("corporate").suggest(source)
+        >>> mapping = SourceMapping.from_suggestions(
+        ...     {
+        ...         "taxonomy": "corporate",
+        ...         "sections": {"Profit and loss": "income"},
+        ...         "columns": [{"header": "FY25", "period": "2025"}],
+        ...         "rows": [],
+        ...     },
+        ...     suggestions,
+        ...     {"Adjusted EBITDA": {"to": "ebitda"}},
+        ... )
+        >>> [(row["section"], row["to"]) for row in mapping.rows]
+        [('income', 'revenue'), ('income', 'ebitda')]
         """
         ...
 

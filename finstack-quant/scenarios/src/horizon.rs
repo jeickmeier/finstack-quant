@@ -561,48 +561,103 @@ impl HorizonResult {
 
     /// Project the horizon result and its scenario counters into one table row.
     ///
-    /// Endpoint values and P&L retain their original amounts. The currency
-    /// column identifies the opening value's currency. Returns are decimal
-    /// fractions. Undefined total return is NaN, and absent annualized return
-    /// and horizon days are null.
+    /// The row of [`Self::compare`] for this result alone.
     ///
     /// # Errors
     ///
     /// Returns a table validation error if the columns cannot form an envelope.
     pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
-        let report = &self.scenario_report;
-        let scalar = |name, value| TableColumn::new(name, TableColumnData::Float64(vec![value]));
-        let count = |name, value| {
+        Self::compare([self])
+    }
+
+    /// Project several horizon results side by side, one row each in input order.
+    ///
+    /// Columns: `initial_value`, `terminal_value`, `currency` (of the opening
+    /// value), `total_pnl`, `total_return`, `annualized_return`,
+    /// `horizon_days`, then `<factor>_contribution` for every
+    /// [`AttributionFactor`] in the default waterfall order (`carry`,
+    /// `rates_curves`, `credit_curves`, `inflation_curves`, `correlations`,
+    /// `fx`, `volatility`, `model_parameters`, `market_scalars`): the factor's
+    /// P&L as a decimal fraction of the initial value, as
+    /// [`Self::factor_contribution`] reports it. Last come the scenario
+    /// counters `user_operations`, `expanded_operations`,
+    /// `operations_applied` and `warning_count`. Endpoint values and P&L keep
+    /// their original amounts. Undefined total return is NaN; absent
+    /// annualized return and horizon days, and undefined contributions, are
+    /// null.
+    ///
+    /// # Arguments
+    ///
+    /// * `results` - Horizon results in the intended row order. An empty
+    ///   input gives the same columns with zero rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the columns cannot form an envelope.
+    pub fn compare<'a>(
+        results: impl IntoIterator<Item = &'a Self>,
+    ) -> finstack_quant_core::Result<TableEnvelope> {
+        let rows: Vec<&Self> = results.into_iter().collect();
+        let floats = |name: &str, value: &dyn Fn(&Self) -> f64| {
             TableColumn::new(
                 name,
-                TableColumnData::Int64(vec![i64::try_from(value).unwrap_or(i64::MAX)]),
+                TableColumnData::Float64(rows.iter().map(|row| value(row)).collect()),
             )
         };
-        TableEnvelope::new(
-            vec![
-                scalar("initial_value", self.initial_value.amount()),
-                scalar("terminal_value", self.terminal_value.amount()),
-                TableColumn::new(
-                    "currency",
-                    TableColumnData::String(vec![self.initial_value.currency().to_string()]),
+        let count = |name: &str, value: &dyn Fn(&ApplicationReport) -> usize| {
+            TableColumn::new(
+                name,
+                TableColumnData::Int64(
+                    rows.iter()
+                        .map(|row| i64::try_from(value(&row.scenario_report)).unwrap_or(i64::MAX))
+                        .collect(),
                 ),
-                scalar("total_pnl", self.attribution.total_pnl.amount()),
-                scalar("total_return", self.total_return()),
-                TableColumn::new(
-                    "annualized_return",
-                    TableColumnData::NullableFloat64(vec![self.annualized_return()]),
+            )
+        };
+        let mut columns = vec![
+            floats("initial_value", &|row| row.initial_value.amount()),
+            floats("terminal_value", &|row| row.terminal_value.amount()),
+            TableColumn::new(
+                "currency",
+                TableColumnData::String(
+                    rows.iter()
+                        .map(|row| row.initial_value.currency().to_string())
+                        .collect(),
                 ),
-                TableColumn::new(
-                    "horizon_days",
-                    TableColumnData::NullableInt64(vec![self.horizon_days]),
+            ),
+            floats("total_pnl", &|row| row.attribution.total_pnl.amount()),
+            floats("total_return", &|row| row.total_return()),
+            TableColumn::new(
+                "annualized_return",
+                TableColumnData::NullableFloat64(
+                    rows.iter().map(|row| row.annualized_return()).collect(),
                 ),
-                count("user_operations", report.user_operations),
-                count("expanded_operations", report.expanded_operations),
-                count("operations_applied", report.operations_applied),
-                count("warning_count", report.warning_count()),
-            ],
-            Default::default(),
-        )
+            ),
+            TableColumn::new(
+                "horizon_days",
+                TableColumnData::NullableInt64(rows.iter().map(|row| row.horizon_days).collect()),
+            ),
+        ];
+        for factor in finstack_quant_attribution::default_waterfall_order() {
+            columns.push(TableColumn::new(
+                format!("{}_contribution", factor.as_str()),
+                TableColumnData::NullableFloat64(
+                    rows.iter()
+                        .map(|row| {
+                            let value = row.factor_contribution(&factor);
+                            value.is_finite().then_some(value)
+                        })
+                        .collect(),
+                ),
+            ));
+        }
+        columns.extend([
+            count("user_operations", &|report| report.user_operations),
+            count("expanded_operations", &|report| report.expanded_operations),
+            count("operations_applied", &|report| report.operations_applied),
+            count("warning_count", &|report| report.warning_count()),
+        ]);
+        TableEnvelope::new(columns, Default::default())
     }
 }
 

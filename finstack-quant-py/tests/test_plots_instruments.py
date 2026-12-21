@@ -224,3 +224,30 @@ def test_parallel_cs01_uses_scalar_once_and_preserves_sign(value: ValuationResul
     payload["as_of"] = "2025-01-16"
     with pytest.raises(ValueError, match="common date"):
         plots.cs01([bond, ValuationResult.from_json(json.dumps(payload))])
+
+
+def test_outstanding_balance_starts_from_the_balance_drawn_before_the_first_event() -> None:
+    fixture = json.loads((Path(__file__).parent / "fixtures/currency_ladder.json").read_text())["envelope"]
+    row = {**fixture["flows"][0], "currency": "USD", "native_pv": {"amount": "1", "currency": "USD"}}
+    interest = {
+        **row,
+        "date": "2025-04-15",
+        "kind": "floating",
+        "accrual_start": "2025-01-15",
+        "accrual_end": "2025-04-15",
+        "beginning_balance": 4_000_000.0,
+        "ending_balance": 4_000_000.0,
+    }
+    draw = {
+        **row,
+        "date": "2025-04-15",
+        "kind": "notional",
+        "principal_delta": 3_000_000.0,
+        "principal_date": "2025-04-15",
+        "beginning_balance": 4_000_000.0,
+        "ending_balance": 7_000_000.0,
+    }
+    envelope = InstrumentCashflowEnvelope.from_json(json.dumps({**fixture, "flows": [interest, draw]}))
+    ax = plots.outstanding_balance(envelope, ax=Figure().subplots())
+    np.testing.assert_array_equal(ax.lines[0].get_xdata(), [date(2025, 1, 15), date(2025, 4, 15)])
+    np.testing.assert_array_equal(ax.lines[0].get_ydata(), [4_000_000.0, 7_000_000.0])

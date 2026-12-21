@@ -104,6 +104,77 @@ pub fn simulate_paths(spec: &PathSimulationSpec) -> Result<PathSummary> {
     dispatch(spec, parallel)
 }
 
+/// Strong error of several schemes at several step counts against the exact step.
+///
+/// For each step count the spec is simulated once on its process's default
+/// (exact where one exists) scheme and once per listed scheme, all on the
+/// same seed, path count and uniform grid, and each scheme's
+/// [`PathSummary::strong_error`] against the default run is reported.
+///
+/// # Arguments
+///
+/// * `spec` - Simulation to vary; its `time_grid` must be uniform, whose
+///   `expiry` is kept, and its `scheme` is ignored.
+/// * `schemes` - Schemes to measure, one output column each, in order.
+/// * `steps` - Positive step counts over the horizon, one row each, in order.
+/// * `factor` - Zero-based state column whose horizon value is compared.
+///
+/// # Returns
+///
+/// A table with a `num_steps` column and one column per scheme, named by the
+/// scheme's wire label (`euler`, `milstein`, `log_euler`, `default`),
+/// holding the root-mean-square horizon gap in the factor's units.
+///
+/// # Errors
+///
+/// Returns a validation error for a non-uniform grid, a scheme the process
+/// does not support, a zero step count, an out-of-range factor, or any
+/// simulation error.
+pub fn strong_error_table(
+    spec: &PathSimulationSpec,
+    schemes: &[SchemeSpec],
+    steps: &[usize],
+    factor: usize,
+) -> Result<finstack_quant_core::table::TableEnvelope> {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    let TimeGridSpec::Uniform { expiry, .. } = spec.time_grid else {
+        return Err(Error::Validation(
+            "strong_error_table needs a uniform time grid to vary its step count".into(),
+        ));
+    };
+    let mut columns = vec![Vec::with_capacity(steps.len()); schemes.len()];
+    for &num_steps in steps {
+        let run = |scheme| {
+            simulate_paths(&PathSimulationSpec {
+                scheme,
+                time_grid: TimeGridSpec::Uniform { expiry, num_steps },
+                ..spec.clone()
+            })
+        };
+        let exact = run(SchemeSpec::Default)?;
+        for (column, &scheme) in columns.iter_mut().zip(schemes) {
+            column.push(run(scheme)?.strong_error(&exact, factor)?);
+        }
+    }
+    let step_column = steps
+        .iter()
+        .map(|&n| {
+            i64::try_from(n).map_err(|_| Error::Validation(format!("step count {n} exceeds i64")))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut table = vec![TableColumn::new(
+        "num_steps",
+        TableColumnData::Int64(step_column),
+    )];
+    for (values, &scheme) in columns.into_iter().zip(schemes) {
+        table.push(TableColumn::new(
+            scheme_tag(scheme),
+            TableColumnData::Float64(values),
+        ));
+    }
+    TableEnvelope::new(table, Default::default())
+}
+
 /// Build the concrete process and scheme named by `spec` and run them.
 pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<PathSummary> {
     let x0 = spec.initial_state.as_slice();

@@ -600,6 +600,22 @@ impl PySviParams {
     fn durrleman_g(&self, k: f64) -> f64 {
         self.inner.durrleman_g(k)
     }
+
+    #[doc = pydoc!("finstack_quant.models.volatility", "SviParams.smile_table")]
+    #[pyo3(text_signature = "($self, strikes, forward, t)")]
+    fn smile_table(
+        &self,
+        strikes: Vec<f64>,
+        forward: f64,
+        t: f64,
+    ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+        crate::bindings::core::table::PyArrowTable::from_envelope(
+            &self
+                .inner
+                .smile_table(&strikes, forward, t)
+                .map_err(core_to_py)?,
+        )
+    }
 }
 
 serde_repr!(PySviParams, "SviParams");

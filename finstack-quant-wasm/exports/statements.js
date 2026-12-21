@@ -52,6 +52,7 @@ export const statements = {
   sourceTableFromMarkdown: wasm.sourceTableFromMarkdown,
   sourceTableAppend: wasm.sourceTableAppend,
   sourceMappingDiff: wasm.sourceMappingDiff,
+  sourceMappingFromSuggestions: wasm.sourceMappingFromSuggestions,
   sourceTableTable: wasm.sourceTableTable,
   mappingDiffTable: wasm.mappingDiffTable,
   statementResultNumericSeries: wasm.statementResultNumericSeries,

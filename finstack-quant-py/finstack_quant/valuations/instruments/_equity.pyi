@@ -10,6 +10,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
+from finstack_quant.models import OptionMarketParams
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     EquityOptionParams,
@@ -337,6 +338,43 @@ class EquityOption(_FactoryOnly):
         ('call', 'cash', 'USD-OIS')
         """
         ...
+    def option_market_params(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+    ) -> OptionMarketParams:
+        """
+        Black-Scholes inputs for one unit of this option, resolved from the market as the Black pricer reads them.
+
+        Spot is net of the present value of discrete dividends before expiry
+        when the option has any; the dividend yield is the continuous yield of
+        the option's dividend source; rate and volatility come from the
+        option's discount curve and volatility surface (or a quoted override)
+        at the model time to expiry on the option's day count.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market carrying the spot, dividend source, discount curve and
+            volatility surface the option names.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Valuation date the time to expiry runs from.
+
+        Returns
+        -------
+        OptionMarketParams
+            Spot, strike, continuous rate and dividend yield, decimal
+            volatility, time to expiry in years and option type.
+
+        Raises
+        ------
+        KeyError
+            If required market data is missing from ``market``.
+        ValueError
+            If an input fails the Black pricer's validation.
+        """
+        ...
+
     def implied_vol(
         self,
         market: MarketContext,

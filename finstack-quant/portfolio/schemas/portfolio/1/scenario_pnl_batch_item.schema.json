@@ -2441,6 +2441,13 @@
     "scenario_id": {
       "description": "Identifier copied from the input scenario.",
       "type": "string"
+    },
+    "scenario_name": {
+      "description": "Display name copied from the input scenario, when it has one.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

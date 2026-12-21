@@ -172,3 +172,31 @@ def test_forward_curve_overlays_take_caller_labels() -> None:
     plots.forward_curve(ForwardCurve.flat("USD-SOFR", "2025-01-01", 0.04, "act_360"), label="Base", ax=ax)
     plots.forward_curve(ForwardCurve.flat("USD-SOFR", "2025-01-01", 0.0415, "act_360"), label="+15 bp", ax=ax)
     assert ax.get_legend_handles_labels()[1] == ["Base", "+15 bp"]
+
+
+def test_yield_forecast_and_components_draw_engine_curves_on_a_log_tenor_axis() -> None:
+    from finstack_quant.models.rates import dtsm
+
+    panel = dtsm.YieldPanel(
+        [1.0, 2.0, 5.0, 10.0],
+        [
+            [0.022, 0.025, 0.032, 0.033],
+            [0.020, 0.027, 0.030, 0.037],
+            [0.023, 0.026, 0.033, 0.035],
+            [0.020, 0.025, 0.030, 0.035],
+            [0.021, 0.024, 0.031, 0.034],
+            [0.019, 0.026, 0.029, 0.036],
+        ],
+    )
+    forecast = dtsm.DieboldLi().fit(panel).forecast(3)
+    ax = plots.yield_forecast(forecast, panel=panel, ax=Figure().subplots())
+    assert ax.get_xscale() == "log"
+    np.testing.assert_array_equal(ax.lines[0].get_ydata(), forecast.yields)
+    np.testing.assert_array_equal(ax.lines[1].get_ydata(), [0.019, 0.026, 0.029, 0.036])
+    pca = dtsm.YieldPca.fit(panel)
+    moves = plots.yield_components(pca, count=2, ax=Figure().subplots())
+    np.testing.assert_array_equal(moves.lines[1].get_ydata(), pca.scenario([2.0]))
+    np.testing.assert_array_equal(moves.lines[2].get_ydata(), pca.scenario([0.0, 2.0]))
+    assert moves.yaxis.get_major_formatter()(0.0025) == "25.0"
+    with pytest.raises(ValueError, match="components"):
+        plots.yield_components(pca, count=0, ax=Figure().subplots())

@@ -275,6 +275,56 @@ def financial_review_variance_table(review: FinancialReview) -> ArrowTable:
     """
     ...
 
+def financial_review_flags_table(review: FinancialReview) -> ArrowTable:
+    """Tabulate a review's warning flags: one row per quarter and flag.
+
+    Wraps Rust ``FinancialReview::to_flags_table``. Rows are in date order and
+    then in the order the review raised the flags; a quarter without flags
+    has no row.
+
+    Parameters
+    ----------
+    review : FinancialReview
+        Dictionary returned by :func:`financial_review`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``period`` (the reviewed quarter) and ``flag`` (one piece of
+        evidence for review, such as ``missing:total_assets`` for an
+        unavailable denominator or ``unreconciled:cash`` for a break).
+
+    Raises
+    ------
+    ValueError
+        If ``review`` does not match the ``FinancialReview`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements_analytics import financial_review, financial_review_flags_table
+    >>> review = financial_review({
+    ...     "issuer": "Acme",
+    ...     "currency": "USD",
+    ...     "as_of": "2025-05-01",
+    ...     "observations": [
+    ...         {
+    ...             "period": "2025Q1",
+    ...             "period_end": "2025-03-31",
+    ...             "available": "2025-04-30",
+    ...             "source": "10Q-p5",
+    ...             "revenue": 1000,
+    ...             "ebitda": 200,
+    ...         }
+    ...     ],
+    ... })
+    >>> flags = financial_review_flags_table(review).to_pandas()
+    >>> "missing:total_assets" in flags["flag"].tolist()
+    True
+    >>> set(flags["period"])
+    {'2025Q1'}
+    """
+    ...
+
 def credit_downside_table(downside: CreditDownside) -> ArrowTable:
     """Tabulate a credit downside: one row per path and dated period.
 
@@ -296,7 +346,9 @@ def credit_downside_table(downside: CreditDownside) -> ArrowTable:
         ``cash_available``, ``cash_due``, ``principal_due`` and
         ``refinancing``, and the tests ``leverage`` (turns), ``breach``,
         ``ebitda_boundary``, ``ebitda_headroom``, ``refinancing_need``,
-        ``maturity_gap`` and ``cash_shortfall``. Amounts are major units of
+        ``maturity_gap``, ``cash_shortfall`` and ``cash_headroom`` (signed:
+        available cash plus refinancing less uses and principal; negative is the
+        shortfall). Amounts are major units of
         the input currency; unavailable measures are null.
 
     Raises

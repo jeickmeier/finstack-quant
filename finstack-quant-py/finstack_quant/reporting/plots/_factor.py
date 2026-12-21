@@ -42,7 +42,8 @@ def risk_budget(budget: RiskBudgetResult, *, ax: Axes | None = None) -> Axes:
     -------
     Axes
         Utilization ratios in decimal units on a percent scale. Negative
-        ratios identify diversifiers. A dashed line marks the 100% target.
+        ratios identify diversifiers. A dashed line marks the result's
+        utilization threshold, the breach level used during evaluation.
         Infinite utilization for a zero target appears only in the label.
         A missing utilization (NaN) is marked N/A without a bar.
 
@@ -80,7 +81,9 @@ def risk_budget(budget: RiskBudgetResult, *, ax: Axes | None = None) -> Axes:
     ax.set_yticks(range(len(labels)), labels)
     ax.yaxis.set_inverted(True)
     ax.axvline(0, color=_MUTED, linewidth=0.8)
-    ax.axvline(1, linestyle="--", color=_INK, linewidth=1.0)
+    threshold = budget.utilization_threshold
+    ax.axvline(threshold, linestyle="--", color=_INK, linewidth=1.0, label=f"Breach threshold ({threshold * 100:g}%)")
+    _legend(ax)
     from matplotlib.ticker import PercentFormatter
 
     ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))

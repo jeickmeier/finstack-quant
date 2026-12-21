@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.core.table import ArrowTable
+
 from finstack_quant._wire.econ import (
     EncompassingFit,
     EncompassingSpec,
@@ -219,6 +221,121 @@ def recalibrate(spec: RecalibrateSpec) -> RecalibrateFit:
     >>> spec = json.loads(econ.schema.get("recalibrate_spec.schema.json"))["examples"][0]
     >>> result = econ.recalibrate(spec)
     >>> bool(result)
+    True
+    """
+    ...
+
+def penalized_table(fit: PenalizedFit) -> ArrowTable:
+    """Tabulate a penalized fit's path: one row per penalty, strongest first.
+
+    Parameters
+    ----------
+    fit : PenalizedFit
+        Result of :func:`penalized`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``lambda`` (regularization strength), ``selected`` (True on the
+        point used for prediction), ``validation_mse`` (equal-date average
+        validation error in squared response units, null without validation),
+        ``objective``, ``intercept`` (original units) and one slope column per
+        predictor in ``model["names"]`` order (original units per predictor unit).
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``PenalizedFit`` schema, a path point does not
+        hold one slope per predictor, or a predictor repeats a key column.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("penalized_fit.schema.json"))["examples"][0]
+    >>> table = econ.penalized_table(fit).to_pandas()
+    >>> list(table.columns) == [
+    ...     "lambda",
+    ...     "selected",
+    ...     "validation_mse",
+    ...     "objective",
+    ...     "intercept",
+    ...     *fit["model"]["names"],
+    ... ]
+    True
+    >>> int(table["selected"].sum()) == 1
+    True
+    """
+    ...
+
+def encompassing_table(fit: EncompassingFit) -> ArrowTable:
+    """Tabulate forecast encompassing tests with Holm-adjusted p-values.
+
+    Parameters
+    ----------
+    fit : EncompassingFit
+        Result of :func:`encompassing`.
+
+    Returns
+    -------
+    ArrowTable
+        One row per group and ordered model pair. Columns ``group`` (zero-based
+        forecast series in summary order), ``baseline``, ``challenger``,
+        ``intercept`` (target units), ``slope`` (challenger weight),
+        ``std_error``, ``p_value`` (two-sided, unadjusted),
+        ``adjusted_p_value`` (Holm step-down across the group's available tests)
+        and ``unavailable`` (why a test is withheld). Absent estimates are null.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``EncompassingFit`` schema or a probability
+        lies outside [0, 1].
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("encompassing_fit.schema.json"))["examples"][0]
+    >>> table = econ.encompassing_table(fit).to_pandas()
+    >>> list(table.columns)[:3] == ["group", "baseline", "challenger"]
+    True
+    >>> len(table) == sum(len(g["tests"]) for g in fit["groups"])
+    True
+    """
+    ...
+
+def model_confidence_set_table(fit: ModelConfidenceSetFit) -> ArrowTable:
+    """Tabulate the elimination steps of a model confidence set.
+
+    Parameters
+    ----------
+    fit : ModelConfidenceSetFit
+        Result of :func:`model_confidence_set`.
+
+    Returns
+    -------
+    ArrowTable
+        One row per group and range test. Columns ``group`` (zero-based forecast
+        series in summary order), ``step`` (from one), ``statistic`` (maximum
+        studentized loss difference), ``p_value``, ``adjusted_p_value`` (running
+        maximum) and ``eliminated`` (model removed at this step, null when the
+        test stopped without rejection).
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``ModelConfidenceSetFit`` schema.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("model_confidence_set_fit.schema.json"))["examples"][0]
+    >>> table = econ.model_confidence_set_table(fit).to_pandas()
+    >>> list(table.columns) == ["group", "step", "statistic", "p_value", "adjusted_p_value", "eliminated"]
+    True
+    >>> len(table) == sum(len(g["tests"]) for g in fit["groups"])
     True
     """
     ...

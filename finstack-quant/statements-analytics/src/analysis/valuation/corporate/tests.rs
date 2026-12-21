@@ -646,8 +646,8 @@ fn dcf_shocks_record_unavailable_endpoints_and_preserve_the_opposite_direction()
     table.validate().unwrap();
     assert_eq!(table.row_count, 4);
     use finstack_quant_core::table::TableColumnData;
-    let TableColumnData::NullableString(changes) = &table.column("change").unwrap().data else {
-        panic!("shock change must export as exact decimal text");
+    let TableColumnData::NullableFloat64(changes) = &table.column("change").unwrap().data else {
+        panic!("shock change must export as a float like the grid");
     };
     assert_eq!(changes.iter().filter(|value| value.is_none()).count(), 2);
     let TableColumnData::NullableString(reasons) = &table.column("reason").unwrap().data else {

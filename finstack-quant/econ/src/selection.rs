@@ -89,8 +89,7 @@ pub fn deflated_sharpe(returns: &[f64], spec: &DeflatedSharpeSpec) -> Result<Def
     }
     check_workspace(returns.len())?;
     let n = returns.len() as f64;
-    let (ratio, residuals) = standardized_returns(returns)?;
-    let sharpe = ratio * ((n - 1.0) / n).sqrt();
+    let (sharpe, residuals) = per_period_sharpe(returns)?;
     let skewness = neumaier_sum(residuals.iter().map(|z| elementary::powi(*z, 3)))? / n;
     let kurtosis = neumaier_sum(residuals.iter().map(|z| elementary::powi(*z, 4)))? / n;
     let threshold = if spec.effective_trials == 1 {
@@ -135,6 +134,52 @@ pub fn deflated_sharpe(returns: &[f64], spec: &DeflatedSharpeSpec) -> Result<Def
         probability: norm_cdf(statistic)?,
         p_value: norm_cdf(-statistic)?,
     })
+}
+
+// The per-period Sharpe reported by `deflated_sharpe`: sample mean over the
+// divisor-N standard deviation, with the standardized residuals it used.
+fn per_period_sharpe(returns: &[f64]) -> Result<(f64, Vec<f64>)> {
+    let n = returns.len() as f64;
+    let (ratio, residuals) = standardized_returns(returns)?;
+    Ok((ratio * ((n - 1.0) / n).sqrt(), residuals))
+}
+
+/// Cross-trial dispersion of per-period Sharpe ratios for [`deflated_sharpe`].
+///
+/// Computes each trial's per-period Sharpe exactly as [`deflated_sharpe`]
+/// reports it, then their sample standard deviation with divisor T − 1 across
+/// the T trials. Pass the result as [`DeflatedSharpeSpec::trial_std_dev`].
+///
+/// # Arguments
+///
+/// * `returns` - Decimal excess returns, row-major with one row per period
+///   (oldest first) and one column per trial. Every trial needs at least four
+///   finite, nonconstant returns on the frequency of the selected strategy.
+/// * `trials` - Number T of columns, at least two. Include unsuccessful trials.
+///
+/// # Errors
+///
+/// Rejects fewer than two trials, a buffer that is not whole rows of `trials`,
+/// fewer than four periods, nonfinite or constant returns and excessive workspace.
+pub fn trial_std_dev(returns: &[f64], trials: usize) -> Result<f64> {
+    if trials < 2
+        || !returns.len().is_multiple_of(trials)
+        || returns.len() / trials < 4
+        || returns.iter().any(|r| !r.is_finite())
+    {
+        return Err(Error::Validation(
+            "Trial dispersion needs at least two trials of four whole periods each".into(),
+        ));
+    }
+    check_workspace(returns.len())?;
+    let sharpes = (0..trials)
+        .map(|j| {
+            let column: Vec<f64> = returns.iter().skip(j).step_by(trials).copied().collect();
+            per_period_sharpe(&column).map(|(sharpe, _)| sharpe)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    finstack_quant_core::math::stats::std_dev(&sharpes)?
+        .ok_or_else(|| Error::Internal("Trial dispersion is undefined".into()))
 }
 
 /// Aligned strategy names and stationary-bootstrap settings for comparing losses.
@@ -405,4 +450,43 @@ fn compare_losses(
         statistic,
         p_value: (extreme + 1) as f64 / (draws + 1) as f64,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RETURNS: [f64; 6] = [0.02, -0.01, 0.03, 0.00, 0.01, -0.02];
+
+    fn interleave(a: &[f64], b: &[f64]) -> Vec<f64> {
+        a.iter().zip(b).flat_map(|(x, y)| [*x, *y]).collect()
+    }
+
+    #[test]
+    fn trial_dispersion_is_zero_for_scaled_copies() -> Result<()> {
+        let doubled: Vec<f64> = RETURNS.iter().map(|r| 2.0 * r).collect();
+        assert_eq!(trial_std_dev(&interleave(&RETURNS, &doubled), 2)?, 0.0);
+        Ok(())
+    }
+
+    #[test]
+    fn trial_dispersion_of_mirrored_trials_spans_both_sharpes() -> Result<()> {
+        let mirrored: Vec<f64> = RETURNS.iter().map(|r| -r).collect();
+        let spec = DeflatedSharpeSpec {
+            effective_trials: 1,
+            trial_std_dev: 0.0,
+        };
+        let sharpe = deflated_sharpe(&RETURNS, &spec)?.sharpe;
+        let spread = trial_std_dev(&interleave(&RETURNS, &mirrored), 2)?;
+        // Sharpes S and -S have sample deviation sqrt(2) |S|.
+        assert!((spread - std::f64::consts::SQRT_2 * sharpe.abs()).abs() < 1e-15);
+        Ok(())
+    }
+
+    #[test]
+    fn trial_dispersion_rejects_ragged_or_single_trials() {
+        assert!(trial_std_dev(&RETURNS, 1).is_err());
+        assert!(trial_std_dev(&RETURNS[..5], 2).is_err());
+        assert!(trial_std_dev(&RETURNS[..6], 3).is_err());
+    }
 }

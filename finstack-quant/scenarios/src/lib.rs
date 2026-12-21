@@ -134,7 +134,8 @@ pub use spec::types::{CurveKind, RateBindingSpec, TenorMatchMode, TimeRollMode};
 pub use spec::validation::{ScenarioValidationReport, validate_scenario_spec_json};
 pub use templates::metadata::{AssetClass, TemplateMetadata, TemplateSeverity};
 pub use templates::registry::{
-    build_from_template, build_template_component, list_builtin_template_metadata,
+    build_from_template, build_template_component, builtin_template_table,
+    list_builtin_template_metadata,
 };
 pub use warning::{UnresolvedTargetKind, Warning};
 

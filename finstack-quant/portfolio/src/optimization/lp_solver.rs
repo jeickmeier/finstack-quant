@@ -825,7 +825,7 @@ fn reconstruct_result(
         &optimal_weights,
         &implied_quantities,
     );
-    let binding_constraints = binding_constraint_names(&constraint_slacks);
+    let binding_constraints = binding_constraint_names(&mut constraint_slacks);
 
     Ok(PortfolioOptimizationResult {
         meta: finstack_quant_core::config::results_meta(config),

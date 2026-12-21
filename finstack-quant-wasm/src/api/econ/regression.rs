@@ -421,3 +421,16 @@ pub fn cusum_test(
 ) -> Result<JsValue, JsValue> {
     to_js_value(&econ::cusum_test(&object(&fit, "fit")?).map_err(to_js_err)?)
 }
+
+/// Tabulate quantile regression coefficients and bootstrap errors.
+///
+/// Free-function twin of Python `econ.quantile_table` (Rust `QuantileFit::to_table`).
+/// @param fit - `QuantileFit` returned by `quantile`.
+/// @returns `TableEnvelope` with one row per quantile and term: `quantile`, `term`, `estimate`, and the bootstrap `std_error`, `lower` and `upper` (null without a bootstrap).
+/// @throws Error - Throws if `fit` does not match the `QuantileFit` schema or the coefficients are not one value per term and quantile.
+#[wasm_bindgen(js_name = quantileTable, unchecked_return_type = "TableEnvelope")]
+pub fn quantile_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.QuantileFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::QuantileFit::to_table)
+}

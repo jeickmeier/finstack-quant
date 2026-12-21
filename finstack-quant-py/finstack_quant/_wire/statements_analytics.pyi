@@ -1274,6 +1274,11 @@ class DownsidePeriodResult(TypedDict):
     """
     True only above the inclusive limit. Missing if the covenant cannot be tested.
     """
+    cash_headroom: float
+    """
+    Available cash plus refinancing less cash uses and principal due, in
+    reporting currency. A negative value is the shortfall.
+    """
     cash_shortfall: float
     """
     Total cash deficit including the maturity gap, in reporting currency.

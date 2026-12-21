@@ -99,14 +99,14 @@ def execution_environment(build_root: Path = BUILD) -> dict[str, str]:
 
 
 def input_digest() -> str:
-    """Fingerprint the helpers and data files that notebooks read."""
+    """Fingerprint the data files in the notebook tree and the repository inputs listed below."""
     value = hashlib.sha256()
     for path in sorted(NOTEBOOKS.rglob("*")):
         if (
             path.is_file()
             and path.name not in {"index.toml", "ruff.toml"}
             and not {"__pycache__", ".ipynb_checkpoints"}.intersection(path.parts)
-            and path.suffix in {".py", ".json", ".csv", ".toml", ".yaml", ".yml", ".parquet"}
+            and path.suffix in {".json", ".csv", ".toml", ".yaml", ".yml", ".parquet"}
         ):
             value.update(str(path.relative_to(NOTEBOOKS)).encode())
             value.update(path.read_bytes())

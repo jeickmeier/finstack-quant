@@ -5,14 +5,13 @@ cell is held to five rules, a markdown cell to two and the notebook folders to
 one:
 
 * **Idioms.** A cell does not use a long form the library has a short form
-  for (``IDIOMS``). The helper package ``_shared`` is held to this rule too,
-  one site per file: its loaders build typed objects, they do not parse or
-  edit wire dicts.
+  for (``IDIOMS``).
 * **Layout.** A paragraph, a run of lines with no blank line in it, holds at
   most ``MAX_PARAGRAPH_STATEMENTS`` of the cell's top-level statements. A loop
   or a function with its body is one statement; imports are not counted.
-* **Shared reads.** A cell uses nothing from ``_shared``, so a notebook runs from
-  the installed library alone and shows what it uses.
+* **No shared imports.** A cell imports nothing from a ``_shared`` helper package
+  and does not change ``sys.path``, so a notebook runs from the installed
+  library alone and shows what it uses.
 * **No checks.** A cell shows its result. It does not assert it: checks belong in
   the test suite.
 * **Setup.** A code cell tagged ``setup`` builds what the notebook uses but does not
@@ -26,7 +25,7 @@ one:
   beside the notebooks is a site.
 * **Names in prose.** A call a markdown cell writes in backticks
   (``Performance.get_returns()``) names a function, method or class of the
-  library or of ``_shared``, or a name the notebook's own code uses. Maths
+  library, or a name the notebook's own code uses. Maths
   notation and names from other languages are listed in ``PROSE_NAMES``.
 
 ``notebook_style_sites.toml`` names every place that does not meet a rule
@@ -54,7 +53,7 @@ SITES_FILE: Final = Path(__file__).with_name("notebook_style_sites.toml")
 MAX_PARAGRAPH_STATEMENTS: Final = 8
 
 LAYOUT: Final = "layout"
-SHARED_READ: Final = "shared-read"
+SHARED_IMPORT: Final = "shared-import"
 MATHS: Final = "maths"
 NO_CHECK: Final = "no-check"
 INPUT_FILE: Final = "input-file"
@@ -66,7 +65,7 @@ SETUP_TAG: Final = "setup"
 # What to do about a site of each rule; an idiom's advice is in `IDIOMS`.
 ADVICE: Final = {
     LAYOUT: f"Put a blank line between the steps: at most {MAX_PARAGRAPH_STATEMENTS} statements in a paragraph.",
-    SHARED_READ: "Build what the cell needs from the library; use nothing from `_shared`.",
+    SHARED_IMPORT: "Build what the cell needs from the library; import no `_shared` helper and leave `sys.path` alone.",
     NO_CHECK: "Show the result; a check on it belongs in the test suite.",
     MATHS: "Write inline maths as `$...$` and display maths as `$$...$$`.",
     INPUT_FILE: "Type the inputs into the cell that reads them and delete the file.",
@@ -74,9 +73,6 @@ ADVICE: Final = {
     SETUP: "Collapse the setup cell, put it under `## Setup`, open it with a comment and end by showing its inputs.",
     SETUP_COPY: "Copy the setup cell's source from the other notebooks that use its id.",
 }
-
-# The one notebook that loads `_shared` in any cell: it reads the
-# instrument factories for its 3,000 positions.
 
 # A call written in backticks in prose: `name(` or `Owner.name(`.
 CALL_IN_PROSE: Final = re.compile(r"`([A-Za-z_][\w.]*)\(")
@@ -130,9 +126,6 @@ CODE_IN_PROSE: Final = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 Site = tuple[str, str, str]
 """Notebook path below the notebook root, cell id, rule."""
 
-# The cell id of a site in a `_shared` helper module, which has no cells.
-HELPER_MODULE: Final = "module"
-
 # The cell id of a data file's site; its path stands where a notebook's would.
 DATA_FILE: Final = "file"
 
@@ -160,37 +153,34 @@ def _is_import(node: ast.stmt) -> bool:
     return isinstance(node, ast.Import | ast.ImportFrom)
 
 
-def shared_names(trees: list[ast.Module]) -> dict[str, str | None]:
-    """Map each name a notebook binds from ``_shared`` to the function it names.
+def shared_imports(tree: ast.Module) -> int:
+    """Count the imports of a ``_shared`` helper package and the changes to ``sys.path`` in one cell.
 
-    ``None`` marks a name bound to a helper module, whose functions are reached
-    as attributes.
+    An import is any ``import _shared...``, ``from _shared... import`` or
+    ``importlib.import_module`` / ``__import__`` call naming it. A change to
+    ``sys.path`` is a call of one of its methods or an assignment to it.
     """
-    names: dict[str, str | None] = {}
-    for tree in trees:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name.startswith("_shared.") and alias.asname:
-                        names[alias.asname] = None
-            elif isinstance(node, ast.ImportFrom) and node.module == "_shared":
-                for alias in node.names:
-                    is_module = (NOTEBOOKS_DIR / "_shared" / f"{alias.name}.py").is_file()
-                    names[alias.asname or alias.name] = None if is_module else alias.name
-            elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("_shared."):
-                for alias in node.names:
-                    names[alias.asname or alias.name] = alias.name
-    return names
+    found = 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found += sum(_is_shared(alias.name) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            found += _is_shared(node.module or "")
+        elif isinstance(node, ast.Call):
+            name = ast.unparse(node.func)
+            argument = node.args[0] if node.args else None
+            found += name in {"importlib.import_module", "import_module", "__import__"} and (
+                isinstance(argument, ast.Constant) and isinstance(argument.value, str) and _is_shared(argument.value)
+            )
+            found += isinstance(node.func, ast.Attribute) and ast.unparse(node.func.value) == "sys.path"
+        elif isinstance(node, ast.Assign | ast.AugAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            found += any(ast.unparse(target).startswith("sys.path") for target in targets)
+    return found
 
 
-def shared_reads(tree: ast.Module, names: Mapping[str, str | None]) -> int:
-    """Count the reads in one cell of names the notebook binds from ``_shared``.
-
-    The import line is not a read: a cell that only imports a helper uses nothing.
-    """
-    return sum(
-        isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names for node in ast.walk(tree)
-    )
+def _is_shared(module: str) -> bool:
+    return module == "_shared" or module.startswith("_shared.")
 
 
 def checks(tree: ast.Module) -> int:
@@ -205,8 +195,8 @@ def checks(tree: ast.Module) -> int:
 
 @cache
 def library_names() -> frozenset[str]:
-    """Every function, method and class name of the library and of ``_shared``."""
-    paths = [*PACKAGE_DIR.rglob("*.pyi"), *PACKAGE_DIR.rglob("*.py"), *(NOTEBOOKS_DIR / "_shared").glob("*.py")]
+    """Every function, method and class name of the library."""
+    paths = [*PACKAGE_DIR.rglob("*.pyi"), *PACKAGE_DIR.rglob("*.py")]
     return frozenset(
         node.name
         for path in paths
@@ -269,13 +259,12 @@ def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
         if cell["cell_type"] == "code" and "".join(cell["source"]).strip()
     ]
     trees = [ast.parse(source) for _, source in cells]
-    names = shared_names(trees)
     sites: Counter[Site] = Counter()
     for (cell, source), tree in zip(cells, trees, strict=True):
         found = idiom_counts(source)
         found[LAYOUT] = long_paragraphs(source)
         found[NO_CHECK] = checks(tree)
-        found[SHARED_READ] = shared_reads(tree, names)
+        found[SHARED_IMPORT] = shared_imports(tree)
         for rule, count in found.items():
             if count:
                 sites[name, cell["id"], rule] = count
@@ -336,16 +325,6 @@ def _notebook_paths(root: Path) -> Iterator[Path]:
     return (path for path in sorted(root.rglob("*.ipynb")) if ".ipynb_checkpoints" not in path.parts)
 
 
-def scan_helpers(root: Path = NOTEBOOKS_DIR) -> Counter[Site]:
-    """Return the idiom sites of the ``_shared`` helper modules, one per file and rule."""
-    sites: Counter[Site] = Counter()
-    for path in sorted((root / "_shared").glob("*.py")):
-        for rule, count in idiom_counts(path.read_text(encoding="utf-8")).items():
-            if count:
-                sites[path.relative_to(root).as_posix(), HELPER_MODULE, rule] = count
-    return sites
-
-
 def scan_data_files(root: Path = NOTEBOOKS_DIR) -> Counter[Site]:
     """Return one site for each file in a ``data`` folder beside the notebooks."""
     return Counter({
@@ -392,13 +371,12 @@ def _advice(rule: str) -> str:
 
 def test_notebooks_match_the_site_list() -> None:
     """The tree holds exactly the listed sites: no new one, no stale entry."""
-    found = problems(scan_notebooks() + scan_helpers() + scan_data_files(), listed_sites())
+    found = problems(scan_notebooks() + scan_data_files(), listed_sites())
     assert not found, "Notebook style:\n" + "\n".join(found)
 
 
-def _notebook(source: str, *, setup: str = "") -> dict[str, Any]:
-    cells = [{"cell_type": "code", "id": "setup", "metadata": {}, "source": setup}] if setup else []
-    return {"cells": [*cells, {"cell_type": "code", "id": "planted", "metadata": {}, "source": source}]}
+def _notebook(source: str) -> dict[str, Any]:
+    return {"cells": [{"cell_type": "code", "id": "planted", "metadata": {}, "source": source}]}
 
 
 @pytest.mark.parametrize(
@@ -417,16 +395,6 @@ def _notebook(source: str, *, setup: str = "") -> dict[str, Any]:
 def test_a_planted_long_form_is_a_site(rule: str, source: str) -> None:
     """Each listed long form is found, wherever the formatter breaks the line."""
     assert scan_notebook(_notebook(source), "planted.ipynb") == {("planted.ipynb", "planted", rule): 1}
-
-
-def test_a_planted_long_form_in_a_helper_module_is_a_site(tmp_path: Path) -> None:
-    """A helper that parses a wire dict is found; one that builds typed objects is not."""
-    helpers = tmp_path / "_shared"
-    helpers.mkdir()
-    (helpers / "wire.py").write_text("book = Portfolio.from_json(json.dumps(spec))\n", encoding="utf-8")
-    (helpers / "typed.py").write_text("book = Portfolio.builder('B', 'USD', AS_OF).build()\n", encoding="utf-8")
-
-    assert scan_helpers(tmp_path) == {("_shared/wire.py", HELPER_MODULE, "json-round-trip"): 1}
 
 
 def test_a_comparison_is_not_an_override_write() -> None:
@@ -463,21 +431,40 @@ def test_a_block_is_one_statement() -> None:
 
 
 @pytest.mark.parametrize(
-    ("setup", "source", "reads"),
+    ("source", "sites"),
     [
-        ("from _shared.analyst_book import build_market", "market = build_market('base')", 1),
-        ("from _shared.analyst_history import history_quotes", "a = history_quotes()\nb = history_quotes()", 2),
-        ("from _shared import analyst_tracks as tracks", "deal = tracks.clo_deal()", 1),
-        ("import _shared.analyst_tracks as tracks", "deal = tracks.clo_deal()", 1),
-        ("from _shared.analyst_book import instruments as load", "cds = load('base')['ACME-CDS']", 1),
-        ("from _shared import REPOSITORY_ROOT", "path = REPOSITORY_ROOT / 'examples'", 1),
+        ("from _shared.analyst_book import build_market", 1),
+        ("from _shared import analyst_tracks as tracks", 1),
+        ("import _shared", 1),
+        ("from ._shared import helper", 1),
+        ("import _shared.analyst_tracks as tracks, json", 1),
+        ("tracks = importlib.import_module('_shared.analyst_tracks')", 1),
+        ("tracks = __import__('_shared')", 1),
+        ("sys.path.insert(0, str(Path.cwd().parent))", 1),
+        ("sys.path.append('..')\nfrom _shared import REPOSITORY_ROOT", 2),
+        ("sys.path += ['..']", 1),
+        ("sys.path = ['..', *sys.path]", 1),
     ],
 )
-def test_a_shared_read_is_a_site(setup: str, source: str, reads: int) -> None:
-    """A cell that reads any `_shared` name is a site, however it was imported and plain data included."""
-    found = scan_notebook(_notebook(source, setup=setup), "planted.ipynb")
+def test_a_shared_import_is_a_site(source: str, sites: int) -> None:
+    """Importing a `_shared` helper, in any form, or changing `sys.path` is a site."""
+    found = scan_notebook(_notebook(source), "planted.ipynb")
 
-    assert found == {("planted.ipynb", "planted", SHARED_READ): reads}
+    assert found == {("planted.ipynb", "planted", SHARED_IMPORT): sites}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from finstack_quant.portfolio import is_shared",
+        "import shared_helpers",
+        "paths = list(sys.path)",
+        "found = '_shared' in str(path)",
+    ],
+)
+def test_a_similar_name_or_a_sys_path_read_is_not_a_site(source: str) -> None:
+    """Only the `_shared` package itself and writes to `sys.path` count."""
+    assert not scan_notebook(_notebook(source), "planted.ipynb")
 
 
 @pytest.mark.parametrize(
@@ -611,7 +598,7 @@ def test_the_list_fails_for_a_new_site_and_for_a_stale_entry() -> None:
 
 
 @pytest.mark.parametrize(
-    "rule", [*IDIOMS, LAYOUT, SHARED_READ, NO_CHECK, MATHS, INPUT_FILE, MARKDOWN_NAME, SETUP, SETUP_COPY]
+    "rule", [*IDIOMS, LAYOUT, SHARED_IMPORT, NO_CHECK, MATHS, INPUT_FILE, MARKDOWN_NAME, SETUP, SETUP_COPY]
 )
 def test_every_rule_says_what_to_do_instead(rule: str) -> None:
     """A new site of any rule fails with advice, not with a lookup error."""

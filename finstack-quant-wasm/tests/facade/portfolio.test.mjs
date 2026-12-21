@@ -1628,7 +1628,12 @@ test('models.factor.risk.evaluateRiskBudget returns the canonical RiskBudgetResu
     models.factor.risk.evaluateRiskBudget(VAR_IDS, [60.0, 40.0], [0.5, 0.5], 100.0, 1.1),
     'evaluateRiskBudget result'
   );
-  assert.deepEqual(Object.keys(budget).sort(), ['has_breach', 'positions', 'total_overbudget']);
+  assert.deepEqual(Object.keys(budget).sort(), [
+    'has_breach',
+    'positions',
+    'total_overbudget',
+    'utilization_threshold',
+  ]);
   assert.deepEqual(Object.keys(budget.positions[0]).sort(), [
     'actual_component_var',
     'breach',
@@ -1644,6 +1649,7 @@ test('models.factor.risk.evaluateRiskBudget returns the canonical RiskBudgetResu
   );
   assert.equal(budget.has_breach, true);
   assert.ok(Math.abs(budget.total_overbudget - 10.0) < 1e-12);
+  assert.equal(budget.utilization_threshold, 1.1);
 });
 
 test('a position risk request rejects an unknown source kind and field', () => {

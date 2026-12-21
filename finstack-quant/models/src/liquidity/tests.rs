@@ -329,3 +329,33 @@ fn trading_history_measures_pair_each_return_with_its_day() -> Result<()> {
     assert!(trading_liquidity(&[4.0, -5.0], &[10.0, 10.0]).is_err());
     Ok(())
 }
+
+#[test]
+fn liquidation_table_lists_days_and_tiers_per_position() {
+    use finstack_quant_core::table::TableColumnData;
+    // 100 held against 1,000 a day at 10% takes exactly one day, which enters
+    // tier 2 at a 1-day cutoff; zero volume has no horizon and no tier.
+    let ids = vec!["A".to_string(), "B".to_string()];
+    let table = super::liquidation_table(
+        &ids,
+        &[100.0, 50.0],
+        &[1_000.0, 0.0],
+        0.1,
+        [1.0, 5.0, 20.0, 60.0],
+    )
+    .expect("table");
+    assert_eq!(
+        table.column("days_to_exit").map(|column| &column.data),
+        Some(&TableColumnData::NullableFloat64(vec![Some(1.0), None]))
+    );
+    assert_eq!(
+        table.column("tier").map(|column| &column.data),
+        Some(&TableColumnData::NullableString(vec![
+            Some("tier2".to_string()),
+            None
+        ]))
+    );
+    assert!(
+        super::liquidation_table(&ids, &[1.0], &[1.0, 1.0], 0.1, [1.0, 5.0, 20.0, 60.0]).is_err()
+    );
+}

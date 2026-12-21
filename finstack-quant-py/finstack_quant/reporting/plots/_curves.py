@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._style import _axes, _heatmap, _legend, _percent
+from ._style import _INK, _MUTED, _axes, _heatmap, _legend, _log_axis, _percent
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from finstack_quant.calibration import CalibrationReport
     from finstack_quant.core.market_data import ForwardCurve, InflationCurve, PriceCurve
     from finstack_quant.curve_fit import Diagnostics, PublishedCurve
+    from finstack_quant.models.rates.dtsm import YieldForecast, YieldPanel, YieldPca
 
 
 def forward_curve(
@@ -185,6 +186,132 @@ def price_curve(curve: PriceCurve, *, ax: Axes | None = None) -> Axes:
     unit = "Volatility index points" if curve.kind == "vol_index" else "Forward price"
     ax = _axes(ax, title="Forward strip", xlabel="Maturity (years)", ylabel=unit)
     ax.plot(curve.knots, curve.prices, marker="o", label=f"{curve.id} · {curve.base_date}")
+    _legend(ax)
+    return ax
+
+
+def yield_forecast(forecast: YieldForecast, *, panel: YieldPanel | None = None, ax: Axes | None = None) -> Axes:
+    """Draw a Diebold-Li yield curve forecast with its 95% band, beside the last observed curve.
+
+    Parameters
+    ----------
+    forecast : YieldForecast
+        Result of DieboldLi.forecast: forecast yields and the 95% band per
+        tenor, as decimal rates.
+    panel : YieldPanel or None
+        The history the model was fitted to. Its last curve is drawn for
+        comparison. Its tenors must match the forecast's. Omit to draw the
+        forecast alone.
+    ax : Axes or None
+        Existing axes or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Yields as percentages against tenor in years on a logarithmic scale.
+
+    Raises:
+    ------
+    ValueError
+        If the panel's tenors differ from the forecast's or the panel is empty.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.rates import dtsm
+    >>> from finstack_quant.reporting import plots
+    >>> panel = dtsm.YieldPanel(
+    ...     [1.0, 2.0, 5.0, 10.0],
+    ...     [
+    ...         [0.022, 0.025, 0.032, 0.033],
+    ...         [0.020, 0.027, 0.030, 0.037],
+    ...         [0.023, 0.026, 0.033, 0.035],
+    ...         [0.020, 0.025, 0.030, 0.035],
+    ...         [0.021, 0.024, 0.031, 0.034],
+    ...         [0.019, 0.026, 0.029, 0.036],
+    ...     ],
+    ... )
+    >>> forecast = dtsm.DieboldLi().fit(panel).forecast(3)
+    >>> ax = plots.yield_forecast(forecast, panel=panel, ax=Figure().subplots())
+    >>> ax.get_legend_handles_labels()[1]
+    ['Forecast in 3 periods', '95% band', 'Last observed']
+    """
+    tenors = forecast.tenors
+    ax = _axes(ax, title="Yield curve forecast", xlabel="Tenor (years)", ylabel="Yield")
+    (line,) = ax.plot(tenors, forecast.yields, marker="o", label=f"Forecast in {forecast.horizon} periods")
+    ax.fill_between(tenors, forecast.lower_95, forecast.upper_95, color=line.get_color(), alpha=0.2, label="95% band")
+    if panel is not None:
+        if panel.tenors != tenors:
+            raise ValueError("The panel's tenors must match the forecast's.")
+        if not panel.yields:
+            raise ValueError("The panel has no observed curve.")
+        ax.plot(tenors, panel.yields[-1], marker="o", color=_INK, label="Last observed")
+    _log_axis(ax, tenors)
+    _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def yield_components(pca: YieldPca, *, count: int = 3, shock: float = 2.0, ax: Axes | None = None) -> Axes:
+    """Draw the yield change along each leading principal component for a shock in standard deviations.
+
+    Parameters
+    ----------
+    pca : YieldPca
+        Principal components of yield changes, from YieldPca.fit.
+    count : int
+        Number of leading components to draw. Defaults to 3, usually the
+        level, slope and curvature moves.
+    shock : float
+        Size of the move along each component in standard deviations.
+        Defaults to 2.
+    ax : Axes or None
+        Existing axes or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        One line per component: the yield change from YieldPca.scenario,
+        read in basis points, against tenor on a logarithmic scale, with the
+        component's share of variance in the legend.
+
+    Raises:
+    ------
+    ValueError
+        If count is not between 1 and the number of components, or the
+        shock is nonfinite.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.rates import dtsm
+    >>> from finstack_quant.reporting import plots
+    >>> changes = [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0], [0.0, -0.002]]
+    >>> pca = dtsm.YieldPca.fit_yield_changes(changes, [1.0, 5.0])
+    >>> ax = plots.yield_components(pca, count=1, ax=Figure().subplots())
+    >>> ax.get_ylabel()
+    'Yield change (bp)'
+    """
+    from matplotlib.ticker import FuncFormatter
+
+    if not 1 <= count <= pca.num_components:
+        raise ValueError(f"Choose between 1 and {pca.num_components} components.")
+    tenors = pca.tenors
+    shares = pca.variance_explained
+    ax = _axes(
+        ax, title=f"Principal component moves · {shock:g} sd", xlabel="Tenor (years)", ylabel="Yield change (bp)"
+    )
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
+    for k in range(count):
+        change = pca.scenario([0.0] * k + [shock])
+        ax.plot(tenors, change, marker="o", label=f"PC{k + 1} · {shares[k]:.1%} of variance")
+    _log_axis(ax, tenors)
+    # Decimal changes read in basis points; the data stay decimal for overlays.
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y * 1e4:z,.1f}"))
     _legend(ax)
     return ax
 

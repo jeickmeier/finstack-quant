@@ -43,7 +43,7 @@ pub fn credit_downside(
 ///
 /// Free-function twin of Python `financial_review_table` (Rust `FinancialReview::to_table`).
 /// @param review - `FinancialReview` returned by `financialReview`.
-/// @returns `TableEnvelope` with columns `period`, `source`, `revision`, `available`, `revenue`, `reported_ebitda`, `adjusted_ebitda`, `contractual_ebitda`, `free_cash_flow`, `operating_cash_flow`, the decimal ratios `ebitda_margin`, `cogs_share`, `net_margin`, `debt_share`, `cash_share`, `cash_conversion` and `accruals`, the gaps `balance_gap`, `cash_gap` and `free_cash_flow_gap`, the peer margin quartiles `peer_count`, `peer_q1_margin`, `peer_median_margin` and `peer_q3_margin`, and `flags` joined by `"; "`. Unavailable measures are null.
+/// @returns `TableEnvelope` with columns `period`, `source`, `revision`, `available`, `revenue`, `reported_ebitda`, `adjusted_ebitda`, `contractual_ebitda`, `free_cash_flow`, `operating_cash_flow`, the decimal ratios `ebitda_margin`, `cogs_share`, `net_margin`, `debt_share`, `cash_share`, `cash_conversion` and `accruals`, the gaps `balance_gap`, `cash_gap` and `free_cash_flow_gap`, the peer margin quartiles `peer_count`, `peer_q1_margin`, `peer_median_margin` and `peer_q3_margin`, and the trailing four-quarter results `ttm_revenue`, `ttm_reported_ebitda`, `ttm_adjusted_ebitda`, `ttm_contractual_ebitda`, `ttm_free_cash_flow`, `ttm_cash_conversion`, `ttm_net_leverage`, `ttm_cash_interest_coverage`, `ttm_dso`, `ttm_dio`, `ttm_dpo` and `ttm_cash_conversion_cycle` (null across a data gap). Unavailable measures are null; flags are in `financialReviewFlagsTable`.
 /// @throws Error if `review` does not match the `FinancialReview` schema.
 #[wasm_bindgen(js_name = financialReviewTable, unchecked_return_type = "TableEnvelope")]
 pub fn financial_review_table(
@@ -69,11 +69,26 @@ pub fn financial_review_variance_table(
     crate::utils::to_js_table_numeric(&review.to_variance_table().map_err(to_js_err)?)
 }
 
+/// Tabulate a financial review's warning flags: one row per quarter and flag.
+///
+/// Free-function twin of Python `financial_review_flags_table` (Rust `FinancialReview::to_flags_table`).
+/// @param review - `FinancialReview` returned by `financialReview`.
+/// @returns `TableEnvelope` with columns `period` (the reviewed quarter) and `flag` (one evidence flag, such as `missing:total_assets`), in date order and then the order the review raised them; a quarter without flags has no row.
+/// @throws Error if `review` does not match the `FinancialReview` schema.
+#[wasm_bindgen(js_name = financialReviewFlagsTable, unchecked_return_type = "TableEnvelope")]
+pub fn financial_review_flags_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.FinancialReview")]
+    review: JsValue,
+) -> Result<JsValue, JsValue> {
+    let review: analysis::FinancialReview = from_js_json(&review, "review")?;
+    crate::utils::to_js_table_numeric(&review.to_flags_table().map_err(to_js_err)?)
+}
+
 /// Tabulate a credit downside: one row per path and dated period.
 ///
 /// Free-function twin of Python `credit_downside_table` (Rust `CreditDownside::to_table`).
 /// @param downside - `CreditDownside` returned by `creditDownside`.
-/// @returns `TableEnvelope` in `base`, `downside`, `severe` order with columns `path`, `run_id`, `date`, `pd`, `expected_loss`, `estate`, `recovery` (total distributed from the estate), the period inputs `debt`, `ebitda`, `cash_available`, `cash_due`, `principal_due` and `refinancing`, and the tests `leverage`, `breach`, `ebitda_boundary`, `ebitda_headroom`, `refinancing_need`, `maturity_gap` and `cash_shortfall`. Unavailable measures are null.
+/// @returns `TableEnvelope` in `base`, `downside`, `severe` order with columns `path`, `run_id`, `date`, `pd`, `expected_loss`, `estate`, `recovery` (total distributed from the estate), the period inputs `debt`, `ebitda`, `cash_available`, `cash_due`, `principal_due` and `refinancing`, and the tests `leverage`, `breach`, `ebitda_boundary`, `ebitda_headroom`, `refinancing_need`, `maturity_gap`, `cash_shortfall` and `cash_headroom` (signed; negative is the shortfall). Unavailable measures are null.
 /// @throws Error if `downside` does not match the `CreditDownside` schema.
 #[wasm_bindgen(js_name = creditDownsideTable, unchecked_return_type = "TableEnvelope")]
 pub fn credit_downside_table(

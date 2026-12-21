@@ -138,6 +138,19 @@ py_py_getters!(PyReplaySummary("ReplaySummary", module = "finstack_quant.portfol
     max_mtm_drawdown_fraction_trough_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.max_mtm_drawdown_fraction_trough_date);
 });
 
+impl PyReplaySummary {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+}
+
+tabular_methods!(
+    PyReplaySummary,
+    "ReplaySummary",
+    module = "finstack_quant.portfolio._replay"
+);
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._replay", "ReplayResult")]
 #[pyclass(name = "ReplayResult", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]

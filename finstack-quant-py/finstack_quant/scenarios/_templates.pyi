@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.core.table import ArrowTable
+
 from finstack_quant.scenarios._spec import ScenarioSpec, ScenarioValidationReport, TemplateMetadata
 from finstack_quant.scenarios._engine import ApplicationReport, ApplicationResult, apply_scenario
 from finstack_quant.scenarios._horizon import HorizonResult, compute_horizon_return
@@ -94,6 +96,33 @@ def list_builtin_template_metadata() -> list[TemplateMetadata]:
     --------
     >>> from finstack_quant.scenarios import list_builtin_template_metadata
     >>> list_builtin_template_metadata()[0].id
+    'gfc_2008'
+    """
+    ...
+
+def builtin_template_table() -> ArrowTable:
+    """
+    Tabulate the built-in historical stress templates, one row each.
+
+    Returns
+    -------
+    ArrowTable
+        Rows in registry order with columns ``id``, ``name``,
+        ``event_date`` (date of the historical event), ``severity``
+        (``mild``, ``moderate`` or ``severe``), ``asset_classes`` and
+        ``tags`` (comma-separated labels), ``components`` (comma-separated
+        component template ids, empty for an atomic template) and
+        ``description``.
+
+    Raises
+    ------
+    ValueError
+        If an embedded template fails to load or validate.
+
+    Examples
+    --------
+    >>> from finstack_quant.scenarios import builtin_template_table
+    >>> builtin_template_table().to_pandas()["id"].iloc[0]
     'gfc_2008'
     """
     ...

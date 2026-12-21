@@ -32,12 +32,13 @@ from ._style import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from matplotlib.axes import Axes
 
     from finstack_quant.calibration import CalibrationReport
     from finstack_quant.core.market_data import DiscountCurve, VolSurface
+    from finstack_quant.models.volatility import SabrSmile
     from finstack_quant.valuations import ValuationResult
 
 
@@ -317,6 +318,67 @@ def volatility_smile(surface: VolSurface, *, expiries: Sequence[float] | None = 
             legend += f" · shift {shifts[index]:g}"
         ax.plot(strikes, grid[index], marker="o", label=legend)
     if surface.quote_type != "normal":
+        _percent(ax)
+    _legend(ax)
+    return ax
+
+
+def sabr_smile(
+    smile: SabrSmile,
+    strikes: Sequence[float],
+    *,
+    quotes: Mapping[float, float] | None = None,
+    label: str = "SABR",
+    ax: Axes | None = None,
+) -> Axes:
+    """Draw a fitted SABR smile across a strike grid, with the market quotes it was fitted to.
+
+    Parameters
+    ----------
+    smile : SabrSmile
+        Smile for one forward and expiry, such as one built from a
+        SabrCalibrator outcome's parameters.
+    strikes : sequence of float
+        Strike grid in forward units at which Rust evaluates the smile.
+    quotes : mapping of float to float or None
+        Market strikes mapped to quoted volatilities in the smile's quote
+        convention, drawn as points. Omit for none; when overlaying smiles,
+        pass them on one call only.
+    label : str
+        Legend name of the smile line. Defaults to "SABR".
+    ax : Axes or None
+        Existing axes to overlay or None for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Implied volatility against strike. Black quotes display as
+        percentages and normal quotes in forward units.
+
+    Raises:
+    ------
+    ValueError
+        If the smile cannot be evaluated at a strike.
+    ImportError
+        If Matplotlib or pandas is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
+    >>> from finstack_quant.reporting import plots
+    >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+    >>> ax = plots.sabr_smile(smile, [90.0, 100.0, 110.0], quotes={100.0: 0.2}, ax=Figure().subplots())
+    >>> ax.get_legend_handles_labels()[1]
+    ['SABR', 'Quotes']
+    """
+    table = smile.to_pandas(list(strikes))
+    black = "log_moneyness" in table.columns
+    ax = _axes(ax, title="Volatility smile", xlabel="Strike", ylabel="Implied volatility")
+    ax.plot(table["strike"], table["vol"], label=label)
+    if quotes:
+        ax.scatter(list(quotes), list(quotes.values()), color=_INK, zorder=3, label="Quotes")
+    if black:
         _percent(ax)
     _legend(ax)
     return ax

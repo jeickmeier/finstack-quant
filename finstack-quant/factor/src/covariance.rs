@@ -277,6 +277,39 @@ impl FactorCovarianceMatrix {
         TableEnvelope::new(columns, Default::default())
     }
 
+    /// Export each factor's variance and volatility, one row per factor in
+    /// matrix order.
+    ///
+    /// Columns are `factor_id`, `variance` (the diagonal entry, in the
+    /// factor's bump units squared over the matrix horizon) and `volatility`
+    /// (its square root, in bump units).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if table construction fails.
+    pub fn variance_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let variances: Vec<f64> = (0..self.n).map(|i| self.variance_at(i)).collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "factor_id",
+                    TableColumnData::String(
+                        self.factor_ids.iter().map(ToString::to_string).collect(),
+                    ),
+                ),
+                TableColumn::new("variance", TableColumnData::Float64(variances.clone())),
+                TableColumn::new(
+                    "volatility",
+                    TableColumnData::Float64(variances.iter().map(|v| v.sqrt()).collect()),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+
     fn build_index(
         factor_ids: &[FactorId],
     ) -> finstack_quant_core::Result<FxHashMap<FactorId, usize>> {
@@ -325,6 +358,25 @@ impl<'de> Deserialize<'de> for FactorCovarianceMatrix {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn variance_table_lists_the_diagonal_in_matrix_order() {
+        use finstack_quant_core::table::TableColumnData;
+        let matrix = FactorCovarianceMatrix::new(
+            vec![FactorId::new("a"), FactorId::new("b")],
+            vec![0.04, 0.0, 0.0, 0.01],
+        )
+        .unwrap();
+        let table = matrix.variance_table().unwrap();
+        assert_eq!(
+            table.column("variance").map(|column| &column.data),
+            Some(&TableColumnData::Float64(vec![0.04, 0.01]))
+        );
+        assert_eq!(
+            table.column("volatility").map(|column| &column.data),
+            Some(&TableColumnData::Float64(vec![0.2, 0.1]))
+        );
+    }
 
     #[test]
     fn covariance_validation_is_scale_and_axis_order_invariant() {

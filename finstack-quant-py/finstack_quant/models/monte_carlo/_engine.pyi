@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 from finstack_quant.core.table import ArrowTable
 
 from .._closed_form import HestonParams, OptionContractParams
@@ -268,5 +268,60 @@ def price_heston(
     5000
     >>> # QuantLib analytic put. Allow six sampling standard errors for 5,000 paths.
     >>> assert abs(result.estimate.mean.amount - 5.517161015221558) < 0.95
+    """
+    ...
+
+def strong_error_table(
+    spec: PathSimulationSpec,
+    schemes: Sequence[Literal["default", "euler", "log_euler", "milstein"]],
+    steps: Sequence[int],
+    factor: int,
+) -> ArrowTable:
+    """Strong error of several schemes at several step counts against the exact step.
+
+    For each step count the spec is simulated once on its process's default
+    scheme (exact where one exists) and once per listed scheme, all on the
+    same seed, path count and uniform grid, and each scheme's
+    :meth:`PathSummary.strong_error` against the default run is reported.
+
+    Parameters
+    ----------
+    spec : PathSimulationSpec
+        Simulation to vary, as for :func:`simulate_paths`. Its ``time_grid``
+        must be ``"uniform"``, whose ``expiry`` is kept; its ``scheme`` is
+        ignored.
+    schemes : Sequence[str]
+        Schemes to measure, one output column each, in order.
+    steps : Sequence[int]
+        Positive step counts over the horizon, one row each, in order.
+    factor : int
+        Zero-based state column whose horizon value is compared (``0`` is spot
+        for GBM).
+
+    Returns
+    -------
+    ArrowTable
+        Column ``num_steps`` and one column per scheme, named by its label,
+        holding the root-mean-square horizon gap in the factor's units.
+
+    Raises
+    ------
+    ValueError
+        If the grid is not uniform, the process does not support a scheme, a
+        step count is zero, the factor is out of range, or a simulation fails.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.monte_carlo import strong_error_table
+    >>> spec = {
+    ...     "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.2},
+    ...     "initial_state": [100.0],
+    ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4},
+    ...     "num_paths": 64,
+    ...     "seed": "7",
+    ... }
+    >>> table = strong_error_table(spec, ["euler", "default"], [4, 16], 0).to_pandas()
+    >>> list(table.columns), table["default"].tolist()
+    (['num_steps', 'euler', 'default'], [0.0, 0.0])
     """
     ...

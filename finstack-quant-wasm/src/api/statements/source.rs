@@ -154,6 +154,39 @@ pub fn source_mapping_diff(
     to_js_value(&mapping.diff(&source).map_err(to_js_err)?)
 }
 
+/// Write a mapping's rows from the taxonomy's suggestions and the decisions on them.
+///
+/// Free-function twin of Python `SourceMapping.from_suggestions` (Rust
+/// `SourceMapping::from_suggestions`). Each suggestion becomes one row, named
+/// by its label, its section (the short name `mapping.sections` gives it,
+/// else the section id) and occurrence. An `exact` suggestion keeps its
+/// item; the decision for the row's label is then laid over it. Setting any
+/// of `to`, `kind` and `ignore` replaces the suggested target. No sign,
+/// scale or total is proposed: those come only from the decisions.
+/// @param mapping - `SourceMapping` header (object or JSON) with taxonomy, scale, currency, sections and columns, and an empty `rows`.
+/// @param suggestions - `RowSuggestion` list returned by `taxonomySuggest` for the table.
+/// @param decisions - Object keyed by source label (case and punctuation ignored) of `RowDecision` objects; one decision applies to every row with that label.
+/// @returns `SourceMapping` plain object with one row per suggestion, in table order.
+/// @throws Error with kind `validation` if `mapping` already has rows, a decision names a label no suggestion has, or the written mapping fails validation (such as a ranked row without a decision).
+#[wasm_bindgen(js_name = sourceMappingFromSuggestions, unchecked_return_type = "generated.statements.SourceMapping")]
+pub fn source_mapping_from_suggestions(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.SourceMapping | string")]
+    mapping: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly generated.statements.RowSuggestion[]")]
+    suggestions: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "Record<string, generated.statements.RowDecision>")]
+    decisions: JsValue,
+) -> Result<JsValue, JsValue> {
+    let mapping: SourceMapping = from_js_json(&mapping, "mapping")?;
+    let suggestions: Vec<finstack_quant_statements::source::RowSuggestion> =
+        from_js_json(&suggestions, "suggestions")?;
+    let decisions: indexmap::IndexMap<String, finstack_quant_statements::source::RowDecision> =
+        from_js_json(&decisions, "decisions")?;
+    to_js_value(
+        &SourceMapping::from_suggestions(mapping, &suggestions, &decisions).map_err(to_js_err)?,
+    )
+}
+
 /// Export a source table's layout: one row per section.
 ///
 /// Free-function twin of Python `SourceTable.to_arrow` / `to_pandas` (Rust

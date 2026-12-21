@@ -70,3 +70,42 @@ pub fn recalibrate(
 ) -> Result<JsValue, JsValue> {
     to_js_value(&econ::recalibrate(&specification(&spec)?).map_err(to_js_err)?)
 }
+
+/// Tabulate a penalized fit's path: one row per penalty, strongest first.
+///
+/// Free-function twin of Python `econ.penalized_table` (Rust `PenalizedFit::to_table`).
+/// @param fit - `PenalizedFit` returned by `penalized`.
+/// @returns `TableEnvelope` with columns `lambda`, `selected`, `validation_mse` (null without validation), `objective`, `intercept` and one slope column per predictor in `model.names` order.
+/// @throws Error - Throws if `fit` does not match the `PenalizedFit` schema, a path point does not hold one slope per predictor, or a predictor repeats a key column.
+#[wasm_bindgen(js_name = penalizedTable, unchecked_return_type = "TableEnvelope")]
+pub fn penalized_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.PenalizedFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::PenalizedFit::to_table)
+}
+
+/// Tabulate forecast encompassing tests with Holm-adjusted p-values.
+///
+/// Free-function twin of Python `econ.encompassing_table` (Rust `EncompassingFit::to_table`).
+/// @param fit - `EncompassingFit` returned by `encompassing`.
+/// @returns `TableEnvelope` with one row per group and model pair: `group`, `baseline`, `challenger`, `intercept`, `slope`, `std_error`, `p_value`, `adjusted_p_value` (Holm within the group) and `unavailable`.
+/// @throws Error - Throws if `fit` does not match the `EncompassingFit` schema or a probability lies outside [0, 1].
+#[wasm_bindgen(js_name = encompassingTable, unchecked_return_type = "TableEnvelope")]
+pub fn encompassing_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.EncompassingFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::EncompassingFit::to_table)
+}
+
+/// Tabulate the elimination steps of a model confidence set.
+///
+/// Free-function twin of Python `econ.model_confidence_set_table` (Rust `ModelConfidenceSetFit::to_table`).
+/// @param fit - `ModelConfidenceSetFit` returned by `modelConfidenceSet`.
+/// @returns `TableEnvelope` with one row per group and range test: `group`, `step` (from one), `statistic`, `p_value`, `adjusted_p_value` and `eliminated` (null when the test stopped).
+/// @throws Error - Throws if `fit` does not match the `ModelConfidenceSetFit` schema.
+#[wasm_bindgen(js_name = modelConfidenceSetTable, unchecked_return_type = "TableEnvelope")]
+pub fn model_confidence_set_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ModelConfidenceSetFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::ModelConfidenceSetFit::to_table)
+}

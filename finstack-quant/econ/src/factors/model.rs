@@ -92,6 +92,10 @@ pub struct DynamicFactorSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicFactorFit {
+    /// Series names in declared order, the inner axis of `source_ids`.
+    pub names: Vec<String>,
+    /// First monthly ordinal of the grid, the month of the first `source_ids` row.
+    pub first_month: i32,
     /// Release identifiers by month then series, null for missing cells.
     pub source_ids: Vec<Option<String>>,
     /// Training means in original series units.
@@ -151,6 +155,8 @@ pub(super) struct Vintage<'a> {
     pub(super) cells: Vec<Option<&'a FactorRelease>>,
     pub(super) width: usize,
     pub(super) months: usize,
+    pub(super) names: Vec<String>,
+    pub(super) first_month: i32,
 }
 
 impl<'a> Vintage<'a> {
@@ -221,6 +227,8 @@ impl<'a> Vintage<'a> {
             cells,
             width,
             months,
+            names,
+            first_month: spec.first_month,
         })
     }
 

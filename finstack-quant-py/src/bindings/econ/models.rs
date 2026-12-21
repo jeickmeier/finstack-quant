@@ -210,3 +210,39 @@ pub(super) fn inverse_transform(
     py.detach(|| econ::inverse_transform(&values, code, &anchors))
         .map_err(core_to_py)
 }
+
+#[doc = pydoc!("finstack_quant.econ._models", "var_fevd_table")]
+#[pyfunction]
+pub(super) fn var_fevd_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "VarFit", econ::VarFit::to_fevd_table)
+}
+
+#[doc = pydoc!("finstack_quant.econ._models", "pca_table")]
+#[pyfunction]
+pub(super) fn pca_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "PcaFit", econ::PcaFit::to_table)
+}
+
+#[doc = pydoc!("finstack_quant.econ._models", "equilibrium_table")]
+#[pyfunction]
+pub(super) fn equilibrium_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "EquilibriumFit", econ::EquilibriumFit::to_table)
+}
+
+#[doc = pydoc!("finstack_quant.econ._models", "balance_table")]
+#[pyfunction]
+pub(super) fn balance_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "BalanceFit", econ::BalanceFit::to_table)
+}

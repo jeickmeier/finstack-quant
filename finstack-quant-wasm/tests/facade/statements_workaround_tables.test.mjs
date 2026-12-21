@@ -100,6 +100,10 @@ test('financialReviewTable and financialReviewVarianceTable tabulate quarters an
   assert.deepEqual(values(gaps, 'comparison'), ['budget']);
   assert.deepEqual(values(gaps, 'revenue_change'), [100]);
   assert.deepEqual(values(gaps, 'free_cash_flow_change'), [20]);
+  // One filed quarter cannot make a four-quarter trailing window.
+  assert.deepEqual(values(quarters, 'ttm_revenue'), [null]);
+  const flags = sa.financialReviewFlagsTable(review);
+  assert.ok(values(flags, 'flag').includes('missing:total_assets'));
 });
 
 test('weightedImpairedEclResultTable lists every recovery scenario', () => {

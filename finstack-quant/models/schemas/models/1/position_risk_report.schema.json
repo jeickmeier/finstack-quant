@@ -273,12 +273,18 @@
           "description": "Total over-budget amount: sum of positive consuming-side exceedances.",
           "format": "double",
           "type": "number"
+        },
+        "utilization_threshold": {
+          "description": "Utilization ratio above which a position breaches, as supplied to the\nevaluation (`1.10` flags component VaR more than 10% above target).",
+          "format": "double",
+          "type": "number"
         }
       },
       "required": [
         "positions",
         "total_overbudget",
-        "has_breach"
+        "has_breach",
+        "utilization_threshold"
       ],
       "type": "object"
     },
@@ -452,7 +458,8 @@
             "utilization": 0.5
           }
         ],
-        "total_overbudget": 1.0
+        "total_overbudget": 1.0,
+        "utilization_threshold": 1.2
       },
       "decomposition": {
         "confidence": 0.75,

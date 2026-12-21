@@ -26,6 +26,24 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         crate::bindings::pydoc::pydoc!("finstack_quant.econ", "__module__"),
     )?;
     m.add_function(wrap_pyfunction!(diagnostics::adf, &m)?)?;
+    m.add_function(wrap_pyfunction!(models::var_fevd_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(validation::penalized_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(validation::encompassing_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(
+        validation::model_confidence_set_table,
+        &m
+    )?)?;
+    m.add_function(wrap_pyfunction!(fundamentals::mixed_effects_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::news_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::dynamic_factor_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(estimators::quantile_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(models::pca_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(models::equilibrium_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(models::balance_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(evaluation::explain_forecast_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(dynamics::dcc_scores_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(research::joint_metric_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(research::trial_std_dev, &m)?)?;
     m.add_function(wrap_pyfunction!(research::adjust_p_values, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::anderson_rubin, &m)?)?;
     m.add_function(wrap_pyfunction!(risk::arch_lm, &m)?)?;
@@ -272,6 +290,21 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "vecm_table",
             "volatility_forecast",
             "wald_test",
+            "var_fevd_table",
+            "penalized_table",
+            "encompassing_table",
+            "model_confidence_set_table",
+            "mixed_effects_table",
+            "news_table",
+            "dynamic_factor_table",
+            "quantile_table",
+            "pca_table",
+            "equilibrium_table",
+            "balance_table",
+            "explain_forecast_table",
+            "dcc_scores_table",
+            "joint_metric_table",
+            "trial_std_dev",
         ],
     )?;
     m.setattr("__all__", all)?;

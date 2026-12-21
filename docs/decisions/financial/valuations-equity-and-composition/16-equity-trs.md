@@ -126,7 +126,7 @@ PV is receive/pay sign times return-leg PV minus financing-leg PV. Exported net 
 
 ### Selection, controls and conventions
 
-The financing discount curve also projects the equity carry. Nonempty cash-dividend schedules suppress continuous carry/yield income. Seasoned discrete-dividend trades require initial level explicitly. Default dividend settlement is set by the contract type; the supplied variant governs payment treatment.
+The financing discount curve also projects the equity carry. Nonempty cash-dividend schedules suppress continuous carry/yield income. Reset dates are the schedule's accrual endpoints (noted 2026-12-21): with `adjust_accrual_dates` false a reset that falls on a non-business day keeps that date, a recorded fixing must carry that exact date, and a simulated exposure profile whose grid lacks it reads the last simulated level before it. Set `adjust_accrual_dates` for resets on business days, as equity-swap confirmations normally move a valuation date to the next scheduled trading day; making that adjustment independent of the financing accrual election is an open convention decision. Seasoned discrete-dividend trades require initial level explicitly. Default dividend settlement is set by the contract type; the supplied variant governs payment treatment.
 
 ### Limitations, failures and alternatives
 

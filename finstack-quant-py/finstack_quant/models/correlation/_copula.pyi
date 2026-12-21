@@ -347,6 +347,56 @@ class Copula(_FactoryOnly):
         """
         ...
 
+    def conditional_default_curve(
+        self,
+        marginal_pd: float,
+        factor_values: Sequence[float],
+        other_factors: Sequence[float],
+        correlation: float,
+    ) -> list[float]:
+        """
+        Conditional default probabilities along a grid of the first common factor.
+
+        Evaluates :meth:`conditional_default_prob` at ``[z, *other_factors]``
+        for each ``z``, inverting the marginal once.
+
+        Parameters
+        ----------
+        marginal_pd : float
+            Unconditional decimal period default probability in ``[0, 1]``.
+        factor_values : Sequence[float]
+            Values of the first common factor (the economy ``Z``, or the global
+            factor), in output order.
+        other_factors : Sequence[float]
+            Remaining common coordinates held fixed: ``[]`` for Gaussian,
+            ``[W]`` for Student-t, ``[η]`` for random loading and ``[sector]``
+            for two-factor Gaussian.
+        correlation : float
+            Asset correlation as a decimal in ``[0, 1]``.
+
+        Returns
+        -------
+        list[float]
+            One conditional default probability per factor value.
+
+        Raises
+        ------
+        ValueError
+            If the coordinates do not match the copula's factor count, an input
+            is nonfinite, W is nonpositive, or the marginal or correlation is
+            outside ``[0, 1]``.
+        RuntimeError
+            If numerical inversion or loading calibration fails.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.correlation import CopulaSpec
+        >>> gaussian = CopulaSpec.gaussian().build()
+        >>> gaussian.conditional_default_curve(0.5, [0.0], [], 0.3)
+        [0.5]
+        """
+        ...
+
     @property
     def num_factors(self) -> int:
         """

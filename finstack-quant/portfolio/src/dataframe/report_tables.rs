@@ -17,7 +17,7 @@ use crate::optimization::{PortfolioOptimizationResult, TradeSpec};
 use crate::performance::LinkedReturn;
 use crate::position::PositionUnit;
 use crate::primitive::PortfolioPrimitiveExposureReport;
-use crate::replay::ReplayResult;
+use crate::replay::{ReplayResult, ReplaySummary};
 use crate::scenarios::{ScenarioPnl, ScenarioPnlBatchItem};
 use crate::sensitivity::FactorPnlProfile;
 use crate::types::PositionId;
@@ -394,7 +394,27 @@ impl PortfolioAttribution {
     ///
     /// Returns an error if the resulting columns fail table validation.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        TableEnvelope::new(attribution_columns(&[self]), IndexMap::new())
+        Self::compare([self])
+    }
+
+    /// Export several attributions side by side, one row each in input order.
+    ///
+    /// Columns are those of [`Self::to_table`], so different methods or
+    /// orderings of one scenario (parallel against waterfall) can be read
+    /// bucket by bucket.
+    ///
+    /// # Arguments
+    ///
+    /// * `attributions` - Results in the intended row order, each in its own
+    ///   portfolio base currency. An empty input gives the same columns with
+    ///   zero rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the resulting columns fail table validation.
+    pub fn compare<'a>(attributions: impl IntoIterator<Item = &'a Self>) -> Result<TableEnvelope> {
+        let rows: Vec<&Self> = attributions.into_iter().collect();
+        TableEnvelope::new(attribution_columns(&rows), IndexMap::new())
     }
 
     /// Export one wide attribution row per position, in report order.
@@ -647,6 +667,70 @@ impl ReplayResult {
     }
 }
 
+impl ReplaySummary {
+    /// Export the replay's aggregate diagnostics as one row.
+    ///
+    /// Columns: `start_date`, `end_date` (ISO dates), `num_steps`,
+    /// `currency` (the portfolio base currency), `start_value`, `end_value`,
+    /// `total_mtm_pnl`, `max_mtm_drawdown` (base-currency amounts, losses
+    /// negative), `max_mtm_drawdown_fraction` (decimal share of the peak),
+    /// `max_mtm_drawdown_peak_date`, `max_mtm_drawdown_trough_date`, and the
+    /// nullable `max_mtm_drawdown_fraction_peak_date` and
+    /// `max_mtm_drawdown_fraction_trough_date` of the largest relative
+    /// drawdown.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the step count exceeds the signed 64-bit column
+    /// range or the columns fail table validation.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        let date = |name: &str, value: Date| text_column(name, [value.to_string()]);
+        let optional_date = |name: &str, value: Option<Date>| {
+            TableColumn::new(
+                name,
+                ColumnData::NullableString(vec![value.map(|d| d.to_string())]),
+            )
+        };
+        let amount =
+            |name: &str, value: Money| TableColumn::nullable_finite_f64(name, [value.amount()]);
+        let steps = i64::try_from(self.num_steps)
+            .map_err(|_| Error::Validation("replay step count exceeds i64".into()))?;
+        TableEnvelope::new(
+            vec![
+                date("start_date", self.start_date),
+                date("end_date", self.end_date),
+                TableColumn::new("num_steps", ColumnData::Int64(vec![steps])),
+                text_column("currency", [self.start_value.currency().to_string()]),
+                amount("start_value", self.start_value),
+                amount("end_value", self.end_value),
+                amount("total_mtm_pnl", self.total_mtm_pnl),
+                amount("max_mtm_drawdown", self.max_mtm_drawdown),
+                TableColumn::nullable_finite_f64(
+                    "max_mtm_drawdown_fraction",
+                    [self.max_mtm_drawdown_fraction],
+                ),
+                date(
+                    "max_mtm_drawdown_peak_date",
+                    self.max_mtm_drawdown_peak_date,
+                ),
+                date(
+                    "max_mtm_drawdown_trough_date",
+                    self.max_mtm_drawdown_trough_date,
+                ),
+                optional_date(
+                    "max_mtm_drawdown_fraction_peak_date",
+                    self.max_mtm_drawdown_fraction_peak_date,
+                ),
+                optional_date(
+                    "max_mtm_drawdown_fraction_trough_date",
+                    self.max_mtm_drawdown_fraction_trough_date,
+                ),
+            ],
+            IndexMap::new(),
+        )
+    }
+}
+
 impl PortfolioValuation {
     /// Export the base-currency value of each entity, in valuation order.
     ///
@@ -724,7 +808,8 @@ impl ScenarioPnlBatchItem {
 impl ScenarioPnlBatchItem {
     /// Export a batch of scenario results as one row per scenario, in batch order.
     ///
-    /// Columns: `scenario_id`, `total` (the book's scenario P&L in base
+    /// Columns: `scenario_id`, `scenario_name` (the scenario's display name,
+    /// null when it has none), `total` (the book's scenario P&L in base
     /// currency), `warning_count` (nonfatal warnings in the scenario's
     /// application report), then one P&L column per position, named by
     /// position id, in order of first appearance across the batch. A position
@@ -749,6 +834,15 @@ impl ScenarioPnlBatchItem {
             text_column(
                 "scenario_id",
                 items.iter().map(|item| item.scenario_id.clone()),
+            ),
+            TableColumn::new(
+                "scenario_name",
+                ColumnData::NullableString(
+                    items
+                        .iter()
+                        .map(|item| item.scenario_name.clone())
+                        .collect(),
+                ),
             ),
             TableColumn::nullable_finite_f64(
                 "total",
@@ -1099,6 +1193,75 @@ impl PortfolioMetrics {
                 .collect(),
             IndexMap::new(),
         )
+    }
+
+    /// Present a two-level bucket series as a ladder: one row per first key
+    /// component and shock, one column per second key component.
+    ///
+    /// For `bucketed_dv01::USD-OIS::10y` the row is the curve `USD-OIS` and
+    /// the column the tenor `10y`. Columns: `component_1`, `shock` (the
+    /// basis shock label, e.g. `direct_rate`), then one column per distinct
+    /// second component. When every second component parses as a tenor the
+    /// columns run from the shortest tenor to the longest; otherwise they keep
+    /// first-occurrence order. Each cell is the bucket's `total` in the
+    /// metric's units, null where the row has no such bucket. Rows keep
+    /// first-occurrence order. Keys with other than two components (for
+    /// example a curve-level subtotal) are left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `base` - Base metric identifier, such as `bucketed_dv01`. An unmatched
+    ///   base yields no rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if two buckets share a row and column, a shock label
+    /// cannot be encoded, or the columns fail table validation.
+    pub fn bucketed_wide_table(&self, base: &MetricId) -> Result<TableEnvelope> {
+        let mut rows: IndexMap<(String, String), IndexMap<String, f64>> = IndexMap::new();
+        let mut labels: IndexSet<String> = IndexSet::new();
+        for entry in self.metric_series(base) {
+            let [first, second] = entry.components.as_slice() else {
+                continue;
+            };
+            let shock = serde_label(&entry.basis.shock)?;
+            labels.insert(second.clone());
+            let cells = rows.entry((first.clone(), shock)).or_default();
+            if cells.insert(second.clone(), entry.total).is_some() {
+                return Err(Error::Validation(format!(
+                    "bucket '{first}::{second}' appears twice under one shock"
+                )));
+            }
+        }
+        let mut labels: Vec<String> = labels.into_iter().collect();
+        let tenors: Option<Vec<f64>> = labels
+            .iter()
+            .map(|label| {
+                label
+                    .parse::<finstack_quant_core::dates::Tenor>()
+                    .ok()
+                    .map(|tenor| tenor.to_years_approx())
+            })
+            .collect();
+        if let Some(years) = tenors {
+            let mut order: Vec<usize> = (0..labels.len()).collect();
+            order.sort_by(|&a, &b| years[a].total_cmp(&years[b]));
+            labels = order
+                .into_iter()
+                .map(|index| labels[index].clone())
+                .collect();
+        }
+        let mut columns = vec![
+            text_column("component_1", rows.keys().map(|(first, _)| first.clone())),
+            text_column("shock", rows.keys().map(|(_, shock)| shock.clone())),
+        ];
+        for label in &labels {
+            columns.push(TableColumn::nullable_finite_f64(
+                label.as_str(),
+                rows.values().map(|cells| cells.get(label).copied()),
+            ));
+        }
+        TableEnvelope::new(columns, IndexMap::new())
     }
 }
 

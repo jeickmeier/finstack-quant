@@ -600,7 +600,7 @@ def test_term_loan_builder_and_getters() -> None:
         .amortization({"percent_of_remaining_per_period": {"fraction": "0.025"}})
         .build()
     )
-    assert loan.rate == {"fixed": {"rate": 0.06}}
+    assert loan.rate == 0.06
     assert loan.currency == "USD"
     assert loan.notional_limit.amount == pytest.approx(10_000_000.0)
     assert loan.stub == StubKind.NONE
@@ -629,7 +629,7 @@ def test_term_loan_builder_and_getters() -> None:
         .amortization("none")
         .build()
     )
-    assert "floating" in floating.rate
+    assert type(floating.rate).__name__ == "FloatingRateSpec"
 
 
 # --------------------------------------------------------------------------- swaptions / caps

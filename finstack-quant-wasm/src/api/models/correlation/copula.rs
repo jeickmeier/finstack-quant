@@ -156,6 +156,34 @@ impl JsCopula {
             .map_err(to_js_err)
     }
 
+    /// Conditional default probabilities along a grid of the first common factor.
+    /// @param marginalPd - Unconditional default probability for this period in [0, 1].
+    /// @param factorValues - Values of the first common factor (economy `Z` or global factor), in output order.
+    /// @param otherFactors - Remaining coordinates held fixed: `[]` for Gaussian, `[W]` for Student-t, `[η]` for random loading, `[sector]` for two-factor Gaussian.
+    /// @param correlation - Asset correlation as a decimal in `[0, 1]`.
+    /// @returns One conditional default probability in `[0, 1]` per factor value.
+    /// @throws Error - If inputs are nonfinite, the probability or correlation lies outside [0, 1], the factors have the wrong layout, or numerical evaluation fails.
+    #[wasm_bindgen(js_name = conditionalDefaultCurve)]
+    pub fn conditional_default_curve(
+        &self,
+        #[wasm_bindgen(js_name = "marginalPd", unchecked_param_type = "number")]
+        marginal_pd: JsValue,
+        #[wasm_bindgen(js_name = "factorValues", unchecked_param_type = "number[]")]
+        factor_values: JsValue,
+        #[wasm_bindgen(js_name = "otherFactors", unchecked_param_type = "number[]")]
+        other_factors: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] correlation: JsValue,
+    ) -> Result<Box<[f64]>, JsValue> {
+        let marginal_pd = js_f64(&marginal_pd, "marginalPd")?;
+        let factor_values = js_f64_seq(&factor_values, "factorValues")?;
+        let other_factors = js_f64_seq(&other_factors, "otherFactors")?;
+        let correlation = js_f64(&correlation, "correlation")?;
+        self.inner
+            .conditional_default_curve(marginal_pd, &factor_values, &other_factors, correlation)
+            .map(Vec::into_boxed_slice)
+            .map_err(to_js_err)
+    }
+
     /// Strict lower-tail dependence coefficient `λ_L` at the given
     /// correlation.
     ///

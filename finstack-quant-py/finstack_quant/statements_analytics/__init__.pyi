@@ -131,11 +131,13 @@ from finstack_quant.statements_analytics._review import (
     financial_review as financial_review,
     financial_review_table as financial_review_table,
     financial_review_variance_table as financial_review_variance_table,
+    financial_review_flags_table as financial_review_flags_table,
 )
 from finstack_quant.statements_analytics._scoring import (
     CreditScoringModel as CreditScoringModel,
     score_statement as score_statement,
     score_statement_series as score_statement_series,
+    score_series_table as score_series_table,
 )
 from finstack_quant.statements_analytics._valuation.corporate import (
     CorporateAnalysis as CorporateAnalysis,
@@ -258,6 +260,7 @@ __all__ = [
     "CreditScoringModel",
     "score_statement",
     "score_statement_series",
+    "score_series_table",
     "CreditAssessment",
     "CreditAssessmentPoint",
     "CreditPolicy",
@@ -389,6 +392,7 @@ __all__ = [
     "financial_review",
     "financial_review_table",
     "financial_review_variance_table",
+    "financial_review_flags_table",
     "generate_tornado_entries",
     "goal_seek",
     "peer_stats",

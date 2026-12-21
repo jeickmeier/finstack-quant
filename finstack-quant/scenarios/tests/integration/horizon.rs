@@ -340,6 +340,51 @@ fn total_return_currency_mismatch_returns_nan() {
     );
 }
 
+/// `compare` stacks results one row each, with each factor's contribution
+/// null where the accessor reports it undefined (here a currency mismatch).
+#[test]
+fn compare_lists_factor_contributions_per_result() {
+    let same = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::USD,
+        10.0,
+        110.0,
+        30,
+        date!(2025 - 02 - 14),
+    );
+    let mismatched = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::EUR,
+        10.0,
+        110.0,
+        30,
+        date!(2025 - 02 - 14),
+    );
+    let table = HorizonResult::compare([&same, &mismatched]).expect("compare");
+    assert_eq!(table.row_count, 2);
+    assert_eq!(
+        table.column("total_pnl").map(|column| &column.data),
+        Some(&TableColumnData::Float64(vec![10.0, 10.0])),
+    );
+    assert_eq!(
+        table
+            .column("carry_contribution")
+            .map(|column| &column.data),
+        Some(&TableColumnData::NullableFloat64(vec![Some(0.0), None])),
+    );
+    let names: Vec<&str> = table
+        .columns
+        .iter()
+        .map(|column| column.name.as_str())
+        .collect();
+    let at = |name: &str| names.iter().position(|n| *n == name).expect(name);
+    assert_eq!(at("carry_contribution"), at("horizon_days") + 1);
+    assert_eq!(at("market_scalars_contribution") + 1, at("user_operations"));
+    assert_eq!(same.to_table().expect("single").row_count, 1);
+}
+
 /// A negative initial value (payer swap, short protection, any liability
 /// mark) must not produce a sign-inverted return. Dividing a gain by a
 /// negative denominator previously reported a profitable horizon as a

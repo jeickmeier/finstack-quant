@@ -720,6 +720,7 @@ def test_risk_budget_result_to_dataframe() -> None:
             ],
             "total_overbudget": 0.2,
             "has_breach": True,
+            "utilization_threshold": 1.1,
         })
     )
     df = result.to_pandas()

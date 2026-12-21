@@ -575,6 +575,91 @@ class ReplaySummary(_FactoryOnly):
         """
         ...
 
+    def to_arrow(self) -> ArrowTable:
+        """
+        Replay summary as a one-row :class:`~finstack_quant.core.table.ArrowTable`.
+
+        Columns: ``start_date``, ``end_date`` (ISO date strings),
+        ``num_steps``, ``currency`` (portfolio base currency),
+        ``start_value``, ``end_value``, ``total_mtm_pnl``,
+        ``max_mtm_drawdown`` (base-currency amounts, losses negative),
+        ``max_mtm_drawdown_fraction`` (decimal share of the peak),
+        ``max_mtm_drawdown_peak_date``, ``max_mtm_drawdown_trough_date``, and
+        the nullable ``max_mtm_drawdown_fraction_peak_date`` and
+        ``max_mtm_drawdown_fraction_trough_date``.
+
+        Returns
+        -------
+        ArrowTable
+            One row with the column schema above.
+
+        Raises
+        ------
+        ValueError
+            If the summary cannot be converted into an Arrow table.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import MarketContext
+        >>> from finstack_quant.portfolio import Portfolio, ReplayConfig, replay_portfolio
+        >>> portfolio = Portfolio.builder("replay", "USD", "2025-01-15").build()
+        >>> run = replay_portfolio(portfolio, [("2025-01-15", MarketContext())], ReplayConfig("pv_only"))
+        >>> run.summary.to_arrow().num_rows
+        1
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """
+        Replay summary as a one-row pandas ``DataFrame``.
+
+        Returns
+        -------
+        pd.DataFrame
+            One row with the columns of :meth:`to_arrow`.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """
+        Replay summary as a one-row Polars ``DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            One row with the columns of :meth:`to_arrow`.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """
+        Replay summary as a one-row ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            One row with the columns of :meth:`to_arrow`.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and canonical JSON for pickle.
 

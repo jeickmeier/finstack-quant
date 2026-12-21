@@ -85,7 +85,7 @@ def test_pricing_tree_preserves_node_keys_conditional_branches_and_native_quote(
     for node in nodes:
         caption = labels[node["step"], node["spot"]]
         assert node["decision"].capitalize() in caption
-        assert f"V {node['value']:.5g}" in caption
+        assert f"V {node['value']:z,.2f}" in caption
     segments = ax.collections[0].get_segments()
     for segment, edge in zip(segments, edges, strict=True):
         start = loc[edge["step"], edge["parent"]]
@@ -110,6 +110,10 @@ def test_truncated_pricing_tree_uses_original_steps_and_distinguishes_decisions(
     for label, points in decisions.items():
         expected = [(n["step"], n["spot"]) for n in tree.nodes_table().to_records() if n["decision"] == label.lower()]
         np.testing.assert_array_equal(points, expected)
+    # The put is exercised on every retained step, so no step guides are drawn.
+    assert not ax.lines
+    sizes = {collection.get_label(): collection.get_sizes()[0] for collection in ax.collections[1:]}
+    assert sizes == {"Hold": 20, "Exercise": 40}
 
 
 def test_tree_single_step_and_suppressed_annotations() -> None:

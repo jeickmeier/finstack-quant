@@ -187,6 +187,26 @@ impl PySourceMapping {
         Ok(Self { inner })
     }
 
+    #[staticmethod]
+    #[doc = pydoc!("finstack_quant.statements._source", "SourceMapping.from_suggestions")]
+    #[pyo3(text_signature = "(mapping, suggestions, decisions)")]
+    fn from_suggestions(
+        py: Python<'_>,
+        mapping: &Bound<'_, PyAny>,
+        suggestions: &Bound<'_, PyAny>,
+        decisions: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let mapping: SourceMapping =
+            crate::bindings::json_bridge::py_to_serde(py, mapping, "source mapping")?;
+        let suggestions: Vec<finstack_quant_statements::source::RowSuggestion> =
+            crate::bindings::json_bridge::py_to_serde(py, suggestions, "suggestions")?;
+        let decisions: indexmap::IndexMap<String, finstack_quant_statements::source::RowDecision> =
+            crate::bindings::json_bridge::py_to_serde(py, decisions, "decisions")?;
+        SourceMapping::from_suggestions(mapping, &suggestions, &decisions)
+            .map(|inner| Self { inner })
+            .map_err(statements_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.statements._source", "SourceMapping.diff")]
     #[pyo3(text_signature = "($self, source)")]
     fn diff(&self, source: PyRef<'_, PySourceTable>) -> PyResult<PyMappingDiff> {

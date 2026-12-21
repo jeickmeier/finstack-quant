@@ -6,6 +6,7 @@ from finstack_quant._factory_only import _FactoryOnly
 import datetime
 from typing import Any, Literal
 import pandas as pd
+from finstack_quant.cashflows.builder import FloatingRateSpec
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.math import Compounding
@@ -38,7 +39,7 @@ class TermLoan(_FactoryOnly):
     >>> from finstack_quant.valuations.instruments import TermLoan
     >>> loan = TermLoan.example()
     >>> (loan.id, loan.rate)
-    ('TERM-LOAN-USD-5Y', {'fixed': {'rate': 0.06}})
+    ('TERM-LOAN-USD-5Y', 0.06)
     """
 
     @staticmethod
@@ -305,14 +306,16 @@ class TermLoan(_FactoryOnly):
         """
         ...
     @property
-    def rate(self) -> dict[str, object]:
+    def rate(self) -> float | FloatingRateSpec:
         """
-        Rate specification in serde form.
+        Coupon: the decimal of a fixed rate, or the floating-rate terms.
 
         Returns
         -------
-        dict[str, object]
-            ``{"fixed": {"rate": 0.06}}`` (decimal rate) or ``{"floating": {...}}``.
+        float | FloatingRateSpec
+            The annual decimal rate of a fixed loan (``0.06`` is 6%), or the
+            typed index, spread, floor, cap and reset terms of a floating one.
+            Either value can be passed back to :meth:`TermLoanBuilder.rate`.
 
         Notes
         -----
@@ -746,7 +749,7 @@ class TermLoanBuilder(_FactoryOnly):
     ...     .build()
     ... )
     >>> loan.rate
-    {'fixed': {'rate': 0.06}}
+    0.06
     """
 
     def id(self, value: str) -> TermLoanBuilder:
@@ -851,15 +854,16 @@ class TermLoanBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or the date cannot be interpreted.
         """
         ...
-    def rate(self, value: float | Rate | dict[str, object]) -> TermLoanBuilder:
+    def rate(self, value: float | Rate | FloatingRateSpec | dict[str, object]) -> TermLoanBuilder:
         """
         Set the interest rate specification.
 
         Parameters
         ----------
-        value : float | Rate | dict[str, object]
+        value : float | Rate | FloatingRateSpec | dict[str, object]
             A bare decimal (``0.06`` = 6%) or ``Rate`` sets a fixed rate (mirrors
-            Rust ``RateSpec::fixed_rate``). A
+            Rust ``RateSpec::fixed_rate``). A ``FloatingRateSpec`` sets a
+            floating rate. A
             ``dict`` is the Rust ``RateSpec`` in serde form, e.g.
             ``{"floating": {"forward_curve_id": "USD-SOFR-3M", "spread_bp": 400, ...}}``.
 

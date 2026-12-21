@@ -22,10 +22,10 @@ from __future__ import annotations
 from math import isfinite, nan
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _MUTED, _axes, _integer_ticks, _intervals, _legend
+from ._style import _MUTED, _axes, _integer_ticks, _intervals, _legend, _log_axis
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from matplotlib.axes import Axes
     import numpy as np
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
     from finstack_quant.models.capture import PathDataset
     from finstack_quant.models.credit import SimulatedPaths
-    from finstack_quant.models.monte_carlo import LsmcResult, MoneyEstimate, PathSummary
+    from finstack_quant.models.monte_carlo import Estimate, LsmcResult, MoneyEstimate, PathSummary
 
 
 def _capture_points(paths: PathDataset, *, simulation: bool = False) -> tuple[list[str], pd.DataFrame]:
@@ -94,6 +94,8 @@ def simulated_paths(
     factor: str | None = None,
     count: int = 20,
     grid: Literal["observed", "simulation"] = "observed",
+    color: str | None = None,
+    alpha: float = 0.7,
     ax: Axes | None = None,
 ) -> Axes:
     """Trace individual Monte Carlo trajectories of one named state variable.
@@ -115,6 +117,13 @@ def simulated_paths(
         "observed" (default) draws the standard time grid. Select "simulation"
         for a pricing capture with separate, finer simulation knots. Use
         simulation_factors for the factor names on that grid.
+    color : str or None
+        One Matplotlib color for every path, such as "0.45" for grey, to
+        keep the paths in the background of overlays such as path_events.
+        Omit to cycle the theme colors path by path.
+    alpha : float
+        Line opacity in [0, 1]. Defaults to 0.7; lower values, such as 0.35,
+        let overlaid markers stand out.
     ax : Axes or None
         Existing axes. Omit for a new figure.
 
@@ -162,7 +171,15 @@ def simulated_paths(
         ylabel=names[index],
     )
     for path_id, times, states in rows:
-        ax.plot(times, states[:, index], linewidth=1, alpha=0.7, marker="." if len(times) == 1 else None, gid=path_id)
+        ax.plot(
+            times,
+            states[:, index],
+            linewidth=1,
+            alpha=alpha,
+            color=color,
+            marker="." if len(times) == 1 else None,
+            gid=path_id,
+        )
     return ax
 
 
@@ -233,33 +250,47 @@ def terminal_distribution(
 
 
 def mc_convergence(
-    estimates: Sequence[MoneyEstimate], *, reference: float | None = None, ax: Axes | None = None
+    estimates: Sequence[MoneyEstimate],
+    *,
+    reference: float | None = None,
+    intervals: bool = True,
+    logx: bool = False,
+    ax: Axes | None = None,
 ) -> Axes:
     """Compare native Monte Carlo price estimates across simulation budgets.
 
     Parameters
     ----------
     estimates : Sequence[MoneyEstimate]
-        Estimates for one contract in one currency at distinct simulated path
-        counts. Counts include both antithetic legs and all Sobol points.
-        Use the same pricing setup when comparing runs.
+        Estimates for one contract in one currency. Counts include both
+        antithetic legs and all Sobol points. Use the same pricing setup when
+        comparing runs. Repeated path counts, such as runs that differ only
+        in their seed, share one horizontal position.
     reference : float or None
         Optional finite comparison price in the same currency and quote units.
         Defaults to no reference line.
+    intervals : bool
+        True (default) draws each estimate with the engine's 95% confidence
+        interval. False draws the estimates as points only, to read the
+        spread of repeated runs at each path count.
+    logx : bool
+        Draw the path counts on a logarithmic scale with plain-number ticks,
+        for budgets that grow geometrically.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
     Returns:
     -------
     Axes
-        Price estimates and the engine's pointwise 95% confidence intervals.
-        Crosses identify estimates without intervals, including Sobol runs.
+        Price estimates and, with ``intervals``, the engine's pointwise 95%
+        confidence intervals. Crosses identify estimates without intervals,
+        including Sobol runs.
 
     Raises:
     ------
     ValueError
-        If no estimates are supplied, currencies differ, path counts repeat,
-        or the reference is nonfinite.
+        If no estimates are supplied, currencies differ or the reference is
+        nonfinite.
     ImportError
         If Matplotlib is unavailable.
 
@@ -291,14 +322,119 @@ def mc_convergence(
             lo.amount if lo is not None else None,
             hi.amount if hi is not None else None,
         ))
-    if len({row[0] for row in rows}) != len(rows):
-        raise ValueError("Supply one estimate per simulated path count.")
     currency = next(iter(currencies))
     ax = _axes(ax, title="Monte Carlo convergence", xlabel="Simulated paths", ylabel=f"Price ({currency})")
     if reference is not None:
         ax.axhline(reference, color=_MUTED, linestyle="--", label="Reference price")
-    _intervals(ax, sorted(rows), 0.95)
-    _integer_ticks(ax)
+    rows.sort(key=lambda row: row[0])
+    if intervals:
+        _intervals(ax, rows, 0.95)
+    else:
+        ax.plot([row[0] for row in rows], [row[1] for row in rows], "o", alpha=0.6, label="Estimates")
+        _legend(ax)
+    if logx:
+        _log_axis(ax, [row[0] for row in rows])
+    else:
+        _integer_ticks(ax)
+    return ax
+
+
+def estimate_profile(
+    estimates: Mapping[float, MoneyEstimate | Estimate],
+    *,
+    xlabel: str,
+    ylabel: str | None = None,
+    label: str | None = None,
+    references: Mapping[str, float] | None = None,
+    logx: bool = False,
+    ax: Axes | None = None,
+) -> Axes:
+    """Draw Monte Carlo estimates with their 95% confidence intervals against one input level.
+
+    Parameters
+    ----------
+    estimates : mapping of float to MoneyEstimate or Estimate
+        Finite input levels, such as spot levels or path counts, mapped to
+        engine estimates: a pricer's ``estimate`` (MoneyEstimate) or a Greek
+        such as LrmGreeks.delta (Estimate). Drawn in increasing level order.
+        Money estimates must share one currency.
+    xlabel : str
+        Name and units of the input level, such as "Stock level".
+    ylabel : str or None
+        Vertical axis label. Defaults to "Price (<currency>)" for money
+        estimates and "Estimate" otherwise.
+    label : str or None
+        Series name for the legend, used to tell overlays apart.
+    references : mapping of str to float or None
+        Labelled horizontal levels in the estimates' units, such as an exact
+        Black-Scholes value. Omit for none.
+    logx : bool
+        Draw the input levels on a logarithmic scale with plain-number ticks,
+        for levels that grow geometrically such as path counts.
+    ax : Axes or None
+        Destination axes. Omit to create a figure. Pass the same axes to
+        overlay another series.
+
+    Returns:
+    -------
+    Axes
+        Estimates with the engine's pointwise 95% intervals; crosses mark
+        estimates without an interval.
+
+    Raises:
+    ------
+    ValueError
+        If no estimates are supplied, a level is nonfinite (or nonpositive
+        with ``logx``) or money estimates mix currencies.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.monte_carlo import EuropeanPricer
+    >>> from finstack_quant.reporting import plots
+    >>> grid = {"type": "times", "times": [0.0, 1.0]}
+    >>> def call(spot):
+    ...     return dict(
+    ...         spot=spot, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
+    ...     )
+    >>> marks = {s: EuropeanPricer(512, 7).price_gbm(call(s), grid).estimate for s in (90.0, 110.0)}
+    >>> ax = plots.estimate_profile(marks, xlabel="Spot", label="Call", ax=Figure().subplots())
+    >>> ax.get_ylabel()
+    'Price (USD)'
+    """
+    from finstack_quant.models.monte_carlo import MoneyEstimate
+
+    if not estimates or not all(isfinite(level) for level in estimates):
+        raise ValueError("Supply a nonempty mapping of finite levels to estimates.")
+    levels = sorted(estimates)
+    if logx and levels[0] <= 0:
+        raise ValueError("A logarithmic axis needs positive levels.")
+    rows: list[tuple[float, float, float | None, float | None]] = []
+    currencies = set()
+    for level in levels:
+        estimate = estimates[level]
+        if isinstance(estimate, MoneyEstimate):
+            currencies.add(str(estimate.mean.currency))
+            lo, hi = estimate.ci_lower, estimate.ci_upper
+            rows.append((
+                level,
+                estimate.mean.amount,
+                lo.amount if lo is not None else None,
+                hi.amount if hi is not None else None,
+            ))
+        else:
+            rows.append((level, estimate.mean, estimate.ci_lower, estimate.ci_upper))
+    if len(currencies) > 1:
+        raise ValueError("Supply money estimates in one currency.")
+    default = f"Price ({currencies.pop()})" if currencies else "Estimate"
+    ax = _axes(ax, title="Monte Carlo estimates", xlabel=xlabel, ylabel=ylabel or default)
+    for name, value in (references or {}).items():
+        ax.axhline(value, color=_MUTED, linestyle="--", label=name)
+    _intervals(ax, rows, 0.95, prefix=f"{label} · " if label else "")
+    if logx:
+        _log_axis(ax, levels)
     return ax
 
 

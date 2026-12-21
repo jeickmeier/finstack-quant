@@ -107,3 +107,35 @@ pub(super) fn vecm_table(
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "VecmFit", econ::VecmFit::to_table)
 }
+
+#[doc = pydoc!("finstack_quant.econ._dynamics", "news_table")]
+#[pyfunction]
+pub(super) fn news_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "NewsFit", econ::NewsFit::to_table)
+}
+
+#[doc = pydoc!("finstack_quant.econ._dynamics", "dynamic_factor_table")]
+#[pyfunction]
+pub(super) fn dynamic_factor_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        fit,
+        "DynamicFactorFit",
+        econ::DynamicFactorFit::to_table,
+    )
+}
+
+#[doc = pydoc!("finstack_quant.econ._dynamics", "dcc_scores_table")]
+#[pyfunction]
+pub(super) fn dcc_scores_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "DccFit", econ::DccFit::to_scores_table)
+}

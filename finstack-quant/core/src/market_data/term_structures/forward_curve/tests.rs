@@ -250,3 +250,54 @@ fn from_discount_curve_bumps_and_conditions_match_discount_curve() {
     assert_eq!(roundtrip.source_base_date(), fwd.source_base_date());
     assert!((roundtrip.df(1.25).expect("rt df") - fwd.df(1.25).expect("df")).abs() < 1e-13);
 }
+
+#[test]
+fn rate_change_table_reports_both_rates_and_the_basis_in_bp() {
+    use crate::table::TableColumnData;
+    let base = d(2025, Month::January, 2);
+    let ois = ForwardCurve::flat("OIS", base, 0.04, DayCount::Act365F).expect("curve");
+    let index = ForwardCurve::flat("SOFR", base, 0.05, DayCount::Act365F).expect("curve");
+    // Flat continuous curves: the simple rate over a period of t years is
+    // expm1(r * t) / t. One year: expm1(0.04) and expm1(0.05); 182 days:
+    // t = 182/365 = 0.4986301369863014.
+    let periods = [
+        (base, d(2026, Month::January, 2)),
+        (d(2026, Month::January, 2), d(2026, Month::July, 3)),
+    ];
+    let table = ois
+        .rate_change_table(&index, &periods, DayCount::Act365F)
+        .expect("table");
+    let column = |name: &str| {
+        table
+            .columns
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| c.data.clone())
+            .unwrap_or_else(|| panic!("missing column {name}"))
+    };
+    assert_eq!(
+        column("start"),
+        TableColumnData::Date(periods.iter().map(|p| p.0).collect())
+    );
+    assert_eq!(
+        column("end"),
+        TableColumnData::Date(periods.iter().map(|p| p.1).collect())
+    );
+    for (name, expected) in [
+        ("rate", [0.040810774192388224, 0.040401569461371196]),
+        ("moved_rate", [0.05127109637602404, 0.050628499951767374]),
+        ("rate_change_bp", [104.60322183635816, 102.26930490396177]),
+    ] {
+        let TableColumnData::Float64(values) = column(name) else {
+            panic!("{name} is not a float column");
+        };
+        for (value, reference) in values.iter().zip(expected) {
+            assert!((value - reference).abs() < 1e-9, "{name}: {value}");
+        }
+    }
+    let reversed = [(d(2026, Month::January, 2), base)];
+    assert!(
+        ois.rate_change_table(&index, &reversed, DayCount::Act365F)
+            .is_err()
+    );
+}

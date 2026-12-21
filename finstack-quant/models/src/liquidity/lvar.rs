@@ -189,9 +189,101 @@ pub fn lvar_bangia_from_return_var(
     lvar_bangia(rational_to_f64(&var)?, position_value, stressed_spread)
 }
 
+/// Tabulate [`lvar_bangia_from_return_var`] for several positions.
+///
+/// # Arguments
+///
+/// * `position_ids` - Row labels, one per position.
+/// * `var_returns` - Finite nonpositive VaR of each position's own returns as
+///   a decimal fraction of its value, aligned with `position_ids`.
+/// * `position_values` - Finite signed position values in currency, aligned
+///   with `position_ids`.
+/// * `stressed_spreads` - Nonnegative stressed full relative spreads as
+///   decimal fractions, aligned with `position_ids`.
+///
+/// # Returns
+///
+/// Columns `position_id`, `value` (the position value), `var`,
+/// `spread_cost`, `lvar` (currency, losses negative) and `lvar_ratio` (null
+/// at zero VaR), one row per position in input order.
+///
+/// # Errors
+///
+/// Rejects inputs of different lengths and the inputs
+/// [`lvar_bangia_from_return_var`] rejects.
+pub fn lvar_bangia_table(
+    position_ids: &[String],
+    var_returns: &[f64],
+    position_values: &[f64],
+    stressed_spreads: &[f64],
+) -> Result<finstack_quant_core::table::TableEnvelope> {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    let n = position_ids.len();
+    if var_returns.len() != n || position_values.len() != n || stressed_spreads.len() != n {
+        return Err(invalid_input(
+            "position_ids, var_returns, position_values and stressed_spreads must have the same length",
+        ));
+    }
+    let rows = var_returns
+        .iter()
+        .zip(position_values)
+        .zip(stressed_spreads)
+        .map(|((&var, &value), &spread)| lvar_bangia_from_return_var(var, value, spread))
+        .collect::<Result<Vec<_>>>()?;
+    let floats = |name: &str, value: fn(&LvarBangiaScalar) -> f64| {
+        TableColumn::new(
+            name,
+            TableColumnData::Float64(rows.iter().map(value).collect()),
+        )
+    };
+    TableEnvelope::new(
+        vec![
+            TableColumn::new(
+                "position_id",
+                TableColumnData::String(position_ids.to_vec()),
+            ),
+            TableColumn::new("value", TableColumnData::Float64(position_values.to_vec())),
+            floats("var", LvarBangiaScalar::var),
+            floats("spread_cost", LvarBangiaScalar::spread_cost),
+            floats("lvar", LvarBangiaScalar::lvar),
+            TableColumn::new(
+                "lvar_ratio",
+                TableColumnData::NullableFloat64(
+                    rows.iter().map(LvarBangiaScalar::lvar_ratio).collect(),
+                ),
+            ),
+        ],
+        Default::default(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_lists_each_position_in_input_order() {
+        // Same fixed amounts as `return_var_is_charged_on_the_position_value`:
+        // a 1% VaR on USD 2m with a 0.6% spread; a zero VaR has a null ratio.
+        let ids = vec!["A".to_string(), "B".to_string()];
+        let table = lvar_bangia_table(&ids, &[-0.01, 0.0], &[2_000_000.0, 100.0], &[0.006, 0.0])
+            .expect("table");
+        let column = |name: &str| table.column(name).map(|column| column.data.clone());
+        use finstack_quant_core::table::TableColumnData;
+        assert_eq!(
+            column("var"),
+            Some(TableColumnData::Float64(vec![-20_000.0, 0.0]))
+        );
+        assert_eq!(
+            column("lvar"),
+            Some(TableColumnData::Float64(vec![-26_000.0, 0.0]))
+        );
+        assert_eq!(
+            column("lvar_ratio"),
+            Some(TableColumnData::NullableFloat64(vec![Some(1.3), None]))
+        );
+        assert!(lvar_bangia_table(&ids, &[-0.01], &[1.0, 1.0], &[0.0, 0.0]).is_err());
+    }
 
     #[test]
     fn return_var_is_charged_on_the_position_value() {

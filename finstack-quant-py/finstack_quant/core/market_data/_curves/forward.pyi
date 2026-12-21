@@ -488,6 +488,59 @@ class ForwardCurve:
         """
         ...
 
+    def rate_change_table(
+        self,
+        moved: ForwardCurve,
+        periods: Sequence[tuple[DateLike, DateLike]],
+        day_count: DayCount | str,
+    ) -> ArrowTable:
+        """
+        Tabulate the simple forward rates of this curve and ``moved`` over the same periods.
+
+        Both curves use :meth:`rate_between_dates` with the same accrual year
+        fraction, so the change is the basis between the two projections over
+        each period, for example an index curve against the rates implied by
+        the discount curve.
+
+        Parameters
+        ----------
+        moved : ForwardCurve
+            The curve to compare against this one, for example an index
+            projection curve or a refit after a quote change.
+        periods : Sequence[tuple[datetime.date | str, datetime.date | str]]
+            ``(start, end)`` date pairs with ``end`` after ``start``, in the
+            order the rows should appear.
+        day_count : DayCount | str
+            Contractual accrual convention of the index, such as ``"act_360"``;
+            each period's year fraction is computed with it.
+
+        Returns
+        -------
+        ArrowTable
+            One row per period with columns ``start``, ``end``, ``rate`` (this
+            curve), ``moved_rate`` (simple annual decimal rates) and
+            ``rate_change_bp``: ``moved_rate`` less ``rate`` in basis points.
+
+        Raises
+        ------
+        TypeError
+            If ``moved`` is not a :class:`ForwardCurve` or a period is not a
+            pair of dates.
+        ValueError
+            If a period does not end after it starts, the day count is unknown
+            or either curve cannot project a period.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import ForwardCurve
+        >>> ois = ForwardCurve.flat("OIS", "2025-01-02", 0.04, "act_365f")
+        >>> sofr = ForwardCurve.flat("SOFR", "2025-01-02", 0.05, "act_365f")
+        >>> table = ois.rate_change_table(sofr, [("2025-01-02", "2026-01-02")], "act_365f").to_pandas()
+        >>> round(float(table["rate_change_bp"].iloc[0]), 6)
+        104.603222
+        """
+        ...
+
     def instantaneous_forward(self, t: float) -> float:
         """
         Instantaneous projection forward ``-P_x'(t) / P_x(t)`` at a year fraction.

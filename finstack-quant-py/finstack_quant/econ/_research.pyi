@@ -668,3 +668,74 @@ def fama_macbeth_table(fit: FamaMacBethFit) -> ArrowTable:
     0.01
     """
     ...
+
+def joint_metric_table(fit: JointMetricTest) -> ArrowTable:
+    """Tabulate a joint metric test: one row per metric.
+
+    Parameters
+    ----------
+    fit : JointMetricTest
+        Result of :func:`joint_metric_test`.
+
+    Returns
+    -------
+    ArrowTable
+        Rows in label order. Columns ``name``, ``estimate`` and ``null_value``
+        (metric units), ``std_error``, ``statistic``, ``p_value`` (unadjusted),
+        ``adjusted_p_value`` (the requested family correction), ``lower`` and
+        ``upper`` (pointwise bounds) and ``simultaneous_lower`` and
+        ``simultaneous_upper`` (family-wide bounds). An unbounded side is null.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``JointMetricTest`` schema.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("joint_metric_test.schema.json"))["examples"][0]
+    >>> table = econ.joint_metric_table(fit).to_pandas()
+    >>> table["name"].tolist() == [m["name"] for m in fit["metrics"]]
+    True
+    >>> list(table.columns)[:3] == ["name", "estimate", "null_value"]
+    True
+    """
+    ...
+
+def trial_std_dev(returns: MatrixInput) -> float:
+    """Measure the cross-trial dispersion of per-period Sharpe ratios.
+
+    Computes each trial's per-period Sharpe exactly as :func:`deflated_sharpe`
+    reports it, then their sample standard deviation (divisor T - 1) across
+    the T trials. Pass the result as ``trial_std_dev`` in the
+    :func:`deflated_sharpe` specification.
+
+    Parameters
+    ----------
+    returns : MatrixInput
+        Decimal excess returns with one row per period (oldest first) and one
+        column per trial, for example a DataFrame of strategies. Every trial
+        needs at least four finite, nonconstant returns. Include unsuccessful
+        trials.
+
+    Returns
+    -------
+    float
+        Sample standard deviation of the trials' per-period Sharpe ratios.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than two trials or four periods, or a trial's
+        returns are nonfinite or constant.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> rows = [[0.02, 0.04], [-0.01, -0.02], [0.03, 0.06], [0.0, 0.0]]
+    >>> econ.trial_std_dev(rows)
+    0.0
+    """
+    ...

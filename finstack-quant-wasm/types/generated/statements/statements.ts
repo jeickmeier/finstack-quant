@@ -2950,6 +2950,43 @@ export interface RollupSpec {
   };
 }
 /**
+ * An analyst's decision for every reported row with one label: its item, sign, scale, kind, unit, total or reason to ignore it.
+ */
+export interface RowDecision {
+  /**
+   * Why the row is not imported.
+   */
+  ignore?: string | null;
+  /**
+   * Flow or balance, for a row kept without a target.
+   */
+  kind?: ItemKind | null;
+  /**
+   * Why the row's item is not compared with its derivation.
+   */
+  no_tie_out?: string | null;
+  /**
+   * Scale of the row, replacing the mapping's.
+   */
+  scale?: number | null;
+  /**
+   * `1` or `-1`: the row's sign against its item, as [`MappedRow::sign`].
+   */
+  sign?: number | null;
+  /**
+   * Taxonomy item the row is part of, in place of the suggested one.
+   */
+  to?: string | null;
+  /**
+   * The rows of the same section the row is the reported total of.
+   */
+  total_of?: TotalChild[];
+  /**
+   * `scalar` for a row that is not money.
+   */
+  unit?: RowUnit | null;
+}
+/**
  * The standard item proposed for one reported row, or the ranked candidates when none is certain.
  */
 export interface RowSuggestion {

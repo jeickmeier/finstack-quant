@@ -453,6 +453,25 @@ class StochasticPricingResult(_FactoryOnly):
         """
         ...
     @property
+    def draw_option_cost_std_error(self) -> float:
+        """
+        Standard error of :attr:`draw_option_cost` in the NPV currency.
+
+        Computed from the same independent estimators as ``pv_std_error``
+        (antithetic pairs averaged into one observation). Zero for pools
+        without stochastic revolvers or when every path is identical.
+
+        Returns
+        -------
+        float
+            Sampling standard error of the mean draw option cost.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
     def tranche_results(self) -> list[dict[str, Any]]:
         """
         Tranche-level results as a list of dicts (``TranchePricingResult`` serde shape, in capital-structure order).

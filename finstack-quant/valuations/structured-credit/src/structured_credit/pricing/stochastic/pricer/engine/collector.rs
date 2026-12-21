@@ -249,6 +249,9 @@ pub(super) struct ScenarioCollector {
     /// Sum actual minus fair-interest PV in physical path order. The path
     /// data itself belongs exclusively to the optional capture recorder.
     option_cost_sum: Option<f64>,
+    /// Per-path draw option costs in physical path order, kept only when the
+    /// cost is tracked, for its estimator standard error.
+    option_costs: Vec<f64>,
 }
 
 impl ScenarioCollector {
@@ -279,6 +282,7 @@ impl ScenarioCollector {
             unfunded_paths: 0,
             draw_stats: OnlineStats::new(),
             option_cost_sum: track_option_cost.then_some(-0.0),
+            option_costs: Vec::with_capacity(if track_option_cost { num_paths } else { 0 }),
         })
     }
 
@@ -307,6 +311,7 @@ impl ScenarioCollector {
         self.draw_stats.update(output.collateral_draws)?;
         if let Some(sum) = self.option_cost_sum.as_mut() {
             *sum += output.draw_option_cost;
+            self.option_costs.push(output.draw_option_cost);
         }
         Ok(())
     }
@@ -381,6 +386,10 @@ impl ScenarioCollector {
             Money::new(self.draw_stats.get_mean()?.unwrap_or(0.0), self.currency)?;
         if let Some(sum) = self.option_cost_sum {
             result.draw_option_cost = Money::new(sum / self.num_paths as f64, self.currency)?;
+            result.draw_option_cost_std_error =
+                independent_estimator_stats(&self.option_costs, self.antithetic)?
+                    .get_stderr()?
+                    .unwrap_or(f64::NAN);
         }
         result.tranche_results = self
             .tranche_stats

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from collections.abc import Sequence
 from typing import Any
 import pandas as pd
 import polars as pl
@@ -314,6 +315,42 @@ class PortfolioAttribution(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @staticmethod
+    def compare(attributions: Sequence[PortfolioAttribution]) -> ArrowTable:
+        """
+        Collect several portfolio attributions side by side, one row each.
+
+        Use it to read different methods or factor orderings of the same move
+        (parallel against waterfall) bucket by bucket.
+
+        Parameters
+        ----------
+        attributions : Sequence[PortfolioAttribution]
+            Results in the intended row order, each in its own portfolio base
+            currency.
+
+        Returns
+        -------
+        ArrowTable
+            The columns of :meth:`to_arrow` (``currency``, ``total_pnl``, the
+            factor buckets, ``residual`` and ``result_invalid``), one row per
+            input. An empty sequence gives the same columns with zero rows.
+
+        Raises
+        ------
+        TypeError
+            If an item is not a :class:`PortfolioAttribution`.
+        ValueError
+            If the table cannot be built.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import PortfolioAttribution
+        >>> PortfolioAttribution.compare([]).num_rows
+        0
         """
         ...
 

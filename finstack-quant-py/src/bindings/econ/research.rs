@@ -82,6 +82,14 @@ pub(super) fn deflated_sharpe<'py>(
     serde_to_py(py, &result)
 }
 
+#[doc = pydoc!("finstack_quant.econ._research", "trial_std_dev")]
+#[pyfunction]
+pub(super) fn trial_std_dev(py: Python<'_>, returns: &Bound<'_, PyAny>) -> PyResult<f64> {
+    let (returns, _, trials) = super::input::matrix(returns, "returns")?;
+    py.detach(|| econ::trial_std_dev(&returns, trials))
+        .map_err(core_to_py)
+}
+
 #[doc = pydoc!("finstack_quant.econ._research", "reality_check")]
 #[pyfunction]
 pub(super) fn reality_check<'py>(
@@ -236,4 +244,13 @@ pub(super) fn fama_macbeth_table(
     fit: &Bound<'_, PyAny>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "FamaMacBethFit", econ::FamaMacBethFit::to_table)
+}
+
+#[doc = pydoc!("finstack_quant.econ._research", "joint_metric_table")]
+#[pyfunction]
+pub(super) fn joint_metric_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "JointMetricTest", econ::JointMetricTest::to_table)
 }

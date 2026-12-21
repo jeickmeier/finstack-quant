@@ -223,6 +223,11 @@
           },
           "type": "array"
         },
+        "first_month": {
+          "description": "First monthly ordinal of the grid, the month of the first `source_ids` row.",
+          "format": "int32",
+          "type": "integer"
+        },
         "iterations": {
           "description": "Number of completed EM updates at convergence.",
           "format": "uint",
@@ -250,6 +255,13 @@
           "items": {
             "format": "double",
             "type": "number"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Series names in declared order, the inner axis of `source_ids`.",
+          "items": {
+            "type": "string"
           },
           "type": "array"
         },
@@ -300,6 +312,8 @@
         }
       },
       "required": [
+        "names",
+        "first_month",
         "source_ids",
         "means",
         "scales",

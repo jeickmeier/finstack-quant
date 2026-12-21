@@ -31,8 +31,10 @@ class FiniteDiffEstimate(_FactoryOnly):
     ...     "antithetic": True,
     ...     "use_parallel": False,
     ... })
-    >>> result.mean, result.ci_95, result.num_valuations
-    (0.5, (0.5, 0.5), 12)
+    >>> result.mean, result.ci_lower, result.ci_upper, result.num_valuations
+    (0.5, 0.5, 0.5, 12)
+    >>> result.independent_stderr
+    0.0
     """
 
     @staticmethod
@@ -154,13 +156,51 @@ class FiniteDiffEstimate(_FactoryOnly):
         ...
 
     @property
-    def ci_95(self) -> tuple[float, float]:
-        """Read the two-sided 95% Student-t interval.
+    def ci_lower(self) -> float:
+        """Read the lower bound of the two-sided 95% Student-t interval.
 
         Returns
         -------
-        tuple[float, float]
-            Lower and upper sampling bounds with N minus one degrees of freedom.
+        float
+            Lower sampling bound with N minus one degrees of freedom, in the
+            sensitivity's units.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def ci_upper(self) -> float:
+        """Read the upper bound of the two-sided 95% Student-t interval.
+
+        Returns
+        -------
+        float
+            Upper sampling bound with N minus one degrees of freedom, in the
+            sensitivity's units.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def independent_stderr(self) -> float:
+        """Read the standard error the same stencil would have on independent draws.
+
+        Each spot's price is priced here on the shared draws; this is the
+        stencil's standard error if every spot were instead priced on its own
+        independent draws with the same group count: the stencil weights
+        applied to each spot's price standard error, combined as independent.
+        Its ratio to :attr:`stderr` is what the shared draws save.
+
+        Returns
+        -------
+        float
+            Non-negative standard error in the sensitivity's units.
 
         Notes
         -----

@@ -378,8 +378,9 @@ impl DcfShockReport {
     /// Export low and high endpoints in report order, as one row per direction.
     ///
     /// Rate levels are decimal fractions and exit-multiple levels are turns.
-    /// Enterprise value and its signed change use exact decimal text in the
-    /// baseline currency. Unavailable endpoints retain their requested level and
+    /// Enterprise value and its signed change are floats in major units of
+    /// the baseline currency (named in the `currency` metadata), like the
+    /// grid table. Unavailable endpoints retain their requested level and
     /// reason and leave both amount columns empty.
     pub fn to_table(&self) -> TableEnvelope {
         let mut parameters = Vec::new();
@@ -401,8 +402,8 @@ impl DcfShockReport {
                     } => {
                         statuses.push("priced".to_owned());
                         levels.push(*level);
-                        enterprise_values.push(Some(enterprise_value.amount_decimal().to_string()));
-                        changes.push(Some(change.amount_decimal().to_string()));
+                        enterprise_values.push(Some(enterprise_value.amount()));
+                        changes.push(Some(change.amount()));
                         reasons.push(None);
                     }
                     DcfSensitivityEndpoint::Unavailable { level, reason } => {
@@ -424,9 +425,9 @@ impl DcfShockReport {
                 TableColumn::new("level", TableColumnData::Float64(levels)),
                 TableColumn::new(
                     "enterprise_value",
-                    TableColumnData::NullableString(enterprise_values),
+                    TableColumnData::NullableFloat64(enterprise_values),
                 ),
-                TableColumn::new("change", TableColumnData::NullableString(changes)),
+                TableColumn::new("change", TableColumnData::NullableFloat64(changes)),
                 TableColumn::new("reason", TableColumnData::NullableString(reasons)),
             ],
             metadata: indexmap::IndexMap::from([(

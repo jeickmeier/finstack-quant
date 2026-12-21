@@ -854,6 +854,7 @@
         0.0,
         1.0
       ],
+      "independent_stderr": 0.11425386810312411,
       "initial_spot": 100.0,
       "mean": 0.6348868036628388,
       "num_paths": 2000,
@@ -882,6 +883,7 @@
         0.0,
         1.0
       ],
+      "independent_stderr": 0.25381220982166636,
       "initial_spot": 100.0,
       "mean": 0.01715613919987035,
       "num_paths": 2000,

@@ -5,7 +5,7 @@
 //! [`finstack_quant_models::correlation`]. The JS facade nests these exports
 //! under `models.correlation`.
 
-use crate::utils::input::js_f64;
+use crate::utils::input::{js_f64, js_f64_seq};
 use crate::utils::to_js_err;
 use finstack_quant_models::correlation::{self as corr, RecoveryModel};
 use wasm_bindgen::prelude::*;
@@ -127,6 +127,23 @@ impl JsRecoveryModel {
         let market_factor = js_f64(&market_factor, "marketFactor")?;
         self.inner
             .conditional_recovery(market_factor)
+            .map_err(to_js_err)
+    }
+
+    /// Conditional recovery rates along a grid of the market factor.
+    /// @param marketFactors - Realized standardized market factors, in output order; low values represent stress.
+    /// @returns One conditional mean recovery in `[0, 1]` per factor value.
+    /// @throws Throws a `validation` error for a non-finite factor or a `computation` error if integration fails.
+    #[wasm_bindgen(js_name = conditionalRecoveryCurve)]
+    pub fn conditional_recovery_curve(
+        &self,
+        #[wasm_bindgen(js_name = "marketFactors", unchecked_param_type = "number[]")]
+        market_factors: JsValue,
+    ) -> Result<Box<[f64]>, JsValue> {
+        let market_factors = js_f64_seq(&market_factors, "marketFactors")?;
+        self.inner
+            .conditional_recovery_curve(&market_factors)
+            .map(Vec::into_boxed_slice)
             .map_err(to_js_err)
     }
 

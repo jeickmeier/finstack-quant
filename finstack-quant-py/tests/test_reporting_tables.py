@@ -185,3 +185,15 @@ def test_show_scales_every_numeric_cell_when_given_one_divisor(capsys: pytest.Ca
     frame = pd.DataFrame({"2025": [12_000_000.0, None], "Label": ["EBITDA", "Capex"]})
     tables.show(frame, index=False, scale=1e6, float_format="{:,.0f}".format, na_rep="--")
     assert capsys.readouterr().out.split() == ["2025", "Label", "12", "EBITDA", "--", "Capex"]
+
+
+def test_show_writes_missing_nullable_cells_with_na_rep(capsys: pytest.CaptureFixture[str]) -> None:
+    frame = pd.DataFrame({
+        "cost": pd.array([1500.0, None], dtype="Float64"),
+        "count": pd.array([3, None], dtype="Int64"),
+        "note": pd.array(["ok", None], dtype="string"),
+    })
+    tables.show(frame, index=False, float_format="{:,.0f}".format)
+    assert capsys.readouterr().out.split("\n")[1:3] == ["1,500     3   ok", "    —     —    —"]
+    tables.show(frame, index=False, na_rep="n/a", scale={"cost": 1e3})
+    assert "<NA>" not in capsys.readouterr().out

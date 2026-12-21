@@ -150,6 +150,14 @@ class TestCorrelatedBernoulli:
         p_cond = cb.conditional_p2_given_x1()
         assert p_cond == pytest.approx(0.75, abs=1e-12)
 
+    def test_wrong_way_risk_keeps_marginal_utilization_fixed(self) -> None:
+        # High utilization and default retain the same marginals; only dependence changes.
+        independent, dependent = (CorrelatedBernoulli(0.25, 0.10, rho) for rho in (0.0, 0.3))
+        marginal = 0.4 + 0.6 * 0.25
+        conditional = [0.4 + 0.6 * distribution.joint_p11 / 0.10 for distribution in (independent, dependent)]
+        assert conditional[0] == pytest.approx(marginal)
+        assert conditional[1] > conditional[0]
+
     @pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf")])
     def test_non_finite_inputs_raise_value_error(self, invalid: float) -> None:
         with pytest.raises(ValueError, match=r"(?i)marginal p1.*finite"):

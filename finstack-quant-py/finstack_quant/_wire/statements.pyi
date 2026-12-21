@@ -3439,6 +3439,44 @@ class NormalizationConfigDict(TypedDict):
     modified.
     """
 
+class RowDecision(TypedDict):
+    """
+    An analyst's decision for every reported row with one label: its item, sign, scale, kind, unit, total or reason to ignore it.
+    """
+
+    ignore: NotRequired[str | None]
+    """
+    Why the row is not imported.
+    """
+    kind: NotRequired[ItemKind | None]
+    """
+    Flow or balance, for a row kept without a target.
+    """
+    no_tie_out: NotRequired[str | None]
+    """
+    Why the row's item is not compared with its derivation.
+    """
+    scale: NotRequired[float | None]
+    """
+    Scale of the row, replacing the mapping's.
+    """
+    sign: NotRequired[int | None]
+    """
+    `1` or `-1`: the row's sign against its item, as [`MappedRow::sign`].
+    """
+    to: NotRequired[str | None]
+    """
+    Taxonomy item the row is part of, in place of the suggested one.
+    """
+    total_of: NotRequired[list[TotalChild]]
+    """
+    The rows of the same section the row is the reported total of.
+    """
+    unit: NotRequired[RowUnit | None]
+    """
+    `scalar` for a row that is not money.
+    """
+
 class SourceMappingDict(TypedDict):
     """
     How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.
@@ -3877,6 +3915,7 @@ __all__ = [
     "RollupProvenance",
     "RollupSpec",
     "RoughHestonControls",
+    "RowDecision",
     "RowSuggestion",
     "RowUnit",
     "RunProvenance",

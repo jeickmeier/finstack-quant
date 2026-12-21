@@ -42,6 +42,7 @@ export const capture = {
   pathDatasetStatistics: wasm.pathDatasetStatistics,
   pathOutcomeStatistics: wasm.pathOutcomeStatistics,
   pathEventsTable: wasm.pathEventsTable,
+  pathEventCounts: wasm.pathEventCounts,
   pathCashflowsTable: wasm.pathCashflowsTable,
   treeNodesTable: wasm.treeNodesTable,
   treeEdgesTable: wasm.treeEdgesTable,

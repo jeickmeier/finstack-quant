@@ -292,6 +292,11 @@ impl PyPathDataset {
         PyArrowTable::from_envelope(&self.inner.get()?.outcome_statistics().map_err(core_to_py)?)
     }
 
+    #[doc = pydoc!("finstack_quant.models.capture._datasets", "PathDataset.event_counts")]
+    fn event_counts(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.get()?.event_counts().map_err(core_to_py)?)
+    }
+
     #[doc = pydoc!("finstack_quant.models.capture._datasets", "PathDataset.events_table")]
     fn events_table(&self) -> PyResult<PyArrowTable> {
         PyArrowTable::from_envelope(&self.inner.get()?.events_table().map_err(core_to_py)?)

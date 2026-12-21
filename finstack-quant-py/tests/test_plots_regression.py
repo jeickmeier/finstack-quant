@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from statistics import fmean
 from typing import TYPE_CHECKING
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -163,3 +164,27 @@ def test_event_study_marks_singleton_inference_as_unavailable() -> None:
     np.testing.assert_array_equal(known.get_xydata(), [[-1, 0]])
     np.testing.assert_array_equal(unknown.get_xydata(), [[0, 3]])
     assert unknown.get_label() == "CI unavailable"
+
+
+def test_coefficients_compare_one_term_across_fits_and_metric_tests_share_a_null() -> None:
+    spec = {"names": ["market"], "intercept": True, "covariance": "hc0", "level": 0.95}
+    first = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
+    second = econ.linear([[-2], [-1], [0], [1], [2]], [1, 0, 2, 4, 5], spec)
+    ax = plots.coefficients({"OLS": first, "Other": second}, term="market", reference=1.0, ax=Figure().subplots())
+    points = ax.lines[1]
+    np.testing.assert_array_equal(points.get_xdata(), [first["coefficients"][1], second["coefficients"][1]])
+    assert list(ax.lines[0].get_xdata()) == [1.0, 1.0]
+    with pytest.raises(ValueError, match="absent"):
+        plots.coefficients({"OLS": first}, term="rates", ax=Figure().subplots())
+    with pytest.raises(ValueError, match="Name the term"):
+        plots.coefficients({"OLS": first}, ax=Figure().subplots())
+    resampling = {"block_length": 2, "replications": 99, "seed": 7}
+    tests = {
+        name: econ.metric_test(series, None, fmean, resampling)
+        for name, series in {"A": [0.01, 0.02, -0.01, 0.03], "B": [0.0, -0.01, 0.01, 0.0]}.items()
+    }
+    forest = plots.metric_tests(tests, xlabel="Mean (bp)", factor=1e4, ax=Figure().subplots())
+    np.testing.assert_array_equal(forest.lines[1].get_xdata(), [tests["A"]["estimate"], tests["B"]["estimate"]])
+    assert forest.xaxis.get_major_formatter()(0.0001) == "1"
+    with pytest.raises(ValueError, match="factor"):
+        plots.metric_tests(tests, factor=0.0, ax=Figure().subplots())

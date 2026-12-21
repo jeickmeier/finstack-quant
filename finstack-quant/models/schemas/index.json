@@ -344,7 +344,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/finite_diff_estimate.schema.json",
-      "bytes": 25677,
+      "bytes": 26119,
       "kind": "output",
       "path": "schemas/models/1/finite_diff_estimate.schema.json",
       "summary": "Paired finite-difference sensitivity, Student-t interval, actual stencil and work counts.",
@@ -794,7 +794,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
-      "bytes": 23078,
+      "bytes": 23419,
       "kind": "output",
       "path": "schemas/models/1/position_risk_report.schema.json",
       "summary": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
@@ -884,7 +884,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/risk_budget_result.schema.json",
-      "bytes": 4881,
+      "bytes": 5196,
       "kind": "output",
       "path": "schemas/models/1/risk_budget_result.schema.json",
       "summary": "Result of comparing actual risk decomposition against a risk budget.",

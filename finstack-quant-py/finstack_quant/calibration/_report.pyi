@@ -926,6 +926,30 @@ class CalibrationValidationReport(_FactoryOnly):
             identifiers in ``writes``. An empty plan has no nodes.
         """
 
+    def to_dependency_table(self) -> ArrowTable:
+        """Return the dependency graph as one row per step, in plan order.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``step_index`` (zero-based), ``step_id``, ``kind``,
+            ``reads`` and ``writes``; the last two list the consumed and
+            produced market-object identifiers, comma-separated. An empty
+            plan gives zero rows.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+
+        Examples
+        --------
+        >>> from finstack_quant.calibration import CalibrationEnvelope, CalibrationPlan, dry_run
+        >>> report = dry_run(CalibrationEnvelope(CalibrationPlan([], id="smoke"), []))
+        >>> list(report.to_dependency_table().to_pandas().columns)
+        ['step_index', 'step_id', 'kind', 'reads', 'writes']
+        """
+
     def to_arrow(self) -> ArrowTable:
         """Return the static findings as an :class:`~finstack_quant.core.table.ArrowTable`.
 

@@ -219,6 +219,30 @@ class FactorCovarianceMatrix:
         """
         ...
 
+    def variance_table(self) -> ArrowTable:
+        """Tabulate each factor's variance and volatility over the matrix horizon.
+
+        Returns
+        -------
+        ArrowTable
+            One row per factor in matrix order: ``factor_id``, ``variance``
+            (the diagonal entry, in the factor's bump units squared) and
+            ``volatility`` (its square root, in bump units).
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.factor import FactorCovarianceMatrix
+        >>> matrix = FactorCovarianceMatrix(["a", "b"], [[0.04, 0.0], [0.0, 0.01]])
+        >>> matrix.variance_table().to_pandas().values.tolist()
+        [['a', 0.04, 0.2], ['b', 0.01, 0.1]]
+        """
+        ...
+
     def covariance(self, lhs: str, rhs: str) -> float:
         """Return covariance between two factors over the matrix horizon.
 

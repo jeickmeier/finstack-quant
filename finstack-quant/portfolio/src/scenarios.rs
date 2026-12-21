@@ -426,6 +426,9 @@ pub fn historical_risk_source(
 pub struct ScenarioPnlBatchItem {
     /// Identifier copied from the input scenario.
     pub scenario_id: String,
+    /// Display name copied from the input scenario, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario_name: Option<String>,
     /// Scenario-attributable portfolio P&L.
     pub pnl: ScenarioPnl,
     /// Application provenance and warnings for this scenario.
@@ -710,7 +713,7 @@ pub fn scenario_pnl(
                 config,
                 Some(Arc::clone(&recalibration_provider)),
             ) {
-                Ok(state) => applied.push((scenario.id.clone(), state)),
+                Ok(state) => applied.push(((scenario.id.clone(), scenario.name.clone()), state)),
                 Err(error) => {
                     application_error = Some(error);
                     break;
@@ -722,7 +725,7 @@ pub fn scenario_pnl(
         let shared_portfolio = plan.register_portfolio(Cow::Borrowed(portfolio));
         let mut jobs = Vec::with_capacity(applied.len());
         for (
-            scenario_id,
+            scenario_key,
             AppliedScenarioState {
                 portfolio: stressed_portfolio,
                 market: stressed_market,
@@ -758,14 +761,15 @@ pub fn scenario_pnl(
                     crate::evaluation::PositionExecution::Auto,
                 )?
             };
-            jobs.push((scenario_id, report, evaluation));
+            jobs.push((scenario_key, report, evaluation));
         }
 
         let outcome = plan.execute();
-        for (scenario_id, report, evaluation) in jobs {
+        for ((scenario_id, scenario_name), report, evaluation) in jobs {
             let stressed = outcome.get(evaluation)?;
             results.push(ScenarioPnlBatchItem {
                 scenario_id,
+                scenario_name,
                 pnl: diff_valuations(&base, stressed)?,
                 report,
             });

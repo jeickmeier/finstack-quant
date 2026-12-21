@@ -2360,6 +2360,11 @@ export interface DownsidePeriodResult {
    */
   breach?: boolean | null;
   /**
+   * Available cash plus refinancing less cash uses and principal due, in
+   * reporting currency. A negative value is the shortfall.
+   */
+  cash_headroom: number;
+  /**
    * Total cash deficit including the maturity gap, in reporting currency.
    */
   cash_shortfall: number;

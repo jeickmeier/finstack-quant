@@ -508,7 +508,7 @@ fn scenario_pnl_tables_carry_per_position_pnl() {
     let portfolio = deposit_portfolio();
     let scenario = ScenarioSpec {
         id: "up100".to_owned(),
-        name: None,
+        name: Some("Rates +100 bp".to_owned()),
         description: None,
         operations: vec![OperationSpec::CurveParallelBp {
             curve_kind: CurveKind::Discount,
@@ -545,10 +545,24 @@ fn scenario_pnl_tables_carry_per_position_pnl() {
     let wide = ScenarioPnlBatchItem::concat([&item, &item]).expect("concat table");
     assert_shape(
         &wide,
-        &["scenario_id", "total", "warning_count", "POS_1", "POS_2"],
+        &[
+            "scenario_id",
+            "scenario_name",
+            "total",
+            "warning_count",
+            "POS_1",
+            "POS_2",
+        ],
         2,
     );
     assert_eq!(text(&wide, "scenario_id"), ["up100", "up100"]);
+    assert_eq!(
+        data(&wide, "scenario_name"),
+        &TableColumnData::NullableString(vec![
+            Some("Rates +100 bp".to_owned()),
+            Some("Rates +100 bp".to_owned()),
+        ])
+    );
     assert_eq!(
         opt_float(&wide, "total"),
         [Some(item.pnl.total.amount()), Some(item.pnl.total.amount())]
@@ -1828,6 +1842,22 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
         by_entity,
         [json!({"E1": -4.0, "E2": -6.0}), json!({"E2": -20.0})]
     );
+
+    // The ladder pivots tenors into columns, shortest first, whatever the
+    // order the buckets were aggregated in.
+    let wide = metrics
+        .bucketed_wide_table(&MetricId::BucketedDv01)
+        .expect("ladder");
+    assert_shape(&wide, &["component_1", "shock", "2y", "10y"], 1);
+    assert_eq!(text(&wide, "component_1"), ["USD-OIS"]);
+    assert_eq!(opt_float(&wide, "2y"), [Some(-10.0)]);
+    assert_eq!(opt_float(&wide, "10y"), [Some(-20.0)]);
+    let mut reordered = metrics.clone();
+    reordered.aggregated.reverse();
+    let wide = reordered
+        .bucketed_wide_table(&MetricId::BucketedDv01)
+        .expect("reordered ladder");
+    assert_shape(&wide, &["component_1", "shock", "2y", "10y"], 1);
 
     let none = metrics
         .bucketed_table(&MetricId::custom("bucketed_vega"))

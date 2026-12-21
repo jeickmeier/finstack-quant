@@ -206,7 +206,7 @@ def test_stress_attribution_requires_confidence() -> None:
 def test_risk_budget_wire_shape_matches_wasm() -> None:
     budget = evaluate_risk_budget(VAR_IDS, [60.0, 40.0], [0.5, 0.5], 100.0, 1.1)
     doc = json.loads(budget.to_json())
-    assert sorted(doc) == ["has_breach", "positions", "total_overbudget"]
+    assert sorted(doc) == ["has_breach", "positions", "total_overbudget", "utilization_threshold"]
     assert sorted(doc["positions"][0]) == [
         "actual_component_var",
         "breach",
@@ -219,6 +219,8 @@ def test_risk_budget_wire_shape_matches_wasm() -> None:
     assert [row.breach for row in type(budget).from_json(budget.to_json()).positions] == [True, False]
     assert doc["has_breach"] is True
     assert doc["total_overbudget"] == pytest.approx(10.0)
+    assert doc["utilization_threshold"] == 1.1
+    assert budget.utilization_threshold == 1.1
 
 
 def test_portfolio_loss_result_from_losses_matches_wasm() -> None:

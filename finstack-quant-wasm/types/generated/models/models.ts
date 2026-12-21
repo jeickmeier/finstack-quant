@@ -1714,6 +1714,14 @@ export interface FiniteDiffEstimate {
    */
   grid: number[];
   /**
+   * Standard error the same stencil would have if each spot were priced
+   * on its own independent draws with the same group count: the
+   * stencil weights applied to each spot's own price standard error,
+   * combined as independent. Its ratio to `stderr` is what the shared
+   * draws save.
+   */
+  independent_stderr: number;
+  /**
    * Original unbumped spot.
    */
   initial_spot: number;
@@ -3116,6 +3124,11 @@ export interface RiskBudgetResult {
    * Total over-budget amount: sum of positive consuming-side exceedances.
    */
   total_overbudget: number;
+  /**
+   * Utilization ratio above which a position breaches, as supplied to the
+   * evaluation (`1.10` flags component VaR more than 10% above target).
+   */
+  utilization_threshold: number;
 }
 /**
  * Per-position attribution of portfolio losses in tail scenarios.

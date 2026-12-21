@@ -59,3 +59,16 @@ pub fn predict_mixed(
 ) -> Result<JsValue, JsValue> {
     to_js_value(&econ::predict_mixed(&specification(&spec)?).map_err(to_js_err)?)
 }
+
+/// Tabulate the issuer effects of a mixed-effects fit.
+///
+/// Free-function twin of Python `econ.mixed_effects_table` (Rust `MixedEffectsFit::to_table`).
+/// @param fit - `MixedEffectsFit` returned by `mixedEffects`.
+/// @returns `TableEnvelope` with one row per training issuer: `issuer`, `sector`, `count`, `weight` (shrinkage weight) and `offset` (outcome units).
+/// @throws Error - Throws if `fit` does not match the `MixedEffectsFit` schema.
+#[wasm_bindgen(js_name = mixedEffectsTable, unchecked_return_type = "TableEnvelope")]
+pub fn mixed_effects_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.MixedEffectsFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::MixedEffectsFit::to_table)
+}

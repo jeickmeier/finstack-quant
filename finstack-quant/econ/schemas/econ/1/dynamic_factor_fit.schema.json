@@ -61,6 +61,7 @@
           0.689645790108
         ]
       ],
+      "first_month": 0,
       "iterations": 25,
       "loadings": [
         [
@@ -78,6 +79,11 @@
         1.38888888889,
         -0.611111111111,
         12.4
+      ],
+      "names": [
+        "orders",
+        "survey",
+        "output"
       ],
       "persistence": [
         0.558996702002
@@ -218,6 +224,11 @@
       },
       "type": "array"
     },
+    "first_month": {
+      "description": "First monthly ordinal of the grid, the month of the first `source_ids` row.",
+      "format": "int32",
+      "type": "integer"
+    },
     "iterations": {
       "description": "Number of completed EM updates at convergence.",
       "format": "uint",
@@ -245,6 +256,13 @@
       "items": {
         "format": "double",
         "type": "number"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Series names in declared order, the inner axis of `source_ids`.",
+      "items": {
+        "type": "string"
       },
       "type": "array"
     },
@@ -295,6 +313,8 @@
     }
   },
   "required": [
+    "names",
+    "first_month",
     "source_ids",
     "means",
     "scales",

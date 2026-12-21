@@ -39,6 +39,7 @@ export const volatility = {
   sviImpliedVol: wasm.sviImpliedVol,
   sviTotalVariance: wasm.sviTotalVariance,
   sviDurrlemanG: wasm.sviDurrlemanG,
+  sviSmileTable: wasm.sviSmileTable,
   checkSurface: wasm.checkSurface,
   getSurfaceVol: wasm.getSurfaceVol,
   getSurfaceVolClamped: wasm.getSurfaceVolClamped,

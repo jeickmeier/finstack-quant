@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 import pandas as pd
 import polars as pl
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
@@ -270,18 +270,54 @@ class HorizonResult(_FactoryOnly):
         """
         ...
 
+    @staticmethod
+    def compare(results: Sequence[HorizonResult]) -> ArrowTable:
+        """
+        Collect several horizon results side by side, one row each.
+
+        Parameters
+        ----------
+        results : Sequence[HorizonResult]
+            Results in the intended row order, for example one per scenario.
+
+        Returns
+        -------
+        ArrowTable
+            The columns of :meth:`to_arrow`, including the per-factor
+            ``<factor>_contribution`` returns, one row per result. An empty
+            sequence gives the same columns with zero rows.
+
+        Raises
+        ------
+        TypeError
+            If an item is not a :class:`HorizonResult`.
+        ValueError
+            If the table cannot be built.
+
+        Examples
+        --------
+        >>> from finstack_quant.scenarios import HorizonResult
+        >>> list(HorizonResult.compare([]).to_pandas().columns[7:9])
+        ['carry_contribution', 'rates_curves_contribution']
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
         Export the horizon summary as a single-row :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns: ``initial_value``, ``terminal_value``, ``currency``,
         ``total_pnl``, ``total_return``, ``annualized_return``,
-        ``horizon_days``, ``user_operations``, ``expanded_operations``,
-        ``operations_applied``, ``warning_count``.
+        ``horizon_days``, one ``<factor>_contribution`` per attribution
+        factor (``carry``, ``rates_curves``, ``credit_curves``,
+        ``inflation_curves``, ``correlations``, ``fx``, ``volatility``,
+        ``model_parameters``, ``market_scalars``), then
+        ``user_operations``, ``expanded_operations``, ``operations_applied``,
+        ``warning_count``.
 
-        ``total_return`` and ``annualized_return`` are decimal fractions
-        (``0.05`` = +5%). For the factor-level breakdown use
-        ``result.attribution.to_arrow()``.
+        Returns and contributions are decimal fractions of the initial value
+        (``0.05`` = +5%); an undefined contribution is null. For the factor
+        P&L amounts use ``result.attribution.to_arrow()``.
 
         Returns
         -------
@@ -301,12 +337,16 @@ class HorizonResult(_FactoryOnly):
 
         Columns: ``initial_value``, ``terminal_value``, ``currency``,
         ``total_pnl``, ``total_return``, ``annualized_return``,
-        ``horizon_days``, ``user_operations``, ``expanded_operations``,
-        ``operations_applied``, ``warning_count``.
+        ``horizon_days``, one ``<factor>_contribution`` per attribution
+        factor (``carry``, ``rates_curves``, ``credit_curves``,
+        ``inflation_curves``, ``correlations``, ``fx``, ``volatility``,
+        ``model_parameters``, ``market_scalars``), then
+        ``user_operations``, ``expanded_operations``, ``operations_applied``,
+        ``warning_count``.
 
-        ``total_return`` and ``annualized_return`` are decimal fractions
-        (``0.05`` = +5%). For the factor-level breakdown use
-        ``result.attribution.to_pandas()``.
+        Returns and contributions are decimal fractions of the initial value
+        (``0.05`` = +5%); an undefined contribution is null. For the factor
+        P&L amounts use ``result.attribution.to_pandas()``.
 
         Returns
         -------

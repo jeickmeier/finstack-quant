@@ -37,6 +37,19 @@ pub enum FiniteDiffUnit {
 }
 
 impl FiniteDiffUnit {
+    /// Weights of the down, base and up prices in the represented stencil.
+    fn node_weights(self, down: f64, base: f64, up: f64) -> [f64; 3] {
+        let width = up - down;
+        match self {
+            Self::CurrencyPerSpot => [-1.0 / width, 0.0, 1.0 / width],
+            Self::CurrencyPerSpotSquared => {
+                let lower = 2.0 / (width * (base - down));
+                let upper = 2.0 / (width * (up - base));
+                [lower, -(lower + upper), upper]
+            }
+        }
+    }
+
     fn scenarios(self) -> usize {
         match self {
             Self::CurrencyPerSpot => 2,
@@ -58,6 +71,12 @@ finstack_quant_core::wire_fields! {
         pub stderr: f64,
         /// Two-sided 95% Student-t bounds using N − 1 degrees of freedom.
         pub ci_95: (f64, f64),
+        /// Standard error the same stencil would have if each spot were priced
+        /// on its own independent draws with the same group count: the
+        /// stencil weights applied to each spot's own price standard error,
+        /// combined as independent. Its ratio to `stderr` is what the shared
+        /// draws save.
+        pub independent_stderr: f64,
         /// Count of independent Philox groups.
         pub num_paths: usize,
         /// Physical paths per spot scenario, including reflected trajectories.
@@ -139,6 +158,7 @@ impl FiniteDiffEstimate {
         validate_grid(&self.grid)?;
         let (lo, hi) = self.ci_95;
         if ![self.mean, lo, hi].iter().all(|x| x.is_finite())
+            || !(self.independent_stderr.is_finite() && self.independent_stderr >= 0.0)
             || !standard_error_matches(self.num_paths, self.std_dev, self.stderr)
             || !interval_is_resolved(self.mean, self.stderr, self.ci_95)
         {
@@ -348,6 +368,10 @@ where
     cash.checked_mul_f64(ctx.discount_factor)
 }
 
+// Running summaries of one chunk: the stencil observation and each spot
+// node's leg-averaged price, in down, base, up order.
+type ChunkStats = (OnlineStats, [OnlineStats; 3]);
+
 // A chunk owns one path of draws, one payoff workspace and a running summary.
 // Bound the number of simultaneous chunks independently of the group count.
 const CHUNKS_PER_BATCH: usize = 64;
@@ -388,7 +412,7 @@ fn replay_budget(
         .and_then(|n| n.checked_mul(workers))
         .and_then(|n| n.checked_add(correlation_bytes))
         .and_then(|n| n.checked_add(size_of_val(cfg.time_grid.times())))
-        .and_then(|n| n.checked_add(CHUNKS_PER_BATCH * size_of::<Result<OnlineStats>>()))
+        .and_then(|n| n.checked_add(CHUNKS_PER_BATCH * size_of::<Result<ChunkStats>>()))
         .ok_or_else(overflow)?;
     let paths = check_pricing_work(
         cfg.num_paths,
@@ -474,7 +498,7 @@ where
     let currency = inputs.currency;
     let num_legs = 1 + usize::from(cfg.antithetic);
 
-    let run_chunk = |chunk: usize| -> Result<OnlineStats> {
+    let run_chunk = |chunk: usize| -> Result<ChunkStats> {
         let mut shocks = vec![0.0; dts.len() * nf];
         let mut uniforms = if needs_uniform {
             (0..times.len())
@@ -492,6 +516,7 @@ where
         };
         let hook = NoiseHook::Correlation(correlation.as_ref());
         let mut stats = OnlineStats::new();
+        let mut nodes = [OnlineStats::new(), OnlineStats::new(), OnlineStats::new()];
         let start = chunk * chunk_size;
         for group in start..(start + chunk_size).min(cfg.num_paths) {
             let mut stream = rng
@@ -538,23 +563,51 @@ where
                 .observation(&legs[..num_legs])
                 .and_then(|value| stats.update(value))
                 .map_err(|e| finstack_quant_core::Error::Internal(format!("group {group}: {e}")))?;
+            for (index, node) in nodes.iter_mut().enumerate() {
+                let price = legs[..num_legs]
+                    .iter()
+                    .map(|values| values[index].amount())
+                    .sum::<f64>()
+                    / num_legs as f64;
+                node.update(price).map_err(|e| {
+                    finstack_quant_core::Error::Internal(format!("group {group}: {e}"))
+                })?;
+            }
         }
-        Ok(stats)
+        Ok((stats, nodes))
     };
     let mut stats = OnlineStats::new();
+    let mut nodes = [OnlineStats::new(), OnlineStats::new(), OnlineStats::new()];
+    let mut merge = |(summary, chunk_nodes): ChunkStats| -> Result<()> {
+        stats.merge(&summary)?;
+        for (node, chunk_node) in nodes.iter_mut().zip(&chunk_nodes) {
+            node.merge(chunk_node)?;
+        }
+        Ok(())
+    };
     if cfg.use_parallel {
         for start in (0..chunks).step_by(CHUNKS_PER_BATCH) {
             let end = (start + CHUNKS_PER_BATCH).min(chunks);
             for summary in try_map_ordered(start..end, run_chunk)? {
-                stats.merge(&summary)?;
+                merge(summary)?;
             }
         }
     } else {
         for chunk in 0..chunks {
-            stats.merge(&run_chunk(chunk)?)?;
+            merge(run_chunk(chunk)?)?;
         }
     }
     let estimate = Estimate::from_stats(&stats)?;
+    let weights = unit.node_weights(down, initial_spot, up);
+    let mut independent_variance = 0.0;
+    for (node, weight) in nodes.iter().zip(weights) {
+        if weight != 0.0 {
+            let node_stderr = node
+                .get_stderr()?
+                .ok_or_else(|| invalid_input("missing spot-node standard error"))?;
+            independent_variance += (weight * node_stderr).powi(2);
+        }
+    }
     let result = FiniteDiffEstimate {
         mean: estimate.mean,
         std_dev: estimate
@@ -562,6 +615,7 @@ where
             .ok_or_else(|| invalid_input("missing group sample deviation"))?,
         stderr: estimate.stderr,
         ci_95: estimate.ci_95,
+        independent_stderr: independent_variance.sqrt(),
         num_paths: estimate.num_paths,
         num_simulated_paths,
         num_valuations: num_simulated_paths * scenarios,

@@ -202,6 +202,59 @@ pub fn list_builtin_template_metadata() -> Result<Vec<&'static TemplateMetadata>
     Ok(TemplateRegistry::embedded_builtins()?.list())
 }
 
+/// Tabulate the built-in historical stress templates, one row each in
+/// registration order.
+///
+/// Columns: `id`, `name`, `event_date`, `severity` (`mild`, `moderate` or
+/// `severe`), `asset_classes` and `tags` (comma-separated serde
+/// labels), `components` (comma-separated component ids, empty for an atomic
+/// template) and `description`.
+///
+/// # Errors
+///
+/// Returns an error when an embedded template fails parsing or validation.
+pub fn builtin_template_table() -> Result<finstack_quant_core::table::TableEnvelope> {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    use finstack_quant_core::wire::serde_label;
+    let rows = list_builtin_template_metadata()?;
+    let text = |name: &str, value: &dyn Fn(&TemplateMetadata) -> String| {
+        TableColumn::new(
+            name,
+            TableColumnData::String(rows.iter().map(|row| value(row)).collect()),
+        )
+    };
+    let severities = rows
+        .iter()
+        .map(|row| serde_label(&row.severity))
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+    let asset_classes = rows
+        .iter()
+        .map(|row| {
+            row.asset_classes
+                .iter()
+                .map(serde_label)
+                .collect::<finstack_quant_core::Result<Vec<_>>>()
+                .map(|labels| labels.join(", "))
+        })
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+    Ok(TableEnvelope::new(
+        vec![
+            text("id", &|row| row.id.clone()),
+            text("name", &|row| row.name.clone()),
+            TableColumn::new(
+                "event_date",
+                TableColumnData::Date(rows.iter().map(|row| row.event_date).collect()),
+            ),
+            TableColumn::new("severity", TableColumnData::String(severities)),
+            TableColumn::new("asset_classes", TableColumnData::String(asset_classes)),
+            text("tags", &|row| row.tags.join(", ")),
+            text("components", &|row| row.components.join(", ")),
+            text("description", &|row| row.description.clone()),
+        ],
+        Default::default(),
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::panic)]
@@ -394,6 +447,25 @@ mod tests {
         assert_eq!(template.metadata.name, "Template rates_shock");
         assert_eq!(template.metadata.tags, vec!["systemic"]);
         assert!(registry.entries.get("missing").is_none());
+    }
+
+    #[test]
+    fn builtin_table_has_one_row_per_listed_template() {
+        let listed = super::list_builtin_template_metadata().expect("builtins");
+        let table = super::builtin_template_table().expect("table");
+        assert_eq!(table.row_count, listed.len());
+        assert_eq!(
+            table.column("id").map(|column| &column.data),
+            Some(&finstack_quant_core::table::TableColumnData::String(
+                listed.iter().map(|row| row.id.clone()).collect()
+            )),
+        );
+        assert_eq!(
+            table.column("event_date").map(|column| &column.data),
+            Some(&finstack_quant_core::table::TableColumnData::Date(
+                listed.iter().map(|row| row.event_date).collect()
+            )),
+        );
     }
 
     #[test]

@@ -308,3 +308,55 @@ pub fn equilibrium(
 ) -> Result<JsValue, JsValue> {
     to_js_value(&econ::equilibrium(&specification(&spec)?).map_err(to_js_err)?)
 }
+
+/// Tabulate a VAR variance decomposition: one row per horizon and response.
+///
+/// Free-function twin of Python `econ.var_fevd_table` (Rust `VarFit::to_fevd_table`).
+/// @param fit - `VarFit` returned by `var`.
+/// @returns `TableEnvelope` with columns `horizon` (from one), `response` and one column per shock in `spec.names` order holding its decimal share of the response's forecast error variance.
+/// @throws Error - Throws if `fit` does not match the `VarFit` schema, the shares are not whole horizons, or a series is named `horizon` or `response`.
+#[wasm_bindgen(js_name = varFevdTable, unchecked_return_type = "TableEnvelope")]
+pub fn var_fevd_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.VarFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::VarFit::to_fevd_table)
+}
+
+/// Tabulate principal component loadings: one row per original series.
+///
+/// Free-function twin of Python `econ.pca_table` (Rust `PcaFit::to_table`).
+/// @param fit - `PcaFit` returned by `pca`.
+/// @returns `TableEnvelope` with `name` and `pc1` through `pcK` loadings in decreasing variance order.
+/// @throws Error - Throws if `fit` does not match the `PcaFit` schema or a loading row does not hold one value per component.
+#[wasm_bindgen(js_name = pcaTable, unchecked_return_type = "TableEnvelope")]
+pub fn pca_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.PcaFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::PcaFit::to_table)
+}
+
+/// Tabulate a simulated equilibrium path: one row per period.
+///
+/// Free-function twin of Python `econ.equilibrium_table` (Rust `EquilibriumFit::to_table`).
+/// @param fit - `EquilibriumFit` returned by `equilibrium`.
+/// @returns `TableEnvelope` with `period` (zero on impact) and one column per variable holding its simulated level.
+/// @throws Error - Throws if `fit` does not match the `EquilibriumFit` schema, the simulation is not whole periods, or a variable is named `period`.
+#[wasm_bindgen(js_name = equilibriumTable, unchecked_return_type = "TableEnvelope")]
+pub fn equilibrium_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.EquilibriumFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::EquilibriumFit::to_table)
+}
+
+/// Tabulate a balanced flow matrix: one row per supplier.
+///
+/// Free-function twin of Python `econ.balance_table` (Rust `BalanceFit::to_table`).
+/// @param fit - `BalanceFit` returned by `balance`.
+/// @returns `TableEnvelope` with `sector`, one column per purchaser holding the balanced flow, `row_target` and `row_residual`.
+/// @throws Error - Throws if `fit` does not match the `BalanceFit` schema, a row does not hold one flow per purchaser, or a purchaser repeats a key column.
+#[wasm_bindgen(js_name = balanceTable, unchecked_return_type = "TableEnvelope")]
+pub fn balance_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.BalanceFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::BalanceFit::to_table)
+}

@@ -191,7 +191,7 @@ pub use risk::{
 };
 pub use selection::{
     DeflatedSharpe, DeflatedSharpeSpec, SelectionSpec, SelectionTest, deflated_sharpe,
-    reality_check, spa_test,
+    reality_check, spa_test, trial_std_dev,
 };
 pub use series::adf::{AdfRegression, AdfSpec, AdfTest, adf};
 pub use series::arima::{ArimaFit, ArimaSpec, arima};

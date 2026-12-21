@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from itertools import accumulate
 from math import isfinite
-from typing import TYPE_CHECKING, Literal, override
+from typing import TYPE_CHECKING, Any, Literal, cast, override
 
 from finstack_quant.reporting._theme import (
     _ADVERSE,
@@ -241,11 +241,16 @@ def _percent(ax: Axes) -> None:
     ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
 
 
-def _legend(ax: Axes) -> None:
-    """Keep earlier labeled artists when the caller overlays a series."""
+def _legend(ax: Axes, loc: str = "best") -> None:
+    """Keep earlier labeled artists when the caller overlays a series.
+
+    ``loc`` takes any Matplotlib legend location, or "outside" to place a
+    one-column legend to the right of the plotting area, clear of the data.
+    """
     _, labels = ax.get_legend_handles_labels()
     if labels:
-        columns = 1 if any(len(label) > 20 for label in labels) else 2
+        outside = loc == "outside"
+        columns = 1 if outside or any(len(label) > 20 for label in labels) else 2
         ax.legend(
             prop={"family": _font(), "size": 9},
             labelcolor="white" if _dark(ax.get_facecolor()) else _INK,
@@ -253,6 +258,9 @@ def _legend(ax: Axes) -> None:
             facecolor=ax.get_facecolor(),
             edgecolor="none",
             framealpha=0.94,
+            # Matplotlib types loc as a literal; callers pass any of its location names.
+            loc=cast("Any", "upper left" if outside else loc),
+            bbox_to_anchor=(1.01, 1.0) if outside else None,
         )
 
 
@@ -319,6 +327,23 @@ def _heatmap(
     return ax
 
 
+def _log_axis(ax: Axes, levels: Iterable[float]) -> None:
+    """Put the horizontal axis on a log scale with plain-number ticks at the supplied levels.
+
+    An overlay on an axis already on this scale keeps the earlier series' ticks too.
+    """
+    from matplotlib.ticker import FuncFormatter, NullFormatter
+
+    earlier = ax.get_xticks() if ax.get_xscale() == "log" else []
+    ticks = sorted({*levels, *earlier})
+    if not ticks or ticks[0] <= 0:
+        raise ValueError("A logarithmic axis needs positive levels.")
+    ax.set_xscale("log")
+    ax.set_xticks(ticks)
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:z,.0f}" if x == round(x) else f"{x:z.6g}"))
+    ax.xaxis.set_minor_formatter(NullFormatter())
+
+
 def _integer_ticks(ax: Axes) -> None:
     from matplotlib.ticker import MaxNLocator
 
@@ -327,18 +352,18 @@ def _integer_ticks(ax: Axes) -> None:
 
 def _intervals(
     ax: Axes,
-    rows: Iterable[tuple[int, float, float | None, float | None]],
+    rows: Iterable[tuple[float, float, float | None, float | None]],
     level: float,
     *,
     horizontal: bool = False,
     prefix: str = "",
 ) -> None:
     """Draw supplied limits directly and distinguish estimates withheld from inference."""
-    positions: list[int] = []
+    positions: list[float] = []
     estimates: list[float] = []
     lower: list[float] = []
     upper: list[float] = []
-    missing: list[int] = []
+    missing: list[float] = []
     points: list[float] = []
     for position, estimate, lo, hi in rows:
         if lo is None or hi is None:

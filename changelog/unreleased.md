@@ -239,6 +239,11 @@
   The econometrics notebooks move to `08_econometrics/` with their guide;
   `policy_studies` becomes `instrumental_variables` and `policy_effects`. The last
   diagnostics notebooks and the shared-data samplers dissolve into them.
+- **The notebooks' `_shared` helper package is gone.** Each notebook builds its
+  inputs from the library. `scripts/ci/install_notebook_path.py` and its
+  `finstack_notebooks.pth` are removed, the notebook runner no longer edits
+  `PYTHONPATH`, and the style rule `shared-import` fails a cell that imports
+  `_shared` or changes `sys.path`.
 - **`Compounding`** converts rates in Python and WASM: `df_from_rate`,
   `rate_from_df` and `convert_rate` (WASM `core.compoundingDfFromRate`,
   `compoundingRateFromDf`, `compoundingConvertRate`).
@@ -3838,3 +3843,112 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **factor:** the risk-budget tables (`RiskBudgetResult.to_pandas()`,
   `PositionBudgetEntry.to_pandas()`) gain a `breach` column, true where utilization is above
   the budget's threshold.
+- **statements:** `SourceMapping::from_suggestions` (Python
+  `SourceMapping.from_suggestions`, WASM `statements.sourceMappingFromSuggestions`)
+  writes a mapping's rows from `Taxonomy::suggest` output and a new `RowDecision` per
+  source label (item, sign, scale, kind, unit, total or reason to ignore), translating
+  section ids through `sections` and keeping only `exact` targets undecided.
+- **statements analytics:** `FinancialReview::to_table` (Python
+  `financial_review_table`) carries the trailing four quarters as `ttm_*` columns and
+  no longer joins the warning flags into one text column; the new
+  `FinancialReview::to_flags_table` (Python `financial_review_flags_table`, WASM
+  `statements_analytics.financialReviewFlagsTable`) lists one row per quarter and flag.
+- **statements analytics:** `score_series_table` (Python `score_series_table`, WASM
+  `statements_analytics.scoreSeriesTable`) tabulates a `score_statement_series`
+  result with its periods: `period`, `model`, `score`, `zone`, `implied_pd`.
+- **statements analytics:** `DcfShockReport::to_table` reports `enterprise_value` and
+  `change` as floats in the baseline currency, like the DCF grid, instead of decimal text.
+- **reporting plots:** `plots.exposure_profile` and `plots.effective_exposure` take
+  `markers=` (default: markers on grids of up to 40 dates only) and `legend_loc=` (default
+  `"outside"`, to the right of the data); the running maximum is drawn as a wide band under
+  a thin dashed effective EPE line so both stay visible.
+- **reporting plots:** `plots.portfolio_replay(series="daily_mtm_pnl")` draws one bar per
+  snapshot instead of a line across non-business days; P&L series carry a zero line.
+- **reporting plots:** `plots.risk_budget` draws the breach line at the result's
+  `utilization_threshold` instead of 100%.
+- **reporting plots:** `plots.dcf_grid` writes each WACC and terminal level in full
+  (10.76875%, not 10.7688%); `plots.pricing_tree` writes node spot and value in currency
+  units with thousands separators, and in marker mode enlarges action markers (exercise,
+  call, put) with a dotted guide at each step where one occurs.
+- **reporting plots:** `plots.outstanding_balance` on an `InstrumentCashflowEnvelope`
+  starts from the balance outstanding before the first principal event (the event's
+  `beginning_balance`, from the earliest accrual start), such as a revolver's opening draw.
+- **reporting tables:** `tables.show` writes `na_rep` (default an em dash) for `pd.NA` in
+  nullable columns in the plain-text view too, not `<NA>`.
+- **reporting plots:** `plots.quantile_fan(references=)` accepts a `(period, level)` pair
+  to mark a level on one period, and `legend_loc=`; `plots.dcf_distribution(references=)`
+  and `plots.price_profile(references=)` mark labelled levels.
+- **reporting plots:** `logx=` on `plots.mc_convergence` and `plots.price_profile`;
+  `plots.mc_convergence` accepts repeated path counts and `intervals=False` to show the
+  spread of seeded runs; `plots.simulated_paths` takes `color=` and `alpha=`.
+- **reporting plots:** `plots.scenario_comparison` takes `currency=` to scale plain amounts
+  to millions or billions, and a single `ScenarioPnl` to draw its P&L by position.
+- **reporting plots:** `plots.coefficients` compares one coefficient across a mapping of
+  labelled fits (`term=`, `reference=`, `xlabel=`).
+- **reporting plots:** new `plots.estimate_profile` (Monte Carlo estimates with their 95%
+  intervals against an input level), `plots.metric_tests` (forest plot of
+  `econ.metric_test` results), `plots.sabr_smile` (fitted SABR smile with its quotes),
+  `plots.yield_forecast` (Diebold-Li forecast with its band and the last observed curve)
+  and `plots.yield_components` (`YieldPca` moves along each leading component in bp).
+- **factor (breaking wire):** `RiskBudgetResult.utilization_threshold` (Python property,
+  WASM field `utilization_threshold`) keeps the breach threshold the budget was evaluated
+  with, so a chart draws its breach line there.
+- **portfolio:** a constraint whose slack is within `SLACK_TOL` of zero is binding and its
+  slack in `constraint_slacks` is stored as exactly `0.0` (no more `1.1e-16` budget slack).
+- **portfolio:** `ReplaySummary::to_table` (Python `ReplaySummary.to_pandas` and the other
+  table exits) gives the replay's totals and drawdown dates as one row.
+- **portfolio:** `PortfolioAttribution::compare` (Python `PortfolioAttribution.compare`) puts
+  several attributions side by side, one row each.
+- **portfolio (breaking wire):** `ScenarioPnlBatchItem.scenario_name` carries the scenario's
+  display name, and `ScenarioPnlBatchItem::concat` adds a `scenario_name` column.
+- **portfolio:** `PortfolioMetrics::bucketed_wide_table` (Python `bucketed_wide_table`) shows a
+  two-level bucket series as a ladder, one row per curve and shock, tenors across from
+  shortest to longest.
+- **scenarios:** `HorizonResult::compare` (Python `HorizonResult.compare`) stacks horizon
+  results, and every horizon table gains `<factor>_contribution` columns (each factor's P&L
+  as a fraction of the initial value).
+- **scenarios:** `builtin_template_table()` (Python `builtin_template_table`) lists the
+  built-in stress templates with their event date, severity, asset classes and components.
+- **calibration:** `CalibrationValidationReport::to_dependency_table` (Python
+  `to_dependency_table`) gives the `dry_run` dependency graph as one row per step.
+- **factor:** `FactorCovarianceMatrix::variance_table` (Python `variance_table`) lists each
+  factor's variance and volatility.
+- **models:** `liquidation_table` and `lvar_bangia_table` (Python
+  `models.liquidity.liquidation_table`, `lvar_bangia_table`) tabulate days to exit with the
+  liquidity tier, and Bangia LVaR, for several positions at once.
+- **econ:** new result tables (Python `econ.<name>`, WASM `econ.<camelName>`, Rust method on the
+  result): `var_fevd_table` (`VarFit::to_fevd_table`), `penalized_table`, `encompassing_table`
+  (adds a Holm `adjusted_p_value` per group), `model_confidence_set_table`, `mixed_effects_table`,
+  `news_table`, `dynamic_factor_table` (release id per month and series), `quantile_table`,
+  `pca_table`, `equilibrium_table`, `balance_table`, `explain_forecast_table`, `dcc_scores_table`
+  (`DccFit::to_scores_table`, mean holdout losses per model) and `joint_metric_table`.
+- **econ:** `DynamicFactorFit` carries `names` and `first_month` (wire fields) so its release ids
+  can be read as a month-by-series grid.
+- **econ:** `VecmSpec.levels` is one row per date (wire break; was a flat buffer). A
+  two-dimensional array is accepted directly.
+- **econ:** `trial_std_dev(returns)` (Python `econ.trial_std_dev`, WASM `econ.trialStdDev`) gives
+  the cross-trial sample standard deviation of per-period Sharpe ratios for `deflated_sharpe`.
+- **statements-analytics:** `credit_downside_table` and `DownsidePeriodResult` add a signed
+  `cash_headroom` (available cash plus refinancing less uses and principal; negative is the shortfall).
+- **core:** `ForwardCurve::rate_change_table(moved, periods, day_count)` (Python
+  `rate_change_table`, WASM `rateChangeTable`) tabulates both curves' simple forward rates over
+  date periods and the basis in bp; `Schedule::distinct_payment_dates` (Python
+  `distinct_payment_dates`, WASM `distinctPaymentDates`) lists each adjusted payment date once.
+- **models (breaking):** `FiniteDiffEstimate` gains `independent_stderr`, the stencil's standard
+  error on independent draws per spot; Python reads the interval as `ci_lower` / `ci_upper`
+  instead of `ci_95`.
+- **models:** `PathDataset::outcome_statistics` adds `q25`, `q50` and `q75` columns;
+  `PathDataset::event_counts` (Python `event_counts`, WASM `models.capture.pathEventCounts`)
+  counts path events and paths by kind.
+- **models:** `Copula::conditional_default_curve` (WASM `conditionalDefaultCurve`) and
+  `RecoveryModel::conditional_recovery_curve` (WASM `conditionalRecoveryCurve`) evaluate a grid of
+  the market factor; `SviParams::smile_table(strikes, forward, t)` (WASM `sviSmileTable`) gives
+  log-moneyness, volatility and Durrleman `g` by strike; `strong_error_table(spec, schemes,
+  steps, factor)` (WASM `strongErrorTable`) measures schemes against the exact step.
+- **valuations:** `StochasticPricingResult.draw_option_cost_std_error` reports the standard error
+  of the structured-credit draw option cost; `EquityOption::option_market_params(market, as_of)`
+  (WASM `optionMarketParams`) returns the Black-Scholes inputs the Black pricer reads.
+- **valuations (breaking, Python):** `TermLoan.rate` and `RevolvingCredit.rate` return the fixed
+  decimal or a typed `FloatingRateSpec`, which the builders' `rate` also accept.
+- **valuations:** `ValuationResult::metric_series_table` and `to_series_rows` list each curve's
+  buckets from the shortest tenor to the longest.

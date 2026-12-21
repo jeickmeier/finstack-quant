@@ -20,9 +20,11 @@ from __future__ import annotations
 from math import nan
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _INK, _SECONDARY, _axes, _heatmap, _legend, _money_axis, _period_ticks, _unit, _waterfall
+from ._style import _ADVERSE, _INK, _SECONDARY, _axes, _heatmap, _legend, _money_axis, _period_ticks, _unit, _waterfall
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from matplotlib.axes import Axes
 
     from finstack_quant.statements_analytics import (
@@ -149,6 +151,12 @@ def dcf_cashflows(valuation: CorporateValuationResult, *, unit: str | None = Non
     return ax
 
 
+def _exact(value: float) -> str:
+    """Write a level with the fewest decimals (up to six) that show it in full, so 10.76875 never reads 10.7688."""
+    decimals = next((d for d in range(7) if abs(round(value, d) - value) <= 1e-9 * max(1.0, abs(value))), 6)
+    return f"{value:.{decimals}f}"
+
+
 def dcf_grid(
     grid: DcfSensitivityGridResult,
     *,
@@ -177,7 +185,8 @@ def dcf_grid(
     Returns:
     -------
     Axes
-        Heatmap in reporting currency with annual WACC in percent. Small
+        Heatmap in reporting currency with annual WACC in percent. Axis
+        labels show each level in full, up to six decimals. Small
         matrices display values in the cells, in millions or billions when
         large, as the title states. Use grid.cells for the reason
         a given cell could not be priced.
@@ -214,8 +223,8 @@ def dcf_grid(
         raise ValueError("The DCF grid contains no priced cells.")
     if any(v.currency != currency for v in priced):
         raise ValueError("DCF grid currency differs from the baseline.")
-    rows = [f"{v * 100:g}%" for v in axes.wacc_values]
-    columns = [f"{v * 100:g}%" if terminal == "growth" else f"{v:g}x" for v in axes.terminal_values]
+    rows = [f"{_exact(v * 100)}%" for v in axes.wacc_values]
+    columns = [f"{_exact(v * 100)}%" if terminal == "growth" else f"{_exact(v)}x" for v in axes.terminal_values]
     if len(rows) != len(cells) or any(len(row) != len(columns) for row in cells):
         raise ValueError("DCF grid cells must align with both axes.")
     values = [[v.amount if v is not None else nan for v in row] for row in cells]
@@ -235,6 +244,7 @@ def dcf_distribution(
     metric: Literal["enterprise_value", "equity_value"] = "enterprise_value",
     bins: int = 30,
     unit: str | None = None,
+    references: Mapping[str, float] | None = None,
     ax: Axes | None = None,
 ) -> Axes:
     """Inspect the distribution of company values across repriced forecast paths.
@@ -252,6 +262,10 @@ def dcf_distribution(
         Unit of the amounts as the label should show it, such as "USD m"
         for a model entered in millions. Replaces the currency and keeps the
         values unscaled. Omit to scale amounts from one million automatically.
+    references : mapping of str to float or None
+        Labelled values to mark with a dashed vertical line, in the same
+        currency units as the paths, such as ``{"Base case": 210.36e6}``
+        for the deterministic valuation. Omit for none.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
@@ -310,5 +324,7 @@ def dcf_distribution(
         value = float(row[metric]["amount"])
         style = ":" if probability < 0.5 else "-" if probability == 0.5 else "--"
         ax.axvline(value, color=_INK, ls=style, label=f"P{probability * 100:g}")
+    for label, level in (references or {}).items():
+        ax.axvline(level, color=_ADVERSE, ls="--", linewidth=1.4, label=label)
     _legend(ax)
     return ax

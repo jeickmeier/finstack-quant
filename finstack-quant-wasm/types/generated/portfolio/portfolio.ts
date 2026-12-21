@@ -3644,8 +3644,9 @@ export interface SkippedMetric {
  */
 export interface PortfolioOptimizationResult {
   /**
-   * Names of the approximately binding constraints (slack ≈ 0), in slack
-   * order, including any position held at a declared weight bound
+   * Names of the approximately binding constraints (slack within
+   * `SLACK_TOL` of zero, stored as exactly `0.0` in `constraint_slacks`),
+   * in slack order, including any position held at a declared weight bound
    * (`position_limits[BBB].max`); empty for an infeasible solve.
    */
   binding_constraints: string[];
@@ -4552,6 +4553,10 @@ export interface ScenarioPnlBatchItem {
    * Identifier copied from the input scenario.
    */
   scenario_id: string;
+  /**
+   * Display name copied from the input scenario, when it has one.
+   */
+  scenario_name?: string | null;
   [k: string]: unknown;
 }
 /**

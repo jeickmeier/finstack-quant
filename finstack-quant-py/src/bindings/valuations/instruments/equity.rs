@@ -44,6 +44,19 @@ impl PyEquityOption {
         .map_err(core_to_py)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._equity", "EquityOption.option_market_params")]
+    #[pyo3(text_signature = "($self, market, as_of)")]
+    fn option_market_params(
+        &self,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+    ) -> PyResult<crate::bindings::models::closed_form::PyOptionMarketParams> {
+        self.inner
+            .option_market_params(&market.inner, py_to_date(as_of)?)
+            .map(|inner| crate::bindings::models::closed_form::PyOptionMarketParams { inner })
+            .map_err(core_to_py)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._equity", "EquityOption.implied_vol")]
     #[pyo3(text_signature = "($self, market, as_of, target_price)")]
     fn implied_vol(

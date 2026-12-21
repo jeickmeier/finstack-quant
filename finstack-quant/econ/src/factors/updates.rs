@@ -86,6 +86,8 @@ fn freeze<'a>(
     let revised = Vintage {
         width: before.width,
         months: before.months,
+        names: before.names.clone(),
+        first_month: before.first_month,
         cells: before
             .cells
             .iter()

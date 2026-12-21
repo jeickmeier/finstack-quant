@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from html import escape
 from itertools import count
-from math import inf, isfinite, isnan
+from math import inf, isfinite, isnan, nan
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -247,7 +247,9 @@ def show(
         Optional trusted formatting functions keyed by string or integer column label. These take
         precedence over float_format. Labels absent from a slice are ignored.
     na_rep : str
-        Text to display for missing values. Defaults to an em dash.
+        Text to display for missing values, including ``pd.NA`` in nullable
+        (``Float64``, ``Int64``, ``string``, ``boolean``) columns, in both
+        the HTML and the plain-text view. Defaults to an em dash.
     scale : float, mapping or None
         Positive display divisor for amounts, such as ``1e6`` to read every
         numeric cell in millions, or a mapping from column labels to divisors
@@ -279,6 +281,7 @@ def show(
     Revenue  Margin
        2.50    0.31
     """
+    from pandas.api.extensions import ExtensionDtype
     from pandas.api.types import is_float, is_integer
 
     divisors = _divisors(frame, scale)
@@ -309,7 +312,17 @@ def show(
     text_formats: dict[Any, Callable[[Any], str]] = given | {
         label: scaled(given.get(label, format_value), d) for label, d in divisors.items()
     }
-    text = frame.to_string(
+    # pandas writes pd.NA in nullable columns as "<NA>" whatever na_rep says: show those cells as missing.
+    missing = frame.isna()
+    nullable = [
+        label
+        for label, dtype in frame.dtypes.items()
+        if isinstance(dtype, ExtensionDtype) and missing[label].to_numpy().any()
+    ]
+    plain = frame.copy() if nullable else frame
+    for label in nullable:
+        plain[label] = frame[label].astype(object).mask(missing[label], nan)
+    text = plain.to_string(
         index=index, header=header, float_format=float_format, formatters=text_formats or None, na_rep=na_rep
     )
     ipython = sys.modules.get("IPython")

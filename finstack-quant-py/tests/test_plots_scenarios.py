@@ -408,3 +408,83 @@ def test_quantile_fan_overlays_scenarios_with_a_reference_level() -> None:
     ]
     with pytest.raises(ValueError, match="per period"):
         plots.quantile_fan(periods, [1.0], [2.0, 3.0], [4.0, 5.0], ax=Figure().subplots())
+
+
+def test_quantile_fan_marks_a_reference_on_one_period_and_places_the_legend_outside() -> None:
+    periods = ["2025Q3", "2025Q4"]
+    ax = plots.quantile_fan(
+        periods,
+        [4e6, 3e6],
+        [8e6, 8.5e6],
+        [14e6, 15e6],
+        currency="USD",
+        references={"Budget (Q4)": ("2025Q4", 10e6)},
+        legend_loc="outside",
+        ax=Figure().subplots(),
+    )
+    np.testing.assert_array_equal(ax.collections[-1].get_offsets(), [[1, 10e6]])
+    assert ax.get_legend().get_bbox_to_anchor() is not None
+    with pytest.raises(ValueError, match="reference period"):
+        plots.quantile_fan(periods, [1.0] * 2, [2.0] * 2, [3.0] * 2, references={"X": ("2026Q1", 1.0)})
+
+
+def test_scenario_comparison_scales_plain_amounts_and_breaks_one_scenario_down_by_position() -> None:
+    ax = plots.scenario_comparison(
+        {"Revenue": -4_000_000.0, "EBITDA": 1_500_000.0},
+        unit="Actual less plan",
+        currency="USD",
+        ax=Figure().subplots(),
+    )
+    assert ax.get_xlabel() == "Actual less plan (USD m)"
+    assert [p.get_width() for p in ax.patches] == [-4_000_000.0, 1_500_000.0]
+    assert [t.get_text() for t in ax.texts] == ["-4.00", "+1.50"]
+    pnl = ScenarioPnl.from_json(
+        json.dumps({
+            "total": {"amount": "-3", "currency": "USD"},
+            "by_position": {"bond": {"amount": "-5", "currency": "USD"}, "swap": {"amount": "2", "currency": "USD"}},
+            "base_value": {"amount": "100", "currency": "USD"},
+        })
+    )
+    positions = plots.scenario_comparison(pnl, ax=Figure().subplots())
+    assert [p.get_width() for p in positions.patches] == [-5.0, 2.0]
+    assert [t.get_text() for t in positions.get_yticklabels()] == ["bond", "swap"]
+    assert positions.get_ylabel() == "Position"
+    assert positions.get_xlabel() == "P&L (USD)"
+
+
+def test_dcf_distribution_marks_labelled_reference_values() -> None:
+    p = {"model_id": "m", "model_content_hash": "0" * 64, "observation_cutoff": "full_snapshot", "run_id": "r"}
+    paths = [
+        {
+            "path_id": i,
+            "enterprise_value": {"amount": ev, "currency": "USD"},
+            "equity_value": {"amount": ev, "currency": "USD"},
+        }
+        for i, ev in enumerate(["100", "130"])
+    ]
+    sample = sa.DcfDistributionResult.from_json(json.dumps({"provenance": p, "paths": paths, "quantiles": []}))
+    ax = plots.dcf_distribution(sample, bins=2, references={"Base case": 115.0}, ax=Figure().subplots())
+    assert list(ax.lines[0].get_xdata()) == [115.0, 115.0]
+    assert ax.get_legend_handles_labels()[1] == ["Base case"]
+
+
+def test_dcf_grid_labels_levels_in_full() -> None:
+    grid = sa.DcfSensitivityGridResult.from_json(
+        json.dumps({
+            "baseline_enterprise_value": {"amount": "100", "currency": "USD"},
+            "axes": {"wacc_values": [0.1076875], "terminal_values": [0.025]},
+            "cells": [
+                [
+                    {
+                        "status": "priced",
+                        "level": 0.025,
+                        "enterprise_value": {"amount": "100", "currency": "USD"},
+                        "change": {"amount": "0", "currency": "USD"},
+                    }
+                ]
+            ],
+        })
+    )
+    ax = plots.dcf_grid(grid, terminal="growth", ax=Figure().subplots())
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["10.76875%"]
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["2.5%"]

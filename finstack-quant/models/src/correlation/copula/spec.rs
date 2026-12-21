@@ -41,6 +41,40 @@ pub trait Copula: Send + Sync {
         self.conditional_default_prob_prepared(marginal, factor_realization, correlation)
     }
 
+    /// Conditional default probabilities along a grid of the first common factor.
+    ///
+    /// Evaluates [`Self::conditional_default_prob`] at `[z, other_factors...]`
+    /// for each `z`, inverting the marginal once.
+    ///
+    /// # Arguments
+    /// * `marginal_pd` - Unconditional default probability in [0, 1] for this period.
+    /// * `factor_values` - Values of the first common factor (the economy `Z`, or the global factor), in output order.
+    /// * `other_factors` - The remaining common coordinates held fixed: empty for Gaussian, `[W]` for Student-t, `[η]` for random loading, `[sector]` for two-factor Gaussian.
+    /// * `correlation` - Latent pair correlation in [0, 1].
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::conditional_default_prob`] for the first failing point.
+    fn conditional_default_curve(
+        &self,
+        marginal_pd: f64,
+        factor_values: &[f64],
+        other_factors: &[f64],
+        correlation: f64,
+    ) -> CoreResult<Vec<f64>> {
+        let marginal = self.spec().prepare_marginal(marginal_pd)?;
+        let mut coordinates = Vec::with_capacity(1 + other_factors.len());
+        factor_values
+            .iter()
+            .map(|&z| {
+                coordinates.clear();
+                coordinates.push(z);
+                coordinates.extend_from_slice(other_factors);
+                self.conditional_default_prob_prepared(marginal, &coordinates, correlation)
+            })
+            .collect()
+    }
+
     /// Condition one inverted marginal, preparing the specified correlation for this call.
     ///
     /// For repeated factor nodes use [`CopulaSpec::prepare`] once and evaluate

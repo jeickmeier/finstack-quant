@@ -443,3 +443,27 @@ fn bermudan_pricing_is_rejected_without_schedule() {
         "Expected Bermudan greeks to fail without exercise schedule"
     );
 }
+
+/// The unit Black-Scholes inputs are the ones the Black pricer reads: the
+/// market's spot, flat surface volatility and dividend yield, the strike and
+/// type of the option, and the pricer's own rate and model time.
+#[test]
+fn option_market_params_are_the_black_pricer_inputs() {
+    let as_of = date(2025, 1, 3);
+    let expiry = date(2026, 1, 3);
+    let option = base_option(expiry);
+    let curves = build_market_context(as_of, 105.0, 0.25, 0.03, 0.01);
+    let params = option
+        .option_market_params(&curves, as_of)
+        .expect("market params");
+    let inputs = pricing::collect_inputs(&option, &curves, as_of).expect("inputs");
+    assert_eq!(params.spot, 105.0);
+    assert_eq!(params.strike, option.strike);
+    assert_eq!(params.option_type, option.option_type);
+    assert_eq!(params.dividend_yield, 0.01);
+    approx_eq(params.volatility, 0.25, 1e-12);
+    assert_eq!(
+        (params.rate, params.time_to_expiry),
+        (inputs.r, inputs.t_vol)
+    );
+}

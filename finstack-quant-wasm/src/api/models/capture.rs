@@ -268,7 +268,7 @@ pub fn path_dataset_statistics(
 ///
 /// Twin of Python `PathDataset.outcome_statistics`: one row per outcome (`pv`, `settlement`, `draw_option_cost`, `control`, `termination_step`, then named outcomes). The `termination_step` count is the number of paths that stopped early.
 /// @param dataset - Captured path dataset as an object or canonical JSON string.
-/// @returns `TableEnvelope` with columns `outcome`, `count`, `mean`, `std_dev`, `min`, `max`, `zero_count` and `share_zero`.
+/// @returns `TableEnvelope` with columns `outcome`, `count`, `mean`, `std_dev`, `min`, `q25`, `q50`, `q75` (R7 quartiles), `max`, `zero_count` and `share_zero`.
 /// @throws FinstackError for malformed data or non-finite outcomes.
 #[wasm_bindgen(js_name = pathOutcomeStatistics, unchecked_return_type = "TableEnvelope")]
 pub fn path_outcome_statistics(
@@ -276,6 +276,20 @@ pub fn path_outcome_statistics(
     dataset: JsValue,
 ) -> Result<JsValue, JsValue> {
     to_js_table_numeric(&paths(&dataset)?.outcome_statistics().map_err(to_js_err)?)
+}
+
+/// Count path events by kind.
+///
+/// Twin of Python `PathDataset.event_counts`: one row per event kind in alphabetical order.
+/// @param dataset - Captured path dataset as an object or canonical JSON string.
+/// @returns `TableEnvelope` with columns `kind`, `events` (number of events) and `paths` (retained paths recording at least one).
+/// @throws FinstackError for malformed data or a count above `u32`.
+#[wasm_bindgen(js_name = pathEventCounts, unchecked_return_type = "TableEnvelope")]
+pub fn path_event_counts(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.PathDataset | string")]
+    dataset: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_table_numeric(&paths(&dataset)?.event_counts().map_err(to_js_err)?)
 }
 
 /// Economic decisions at their actual observation times, including exercise choices.

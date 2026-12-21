@@ -2919,6 +2919,10 @@ export interface DynamicFactorFit {
    */
   filtered: number[][];
   /**
+   * First monthly ordinal of the grid, the month of the first `source_ids` row.
+   */
+  first_month: number;
+  /**
    * Number of completed EM updates at convergence.
    */
   iterations: number;
@@ -2934,6 +2938,10 @@ export interface DynamicFactorFit {
    * Training means in original series units.
    */
   means: number[];
+  /**
+   * Series names in declared order, the inner axis of `source_ids`.
+   */
+  names: string[];
   /**
    * Factor autoregressive coefficients in initialization order.
    */
@@ -10085,9 +10093,10 @@ export interface VecmSpec {
    */
   horizon: number;
   /**
-   * Consecutive equally spaced levels, flattened by date then series, oldest first.
+   * Consecutive equally spaced levels, one row per date (oldest first) with
+   * one value per series in `system.names` order.
    */
-  levels: number[];
+  levels: number[][];
   /**
    * Prespecified number of cointegrating relations, strictly between zero and the series count.
    */

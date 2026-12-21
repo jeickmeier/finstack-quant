@@ -4451,6 +4451,13 @@ class StochasticPricingResultDict(TypedDict):
     run where every draw accrues at its fair spread. Negative when spreads
     widen; zero for pools without stochastic revolvers.
     """
+    draw_option_cost_std_error: float
+    """
+    Standard error of `draw_option_cost` in the NPV currency, from the
+    same independent estimators as `pv_std_error` (antithetic pairs
+    averaged); zero for pools without stochastic revolvers or when
+    every path is identical.
+    """
     es_confidence: float
     """
     ES confidence level used

@@ -233,3 +233,17 @@ pub(super) fn event_reviews_table(
         econ::EventEvaluation::to_table,
     )
 }
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "explain_forecast_table")]
+#[pyfunction]
+pub(super) fn explain_forecast_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(
+        py,
+        fit,
+        "ForecastExplanation",
+        econ::ForecastExplanation::to_table,
+    )
+}

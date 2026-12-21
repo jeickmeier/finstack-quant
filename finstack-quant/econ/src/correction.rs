@@ -178,8 +178,9 @@ fn next_level(last: f64, constant: f64, coefficients: &[f64], row: &[f64]) -> Re
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VecmSpec {
-    /// Consecutive equally spaced levels, flattened by date then series, oldest first.
-    pub levels: Vec<f64>,
+    /// Consecutive equally spaced levels, one row per date (oldest first) with
+    /// one value per series in `system.names` order.
+    pub levels: Vec<Vec<f64>>,
     /// Column names, positive levels order p and unrestricted deterministic terms.
     pub system: JohansenSpec,
     /// Prespecified number of cointegrating relations, strictly between zero and the series count.
@@ -288,7 +289,13 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
             "VECM needs a positive, less than full rank".into(),
         ));
     }
-    let relation = johansen(&spec.levels, &spec.system)?;
+    if spec.levels.iter().any(|row| row.len() != k) {
+        return Err(Error::Validation(
+            "VECM levels need one value per series on every date".into(),
+        ));
+    }
+    let levels = spec.levels.concat();
+    let relation = johansen(&levels, &spec.system)?;
     let n = relation.n_obs;
     let width = r + k * (p - 1);
     let trend = spec.system.regression == AdfRegression::Trend;
@@ -304,9 +311,8 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
     let mut design = Vec::with_capacity(n * cols);
     // With an intercept, translate before multiplying by beta. Otherwise
     // a large common base can destroy variation in fitted spreads.
-    let origin = if constant { &spec.levels[..k] } else { &[] };
-    let mut path: Vec<_> = spec
-        .levels
+    let origin = if constant { &levels[..k] } else { &[] };
+    let mut path: Vec<_> = levels
         .iter()
         .enumerate()
         .map(|(i, &v)| v - origin.get(i % k).copied().unwrap_or_default())
@@ -392,7 +398,7 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
                 path.push(next_level(path[(t - 1) * k + j], drift, row, &design)?);
             }
         }
-        let mut values = path.split_off(spec.levels.len());
+        let mut values = path.split_off(levels.len());
         for row in values.chunks_exact_mut(k) {
             for (value, start) in row.iter_mut().zip(origin) {
                 *value = neumaier_sum([*value, *start])?;
@@ -462,7 +468,7 @@ pub(crate) fn vecm_example() -> VecmSpec {
             .y
             .iter()
             .zip(pair.x)
-            .flat_map(|(&y, x)| [y, x])
+            .map(|(&y, x)| vec![y, x])
             .collect(),
         system: JohansenSpec {
             names: vec!["issuer".into(), "index".into()],
@@ -595,7 +601,7 @@ mod tests {
     fn measurement_units_and_large_origins_leave_transitory_roots_unchanged() -> Result<()> {
         let mut spec = vecm_example();
         let fit = vecm(&spec)?;
-        for row in spec.levels.as_chunks_mut::<2>().0 {
+        for row in &mut spec.levels {
             row[0] += 1e14;
             row[1] /= 8192.;
         }
@@ -658,7 +664,7 @@ mod tests {
         let fit = ecm(&spec)?;
         assert!(fit.adjustment.is_finite() && fit.forecasts.is_none() && fit.unavailable.is_some());
         let mut system = vecm_example();
-        system.levels.truncate(48);
+        system.levels.truncate(24);
         let joint = vecm(&system)?;
         assert_eq!(joint.relation.trace_rank, 2);
         assert!(joint.forecasts.is_none() && joint.unavailable.is_some());

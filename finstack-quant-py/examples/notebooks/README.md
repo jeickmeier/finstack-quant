@@ -50,7 +50,7 @@ fails.
 | Flag | Effect |
 |------|--------|
 | `--directory PATH` | Restrict to one subdirectory (recursively) or a single `.ipynb` file, resolved relative to the notebooks root |
-| `--notebook-root PATH` | Execute another copy of the tree (default: this directory); `_shared` and the notebooks another notebook reads are taken from it |
+| `--notebook-root PATH` | Execute another copy of the tree (default: this directory), so `--save-outputs` leaves the authored notebooks unchanged |
 | `--jobs N` | Notebooks to execute at once, each in its own process (default 1) |
 | `--timeout N` | Per-notebook timeout in seconds (default 300) |
 | `--fail-fast` | Stop after the first failure |
@@ -63,14 +63,8 @@ uv run --no-sync python finstack-quant-py/examples/notebooks/run_all_notebooks.p
     --directory 02_pricing/pricing_fundamentals.ipynb --verbose
 ```
 
-The runner prepends the notebooks root, `finstack-quant-py/`, and the
-repository root to `PYTHONPATH` so `_shared` resolves without any per-notebook
-setup. `mise run python-sync` and `mise run python-build` write the same
-notebooks root into the virtualenv as `finstack_notebooks.pth`, so an
-interactive kernel can `from _shared import ...` from any notebook directory.
-Restart the kernel after installing or moving the checkout. A relative
-`sys.path` insert (`".."` from a level directory, `"../.."` from a deep-dive
-subdirectory) still works and is unnecessary once that path file is present.
+A notebook imports only `finstack_quant` and third-party packages, so it runs
+from any working directory once the extension is built.
 
 ## Reading order
 
@@ -86,7 +80,7 @@ Prerequisites are stated inside each notebook as paths
 (`01_foundations/core_types_and_money.ipynb`), not global numbers. The numbered
 directories are the reading order.
 
-## Shared helpers and data
+## Inputs
 
 A notebook's inputs are on the page: quotes, contracts and specs are typed into
 the cell that uses them, as a literal, a DataFrame or a typed object. There is
@@ -94,29 +88,9 @@ no `data/` folder beside the notebooks, and the style test fails if one appears
 (rule `input-file` below). The JSON, CSV and image files in the tree are
 outputs that notebooks write, tracked so a change in them shows in review.
 
-Reuse across notebooks goes through the example-only `_shared` package, which sits
-deliberately outside the public `finstack_quant` API. It is being removed: new cells build what
-they need from the library.
-
-| Module | What notebooks load from it |
-|--------|-----------------------------|
-| `_shared.analyst_book` | The staged book and market of the core lessons: `instruments(stage)`, `build_book(stage)`, `build_market(stage, as_of)`, `ois_quotes()`, `calibration_envelope(stage, as_of)`, `single_name_calibration_envelope(as_of)`, `expected_metrics(stage)` |
-| `_shared.analyst_tracks` | The credit and volatility tracks: `build_book`, `build_market`, `build_structured_market`, the track contracts (`credit_extension`, `vol_extension`, `complex_bond`, `clo_deal`, `clo_bbb_holding`) and inputs (`credit_index_inputs`, `structured_index_inputs`, `credit_calibration_envelope`, `futures_inputs`, `variance_inputs`, `commodity_inputs`, `ohlc_observations`) |
-| `_shared.analyst_history` | The dated history: `history_quotes`, `history_events`, `history_market`, `history_spec`, `performance_history`, `risk_panel` |
-| `_shared.analyst_liquidity` | `liquidity_panel()`, `position_factor_panel()` |
-| `_shared.borrower_model` | `borrower_model()`, `borrower_vintage(vintage)`, `borrower_data()`, built on the quarterly P&L of `_shared.synthetic` |
-| `_shared.instrument_fixtures` | Seventeen typed instrument factories and `INSTRUMENT_FACTORIES`; no notebook reads them |
-| `_shared.market` | `build_demo_market()`, the cross-asset market of the at-scale notebook |
-| `_shared.paths` | `REPOSITORY_ROOT`, for the foundations notebooks that read repository example files |
-
-Import a helper from the module that defines it, for example
-`from _shared.analyst_book import build_market`. The package root re-exports only
-`REPOSITORY_ROOT` and `DEMO_AS_OF`.
-
-`finstack-quant-py/tests/test_notebook_instrument_fixtures.py` calls every
-instrument factory in `_shared.instrument_fixtures` and round-trips a book
-holding its instrument through `to_json()` / `from_json()`, so a factory the
-library no longer accepts fails in CI rather than in a notebook.
+A cell that several notebooks need is a collapsed `setup` cell with the same
+source in each of them (rules `setup` and `setup-copy` below); there is no helper
+package to import.
 
 ## Notebook hygiene rules
 
@@ -156,8 +130,10 @@ cannot apply:
 | Rule | What it asks |
 |------|--------------|
 | `layout` | A paragraph (lines with no blank line between them) holds at most 8 top-level statements. Put a blank line between the steps of a cell: inputs, build, compute, check, show. Imports are not counted. |
-| `shared-read` | A cell uses nothing from `_shared`, so it runs from the installed library alone. |
+| `shared-import` | A cell imports no `_shared` helper package and leaves `sys.path` alone, so it runs from the installed library alone. |
 | `no-check` | No `assert`, `np.testing`, `pd.testing` or `raise AssertionError`: show the result, and put a check on it in the test suite. |
+| `setup` | A code cell tagged `setup` is collapsed, sits under a `## Setup` heading, opens with a comment saying what it builds and ends by showing its inputs. |
+| `setup-copy` | A setup cell has the same source in every notebook that uses its id. |
 | `maths` | Inline maths is `$...$`. JupyterLab shows the backslash form as plain text. |
 | `input-file` | No file in a `data` folder beside the notebooks: type the input into the cell. |
 | `exec` | No `exec(...)` of another notebook's code: call the library, or build the object in the cell. |
@@ -166,7 +142,7 @@ cannot apply:
 | `quote-bump` | No `+=` on a quote dict's `rate` or `spread_bp`: use `CalibrationEnvelope.bump_quotes_bp`. |
 | `override-write` | No write to `instrument_pricing_overrides` in a spec dict: use `price_instrument(..., extras=...)`. |
 | `knot-exp` | No `(t, math.exp(-...))` knot tuples: use `DiscountCurve.from_zero_rates`. |
-| `markdown-name` | A call a markdown cell writes in backticks, such as `` `Performance.get_returns()` ``, names a function, method or class of the library or of `_shared`, or a name the notebook's code uses. Maths notation and expression-language names are listed in `PROSE_NAMES`. |
+| `markdown-name` | A call a markdown cell writes in backticks, such as `` `Performance.get_returns()` ``, names a function, method or class of the library, or a name the notebook's code uses. Maths notation and expression-language names are listed in `PROSE_NAMES`. |
 
 Cells that do not meet a rule yet are named in
 `finstack-quant-py/tests/notebook_style_sites.toml`, one entry per notebook,

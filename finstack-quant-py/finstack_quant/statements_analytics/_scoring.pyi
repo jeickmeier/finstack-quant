@@ -3,6 +3,7 @@
 from datetime import date
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
+from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.credit.scoring import ScoringResult
 from finstack_quant.statements import StatementResult
 
@@ -320,5 +321,61 @@ def score_statement_series(
     >>> model = CreditScoringModel.zmijewski()
     >>> len(score_statement_series(results, [("2024", model)]))
     1
+    """
+    ...
+
+def score_series_table(periods: list[str], scores: list[ScoringResult]) -> ArrowTable:
+    """Tabulate a credit score series: one row per period, in the order given.
+
+    Wraps Rust ``score_series_table``.
+
+    Parameters
+    ----------
+    periods : list[str]
+        Period labels (``"2024"``, ``"2025Q2"``), one per score and in the
+        same order as the rows passed to :func:`score_statement_series`.
+    scores : list[ScoringResult]
+        The scores :func:`score_statement_series` returned.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``period``, ``model``, ``score`` (the raw Z, Z', Z'', O or
+        Zmijewski Y), ``zone`` (``"safe"``, ``"grey"`` or ``"distress"``) and
+        ``implied_pd`` (decimal probability of default, null for an Altman
+        score without a calibration).
+
+    Raises
+    ------
+    ValueError
+        If a period label does not parse or the period and score counts
+        differ.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import (
+    ...     CreditScoringModel,
+    ...     score_series_table,
+    ...     score_statement_series,
+    ... )
+    >>> b = ModelBuilder("borrower").periods("2024..2024", "2024").currency("USD")
+    >>> values = {
+    ...     "total_assets": 1000,
+    ...     "total_liabilities": 600,
+    ...     "current_assets": 400,
+    ...     "current_liabilities": 250,
+    ...     "net_income": 60,
+    ... }
+    >>> for name, amount in values.items():
+    ...     _ = b.value_money(name, [("2024", Money(amount, "USD"))])
+    >>> results = Evaluator().evaluate(b.build())
+    >>> scores = score_statement_series(results, [("2024", CreditScoringModel.zmijewski())])
+    >>> table = score_series_table(["2024"], scores).to_pandas()
+    >>> table.columns.tolist()
+    ['period', 'model', 'score', 'zone', 'implied_pd']
+    >>> table["period"].tolist()
+    ['2024']
     """
     ...

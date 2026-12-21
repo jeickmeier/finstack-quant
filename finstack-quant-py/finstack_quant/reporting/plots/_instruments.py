@@ -270,7 +270,10 @@ def outstanding_balance(schedule: CashFlowSchedule | InstrumentCashflowEnvelope,
         Contractual schedule or priced rows with tracked principal. Envelopes
         use each principal event's closing balance on its economic date,
         which may differ from its adjusted payment date. Same-day movements
-        retain their order within the envelope.
+        retain their order within the envelope. A balance already
+        outstanding before the first principal event, such as a revolver's
+        opening drawn amount, starts the line at the earliest accrual start
+        with that event's recorded beginning balance.
     ax : Axes or None
         Existing panel or None to create a new figure.
 
@@ -303,12 +306,17 @@ def outstanding_balance(schedule: CashFlowSchedule | InstrumentCashflowEnvelope,
     if isinstance(schedule, CashFlowSchedule):
         balances = [(day, value.amount, str(value.currency)) for day, value in schedule.outstanding_by_date()]
     else:
-        balances = [
-            (date.fromisoformat(r["principal_date"]), r["ending_balance"], r["currency"])
-            for r in schedule.flows
-            if r.get("principal_date") and r.get("ending_balance") is not None
-        ]
+        principal = [r for r in schedule.flows if r.get("principal_date") and r.get("ending_balance") is not None]
+        balances = [(date.fromisoformat(r["principal_date"]), r["ending_balance"], r["currency"]) for r in principal]
         balances.sort(key=lambda row: row[0])
+        # A balance outstanding before the first principal event is the beginning balance the
+        # envelope records on that event, effective from the earliest accrual start it carries.
+        starts = [r["accrual_start"] for r in schedule.flows if r.get("accrual_start") and r.get("beginning_balance")]
+        if balances and starts:
+            first = min(principal, key=lambda r: r["principal_date"])
+            opening = date.fromisoformat(min(starts))
+            if first.get("beginning_balance") and opening < balances[0][0]:
+                balances.insert(0, (opening, first["beginning_balance"], first["currency"]))
     if not balances:
         raise ValueError("The schedule has no principal balance dates.")
     days, amounts, currencies = zip(*balances, strict=True)

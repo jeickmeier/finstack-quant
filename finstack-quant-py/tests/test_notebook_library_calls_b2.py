@@ -67,8 +67,9 @@ def test_scenario_batch_table_has_one_row_per_scenario_with_the_book_total() -> 
         market,
     )
     table = ScenarioPnlBatchItem.concat(batch).to_pandas()
-    assert list(table.columns) == ["scenario_id", "total", "warning_count", "acme"]
+    assert list(table.columns) == ["scenario_id", "scenario_name", "total", "warning_count", "acme"]
     assert table["scenario_id"].tolist() == ["down", "rty"]
+    assert table["scenario_name"].isna().all()
     assert table["total"].tolist() == pytest.approx([-100.0, 0.0])
     assert table["warning_count"].tolist() == [0, 1]
     assert table["acme"].tolist() == pytest.approx([-100.0, 0.0])

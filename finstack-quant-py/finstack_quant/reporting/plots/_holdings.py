@@ -314,9 +314,11 @@ def portfolio_replay(
     Returns:
     -------
     Axes
-        Calendar path with gaps at skipped snapshots and unavailable changes.
-        Amounts from one million read in millions or billions, as the axis
-        label states.
+        Value and cumulative P&L as a calendar path with gaps at skipped
+        snapshots and unavailable changes; daily P&L as one bar per snapshot,
+        so no line joins the days between snapshots. P&L series carry a zero
+        reference line. Amounts from one million read in millions or
+        billions, as the axis label states.
 
     Raises:
     ------
@@ -352,7 +354,13 @@ def portfolio_replay(
     factor, suffix = _scale(values)
     ax = _axes(ax, title="Portfolio replay", xlabel="Snapshot date", ylabel=f"{labels[series]} ({unit}{suffix})")
     _money_axis(ax, factor)
-    ax.plot(np.asarray(dates, dtype="datetime64[D]"), values, marker=".", label=labels[series])
+    days = np.asarray(dates, dtype="datetime64[D]")
+    if series == "daily_mtm_pnl":
+        ax.bar(days, values, width=0.8, color=_sign_colors(values, losses=True), label=labels[series])
+    else:
+        ax.plot(days, values, marker=".", label=labels[series])
+    if series != "value":
+        ax.axhline(0, color=_MUTED, linewidth=0.8)
     _date_ticks(ax)
     return ax
 

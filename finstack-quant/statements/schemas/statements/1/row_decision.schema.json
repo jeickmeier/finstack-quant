@@ -1,0 +1,149 @@
+{
+  "$defs": {
+    "ItemKind": {
+      "description": "Whether a line item accumulates over a period or is a level at its end.",
+      "oneOf": [
+        {
+          "const": "flow",
+          "description": "A flow over the period, such as revenue. Rolls up by summing.",
+          "type": "string"
+        },
+        {
+          "const": "stock",
+          "description": "A balance at the period end, such as cash. Rolls up to the last\nperiod's balance.",
+          "type": "string"
+        }
+      ]
+    },
+    "RowUnit": {
+      "const": "scalar",
+      "description": "Unit of one row, where it differs from the mapping's.",
+      "type": "string"
+    },
+    "TotalChild": {
+      "anyOf": [
+        {
+          "description": "A row of the total's section, by label, added to the sum.",
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/TotalChildRow",
+          "description": "A row of the total's section with an occurrence or a sign."
+        }
+      ],
+      "description": "One row a total row is the total of: its label, or the label with an\noccurrence or a sign."
+    },
+    "TotalChildRow": {
+      "additionalProperties": false,
+      "description": "A child of a total row named with an occurrence or a sign.",
+      "properties": {
+        "occurrence": {
+          "description": "Which row of that label within the section, counted from 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sign": {
+          "description": "`1` adds the child to the sum and `-1` subtracts it.",
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128,
+          "type": "integer"
+        },
+        "source": {
+          "description": "The child's label, compared after [`fold_label`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/statements/1/row_decision.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An analyst's decision for every reported row with one label: its item, sign, scale, kind, unit, total or reason to ignore it.",
+  "examples": [
+    {
+      "to": "ebitda"
+    },
+    {
+      "sign": -1,
+      "to": "capex"
+    }
+  ],
+  "properties": {
+    "ignore": {
+      "description": "Why the row is not imported.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ItemKind"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Flow or balance, for a row kept without a target."
+    },
+    "no_tie_out": {
+      "description": "Why the row's item is not compared with its derivation.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "scale": {
+      "description": "Scale of the row, replacing the mapping's.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "sign": {
+      "description": "`1` or `-1`: the row's sign against its item, as [`MappedRow::sign`].",
+      "format": "int8",
+      "maximum": 127,
+      "minimum": -128,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "to": {
+      "description": "Taxonomy item the row is part of, in place of the suggested one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "total_of": {
+      "description": "The rows of the same section the row is the reported total of.",
+      "items": {
+        "$ref": "#/$defs/TotalChild"
+      },
+      "type": "array"
+    },
+    "unit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RowUnit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`scalar` for a row that is not money."
+    }
+  },
+  "title": "RowDecision",
+  "type": "object"
+}

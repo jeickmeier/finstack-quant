@@ -1406,3 +1406,32 @@ fn nearest_payment_tie_rolls_following() {
         Some(make_date(2025, 1, 2))
     );
 }
+
+#[test]
+fn distinct_payment_dates_keep_each_adjusted_date_once() {
+    // Friday 3 January 2025 to Wednesday 8 January, daily, adjusted Following
+    // on weekends: the Saturday and Sunday period ends move to Monday 6th.
+    let schedule = Schedule::builder(make_date(2025, 1, 3), make_date(2025, 1, 8))
+        .unwrap()
+        .frequency(Tenor::daily())
+        .stub_rule(StubKind::None)
+        .grid(finstack_quant_core::dates::GridMode::Natural)
+        .adjust_with(BusinessDayConvention::Following, "weekends_only")
+        .build()
+        .unwrap();
+    let monday = make_date(2025, 1, 6);
+    assert_eq!(
+        schedule.get_payment_dates(),
+        [
+            monday,
+            monday,
+            monday,
+            make_date(2025, 1, 7),
+            make_date(2025, 1, 8)
+        ]
+    );
+    assert_eq!(
+        schedule.distinct_payment_dates(),
+        vec![monday, make_date(2025, 1, 7), make_date(2025, 1, 8)]
+    );
+}

@@ -400,6 +400,21 @@ impl Schedule {
     pub fn get_fixing_dates(&self) -> &[Date] {
         &self.fixing_dates
     }
+
+    /// Distinct payment dates in ascending order.
+    ///
+    /// Business-day adjustment can move several period ends onto one date,
+    /// for example a daily grid adjusted `following` puts Saturday, Sunday
+    /// and Monday on Monday; [`Self::get_payment_dates`] keeps one entry per
+    /// period, this list keeps each date once. With an adjusted daily grid it
+    /// is the calendar's business days after the start, the usual set of
+    /// observation dates for an averaging or barrier contract.
+    pub fn distinct_payment_dates(&self) -> Vec<Date> {
+        let mut dates = self.get_payment_dates().to_vec();
+        dates.sort_unstable();
+        dates.dedup();
+        dates
+    }
 }
 
 impl IntoIterator for Schedule {

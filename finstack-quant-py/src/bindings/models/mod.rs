@@ -1,7 +1,7 @@
 //! Python bindings for reusable quantitative model engines.
 
 pub(crate) mod capture;
-mod closed_form;
+pub(crate) mod closed_form;
 pub mod correlation;
 pub(crate) mod credit;
 pub mod factor;

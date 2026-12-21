@@ -199,11 +199,34 @@ pub(crate) fn rate_from_py(
 pub(crate) fn extract_rate_spec(
     value: &Bound<'_, PyAny>,
 ) -> PyResult<finstack_quant_cashflows::builder::RateSpec> {
+    use crate::bindings::cashflows::builder::specs::PyFloatingRateSpec;
     use finstack_quant_cashflows::builder::RateSpec;
-    if value.is_instance_of::<PyDict>() {
+    if let Ok(floating) = value.cast::<PyFloatingRateSpec>() {
+        Ok(RateSpec::Floating(floating.get().inner.clone()))
+    } else if value.is_instance_of::<PyDict>() {
         crate::bindings::json_bridge::py_to_serde(value.py(), value, "rate")
     } else {
         rate_from_py(value, "rate").map(RateSpec::fixed_rate)
+    }
+}
+
+/// A loan coupon as Python reads it: the decimal of a fixed rate, or the typed
+/// `FloatingRateSpec` of a floating one; [`extract_rate_spec`] takes either back.
+pub(crate) fn rate_spec_to_py<'py>(
+    py: Python<'py>,
+    rate: &finstack_quant_cashflows::builder::RateSpec,
+) -> PyResult<Bound<'py, PyAny>> {
+    use crate::bindings::cashflows::builder::specs::PyFloatingRateSpec;
+    use finstack_quant_cashflows::builder::RateSpec;
+    match rate {
+        RateSpec::Fixed { rate } => Ok(pyo3::types::PyFloat::new(py, *rate).into_any()),
+        RateSpec::Floating(spec) => Ok(Bound::new(
+            py,
+            PyFloatingRateSpec {
+                inner: spec.clone(),
+            },
+        )?
+        .into_any()),
     }
 }
 

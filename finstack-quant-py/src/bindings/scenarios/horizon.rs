@@ -87,6 +87,17 @@ impl PyHorizonResult {
         Ok(self.inner.factor_contribution(&f))
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.compare")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(results)")]
+    fn compare(results: Vec<PyRef<'_, Self>>) -> PyResult<PyArrowTable> {
+        let table = finstack_quant_scenarios::HorizonResult::compare(
+            results.iter().map(|result| &result.inner),
+        )
+        .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult.explain")]
     fn explain(&self) -> String {
         self.inner.to_string()

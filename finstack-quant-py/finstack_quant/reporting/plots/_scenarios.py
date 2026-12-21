@@ -140,30 +140,38 @@ def _scenario_label(item: ScenarioPnlBatchItem) -> str:
 
 
 def scenario_comparison(
-    scenarios: Mapping[str, float | ScenarioPnl] | Sequence[ScenarioPnlBatchItem],
+    scenarios: Mapping[str, float | ScenarioPnl] | Sequence[ScenarioPnlBatchItem] | ScenarioPnl,
     *,
     unit: str | None = None,
-    ylabel: str = "Scenario",
+    currency: str | None = None,
+    ylabel: str | None = None,
     ax: Axes | None = None,
 ) -> Axes:
-    """Compare a scalar metric or full portfolio P&L across named scenarios.
+    """Compare a scalar metric or full portfolio P&L across named scenarios, or one scenario's P&L by position.
 
     Parameters
     ----------
-    scenarios : mapping or sequence of ScenarioPnlBatchItem
+    scenarios : mapping, sequence of ScenarioPnlBatchItem, or ScenarioPnl
         Scenario labels mapped to finite metric levels in common units or to
         ScenarioPnl objects. A batch from portfolio.scenario_pnl keeps the
         scenario IDs and original order, including repeated identifiers.
         Each affected batch row lists the warning kinds from the application
         report. A zero with an unmatched target can reflect an unapplied shock.
+        A single ScenarioPnl draws one bar per position from its
+        ``by_position`` breakdown, in the result's order.
     unit : str or None
-        Horizontal axis label in supplied units, which keeps the ticks
-        unscaled. Defaults to "Value" for scalar inputs or the P&L base
-        currency for portfolio totals. No FX conversion or normalization
-        is applied.
-    ylabel : str
+        Horizontal axis label. Without ``currency`` it is the whole label in
+        supplied units and keeps the ticks unscaled. Defaults to "Value" for
+        scalar inputs or "P&L" with the base currency for portfolio results.
+        No FX conversion or normalization is applied.
+    currency : str or None
+        Currency code when scalar levels are amounts in currency units, such
+        as ``"USD"``. Ticks and bar labels then read in millions or billions
+        from one million and the label reads ``"<unit> (USD m)"``. Ignored
+        for ScenarioPnl inputs, which carry their own currency.
+    ylabel : str or None
         Vertical axis label naming what the rows are. Defaults to
-        "Scenario"; use "Position" when the mapping is keyed by position, or
+        "Position" for a single ScenarioPnl and "Scenario" otherwise; pass
         "" for none.
     ax : Axes or None
         Destination axes. Omit to create a figure.
@@ -198,7 +206,12 @@ def scenario_comparison(
     from finstack_quant.portfolio import ScenarioPnl, ScenarioPnlBatchItem
 
     items: list[tuple[str, float | ScenarioPnl]]
-    if isinstance(scenarios, Mapping):
+    title = "Scenario comparison"
+    if isinstance(scenarios, ScenarioPnl):
+        items = list(scenarios.by_position.items())
+        currency, title = scenarios.currency, "P&L by position"
+        ylabel = "Position" if ylabel is None else ylabel
+    elif isinstance(scenarios, Mapping):
         items = []
         for label, value in scenarios.items():
             if not isinstance(label, str) or not isinstance(value, float | int | ScenarioPnl):
@@ -210,16 +223,21 @@ def scenario_comparison(
         items = [(_scenario_label(item), item.pnl) for item in scenarios]
     if not items:
         raise ValueError("No scenarios to compare.")
-    currencies = {item.currency if isinstance(item, ScenarioPnl) else None for _, item in items}
-    if len(currencies) != 1:
+    results = {item.currency if isinstance(item, ScenarioPnl) else None for _, item in items}
+    if len(results) != 1:
         raise ValueError("Supply one base currency or only scalar metric values.")
-    currency = currencies.pop()
+    pnl = results.pop()
     values = [item.total if isinstance(item, ScenarioPnl) else item for _, item in items]
     if not all(isfinite(value) for value in values):
         raise ValueError("Scenario values must be finite.")
-    factor, suffix = _scale(values) if currency is not None and unit is None else (1.0, "")
-    label = f"P&L ({currency}{suffix})" if currency is not None else "Value"
-    ax = _axes(ax, title="Scenario comparison", xlabel=unit or label, ylabel=ylabel, grid="x")
+    if pnl is not None or isinstance(scenarios, ScenarioPnl):
+        currency = pnl or currency
+        name, amounts = "P&L", unit is None
+    else:
+        name, amounts = unit or "Value", currency is not None
+    factor, suffix = _scale(values) if amounts else (1.0, "")
+    label = f"{name} ({currency}{suffix})" if amounts else (unit or name)
+    ax = _axes(ax, title=title, xlabel=label, ylabel="Scenario" if ylabel is None else ylabel, grid="x")
     factor = _money_axis(ax, factor, axis="x")
     bars = ax.barh(range(len(items)), values, height=0.62, color=_sign_colors(values, losses=True))
     if len(items) <= 10:
@@ -326,7 +344,8 @@ def quantile_fan(
     band: str = "P10 to P90",
     ylabel: str = "Forecast",
     currency: str | None = None,
-    references: Mapping[str, float] | None = None,
+    references: Mapping[str, float | tuple[str, float]] | None = None,
+    legend_loc: str = "best",
     ax: Axes | None = None,
 ) -> Axes:
     """Show a forecast's median and a pointwise quantile band by period, overlaying scenarios on one axes.
@@ -353,9 +372,16 @@ def quantile_fan(
         Currency code when the values are amounts, such as ``"USD"``. The axis
         then reads with thousands separators, in millions or billions from one
         million. Omit for a unitless variable.
-    references : mapping of str to float or None
-        Labelled horizontal reference levels in the same units as the
-        quantiles, such as a management budget. Omit for none.
+    references : mapping of str to float or (str, float), or None
+        Labelled reference levels in the same units as the quantiles, such
+        as a management budget. A level draws a horizontal line across the
+        horizon; a ``(period, level)`` pair marks the level on that one
+        period only, such as a budget for the fourth quarter. Omit for none.
+        When overlaying scenarios, a reference whose label is already on the
+        axes is not drawn again.
+    legend_loc : str
+        Matplotlib legend location, "best" by default, or "outside" to place
+        the legend to the right of the plotting area, clear of the bands.
     ax : Axes or None
         Destination axes. Omit to create a figure. Pass the same axes and
         periods to overlay another scenario.
@@ -369,7 +395,8 @@ def quantile_fan(
     Raises:
     ------
     ValueError
-        If there are no periods or a quantile sequence has a different length.
+        If there are no periods, a quantile sequence has a different length
+        or a reference names a period outside ``periods``.
     ModuleNotFoundError
         If Matplotlib is unavailable.
 
@@ -395,7 +422,10 @@ def quantile_fan(
         raise ValueError("Supply at least one forecast period.")
     if not len(lower) == len(median) == len(upper) == len(periods):
         raise ValueError("Supply one lower, median and upper value per period.")
-    factor, suffix = _scale([*lower, *upper, *(references or {}).values()]) if currency else (1.0, "")
+    marks = {name: ref if isinstance(ref, tuple) else (None, ref) for name, ref in (references or {}).items()}
+    if any(period is not None and period not in periods for period, _ in marks.values()):
+        raise ValueError("A reference period must be one of the forecast periods.")
+    factor, suffix = _scale([*lower, *upper, *(level for _, level in marks.values())]) if currency else (1.0, "")
     axis_label = f"{ylabel} ({currency}{suffix})" if currency else ylabel
     ax = _axes(ax, title="Forecast distribution", xlabel="Forecast period", ylabel=axis_label)
     if currency:
@@ -407,10 +437,25 @@ def quantile_fan(
         ax.vlines(x, lower, upper, color=line.get_color(), label=f"{prefix}{band}")
     else:
         ax.fill_between(x, lower, upper, color=line.get_color(), alpha=0.18, label=f"{prefix}{band}")
-    for name, level in (references or {}).items():
-        ax.axhline(level, color=_INK, linestyle="--", linewidth=1, label=name)
+    drawn = set(ax.get_legend_handles_labels()[1])
+    for name, (period, level) in marks.items():
+        if name in drawn:
+            continue
+        if period is None:
+            ax.axhline(level, color=_INK, linestyle="--", linewidth=1, label=name)
+        else:
+            ax.scatter(
+                [list(periods).index(period)],
+                [level],
+                marker="_",
+                s=900,
+                linewidths=2,
+                color=_INK,
+                label=name,
+                zorder=4,
+            )
     _period_ticks(ax, list(periods))
-    _legend(ax)
+    _legend(ax, legend_loc)
     return ax
 
 

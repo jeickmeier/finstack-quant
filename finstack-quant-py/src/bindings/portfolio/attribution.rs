@@ -128,6 +128,17 @@ impl PyPortfolioAttribution {
         }
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.compare")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(attributions)")]
+    fn compare(attributions: Vec<PyRef<'_, Self>>) -> PyResult<PyArrowTable> {
+        let table = finstack_quant_portfolio::attribution::PortfolioAttribution::compare(
+            attributions.iter().map(|attribution| &attribution.inner),
+        )
+        .map_err(crate::errors::core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "PortfolioAttribution.to_position_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_position_table(&self) -> PyResult<PyArrowTable> {

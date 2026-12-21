@@ -38,6 +38,7 @@ from finstack_quant.models.monte_carlo._engine import (
     estimate_panel as estimate_panel,
     price_heston as price_heston,
     simulate_paths as simulate_paths,
+    strong_error_table as strong_error_table,
 )
 from finstack_quant.models.monte_carlo._pricers import (
     EuropeanPricer as EuropeanPricer,
@@ -67,4 +68,5 @@ __all__ = [
     "finite_diff_gamma",
     "price_heston",
     "simulate_paths",
+    "strong_error_table",
 ]

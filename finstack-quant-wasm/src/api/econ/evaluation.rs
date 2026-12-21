@@ -250,3 +250,16 @@ pub fn event_reviews_table(
 ) -> Result<JsValue, JsValue> {
     super::input::table(&evaluation, "evaluation", econ::EventEvaluation::to_table)
 }
+
+/// Tabulate a forecast explanation's update and error breakdowns.
+///
+/// Free-function twin of Python `econ.explain_forecast_table` (Rust `ForecastExplanation::to_table`).
+/// @param fit - `ForecastExplanation` returned by `explainForecast`.
+/// @returns Long `TableEnvelope` with `section` (`update` or `error`), `component` and `value` (target units, null when absent).
+/// @throws Error - Throws if `fit` does not match the `ForecastExplanation` schema.
+#[wasm_bindgen(js_name = explainForecastTable, unchecked_return_type = "TableEnvelope")]
+pub fn explain_forecast_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ForecastExplanation")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    super::input::table(&fit, "fit", econ::ForecastExplanation::to_table)
+}

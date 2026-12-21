@@ -157,7 +157,7 @@ def test_builder_sets_every_field_and_getters_read_them_back() -> None:
     assert facility.drawn == Money(10_000_000.0, Currency("USD"))
     assert facility.issue_date == AS_OF
     assert facility.maturity == MATURITY
-    assert "floating" in facility.rate
+    assert type(facility.rate).__name__ == "FloatingRateSpec"
     assert str(facility.day_count) == "act_360"
     assert str(facility.frequency) == "3M"
     assert facility.fees["facility_fee_bp"] == 5.0
@@ -178,7 +178,7 @@ def test_builder_sets_every_field_and_getters_read_them_back() -> None:
 def test_builder_accepts_a_bare_fixed_rate_and_is_consumed_by_build() -> None:
     b = builder().rate(0.06)
     facility = b.build()
-    assert facility.rate == {"fixed": {"rate": 0.06}}
+    assert facility.rate == 0.06
     with pytest.raises(ValueError, match="consumed"):
         b.build()
 

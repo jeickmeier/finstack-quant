@@ -394,7 +394,9 @@ class RiskBudgetResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import RiskBudgetResult
-    >>> result = RiskBudgetResult.from_json('{"positions":[],"total_overbudget":0.0,"has_breach":false}')
+    >>> result = RiskBudgetResult.from_json(
+    ...     '{"positions":[],"total_overbudget":0.0,"has_breach":false,"utilization_threshold":1.1}'
+    ... )
     >>> (result.total_overbudget, result.has_breach)
     (0.0, False)
     """
@@ -423,7 +425,9 @@ class RiskBudgetResult(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import RiskBudgetResult
-        >>> RiskBudgetResult.from_json('{"positions":[],"total_overbudget":0.0,"has_breach":false}').positions
+        >>> RiskBudgetResult.from_json(
+        ...     '{"positions":[],"total_overbudget":0.0,"has_breach":false,"utilization_threshold":1.1}'
+        ... ).positions
         []
         """
         ...
@@ -486,6 +490,32 @@ class RiskBudgetResult(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def utilization_threshold(self) -> float:
+        """
+        Utilization ratio above which a position breaches its budget.
+
+        The value supplied to the evaluation: ``1.10`` flags a position whose
+        component VaR is more than 10% above its target. Charts draw the
+        breach line here.
+
+        Returns
+        -------
+        float
+            Strictly positive utilization threshold (actual over target).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.factor.risk import evaluate_risk_budget
+        >>> evaluate_risk_budget(["A", "B"], [60.0, 40.0], [0.5, 0.5], 100.0, 1.1).utilization_threshold
+        1.1
         """
         ...
 

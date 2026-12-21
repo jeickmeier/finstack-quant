@@ -370,6 +370,7 @@ fn risk_budget_tables_export_utilization_rows() {
         positions: rows,
         total_overbudget: 50.0,
         has_breach: true,
+        utilization_threshold: 1.1,
     };
     assert_eq!(result.to_table().expect("result table"), table);
     assert!(

@@ -58,15 +58,25 @@ def _decision_color(decision: str | None) -> str:
     return _MUTED if decision in {"exercise", "exercise_cum", "call"} else _COBALT
 
 
+def _action(decision: str | None) -> bool:
+    """Exercise, call, put or conversion: a decision other than holding or maturing."""
+    return decision not in (None, "hold", "maturity")
+
+
+def _tree_amount(value: float) -> str:
+    """Currency units to the cent with thousands separators; four decimals below one unit."""
+    return f"{value:z,.2f}" if abs(value) >= 1 else f"{value:z.4f}"
+
+
 def _tree_label(row: dict[str, Any], state: str) -> str:
     if state == "spot":
-        label = f"S {row[state]:.5g}"
+        label = f"S {_tree_amount(row[state])}"
     elif state == "short_rate":
         label = f"r {row[state]:.2%}"
     else:
         label = f"Node {row[state]}"
     if row["value"] is not None:
-        label += f"\nV {row['value']:.5g}"
+        label += f"\nV {_tree_amount(row['value'])}"
     if row["decision"]:
         label += "\n" + row["decision"].replace("_", " ").capitalize()
     return label
@@ -85,9 +95,14 @@ def pricing_tree(
         including model transitions after an exercise decision.
     annotate : bool or None
         Label nodes with spot (S), annualized short rate (r) or index,
-        propagated value (V) when available, and recorded decision. None
+        propagated value (V) when available, and recorded decision. Spot
+        and value read to two decimals with thousands separators, or four
+        decimals below one unit, never in scientific notation. None
         labels compact windows of up to five levels and five nodes per level.
-        False uses markers keyed by decision for larger trees.
+        False uses markers keyed by decision for larger trees, with larger
+        markers for actions (exercise, call, put, conversion). When actions
+        occur on at most half of the steps, such as an issuer's call dates,
+        their markers are large and a dotted guide marks each such step.
     probabilities : bool or None
         Print each conditional transition probability before discounting.
         None labels annotated trees of up to four levels with at most
@@ -187,6 +202,15 @@ def pricing_tree(
                 bbox={"boxstyle": "round,pad=0.3", "edgecolor": "none", "facecolor": face},
             )
     else:
+        # A dotted guide marks each step where the pricer takes an action, such as an issuer call, when
+        # actions are occasional events; an American tree that exercises at most steps needs none.
+        acting = sorted({x for decision, points in grouped.items() if _action(decision) for x, _ in points})
+        occasional = 2 * len(acting) <= len(widths)
+        if occasional:
+            for step in acting:
+                ax.axvline(step, color=_MUTED, linestyle=":", linewidth=0.9, zorder=0)
+        size = 20 if len(nodes) < 300 else 7
+        action = 40 if occasional else 2 * size
         for decision, points in grouped.items():
             x, y = zip(*points, strict=True)
             ax.scatter(
@@ -195,7 +219,7 @@ def pricing_tree(
                 label=decision.replace("_", " ").capitalize() if decision else "Node",
                 color=_decision_color(decision),
                 marker={None: "o", "hold": "o", "maturity": "s", "call": "v", "put": "^"}.get(decision, "D"),
-                s=20 if len(nodes) < 300 else 7,
+                s=action if _action(decision) else size,
                 linewidths=0,
                 zorder=3,
             )

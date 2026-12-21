@@ -50,3 +50,12 @@ pub(super) fn predict_mixed<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     estimate(py, spec, "PredictMixedSpec", econ::predict_mixed)
 }
+
+#[doc = pydoc!("finstack_quant.econ._fundamentals", "mixed_effects_table")]
+#[pyfunction]
+pub(super) fn mixed_effects_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    super::input::table(py, fit, "MixedEffectsFit", econ::MixedEffectsFit::to_table)
+}

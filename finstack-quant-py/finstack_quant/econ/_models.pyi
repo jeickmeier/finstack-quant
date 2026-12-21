@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from finstack_quant.core.table import ArrowTable
+
 from collections.abc import Sequence
 
 from finstack_quant._wire.econ import (
@@ -732,5 +734,144 @@ def inverse_transform(
     >>> from finstack_quant import econ
     >>> econ.inverse_transform([3, 5], 2, [5])
     [8.0, 13.0]
+    """
+    ...
+
+def var_fevd_table(fit: VarFit) -> ArrowTable:
+    """Tabulate a VAR variance decomposition: one row per horizon and response.
+
+    Parameters
+    ----------
+    fit : VarFit
+        Result of :func:`var`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``horizon`` (forecast steps ahead, from one), ``response`` (series
+        whose forecast error is decomposed) and one column per shock, in
+        ``spec["names"]`` order, holding that orthogonalized shock's share of
+        the error variance (decimal; each row sums to one). Rows run by
+        horizon, then response in series order.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``VarFit`` schema, the shares are not whole
+        horizons of the series, or a series is named ``horizon`` or ``response``.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("var_fit.schema.json"))["examples"][0]
+    >>> table = econ.var_fevd_table(fit).to_pandas()
+    >>> list(table.columns) == ["horizon", "response", *fit["spec"]["names"]]
+    True
+    >>> len(table) == fit["spec"]["horizon"] * len(fit["spec"]["names"])
+    True
+    """
+    ...
+
+def pca_table(fit: PcaFit) -> ArrowTable:
+    """Tabulate principal component loadings: one row per original series.
+
+    Parameters
+    ----------
+    fit : PcaFit
+        Result of :func:`pca`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``name`` (series label, input order) and ``pc1`` through ``pcK``,
+        one per retained component in decreasing variance order, holding the
+        orthonormal direction weight of that series.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``PcaFit`` schema or a loading row does not
+        hold one value per retained component.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("pca_fit.schema.json"))["examples"][0]
+    >>> table = econ.pca_table(fit).to_pandas()
+    >>> list(table.columns) == ["name", *(f"pc{c + 1}" for c in range(fit["components"]))]
+    True
+    >>> table["name"].tolist() == fit["names"]
+    True
+    """
+    ...
+
+def equilibrium_table(fit: EquilibriumFit) -> ArrowTable:
+    """Tabulate a simulated equilibrium path: one row per period.
+
+    Parameters
+    ----------
+    fit : EquilibriumFit
+        Result of :func:`equilibrium`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``period`` (zero on impact) and one column per variable, in
+        ``variables`` order, holding its simulated level in the declared units.
+        No rows when no innovations were supplied.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``EquilibriumFit`` schema, the simulation is
+        not whole periods of the variables, or a variable is named ``period``.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("equilibrium_fit.schema.json"))["examples"][0]
+    >>> table = econ.equilibrium_table(fit).to_pandas()
+    >>> list(table.columns) == ["period", *fit["variables"]]
+    True
+    >>> len(table) == fit["periods"]
+    True
+    """
+    ...
+
+def balance_table(fit: BalanceFit) -> ArrowTable:
+    """Tabulate a balanced flow matrix: one row per supplier.
+
+    Parameters
+    ----------
+    fit : BalanceFit
+        Result of :func:`balance`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``sector`` (supplier label), one column per purchaser in
+        ``columns`` order holding the balanced flow, then ``row_target``
+        (required sales total) and ``row_residual`` (achieved less targeted
+        sales), all in table units.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``BalanceFit`` schema, a row does not hold one
+        flow per purchaser, or a purchaser repeats a key column.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("balance_fit.schema.json"))["examples"][0]
+    >>> table = econ.balance_table(fit).to_pandas()
+    >>> list(table.columns) == ["sector", *fit["columns"], "row_target", "row_residual"]
+    True
+    >>> table["sector"].tolist() == fit["sectors"]
+    True
     """
     ...

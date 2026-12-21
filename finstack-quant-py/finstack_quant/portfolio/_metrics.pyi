@@ -385,6 +385,59 @@ class PortfolioMetrics(_FactoryOnly):
             If the base metric identifier is invalid.
         """
 
+    def bucketed_wide_table(self, base: str) -> ArrowTable:
+        """Present a two-level bucket series as a ladder, tenors across.
+
+        Parameters
+        ----------
+        base : str
+            Canonical base metric identifier, such as ``"bucketed_dv01"``.
+            An unmatched base gives no rows.
+
+        Returns
+        -------
+        ArrowTable
+            One row per first key component and shock, in first-occurrence
+            order: ``component_1`` (for ``bucketed_dv01::USD-OIS::10y`` the
+            curve ``USD-OIS``), ``shock`` (e.g. ``direct_rate``), then one
+            column per second component (``10y``). When every second
+            component is a tenor the columns run from shortest to longest,
+            otherwise in first-occurrence order. Cells are the bucket totals
+            in portfolio base currency and the metric's risk units, null where
+            the row has no such bucket. Keys with other than two components
+            are left out.
+
+        Raises
+        ------
+        ValueError
+            If the base identifier is invalid or two buckets share a row and
+            column.
+
+        Examples
+        --------
+        >>> import json
+        >>> from finstack_quant.portfolio import PortfolioMetrics
+        >>> basis = {"aggregation": "native_money", "shock": "direct_rate"}
+        >>> bucket = lambda key, total: {
+        ...     "metric_id": key,
+        ...     "basis": basis,
+        ...     "currency": "USD",
+        ...     "total": total,
+        ...     "by_entity": {},
+        ... }
+        >>> metrics = PortfolioMetrics.from_json(
+        ...     json.dumps({
+        ...         "aggregated": {
+        ...             "bucketed_dv01::USD-OIS::10y": bucket("bucketed_dv01::USD-OIS::10y", -2.0),
+        ...             "bucketed_dv01::USD-OIS::2y": bucket("bucketed_dv01::USD-OIS::2y", -1.0),
+        ...         },
+        ...         "by_position": {},
+        ...     })
+        ... )
+        >>> metrics.bucketed_wide_table("bucketed_dv01").to_pandas().values.tolist()
+        [['USD-OIS', 'direct_rate', -1.0, -2.0]]
+        """
+
     def to_arrow(self) -> ArrowTable:
         """
         Export the portfolio-wide aggregated metrics as an :class:`~finstack_quant.core.table.ArrowTable`.

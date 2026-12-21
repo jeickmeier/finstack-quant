@@ -151,6 +151,9 @@ pub struct DownsidePeriodResult {
     pub maturity_gap: f64,
     /// Total cash deficit including the maturity gap, in reporting currency.
     pub cash_shortfall: f64,
+    /// Available cash plus refinancing less cash uses and principal due, in
+    /// reporting currency. A negative value is the shortfall.
+    pub cash_headroom: f64,
 }
 
 /// One forecast path with the earliest observed constraints and default results.
@@ -433,7 +436,8 @@ fn evaluate_period(
     let refinancing = Money::new(row.refinancing, currency)?;
     let deficit = principal.checked_sum_exact([uses, available.checked_neg()])?;
     let refinancing_need = deficit.amount().clamp(0.0, row.principal_due);
-    let cash_shortfall = deficit.checked_sub(refinancing)?.amount().max(0.0);
+    let uncovered = deficit.checked_sub(refinancing)?.amount();
+    let cash_shortfall = uncovered.max(0.0);
     let maturity_gap = cash_shortfall.min(principal.checked_sub(refinancing)?.amount());
     Ok(DownsidePeriodResult {
         observation: row.clone(),
@@ -444,6 +448,7 @@ fn evaluate_period(
         refinancing_need,
         maturity_gap,
         cash_shortfall,
+        cash_headroom: -uncovered,
     })
 }
 
@@ -475,8 +480,9 @@ impl CreditDownside {
     /// estate; null without an estate), the period's `debt`, `ebitda`,
     /// `cash_available`, `cash_due`, `principal_due` and `refinancing`
     /// inputs, and its tests `leverage` (turns), `breach`, `ebitda_boundary`,
-    /// `ebitda_headroom`, `refinancing_need`, `maturity_gap` and
-    /// `cash_shortfall`. Amounts are in major units of
+    /// `ebitda_headroom`, `refinancing_need`, `maturity_gap`,
+    /// `cash_shortfall` and `cash_headroom` (signed; negative is the
+    /// shortfall). Amounts are in major units of
     /// [`currency`](Self::currency); unavailable measures are null.
     ///
     /// # Errors
@@ -545,6 +551,7 @@ impl CreditDownside {
                 number("cash_shortfall", |(_, _, period)| {
                     Some(period.cash_shortfall)
                 }),
+                number("cash_headroom", |(_, _, period)| Some(period.cash_headroom)),
             ],
             Default::default(),
         )

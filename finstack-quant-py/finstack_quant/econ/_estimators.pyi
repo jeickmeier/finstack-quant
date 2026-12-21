@@ -927,3 +927,39 @@ def rd(
     >>> np.testing.assert_allclose(econ.rd(score, y, None, spec)["bias_corrected"], 5.0, atol=1e-8, rtol=0)
     """
     ...
+
+def quantile_table(fit: QuantileFit) -> ArrowTable:
+    """Tabulate quantile regression coefficients and bootstrap errors.
+
+    Parameters
+    ----------
+    fit : QuantileFit
+        Result of :func:`quantile`.
+
+    Returns
+    -------
+    ArrowTable
+        One row per quantile and term, by increasing quantile then term. Columns
+        ``quantile`` (probability), ``term`` (``names`` label, intercept first
+        when fitted), ``estimate`` (original units) and the bootstrap
+        ``std_error``, ``lower`` and ``upper`` (coefficient units, null without
+        a bootstrap or when inference is suppressed).
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``QuantileFit`` schema, or a coefficient row or
+        the bootstrap summaries do not hold one value per term and quantile.
+
+    Examples
+    --------
+    >>> import json
+    >>> from finstack_quant import econ
+    >>> fit = json.loads(econ.schema.get("quantile_fit.schema.json"))["examples"][0]
+    >>> table = econ.quantile_table(fit).to_pandas()
+    >>> list(table.columns) == ["quantile", "term", "estimate", "std_error", "lower", "upper"]
+    True
+    >>> len(table) == len(fit["quantiles"]) * len(fit["names"])
+    True
+    """
+    ...

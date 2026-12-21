@@ -24,6 +24,7 @@ export const monteCarlo = {
   priceHeston: wasm.priceHeston,
   simulatePaths: wasm.simulatePaths,
   strongError: wasm.strongError,
+  strongErrorTable: wasm.strongErrorTable,
   pathStatistics: wasm.pathStatistics,
   estimatePanel: wasm.estimatePanel,
   finiteDiffDelta: wasm.finiteDiffDelta,

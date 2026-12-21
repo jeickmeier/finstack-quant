@@ -401,6 +401,61 @@ impl SviParams {
         let t1 = 1.0 - k * wp / (2.0 * w);
         t1 * t1 - 0.25 * wp * wp * (1.0 / w + 0.25) + half_wpp
     }
+
+    /// Evaluate this slice by strike: log-moneyness, implied volatility and
+    /// Durrleman's `g`.
+    ///
+    /// # Arguments
+    ///
+    /// * `strikes` - Positive strikes in the forward's price units, in row order.
+    /// * `forward` - Positive forward at the slice's expiry; `k = ln(K / F)`.
+    /// * `t` - Positive time to expiry in years used to annualize the total variance.
+    ///
+    /// # Returns
+    ///
+    /// One row per strike with columns `strike`, `log_moneyness`, `vol`
+    /// (annualized Black volatility as a decimal) and `durrleman_g`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a non-positive or non-finite strike or
+    /// forward, or the errors of [`Self::implied_vol`].
+    pub fn smile_table(
+        &self,
+        strikes: &[f64],
+        forward: f64,
+        t: f64,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        if !forward.is_finite() || forward <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SVI smile_table forward must be finite and positive, got {forward}"
+            )));
+        }
+        let mut moneyness = Vec::with_capacity(strikes.len());
+        let mut vols = Vec::with_capacity(strikes.len());
+        let mut g = Vec::with_capacity(strikes.len());
+        for &strike in strikes {
+            if !strike.is_finite() || strike <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SVI smile_table strikes must be finite and positive, got {strike}"
+                )));
+            }
+            let k = (strike / forward).ln();
+            vols.push(self.implied_vol(k, t)?);
+            g.push(self.durrleman_g(k));
+            moneyness.push(k);
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("strike", TableColumnData::Float64(strikes.to_vec())),
+                TableColumn::new("log_moneyness", TableColumnData::Float64(moneyness)),
+                TableColumn::new("vol", TableColumnData::Float64(vols)),
+                TableColumn::new("durrleman_g", TableColumnData::Float64(g)),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 /// Calibrate SVI parameters to market-implied volatilities at a single expiry.
@@ -678,6 +733,25 @@ mod tests {
         assert!(SviParams::new(0.04, 2.0_f64.next_up(), 0.0, 0.0, 0.1).is_err());
         assert!(SviParams::new(-1.0, 1.0, 0.0, 0.0, 1.0).is_ok());
         assert!(SviParams::new((-1.0_f64).next_down(), 1.0, 0.0, 0.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn smile_table_reads_each_strike_at_its_log_moneyness() {
+        // At the forward k = 0: w = a + b * sigma = 0.06, vol = sqrt(0.06);
+        // w' = b * rho = -0.03, w''/2 = b / (2 sigma) = 0.25, so
+        // g = 1 - 0.25 * 0.0009 * (1 / 0.06 + 0.25) + 0.25 = 1.24619375.
+        use finstack_quant_core::table::TableColumnData;
+        let params = SviParams::new(0.04, 0.1, -0.3, 0.0, 0.2).expect("params");
+        let table = params.smile_table(&[100.0], 100.0, 1.0).expect("table");
+        let value = |name: &str| match &table.column(name).expect(name).data {
+            TableColumnData::Float64(values) => values[0],
+            _ => panic!("{name}"),
+        };
+        assert_eq!(value("log_moneyness"), 0.0);
+        assert!((value("vol") - 0.2449489742783178).abs() < 1e-15);
+        assert!((value("durrleman_g") - 1.24619375).abs() < 1e-12);
+        assert!(params.smile_table(&[0.0], 100.0, 1.0).is_err());
+        assert!(params.smile_table(&[100.0], -1.0, 1.0).is_err());
     }
 
     #[test]

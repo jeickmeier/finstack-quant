@@ -229,6 +229,15 @@ impl PyCalibrationValidationReport {
     }
 }
 
+#[pymethods]
+impl PyCalibrationValidationReport {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._report", "CalibrationValidationReport.to_dependency_table")]
+    #[pyo3(text_signature = "($self)")]
+    fn to_dependency_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_dependency_table().map_err(core_to_py)?)
+    }
+}
+
 tabular_methods!(
     PyCalibrationValidationReport,
     "CalibrationValidationReport",

@@ -265,6 +265,7 @@ wire_methods!(
 );
 py_getters!(PyScenarioPnlBatchItem("ScenarioPnlBatchItem", module = "finstack_quant.portfolio._scenarios") |s| {
     scenario_id -> String = s.inner.scenario_id.clone();
+    scenario_name -> Option<String> = s.inner.scenario_name.clone();
     pnl -> PyScenarioPnl = PyScenarioPnl {
         inner: s.inner.pnl.clone(),
     };

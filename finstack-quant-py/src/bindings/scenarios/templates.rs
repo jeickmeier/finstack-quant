@@ -55,6 +55,13 @@ pub(super) fn list_builtin_template_metadata() -> PyResult<Vec<PyTemplateMetadat
         .collect())
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._templates", "builtin_template_table")]
+#[pyfunction]
+pub(super) fn builtin_template_table() -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let table = finstack_quant_scenarios::builtin_template_table().map_err(scenarios_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+}
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._templates", "build_from_template")]
 #[pyfunction]
 pub(super) fn build_from_template(template_id: &str) -> PyResult<PyScenarioSpec> {

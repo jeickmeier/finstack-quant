@@ -250,6 +250,7 @@ def _instruments(calls: _Calls) -> None:
         (ins.FxOption.example(), fx._fx_market(), "2025-01-15"),
     ]:
         calls(option.implied_vol, market, day, ins.price_instrument(option, market, day).price)
+    calls(ins.EquityOption.example().option_market_params, fx._equity_market(), "2024-01-15")
 
     def config() -> Any:
         return ins.MertonMcConfig(credit.MertonModel(100.0, 0.25, 60.0, 0.04), 0.4)

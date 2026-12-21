@@ -64,8 +64,8 @@ pub(crate) fn option_market(market: &Bound<'_, PyAny>) -> PyResult<OptionMarketP
     from_py_object
 )]
 #[derive(Clone, PartialEq)]
-struct PyOptionMarketParams {
-    inner: OptionMarketParams,
+pub(crate) struct PyOptionMarketParams {
+    pub(crate) inner: OptionMarketParams,
 }
 
 serde_repr!(PyOptionMarketParams, "OptionMarketParams");
