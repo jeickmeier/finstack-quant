@@ -36,7 +36,7 @@ and assumptions. Check the units in each notebook before combining results.
 | [Credit relative value](credit_relative_value.ipynb) | Fit a hedge, evaluate spread persistence on later dates and test sensitivity to the hedge ratio. | `adf`, `kpss`, `engle_granger`, `johansen`, `ecm`, `vecm`, `mean_reversion`, `ou_fit`, `half_life_interval`, `hurst`, `variance_ratio`, `reversion_report` |
 | [Changing exposures](changing_exposures.ipynb) | Compare filtered equity exposures, conditional covariance and held-out breaches of a daily risk limit. | `regime`, `threshold`, `dynamic_regression`, `arch_lm`, `garch`, `dcc`, `distribution_fit`, `risk_backtest` |
 | [Financial research](../finance_research.ipynb) | Follow common bootstrap draws, a frozen hedge, dated signals and risk forecasts. | `linear`, `joint_metric_test`, `correlogram`, `spread_study`, `forward_returns`, `signal_study`, `fama_macbeth`, `risk_replay` |
-| [Diagnostic plots](../../03_analytics/diagnostic_plots.ipynb) | Compare rolling exposures, autocorrelation and tail forecasts with their underlying tables. | `linear`, `rolling_linear`, `correlogram`, `risk_replay` |
+| [Risk and factor analytics](../../03_analytics/risk_and_factor_analytics.ipynb) | Compare rolling exposures, autocorrelation and tail forecasts with their underlying tables. | `linear`, `rolling_linear`, `correlogram`, `risk_replay` |
 
 ## Macroeconomics and policy
 

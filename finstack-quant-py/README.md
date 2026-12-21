@@ -142,8 +142,9 @@ plots.influence(fit, ax=right)
 plt.show()
 ```
 
-Run [Ad hoc diagnostics](examples/notebooks/03_analytics/diagnostic_plots.ipynb)
-for performance, regression, calibration, pricing and portfolio risk examples.
+Run [performance analytics](examples/notebooks/03_analytics/performance_analytics.ipynb)
+and [risk and factor analytics](examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb)
+for performance, regression and risk examples.
 The [financial research notebook](examples/notebooks/07_advanced_quant/finance_research.ipynb)
 compares signal decay, holdout spreads and historical versus GARCH risk forecasts.
 

@@ -228,14 +228,14 @@ Deep dives:
 
 | Path | Topics |
 |------|--------|
-| `performance_analytics.ipynb` | `Performance`, CAGR, Sharpe, drawdowns, rolling metrics |
-| [Ad hoc diagnostics](03_analytics/diagnostic_plots.ipynb) | Combine `reporting.plots` charts on shared axes, inspect a fund shock, diagnose an OIS calibration, compare rate sensitivities and overlay option payoffs |
-| `risk_and_factor_analytics.ipynb` | VaR, factor regression, capture ratios, ruin estimation |
-| `factor_sensitivity.ipynb` | Factor sensitivities and risk decomposition for portfolio positions |
-| `feature_transforms.ipynb` | Cross-sectional ranking, time-series transforms, grouped normalization |
-| `curve_fitting.ipynb` | `curve_fit`: a spline and a sector effect per cohort, Huber loss, cohort outcomes, publishing and serving a fitted curve |
-| `return_contribution.ipynb` | Single-period return contribution, group/factor decomposition, Brinson-Fachler, weighting modes |
-| `portfolio_returns_and_attribution.ipynb` | TWRR/MWRR, multi-period Brinson-Fachler, Carino linking |
+| [Holdings to returns](03_analytics/holdings_to_returns.ipynb) | Value a book on each dated market, separate flows from performance, link TWR, Modified Dietz and the investor's XIRR |
+| [Performance analytics](03_analytics/performance_analytics.ipynb) | `Performance`: returns, CAGR, volatility, Sharpe, Sortino, Calmar, drawdowns, rolling metrics, correlations |
+| [Risk and factor analytics](03_analytics/risk_and_factor_analytics.ipynb) | Factor regressions and diagnostics, parametric and historical VaR and ES, horizon scaling, a VaR backtest |
+| [Portfolio returns and attribution](03_analytics/portfolio_returns_and_attribution.ipynb) | Brinson allocation and selection, Carino linking, Campisi bond attribution |
+| [Return contribution](03_analytics/return_contribution.ipynb) | Single-period return contribution by instrument, sector and factor, and weighting modes |
+| [Factor sensitivity](03_analytics/factor_sensitivity.ipynb) | Key-rate factor sensitivities, P&L profiles and risk decomposition of a DV01-flat book |
+| [Feature transforms](03_analytics/feature_transforms.ipynb) | Cross-sectional and time-series transforms on a noisy spread panel, neutralization and long-short weights |
+| [Curve fitting](03_analytics/curve_fitting.ipynb) | `curve_fit`: a spline and a sector effect per rating cohort, predictions, constraints and publishing a curve |
 
 Use [performance and benchmark](09_reporting/performance_and_benchmark.ipynb) for rolling and relative diagnostics.
 
@@ -276,9 +276,9 @@ markets, portfolios, reporting, or the capstone workflow.
 |------|--------|
 | `scenarios_and_stress_testing.ipynb` | Templates, composition, market application, portfolio revaluation |
 | `rate_scenarios.ipynb` | Rate-curve parallel, node, and composed shocks |
-| `credit_scenarios.ipynb` | Credit-spread, hazard, and default-stress examples |
-| `composite_stress_tests.ipynb` | Multi-factor macro and market stress packages |
-| `scenario_impact_analysis.ipynb` | Impact analysis and ranking across scenario outputs |
+| `credit_scenarios.ipynb` | Credit-spread widening by quote refit, survival curves and CDS repricing |
+| `composite_stress_tests.ipynb` | Compose rate, credit and FX shocks, the order rule, and the P&L of each part |
+| `scenario_impact_analysis.ipynb` | Attribute a combined stress's P&L to its factors and reconcile the waterfall |
 
 ## Level 7 — Advanced quantitative methods (`07_advanced_quant/`)
 
@@ -333,7 +333,7 @@ Use the [chart guide](../../finstack_quant/reporting/README.md) to find the func
 ## Further chart examples
 
 - [Derivatives and simulation](02_pricing/derivative_diagnostics.ipynb) and [CLO](02_pricing/structured/clo.ipynb)
-- [Curves and panel features](03_analytics/curves_and_features.ipynb)
+- [Curve fitting](03_analytics/curve_fitting.ipynb) and [feature transforms](03_analytics/feature_transforms.ipynb)
 - [Credit losses, recovery and capital](04_statement_modeling/capital_diagnostics.ipynb)
 - [Econometrics](07_advanced_quant/econometric_diagnostics.ipynb) and [margin, XVA and regulatory risk](07_advanced_quant/margin_and_exposure.ipynb)
 

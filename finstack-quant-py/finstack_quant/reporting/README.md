@@ -121,8 +121,18 @@ arguments and an independent example.
 
 | Notebook | Functions demonstrated |
 |---|---|
-| [Start here · calibration, risk and regression](../../examples/notebooks/03_analytics/diagnostic_plots.ipynb) | `calibration_residuals`, `cashflow_ladder`, `correlation_heatmap`, `correlogram`, `cumulative_returns`, `drawdown`, `expiry_payoff`, `influence`, `key_rate_dv01`, `residuals`, `return_distribution`, `rolling_coefficient`, `var_backtest`, `volatility_smile`, `volatility_surface`, `yield_curve` |
-| [Market curves, calibration and panel signals](../../examples/notebooks/03_analytics/curves_and_features.ipynb) | `calibration_jacobian`, `calibration_residuals`, `cohort_support`, `discount_factors`, `fitted_curves`, `forward_curve`, `inflation_curve`, `price_curve`, `signal_heatmap`, `signal_history` |
+| [Performance analytics](../../examples/notebooks/03_analytics/performance_analytics.ipynb) | `correlation_heatmap`, `cumulative_returns`, `drawdown`, `return_distribution`, `rolling_metric` |
+| [Risk and factor analytics](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | `correlogram`, `factor_betas`, `influence`, `residuals`, `rolling_coefficient`, `rolling_greeks`, `var_backtest` |
+| [Portfolio returns and attribution](../../examples/notebooks/03_analytics/portfolio_returns_and_attribution.ipynb) | `brinson_attribution`, `campisi_attribution` |
+| [Return contribution](../../examples/notebooks/03_analytics/return_contribution.ipynb) | `return_contributions` |
+| [Factor sensitivity](../../examples/notebooks/03_analytics/factor_sensitivity.ipynb) | `factor_contributions`, `factor_pnl`, `factor_sensitivities` |
+| [Feature transforms](../../examples/notebooks/03_analytics/feature_transforms.ipynb) | `signal_heatmap`, `signal_history` |
+| [Curve fitting](../../examples/notebooks/03_analytics/curve_fitting.ipynb) | `cohort_support`, `fitted_curves` |
+| [Scenarios and stress testing](../../examples/notebooks/06_scenarios/scenarios_and_stress_testing.ipynb) | `scenario_comparison`, `yield_curve` |
+| [Rate scenarios](../../examples/notebooks/06_scenarios/rate_scenarios.ipynb) | `forward_curve`, `yield_curve` |
+| [Credit scenarios](../../examples/notebooks/06_scenarios/credit_scenarios.ipynb) | `survival_curve` |
+| [Composite stress tests](../../examples/notebooks/06_scenarios/composite_stress_tests.ipynb) | `scenario_comparison` |
+| [Scenario impact analysis](../../examples/notebooks/06_scenarios/scenario_impact_analysis.ipynb) | `pnl_waterfall` |
 | [Instrument metrics](../../examples/notebooks/02_pricing/instrument_metrics.ipynb) | `carry_bridge`, `futures_curve`, `metric_buckets`, `metric_comparison`, `metric_grid`, `metric_history`, `price_profile` |
 | [Breakeven](../../examples/notebooks/02_pricing/breakeven.ipynb) | `breakeven_ladder` |
 | [Bonds and yield](../../examples/notebooks/02_pricing/fixed_income/bonds_and_yield.ipynb) | `breakeven_ladder`, `price_spread`, `price_yield`, `spread_duration` |

@@ -144,6 +144,7 @@ summary = "Measure returns, find what drove them and study signals."
 [[level.group]]
 title = "Returns and risk"
 notebooks = [
+  "03_analytics/holdings_to_returns",
   "03_analytics/performance_analytics",
   "03_analytics/risk_and_factor_analytics",
   "03_analytics/portfolio_returns_and_attribution",
@@ -156,8 +157,6 @@ title = "Signals and curves"
 notebooks = [
   "03_analytics/feature_transforms",
   "03_analytics/curve_fitting",
-  "03_analytics/curves_and_features",
-  "03_analytics/diagnostic_plots",
 ]
 
 [[level]]

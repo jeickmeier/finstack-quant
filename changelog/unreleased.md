@@ -124,6 +124,10 @@
 
 ### Rate conversions, curve tables and overnight fixing detail
 
+- **Analytics and scenarios.** The `03_analytics` and `06_scenarios`
+  notebooks follow the template, with a new `holdings_to_returns`;
+  `diagnostic_plots` and `curves_and_features` dissolve into the notebooks
+  their charts explain.
 - **`Compounding`** converts rates in Python and WASM: `df_from_rate`,
   `rate_from_df` and `convert_rate` (WASM `core.compoundingDfFromRate`,
   `compoundingRateFromDf`, `compoundingConvertRate`).
