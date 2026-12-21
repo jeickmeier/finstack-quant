@@ -348,7 +348,7 @@ to include Jupyter.
 
 This removes the ten Python HTML tear-sheet builders, their templates,
 themes, SVG helpers and document classes. The
-[composition examples](../finstack-quant-py/examples/notebooks/README.md#level-9--reporting-09_reporting)
+[composition examples](../finstack-quant-py/examples/notebooks/README.md#reporting)
 combine individual charts with result tables for each workflow.
 The HTML statement-check renderer was removed from Rust, Python and WASM.
 Use the native check results and findings, the plain-text renderer, or

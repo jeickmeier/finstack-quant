@@ -12,9 +12,9 @@ notes.
 - [`finstack-quant-py/README.md`](../finstack-quant-py/README.md): Python package
   overview, build commands, imports, stubs, parity checks, and common pitfalls.
 - [`finstack-quant-py/examples/notebooks/README.md`](../finstack-quant-py/examples/notebooks/README.md):
-  notebooks from foundations through pricing, analytics, statement
-  modeling, portfolio scenarios, Monte Carlo, margin, XVA, and capstone
-  workflows.
+  every example notebook in reading order, from foundations through pricing,
+  analytics, statements, portfolios, scenarios, advanced methods, reporting
+  and capstone workflows.
 
 ## Concepts
 
@@ -40,24 +40,31 @@ notes.
 
 ## Tutorials And Examples
 
-The notebooks are the main tutorial path:
+The Python notebooks are the main tutorial path. Each one answers a desk
+question. [`index.toml`](../finstack-quant-py/examples/notebooks/index.toml) sets
+the reading order in nine levels:
 
-1. `01_foundations`: money, dates, calendars, schedules, market data, curves,
-   math, and configuration.
-2. `02_pricing`: instrument JSON, valuation results, deposits, swaps, CDS,
-   equity options, FX options, exotics, and attribution.
-3. `03_analytics`: performance, risk, factor analytics, attribution, and
-   regression diagnostics.
-4. `04_statement_modeling`: statement formulas, forecasts, sensitivities,
-   covenants, and credit scoring.
-5. `05_portfolio`: portfolio valuation, optimization, horizon total return,
-   liquidity risk, and risk decomposition.
-6. `06_scenarios`: scenario authoring, stress testing, and impact analysis.
-7. `07_advanced_quant`: Monte Carlo, correlation, credit models, margin, XVA,
-   and regulatory capital.
-8. `08_econometrics`: econometrics for borrowers, markets and policy.
-9. `09_reporting` combines [notebook charts](../finstack-quant-py/finstack_quant/reporting/README.md) with result tables.
-10. `10_capstone`: end-to-end portfolio, credit and volatility workflows and a credit review.
+1. Foundations (`01_foundations`): money, dates, rates and curves, and the
+   conventions behind every calculation.
+2. Pricing and risk (`02_pricing`): price an instrument, read its risk and
+   explain its profit and loss.
+3. Performance and analytics (`03_analytics`): measure returns, find what drove
+   them and study signals.
+4. Financial statements (`04_statement_modeling`): model a company, test its
+   covenants and value it.
+5. Portfolios (`05_portfolio`): build a book, value it and manage its risk.
+6. Scenarios (`06_scenarios`): describe a market move once, then see what it
+   does.
+7. Advanced methods (`07_advanced_quant`, `08_econometrics`): simulation,
+   correlation, margin, capital and econometrics.
+8. Reporting (`09_reporting`): [charts and tables](../finstack-quant-py/finstack_quant/reporting/README.md)
+   a portfolio manager can use.
+9. Capstones (`10_capstone`): complete workflows from market inputs to a
+   decision.
+
+Start at
+[`finstack-quant-py/examples/notebooks/README.md`](../finstack-quant-py/examples/notebooks/README.md),
+which names every notebook.
 
 Run them all from the repository root:
 

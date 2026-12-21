@@ -41,8 +41,8 @@ no other gate, so run it after changing a notebook, the index or the site.
 notebooks sets the levels and the reading order. `build_notebooks.py` runs each
 notebook on a copy with the strict runner, where an error, a warning or `stderr`
 output fails the build. It reuses a result while the notebook, the extension, the
-Python sources, the shared helpers and the runner are unchanged; `--force` runs
-everything, and `--notebook <path>` runs one.
+Python sources, the data files the notebooks read and the runner are unchanged;
+`--force` runs everything, and `--notebook <path>` runs one.
 
 `notebook_page.py` then turns each notebook into an MDX page:
 

@@ -13,21 +13,21 @@ mise run python-build
 
 ```
 examples/
-  notebooks/   Jupyter notebooks in reading order (01_foundations ... 09_reporting)
+  notebooks/   Jupyter notebooks, ordered by notebooks/index.toml (01_foundations ... 10_capstone)
   scripts/     standalone .py examples, each runnable on its own
   reports/     committed Markdown output produced by a script
 ```
 
 ## `notebooks/`
 
-Nine levels of notebooks, from core types through pricing, analytics, statement
-modeling, portfolio, scenarios, advanced quant, a capstone, and reporting. Each
-notebook builds its own inputs from the library.
+Nine levels of notebooks, from foundations through pricing, analytics,
+statements, portfolios, scenarios, advanced methods and reporting to capstone
+workflows. Each notebook types its own inputs and builds what it needs from the
+library.
 
 It has its own documentation — see
-[`notebooks/README.md`](notebooks/README.md) for the reading order, the
-per-notebook topic tables, the input and setup-cell conventions, and the
-style rules. Not repeated here.
+[`notebooks/README.md`](notebooks/README.md) for every notebook in reading
+order, the input and setup-cell conventions, and the style rules. Not repeated here.
 
 Batch execution:
 
