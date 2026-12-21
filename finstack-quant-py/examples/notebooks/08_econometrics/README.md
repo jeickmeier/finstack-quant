@@ -19,7 +19,7 @@ notebook before combining results.
 
 | Notebook | What to check | Direct calls |
 | --- | --- | --- |
-| [Quarterly borrower](quarterly_borrower.ipynb) | Freeze the 29 September information set, set the budget against a forecast range and explain the miss. | `nowcast`, `conditional_var`, `ardl`, `predict_ardl`, `simulate_ardl`, `combine_forecasts`, `evaluate_forecasts`, `explain_forecast` |
+| [Quarterly borrower](quarterly_borrower.ipynb) | Freeze the 29 September information set, set the budget against a forecast range and explain the miss. | `nowcast`, `nowcast_table`, `conditional_var`, `ardl`, `splice_drivers`, `predict_ardl`, `simulate_ardl`, `combine_forecasts`, `evaluate_forecasts`, `explain_forecast` |
 | [Forecast selection](forecast_selection.ipynb) | Tune a challenger on published results, give it ranges, and test whether any method can be retired. | `folds`, `penalized`, `predict_penalized`, `recalibrate`, `evaluate_forecasts`, `encompassing`, `adjust_p_values`, `model_confidence_set` |
 | [Revenue drivers](revenue_drivers.ipynb) | Separate a borrower's revenue miss from the sector's common driver and put it in dollars. | `transform`, `inverse_transform`, `pca`, `project_pca`, `reconstruct_pca`, `schema.index`, `schema.get`, `schema.validate` |
 | [Borrower regression](borrower_regression.ipynb) | Estimate default risk and downside free cash flow; find and downweight an exceptional charge. | `logit`, `predict_logit`, `linear`, `predict`, `wald_test`, `robust`, `predict_robust`, `quantile`, `predict_quantile` |
@@ -31,7 +31,7 @@ notebook before combining results.
 
 | Notebook | What to check | Direct calls |
 | --- | --- | --- |
-| [Selection and rotation](selection_and_rotation.ipynb) | Score bond and asset rankings on dated data with and without a delay, measure signal decay, test a predictor and price reactions to filings. | `evaluate_signals`, `forward_returns`, `signal_study`, `fama_macbeth`, `bvar`, `predictive`, `event_study` |
+| [Selection and rotation](selection_and_rotation.ipynb) | Score bond and asset rankings on dated data with and without a delay, measure signal decay, test a predictor and price reactions to filings. | `evaluate_signals`, `signals_table`, `forward_returns`, `signal_study`, `fama_macbeth`, `bvar`, `predictive`, `event_study` |
 | [Manager selection](manager_selection.ipynb) | Compare a single test with tests that account for screening eight managers, count independent bets and follow the winner on held-back months. | `metric_test`, `adjust_p_values`, `pca`, `sharpe_test`, `deflated_sharpe`, `reality_check`, `spa_test`, `joint_metric_test` |
 | [Credit relative value](credit_relative_value.ipynb) | Fit and freeze a spread hedge, judge the gap on later data and stress the hedge ratio. | `adf`, `kpss`, `engle_granger`, `johansen`, `correlogram`, `ecm`, `vecm`, `spread_study`, `mean_reversion`, `ou_fit`, `half_life_interval`, `hurst`, `variance_ratio`, `reversion_report` |
 | [Changing exposures](changing_exposures.ipynb) | Estimate a credit beta that rises in stress, check volatility clustering, score covariance forecasts and backtest fixed and daily loss limits. | `threshold`, `regime`, `dynamic_regression`, `arch_lm`, `garch`, `volatility_forecast`, `distribution_fit`, `dcc`, `risk_backtest`, `risk_replay` |

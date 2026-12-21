@@ -3,6 +3,5 @@
 # The test fails for a site that is not listed and for an entry that no longer matches,
 # so this list only shrinks: fix the cell, then delete its entry or lower its count.
 site = [
-  { notebook = "04_statement_modeling/source_to_standard.ipynb", cell = "source-mapping", rule = "json-round-trip", count = 1, reason = "a source mapping is the saved JSON record the lesson is about, completed from the suggestions and parsed: SourceMapping has no constructor" },
   { notebook = "06_scenarios/scenarios_and_stress_testing.ipynb", cell = "typed_op_demo", rule = "json-round-trip", count = 1, reason = "the cell shows the wire format on purpose: one scenario written as a raw document and parsed, beside the same scenario from the typed builders" },
 ]
