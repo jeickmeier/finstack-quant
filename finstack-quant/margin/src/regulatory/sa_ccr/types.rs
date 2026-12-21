@@ -30,7 +30,7 @@ pub enum SaCcrAssetClass {
     /// Interest rate derivatives.
     InterestRate,
     /// Foreign exchange derivatives.
-    ForeignExchange,
+    Fx,
     /// Credit derivatives.
     Credit,
     /// Equity derivatives.
@@ -43,7 +43,7 @@ impl SaCcrAssetClass {
     /// All asset classes in canonical order.
     pub const ALL: &'static [SaCcrAssetClass] = &[
         SaCcrAssetClass::InterestRate,
-        SaCcrAssetClass::ForeignExchange,
+        SaCcrAssetClass::Fx,
         SaCcrAssetClass::Credit,
         SaCcrAssetClass::Equity,
         SaCcrAssetClass::Commodity,
@@ -54,7 +54,7 @@ impl std::fmt::Display for SaCcrAssetClass {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InterestRate => write!(f, "Interest Rate"),
-            Self::ForeignExchange => write!(f, "Foreign Exchange"),
+            Self::Fx => write!(f, "Foreign Exchange"),
             Self::Credit => write!(f, "Credit"),
             Self::Equity => write!(f, "Equity"),
             Self::Commodity => write!(f, "Commodity"),
@@ -412,7 +412,7 @@ impl SaCcrTrade {
             Some(category) if category.parameters().0 == self.asset_class => {}
             None if matches!(
                 self.asset_class,
-                SaCcrAssetClass::InterestRate | SaCcrAssetClass::ForeignExchange
+                SaCcrAssetClass::InterestRate | SaCcrAssetClass::Fx
             ) => {}
             _ => {
                 return Err(finstack_quant_core::Error::Validation(

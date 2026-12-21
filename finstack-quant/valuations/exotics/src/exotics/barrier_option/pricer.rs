@@ -187,18 +187,25 @@ impl BarrierOptionMcPricer {
     /// - **Discounting**: Uses the discount curve's own day count for DF and zero rate calculations
     /// - **Volatility lookup**: Uses the instrument's day count (assumed to match vol surface calibration)
     /// - **Monte Carlo time grid**: Uses the vol surface time basis for proper barrier monitoring
+    ///
+    /// Returns the present value with the Monte Carlo estimate behind it;
+    /// the estimate is `None` for a settled or already knocked-in contract,
+    /// whose value is known without simulation.
     pub(crate) fn price_internal(
         &self,
         inst: &BarrierOption,
         curves: &MarketContext,
         as_of: Date,
-    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+    ) -> finstack_quant_core::Result<(
+        finstack_quant_core::money::Money,
+        Option<finstack_quant_models::monte_carlo::results::MoneyEstimate>,
+    )> {
         if let Some(value) = settled_barrier_value(inst, curves, as_of)? {
-            return Ok(value);
+            return Ok((value, None));
         }
         let inputs = collect_barrier_inputs(inst, curves, as_of)?;
         if let Some(value) = knocked_in_vanilla_value(inst, &inputs)? {
-            return Ok(value);
+            return Ok((value, None));
         }
         let (spot, q, sigma, t_vol, discount_factor) =
             (inputs.spot, inputs.q, inputs.sigma, inputs.t, inputs.df);
@@ -238,7 +245,7 @@ impl BarrierOptionMcPricer {
             discount_factor,
         )?;
 
-        Ok(result.estimate.mean)
+        Ok((result.estimate.mean, Some(result.estimate)))
     }
 }
 
@@ -268,9 +275,13 @@ impl Pricer for BarrierOptionMcPricer {
     ) -> std::result::Result<ValuationResult, PricingError> {
         let barrier = expect_inst::<BarrierOption>(instrument, InstrumentType::BarrierOption)?;
 
-        let pv = self.price_internal(barrier, market, as_of)?;
+        let (pv, estimate) = self.price_internal(barrier, market, as_of)?;
 
-        Ok(ValuationResult::stamped(barrier.id(), as_of, pv))
+        let mut result = ValuationResult::stamped(barrier.id(), as_of, pv);
+        if let Some(estimate) = estimate {
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(&mut result, &estimate);
+        }
+        Ok(result)
     }
 }
 

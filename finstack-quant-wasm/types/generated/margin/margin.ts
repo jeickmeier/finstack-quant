@@ -227,7 +227,7 @@ export type MarginSchema = "finstack_quant.margin/1";
  * Each derivative trade is assigned to exactly one asset class.
  * The add-on formula and supervisory parameters differ by class.
  */
-export type SaCcrAssetClass = "interest_rate" | "foreign_exchange" | "credit" | "equity" | "commodity";
+export type SaCcrAssetClass = "interest_rate" | "fx" | "credit" | "equity" | "commodity";
 /**
  * SA-CCR option type for delta computation.
  */

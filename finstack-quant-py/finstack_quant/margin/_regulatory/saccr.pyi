@@ -27,7 +27,7 @@ class SaCcrTrade:
     trade_id : str
         Unique trade identifier.
     asset_class : str
-        ``"interest_rate"``, ``"foreign_exchange"``, ``"credit"``,
+        ``"interest_rate"``, ``"fx"``, ``"credit"``,
         ``"equity"`` or ``"commodity"``.
     notional : float
         Reporting-currency notional before supervisory duration for IR/credit;
@@ -464,7 +464,7 @@ class SaCcrTrade:
         Returns
         -------
         str
-            One of ``"interest_rate"``, ``"foreign_exchange"``,
+            One of ``"interest_rate"``, ``"fx"``,
             ``"credit"``, ``"equity"``, ``"commodity"``.
 
         Notes

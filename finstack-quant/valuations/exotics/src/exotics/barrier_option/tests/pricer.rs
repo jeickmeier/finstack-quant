@@ -153,7 +153,8 @@ fn discrete_barrier_uses_intermediate_discount_curve_carry() {
     };
     let pv = BarrierOptionMcPricer::new()
         .price_internal(&inst, &market, as_of)
-        .expect("GBM");
+        .expect("GBM")
+        .0;
     // S(mid) = 100/.99 < 110; terminal S=125, discounted payoff=20.
     assert!((pv.amount() - 20.0).abs() < 1e-9, "{}", pv.amount());
     for (id, value) in [
@@ -428,10 +429,12 @@ fn model_clock_drift_is_invariant_to_curve_day_count_for_same_df() {
     let pv_365 = mc_pricer
         .price_internal(&option, &market_365, as_of)
         .expect("price 365")
+        .0
         .amount();
     let pv_360 = mc_pricer
         .price_internal(&option, &market_360, as_of)
         .expect("price 360")
+        .0
         .amount();
 
     // Both prices must be finite and positive (ITM call, finite DF).
@@ -524,6 +527,7 @@ fn mc_bridge_barrier_matches_analytical_continuous() {
     let mc_pv = mc_pricer
         .price_internal(&mc_option, &market, as_of)
         .expect("mc pv")
+        .0
         .amount();
 
     // The bridge MC must converge to the continuous-monitoring price.
@@ -613,6 +617,7 @@ fn barrier_uao_degenerate_matches_bs() {
     let mc_pv = mc_pricer
         .price_internal(&option, &mkt, as_of)
         .expect("mc price")
+        .0
         .amount();
 
     // MC std error ≈ BS/sqrt(N) ≈ 10.47/sqrt(200_000) ≈ 0.023.
@@ -674,4 +679,34 @@ fn expired_barrier_rejects_foreign_currency_spot_price() {
         .value(&curves, expiry)
         .expect_err("value at expiry");
     assert!(err.to_string().contains("Currency mismatch"), "{err:?}");
+}
+
+/// Path-dependent GBM Monte Carlo publishes its sampling error as the
+/// `mc_stderr` measure, and that error scales as 1/sqrt(paths): quadrupling
+/// the paths halves it. Both runs share the instrument's seed scenario. The
+/// sample standard deviation over 20,000 paths has a relative error of about
+/// sqrt((kurtosis - 1) / (4 N)), under 2% for these payoffs, so the ratio of
+/// the two errors lies within 10% of 2.
+#[test]
+fn gbm_mc_publishes_stderr_scaling_with_paths() {
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::pricer::Pricer;
+    let as_of = date(2024, 1, 1);
+    let mkt = market(as_of, 100.0, 0.25, 0.05, 0.01);
+    let option = down_and_out_call(date(2025, 1, 1), 100.0, 85.0);
+    let stderr = |paths: usize| {
+        let mut option = option.clone();
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(paths);
+        let result = BarrierOptionMcPricer::new()
+            .price_dyn(&option, &mkt, as_of)
+            .expect("MC price");
+        *result
+            .measures
+            .get(&MetricId::custom("mc_stderr"))
+            .expect("mc_stderr measure")
+    };
+    let (coarse, fine) = (stderr(20_000), stderr(80_000));
+    assert!(coarse > 0.0 && fine > 0.0, "stderr {coarse}, {fine}");
+    let ratio = coarse / fine;
+    assert!((1.8..=2.2).contains(&ratio), "stderr ratio {ratio}");
 }

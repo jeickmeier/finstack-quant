@@ -127,6 +127,15 @@ pub(crate) struct CreditSimmTerms<'a> {
 /// SIMM credit delta of a CDS or CDS index: the repriced `RiskyPv01` metric
 /// signed by protection side in its tenor bucket.
 ///
+/// The returned set carries no interest-rate delta, although ISDA SIMM gives a
+/// CDS one in its Credit product class. This is an open coverage gap, not an
+/// evaluated zero: [`SimmSensitivities`] has no product-class dimension, so
+/// adding the discount-curve DV01 would net it against RatesFX swaps in the
+/// same netting set (product classes are the accepted, unimplemented contract
+/// of MARGIN-COLLATERAL-IM-011, item 3), while leaving it out understates IM.
+/// The total return swaps already pool their IR delta; which treatment CDS
+/// should take is pending an owner decision.
+///
 /// A pricing failure (missing curve) is an error, not a proxy, so portfolio
 /// margin degrades the position instead of reporting a duration estimate.
 pub(crate) fn credit_simm_sensitivities<I: Instrument + Marginable>(

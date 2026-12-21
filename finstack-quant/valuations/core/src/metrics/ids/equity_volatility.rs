@@ -75,8 +75,17 @@ impl MetricId {
     /// Measures first-order PV sensitivity `dPV/dS` to the relevant underlying
     /// spot or forward-style driver.
     ///
-    /// Units: currency per unit of underlying move, already including instrument
-    /// scaling such as notional, contract multiplier, or quantity where applicable.
+    /// Units: currency per one unit move of the underlying's price, already
+    /// including instrument scaling such as notional, contract multiplier, or
+    /// quantity where applicable. That amount is numerically the position's
+    /// underlying-equivalent quantity: a delta of `-521.88` on an index option
+    /// position loses USD 521.88 per index point, the exposure of being short
+    /// 521.88 index units. The unit is [`MetricUnit::Currency`]; equity spot
+    /// and equity option results declare the convention per unit of
+    /// [`MetricDenominator::EquityUnderlying`].
+    ///
+    /// [`MetricUnit::Currency`]: crate::metrics::MetricUnit::Currency
+    /// [`MetricDenominator::EquityUnderlying`]: crate::metrics::MetricDenominator::EquityUnderlying
     pub const Delta: Self = Self(Cow::Borrowed("delta"));
 
     /// Forward delta before spot/premium convention adjustments.
@@ -93,8 +102,10 @@ impl MetricId {
     ///
     /// Measures second-order PV sensitivity `d²PV/dS²`.
     ///
-    /// Units: currency per unit-underlying squared. For FRAs the driver is
-    /// the DV01 rate shock, and gamma is currency per basis point squared.
+    /// Units: currency per unit-underlying squared, which is numerically the
+    /// change in the underlying-equivalent quantity per one unit move of the
+    /// underlying's price. For FRAs the driver is the DV01 rate shock, and
+    /// gamma is currency per basis point squared.
     pub const Gamma: Self = Self(Cow::Borrowed("gamma"));
 
     /// Cash vega for a 1 vol point move.

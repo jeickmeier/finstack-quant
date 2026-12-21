@@ -1531,10 +1531,13 @@ def nearest_correlation(
     """
     Nearest correlation matrix (Higham 2002) for a near-PSD input.
 
-    Projects a symmetric, unit-diagonal, near-PSD matrix onto the set of valid
-    correlation matrices (symmetric, unit diagonal, positive semi-definite)
-    in Frobenius norm. Gross input violations raise rather than being
-    silently reshaped.
+    Projects a symmetric, unit-diagonal, near-PSD matrix onto the valid
+    correlation matrices (symmetric, unit diagonal) whose eigenvalues are at
+    least ``1e-8``, in Frobenius norm, so ``validate_correlation_matrix`` and
+    ``cholesky_correlation`` with ``pivot_tolerance=0.0`` both accept the
+    result. An input both already accept is returned with its diagonal set
+    to one. Gross input violations raise rather than being silently
+    reshaped.
 
     Parameters
     ----------

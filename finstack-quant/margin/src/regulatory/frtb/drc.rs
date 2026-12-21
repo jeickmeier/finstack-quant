@@ -133,7 +133,9 @@ pub(super) fn drc_charge(positions: &[DrcPosition]) -> finstack_quant_core::Resu
             };
             (b[2] - hbr * b[3]).max(0.0)
         })
-        .sum())
+        // `Iterator::sum` for f64 starts from -0.0; fold from +0.0 so a book
+        // without DRC positions reports `0.0`, not `-0.0`.
+        .fold(0.0, |acc, charge| acc + charge))
 }
 
 /// Look up DRC risk weight by rating bucket.

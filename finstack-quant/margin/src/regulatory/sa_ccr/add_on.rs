@@ -171,7 +171,7 @@ fn non_ir_add_on(
         let (_, sf, rho) = trade
             .supervisory_category
             .map(|c| c.parameters())
-            .unwrap_or((SaCcrAssetClass::ForeignExchange, 0.04, 1.0));
+            .unwrap_or((SaCcrAssetClass::Fx, 0.04, 1.0));
         let duration = if asset_class == SaCcrAssetClass::Credit {
             supervisory_duration(
                 (trade.start_date - config.as_of).whole_days().max(0) as f64 / 365.0,
@@ -187,7 +187,7 @@ fn non_ir_add_on(
             * sf;
         let group = if matches!(
             asset_class,
-            SaCcrAssetClass::Commodity | SaCcrAssetClass::ForeignExchange
+            SaCcrAssetClass::Commodity | SaCcrAssetClass::Fx
         ) {
             trade.hedging_set.clone()
         } else {
@@ -261,7 +261,7 @@ mod tests {
                 supervisory_category: None,
                 option_maturity_date: None,
                 trade_id: "T".into(),
-                asset_class: SaCcrAssetClass::ForeignExchange,
+                asset_class: SaCcrAssetClass::Fx,
                 notional,
                 start_date: d(2025, 1, 15),
                 end_date: end,
@@ -313,16 +313,10 @@ mod tests {
             let trade_1y_b = fx_trade(one_year, 100_000_000.0);
             let trade_6m = fx_trade(six_months, 100_000_000.0);
 
-            let ao_two_one_year = asset_class_add_on(
-                SaCcrAssetClass::ForeignExchange,
-                &[trade_1y_a.clone(), trade_1y_b],
-                &cfg,
-            );
-            let ao_one_year_plus_six_month = asset_class_add_on(
-                SaCcrAssetClass::ForeignExchange,
-                &[trade_1y_a, trade_6m],
-                &cfg,
-            );
+            let ao_two_one_year =
+                asset_class_add_on(SaCcrAssetClass::Fx, &[trade_1y_a.clone(), trade_1y_b], &cfg);
+            let ao_one_year_plus_six_month =
+                asset_class_add_on(SaCcrAssetClass::Fx, &[trade_1y_a, trade_6m], &cfg);
 
             // CRE52.48, 4% FX, mixed set has one 181-day ACT/365F trade.
             assert!(
@@ -380,7 +374,7 @@ mod tests {
             );
 
             let aged_trade = fx_trade(d(2027, 1, 15), 100_000_000.0);
-            let add_on = asset_class_add_on(SaCcrAssetClass::ForeignExchange, &[aged_trade], &cfg);
+            let add_on = asset_class_add_on(SaCcrAssetClass::Fx, &[aged_trade], &cfg);
 
             let expected = 2840027.0112549164; // CRE52.48, 184 days at 4% FX
             assert!(
@@ -427,8 +421,7 @@ mod tests {
             usd_jpy.direction = -1.0;
             usd_jpy.supervisory_delta = -1.0;
 
-            let add_on =
-                asset_class_add_on(SaCcrAssetClass::ForeignExchange, &[eur_usd, usd_jpy], &cfg);
+            let add_on = asset_class_add_on(SaCcrAssetClass::Fx, &[eur_usd, usd_jpy], &cfg);
             let expected = 8_000_000.0; // Two 4% FX hedging sets
             assert!(
                 (add_on - expected).abs() < 1.0,

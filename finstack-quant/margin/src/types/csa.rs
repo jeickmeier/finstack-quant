@@ -278,6 +278,7 @@ pub struct CsaSpecBuilder {
     collateral_curve_id: CurveId,
     calendar_id: Option<String>,
     vm_params: Option<VmParameters>,
+    vm_rounding: Option<Money>,
     im_params: Option<ImParameters>,
     eligible_collateral: Option<EligibleCollateralSchedule>,
 }
@@ -317,6 +318,19 @@ impl CsaSpecBuilder {
             }
             None => self.vm_params = Some(VmParameters::with_threshold(threshold, mta)),
         }
+        self
+    }
+
+    /// Elect the VM rounding increment applied to each delivery and return amount.
+    ///
+    /// # Arguments
+    /// * `rounding` - Nonnegative increment in the CSA's base currency; zero
+    ///   transfers exact amounts. It replaces the rounding of whichever VM
+    ///   terms are elected, before or after this call, at [`Self::build`].
+    ///
+    /// Building without VM terms still fails: rounding alone does not elect them.
+    pub fn vm_rounding(mut self, rounding: Money) -> Self {
+        self.vm_rounding = Some(rounding);
         self
     }
 
@@ -361,7 +375,15 @@ impl CsaSpecBuilder {
             base_currency: self.base_currency,
             collateral_curve_id: self.collateral_curve_id,
             calendar_id: self.calendar_id.ok_or_else(|| required("calendar_id"))?,
-            vm_params: self.vm_params.ok_or_else(|| required("vm_params"))?,
+            vm_params: self
+                .vm_params
+                .map(|mut params| {
+                    if let Some(rounding) = self.vm_rounding {
+                        params.rounding = rounding;
+                    }
+                    params
+                })
+                .ok_or_else(|| required("vm_params"))?,
             im_params: self.im_params,
             eligible_collateral: self
                 .eligible_collateral
@@ -390,6 +412,7 @@ impl CsaSpec {
             collateral_curve_id: collateral_curve_id.into(),
             calendar_id: None,
             vm_params: None,
+            vm_rounding: None,
             im_params: None,
             eligible_collateral: None,
         }
@@ -480,6 +503,53 @@ mod tests {
             )
             .build();
         assert!(mismatch.is_err());
+    }
+
+    #[test]
+    fn vm_rounding_replaces_the_elected_vm_rounding_in_either_order() {
+        let original = CsaSpec::usd_regulatory().expect("registry should load");
+        let zero = Money::from((0_i64, Currency::USD));
+        let rounding = Money::from((500_i64, Currency::USD));
+        let before = original
+            .to_builder()
+            .vm_rounding(rounding)
+            .vm_threshold(zero, zero)
+            .build()
+            .expect("rounding then threshold");
+        let after = original
+            .to_builder()
+            .vm_params(VmParameters::with_threshold(zero, zero))
+            .vm_rounding(rounding)
+            .build()
+            .expect("VM terms then rounding");
+        let then_full_terms = original
+            .to_builder()
+            .vm_rounding(rounding)
+            .vm_params(VmParameters::with_threshold(zero, zero))
+            .build()
+            .expect("rounding then full VM terms");
+        for csa in [&before, &after, &then_full_terms] {
+            assert_eq!(csa.vm_params.rounding, rounding);
+            assert_eq!(csa.vm_params.threshold, zero);
+            assert_eq!(csa.vm_params.mta, zero);
+        }
+        assert_eq!(
+            before.vm_params.settlement_lag,
+            original.vm_params.settlement_lag
+        );
+
+        let without_vm = CsaSpec::builder("CSA", Currency::USD, "USD-OIS")
+            .calendar_id("weekends_only")
+            .eligible_collateral(original.eligible_collateral.clone())
+            .vm_rounding(rounding)
+            .build()
+            .expect_err("rounding alone does not elect VM terms");
+        assert!(without_vm.to_string().contains("vm_params"));
+        let negative = original
+            .to_builder()
+            .vm_rounding(Money::from((-1_i64, Currency::USD)))
+            .build();
+        assert!(negative.is_err());
     }
 
     #[test]

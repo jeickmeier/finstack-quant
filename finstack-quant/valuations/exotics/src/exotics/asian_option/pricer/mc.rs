@@ -8,7 +8,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::stats::OnlineCovariance;
 use finstack_quant_core::math::summation::neumaier_sum;
-use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::asian_option_price;
 use finstack_quant_models::monte_carlo::control_variate::apply_control_variate;
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
@@ -161,8 +160,11 @@ impl AsianOptionMcPricer {
         inst: &AsianOption,
         curves: &MarketContext,
         as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        Ok(self.price_internal_with_seed(inst, curves, as_of, false)?.0)
+    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        Ok(self
+            .price_internal_with_seed(inst, curves, as_of, false)?
+            .0
+            .mean)
     }
 
     fn price_internal_with_seed(
@@ -171,9 +173,9 @@ impl AsianOptionMcPricer {
         curves: &MarketContext,
         as_of: Date,
         capture_seed: bool,
-    ) -> finstack_quant_core::Result<(Money, Option<AsianMcSeed>)> {
+    ) -> finstack_quant_core::Result<(MoneyEstimate, Option<AsianMcSeed>)> {
         if let Some(value) = fixed_value(inst, curves, as_of)? {
-            return Ok((value, None));
+            return Ok((MoneyEstimate::deterministic(value), None));
         }
         let (bs, mut params) = live_inputs(inst, curves, as_of)?;
         let (fixing_grid, drift, fixing_multipliers) =
@@ -214,7 +216,7 @@ impl AsianOptionMcPricer {
         let mut seed_step_dt_sqrt_drift: Option<Vec<(f64, f64, f64)>> = None;
 
         // If arithmetic averaging, apply geometric-Asian control variate for variance reduction
-        let result_money = if matches!(inst.averaging_method, AveragingMethod::Arithmetic) {
+        let estimate = if matches!(inst.averaging_method, AveragingMethod::Arithmetic) {
             let total_fixings = hist_count + fixing_grid.fixing_steps.len();
             if config.sobol.is_none()
                 && !config.antithetic
@@ -472,7 +474,7 @@ impl AsianOptionMcPricer {
                     control_analytical,
                     config.num_paths,
                 )?;
-                let mean_money = MoneyEstimate::from_estimate(adj, inst.currency)?.mean;
+                let estimate = MoneyEstimate::from_estimate(adj, inst.currency)?;
                 if should_cache {
                     cached_paths = Some(std::sync::Arc::new(CachedMcPaths {
                         seed: config.seed,
@@ -481,10 +483,10 @@ impl AsianOptionMcPricer {
                         z_all,
                         base_arith_sums,
                         base_log_sums,
-                        base_pv_amount: mean_money.amount(),
+                        base_pv_amount: estimate.mean.amount(),
                     }));
                 }
-                mean_money
+                estimate
             } else {
                 let payoff = Asian::with_history(
                     inst.option_type,
@@ -522,7 +524,7 @@ impl AsianOptionMcPricer {
                 let (mean_x, mean_y, var_x, var_y, cov_xy) = extract_cv_moments(&moments)?;
 
                 let adj = apply_control_variate(mean_x, var_x, mean_y, var_y, cov_xy, control, n)?;
-                MoneyEstimate::from_estimate(adj, inst.currency)?.mean
+                MoneyEstimate::from_estimate(adj, inst.currency)?
             }
         } else {
             let payoff = Asian::with_history(
@@ -557,7 +559,6 @@ impl AsianOptionMcPricer {
                     bs.df,
                 )?
                 .estimate
-                .mean
         };
 
         let mc_seed = if capture_seed
@@ -603,7 +604,7 @@ impl AsianOptionMcPricer {
             None
         };
 
-        Ok((result_money, mc_seed))
+        Ok((estimate, mc_seed))
     }
 }
 
@@ -642,7 +643,7 @@ impl Pricer for AsianOptionMcPricer {
         metrics: &[finstack_quant_valuations_core::metrics::MetricId],
     ) -> std::result::Result<ValuationResult, PricingError> {
         let asian = expect_inst::<AsianOption>(instrument, InstrumentType::AsianOption)?;
-        let (pv, seed) = self
+        let (estimate, seed) = self
             .price_internal_with_seed(asian, market, as_of, !metrics.is_empty())
             .map_err(|e| {
                 PricingError::model_failure_with_context(
@@ -653,7 +654,13 @@ impl Pricer for AsianOptionMcPricer {
                     .model(self.key().model),
                 )
             })?;
-        let mut result = ValuationResult::stamped(asian.id(), as_of, pv);
+        let mut result = ValuationResult::stamped(asian.id(), as_of, estimate.mean);
+        if !matches!(
+            estimate.sampling,
+            finstack_quant_models::monte_carlo::results::Sampling::Deterministic
+        ) {
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(&mut result, &estimate);
+        }
         if !metrics.is_empty()
             && let Some(seed) = seed
         {

@@ -3169,7 +3169,7 @@
             "$id": "https://finstack_quant.dev/schemas/margin/1/sa_ccr_trade.schema.json",
             "type_name": "SaCcrTrade",
             "kind": "input",
-            "bytes": 7094
+            "bytes": 7080
           },
           {
             "path": "schemas/margin/1/schedule_asset_class.schema.json",
@@ -3746,7 +3746,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 62983
+            "bytes": 63200
           },
           {
             "path": "schemas/portfolio/1/portfolio_spec.schema.json",
@@ -5679,7 +5679,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/metric_metadata.schema.json",
             "type_name": "MetricMetadata",
             "kind": "output",
-            "bytes": 10751
+            "bytes": 10968
           },
           {
             "path": "schemas/results/1/oas_result.schema.json",
@@ -5777,7 +5777,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 193473
+            "bytes": 193690
           },
           {
             "path": "schemas/results/1/var_result.schema.json",
@@ -8287,7 +8287,7 @@
             "$id": "https://finstack_quant.dev/schemas/margin/1/sa_ccr_trade.schema.json",
             "type_name": "SaCcrTrade",
             "kind": "input",
-            "bytes": 7094
+            "bytes": 7080
           },
           {
             "domain": "margin",
@@ -9695,7 +9695,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 62983
+            "bytes": 63200
           },
           {
             "domain": "portfolio",
@@ -11847,7 +11847,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/metric_metadata.schema.json",
             "type_name": "MetricMetadata",
             "kind": "output",
-            "bytes": 10751
+            "bytes": 10968
           },
           {
             "domain": "valuations",
@@ -11959,7 +11959,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 193473
+            "bytes": 193690
           },
           {
             "domain": "valuations",

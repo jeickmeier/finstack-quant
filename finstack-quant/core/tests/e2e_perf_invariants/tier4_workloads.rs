@@ -937,7 +937,8 @@ fn t4_multi_asset_risk_matrix_repair_shrinkage_and_shock_generation() {
         nearest_correlation(&broken, n, NearestCorrelationOpts::default()).expect("repair");
     validate_correlation_matrix(&repaired, n).expect("repaired valid");
     // Independent NumPy eigendecomposition and Higham projection to
-    // convergence. Allow for the production solver's 1e-10 stopping threshold.
+    // convergence, with the projected eigenvalues floored at the documented
+    // 1e-8. Allow for the production solver's 1e-10 stopping threshold.
     assert_eq!(repaired.len(), data.repaired.len());
     for (&actual, &expected) in repaired.iter().zip(&data.repaired) {
         assert_close(actual, expected, 1e-9, "repaired correlation");

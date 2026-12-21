@@ -463,3 +463,34 @@ fn vm_net_margin_without_transfer_is_positive_zero() {
     let wire = serde_json::to_value(result.net_margin()).expect("serializes");
     assert_eq!(wire["amount"], "0", "{wire}");
 }
+
+/// SA-CCR and schedule IM name the same five derivative asset classes with
+/// the same wire labels, so one book's classification feeds both. The
+/// project's label for foreign exchange is `fx` (SIMM risk class, FRTB risk
+/// class, schedule IM).
+#[test]
+fn sa_ccr_and_schedule_im_share_asset_class_labels() {
+    use std::str::FromStr;
+    for (sa_ccr, schedule) in [
+        (
+            SaCcrAssetClass::InterestRate,
+            ScheduleAssetClass::InterestRate,
+        ),
+        (SaCcrAssetClass::Fx, ScheduleAssetClass::Fx),
+        (SaCcrAssetClass::Credit, ScheduleAssetClass::Credit),
+        (SaCcrAssetClass::Equity, ScheduleAssetClass::Equity),
+        (SaCcrAssetClass::Commodity, ScheduleAssetClass::Commodity),
+    ] {
+        let label = serde_json::to_value(sa_ccr).expect("serialize");
+        let label = label.as_str().expect("string label");
+        assert_eq!(label, schedule.as_str(), "{sa_ccr:?}");
+        assert_eq!(ScheduleAssetClass::from_str(label), Ok(schedule));
+        assert_eq!(
+            serde_json::from_value::<SaCcrAssetClass>(serde_json::json!(label)).expect("parse"),
+            sa_ccr
+        );
+    }
+    assert!(
+        serde_json::from_value::<SaCcrAssetClass>(serde_json::json!("foreign_exchange")).is_err()
+    );
+}

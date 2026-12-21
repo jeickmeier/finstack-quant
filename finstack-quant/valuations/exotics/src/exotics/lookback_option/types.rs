@@ -308,7 +308,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
         if matches!(self.monitoring, Monitoring::Discrete { .. }) {
             use crate::exotics::lookback_option::pricer::LookbackOptionMcPricer;
-            return LookbackOptionMcPricer::new().price_internal(self, market, as_of);
+            return Ok(LookbackOptionMcPricer::new()
+                .price_internal(self, market, as_of)?
+                .0);
         }
 
         use crate::exotics::lookback_option::pricer::LookbackOptionAnalyticalPricer;

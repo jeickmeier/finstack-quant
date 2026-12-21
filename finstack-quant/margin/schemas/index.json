@@ -200,7 +200,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/sa_ccr_trade.schema.json",
-      "bytes": 7094,
+      "bytes": 7080,
       "kind": "input",
       "path": "schemas/margin/1/sa_ccr_trade.schema.json",
       "summary": "A single derivative trade for SA-CCR EAD computation.",

@@ -19,8 +19,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MetricUnit {
-    /// Amount in the result currency (PV components, currency-per-bump
-    /// sensitivities, Greeks scaled by notional, jump-to-default).
+    /// Amount in the result currency (PV components, jump-to-default) or a
+    /// currency amount per bump of the metric's driver: DV01 and rho per
+    /// 1bp, vega per vol point, delta per one unit move of the underlying's
+    /// price. A sensitivity whose bump is not in its name declares it in its
+    /// [`MetricConvention`].
     Currency,
     /// Decimal rate, probability, fraction or spread (`0.05` = 5%,
     /// `0.01` = 100bp).
@@ -85,7 +88,8 @@ pub enum MetricNormalization {
     Fraction,
     /// Ratio or quote scaled to a base of 100 (5.0 is 5%).
     PerHundred,
-    /// Quote per single unit of its denominator.
+    /// Quote, or sensitivity to a one-unit price move, per single unit of
+    /// its denominator.
     PerUnit,
     /// Value change for one absolute point of the specified volatility.
     PerVolPoint,
@@ -198,6 +202,11 @@ impl MetricId {
                 (U::CurrencyPerUnit, N::PerUnit, D::CommodityUnit)
             }
             ("expected_loss", I::Bond) => (U::Decimal, N::Fraction, D::NoDefaultPv),
+            // dPV/dS: currency per one unit move of the share or index price,
+            // numerically the underlying-equivalent quantity.
+            ("delta", I::Equity | I::EquityOption) => {
+                (U::Currency, N::PerUnit, D::EquityUnderlying)
+            }
             _ => return self.convention(),
         };
         MetricConvention {
@@ -244,9 +253,9 @@ impl MetricId {
         if Self::lookup_standard(base).is_none() {
             return MetricUnit::Unknown;
         }
-        // Everything not listed explicitly is a PV component, a
-        // currency-per-bump sensitivity or a notional-scaled Greek, all of
-        // which are currency amounts.
+        // Everything not listed explicitly is a PV component or a
+        // currency amount per bump of its driver (DV01 per bp, vega per vol
+        // point, delta per one unit move of the underlying's price).
         MetricUnit::Currency
     }
 }

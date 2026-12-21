@@ -790,6 +790,38 @@ class CsaSpecBuilder(_FactoryOnly):
         """
         ...
 
+    def vm_rounding(self, rounding: Money) -> CsaSpecBuilder:
+        """Set the variation-margin rounding increment.
+
+        Parameters
+        ----------
+        rounding : Money
+            Nonnegative increment in the CSA currency applied to each
+            delivery and return amount; zero transfers exact amounts. It
+            replaces the rounding of whichever VM terms are elected, before
+            or after this call, when the builder is built.
+
+        Returns
+        -------
+        CsaSpecBuilder
+            Active builder retaining the other elected VM terms.
+
+        Raises
+        ------
+        ValueError
+            If the builder was consumed. A negative or other-currency
+            increment, or a builder without VM terms, fails at build.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.margin import CsaSpec
+        >>> csa = CsaSpec.usd_regulatory().to_builder().vm_rounding(Money(0, "USD")).build()
+        >>> csa.vm_rounding.amount
+        0.0
+        """
+        ...
+
     def calendar_id(self, value: str) -> CsaSpecBuilder:
         """Set the agreement's calendar id.
 

@@ -153,7 +153,7 @@
         },
         {
           "const": "per_unit",
-          "description": "Quote per single unit of its denominator.",
+          "description": "Quote, or sensitivity to a one-unit price move, per single unit of\nits denominator.",
           "type": "string"
         },
         {
@@ -173,7 +173,7 @@
       "oneOf": [
         {
           "const": "currency",
-          "description": "Amount in the result currency (PV components, currency-per-bump\nsensitivities, Greeks scaled by notional, jump-to-default).",
+          "description": "Amount in the result currency (PV components, jump-to-default) or a\ncurrency amount per bump of the metric's driver: DV01 and rho per\n1bp, vega per vol point, delta per one unit move of the underlying's\nprice. A sensitivity whose bump is not in its name declares it in its\n[`MetricConvention`].",
           "type": "string"
         },
         {

@@ -2698,6 +2698,7 @@
       "imParams",
       "imSimm",
       "vmParams",
+      "vmRounding",
       "vmThreshold"
     ],
     "getters": []

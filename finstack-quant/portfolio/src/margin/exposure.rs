@@ -387,13 +387,36 @@ fn monetary_spot(market: &MarketContext, id: &PriceId) -> Result<f64> {
     Ok(level)
 }
 
+/// Roll one path market from `old_date` to `date` and apply the step's factor moves.
+///
+/// Every reset the book's positions cross in `[old_date, date]` first fixes
+/// at the forward projected on the path market as it stands at `old_date`
+/// (the realized-forward roll the scenario time roll applies). Observations
+/// already in the market, published or fixed on an earlier step, keep their
+/// recorded values. The factor moves for the step then apply on the rolled
+/// curves, so a crossed reset does not see the move simulated to `date`.
 fn roll_market(
     market: &mut MarketContext,
+    portfolio: &Portfolio,
     old_date: Date,
     date: Date,
     mut shocks: Vec<OperationSpec>,
     engine: &ScenarioEngine,
 ) -> Result<()> {
+    let mut observations = Vec::new();
+    for position in portfolio.positions() {
+        observations.extend(
+            position
+                .instrument
+                .projected_fixing_observations(market, old_date)?,
+        );
+    }
+    *market = finstack_quant_cashflows::fixings::materialize_fixing_observations(
+        market,
+        &observations,
+        old_date,
+        date,
+    )?;
     let period = format!("{}D", (date - old_date).whole_days());
     shocks.insert(
         0,
@@ -436,6 +459,9 @@ fn roll_market(
 /// prices the admitted book in its reporting currency before taking positive
 /// and negative parts. A rate state supplies successive changes in annual
 /// decimal rates on its selected curve, on top of its deterministic roll.
+/// A floating reset crossed between two path dates fixes at the forward
+/// projected on that path's market at the earlier date; published and
+/// earlier-fixed observations keep their recorded values.
 /// Spot states are absolute levels and must match the initial market.
 ///
 /// # Arguments
@@ -558,7 +584,14 @@ pub fn portfolio_exposure_profile(
                     .iter()
                     .map(|factor| factor.operation(&path_market, date, previous, state))
                     .collect::<Result<Vec<_>>>()?;
-                roll_market(&mut path_market, dates[index - 1], date, shocks, &engine)?;
+                roll_market(
+                    &mut path_market,
+                    portfolio,
+                    dates[index - 1],
+                    date,
+                    shocks,
+                    &engine,
+                )?;
                 for factor in &spec.factors {
                     factor.check_state(&path_market, date, state)?;
                 }
@@ -886,6 +919,133 @@ mod tests {
             assert!((profile.epe[i] - amount).abs() < 1e-8);
             assert!((profile.mtm_values[i] - amount).abs() < 1e-8);
         }
+    }
+
+    #[test]
+    fn floating_resets_crossed_on_a_path_fix_from_the_rolled_forward_curve() {
+        use finstack_quant_core::dates::{DayCount, Tenor};
+        use finstack_quant_core::market_data::scalars::{
+            ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+        };
+        use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+        use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
+
+        // USD 10m payer, 3M SOFR with a two-day reset lag, 2024-01-02 to
+        // 2029-01-02. The first step crosses the 2023-12-28 and March 2024
+        // resets into a published history, the second passes maturity and
+        // the third starts after it.
+        let swap = InterestRateSwap::example().expect("example swap");
+        let as_of = date!(2023 - 12 - 01);
+        let dates = vec![
+            as_of,
+            date!(2024 - 05 - 01),
+            date!(2029 - 01 - 10),
+            date!(2029 - 06 - 01),
+        ];
+        let discount =
+            DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("flat OIS");
+        let forward =
+            ForwardCurve::from_discount_curve("USD-SOFR-3M", &discount, Some(Tenor::quarterly()));
+        let market = MarketContext::new()
+            .insert(discount)
+            .expect("discount")
+            .insert(forward)
+            .expect("forward")
+            .insert_series(
+                ScalarTimeSeries::new(
+                    "FIXING:USD-SOFR-3M",
+                    vec![
+                        (date!(2023 - 11 - 29), 0.053),
+                        (date!(2023 - 11 - 30), 0.053),
+                    ],
+                    None,
+                    SeriesInterpolation::Step,
+                    SeriesExtrapolation::Error,
+                )
+                .expect("published fixings"),
+            );
+        let factor = ExposureFactor::Rate {
+            state: 0,
+            curve_kind: CurveKind::Forward,
+            curve_id: "USD-SOFR-3M".into(),
+            discount_curve_id: None,
+        };
+        let spec = ExposureSimulationConfig {
+            dates: dates.clone(),
+            position_ids: vec![swap.id().to_string()],
+            cash_vm: None,
+            netting_set: NettingSetId::bilateral("rates-dealer", "scope"),
+            netting_source_id: "admitted-swap-fixture".into(),
+            factors: vec![factor],
+            simulation: PathSimulationSpec {
+                // Zero drift and volatility: every step moves the rate by 0 bp.
+                process: ProcessSpec::Gbm(GbmParams::new(0.0, 0.0, 0.0).expect("constant rate")),
+                scheme: SchemeSpec::Default,
+                initial_state: vec![0.04],
+                // ACT/365F at days 0, 152, 1,867 and 2,009.
+                time_grid: TimeGridSpec::Times {
+                    times: vec![
+                        0.0,
+                        0.41643835616438357,
+                        5.115068493150685,
+                        5.504109589041096,
+                    ],
+                },
+                num_paths: 2,
+                seed: 7,
+                antithetic: false,
+                fbm: None,
+            },
+        };
+        let pricing = FinstackConfig::default();
+        let profile = instrument_exposure_profile(&swap, Currency::USD, &market, &pricing, &spec)
+            .expect("crossed resets fix on the path market");
+
+        // Reference: the scenario engine's own time roll, handed the swap so it
+        // materializes the crossed resets itself, then the swap's pricer.
+        let engine = ScenarioEngine::with_config(pricing);
+        let mut reference = market.clone();
+        let mut book: Vec<Box<dyn Instrument>> = vec![Box::new(swap.clone())];
+        let mut expected = vec![swap.value(&market, as_of).expect("opening").amount()];
+        for pair in dates.windows(2) {
+            let step = ScenarioSpec {
+                id: "reference-roll".into(),
+                name: None,
+                description: None,
+                operations: vec![
+                    OperationSpec::TimeRollForward {
+                        period: format!("{}D", (pair[1] - pair[0]).whole_days()),
+                        apply_shocks: true,
+                        roll_mode: TimeRollMode::CalendarDays,
+                    },
+                    OperationSpec::CurveParallelBp {
+                        curve_kind: CurveKind::Forward,
+                        curve_id: "USD-SOFR-3M".into(),
+                        discount_curve_id: None,
+                        bp: 0.0,
+                    },
+                ],
+                priority: 0,
+                resolution_mode: Default::default(),
+            };
+            let mut ctx = ExecutionContext {
+                market: &mut reference,
+                model: None,
+                instruments: Some(&mut book),
+                calendar: None,
+                as_of: pair[0],
+            };
+            engine.apply(&step, &mut ctx).expect("reference roll");
+            expected.push(swap.value(&reference, pair[1]).expect("rolled").amount());
+        }
+        // Before maturity the mark is live; past it the swap has no cash left.
+        assert!(expected[1] != 0.0);
+        assert_eq!(&expected[2..], &[0.0, 0.0]);
+        assert_eq!(profile.mtm_values, expected);
+        let positive: Vec<f64> = expected.iter().map(|mark| mark.max(0.0)).collect();
+        let negative: Vec<f64> = expected.iter().map(|mark| (-mark).max(0.0)).collect();
+        assert_eq!(profile.epe, positive);
+        assert_eq!(profile.ene, negative);
     }
 
     #[test]

@@ -104,6 +104,17 @@
   of days in the observation window ending there. The number of required days
   now moves the price; the previous trigger uplift was smaller than a tree
   step, so 10, 20 or 30 days of 30 priced the same.
+- **Discrete barrier PDE** puts the barrier on a grid node and gives every
+  observation interval enough time steps, so frequently monitored barriers
+  agree with quadrature (daily was about 4% high). GBM Monte Carlo prices of
+  Asian, barrier and lookback options report `mc_stderr` and the other Monte
+  Carlo diagnostics.
+- **Exposure profiles** fix floating-rate resets crossed on a simulated path
+  from that path's forward curve, so floating swaps simulate.
+  `CsaSpecBuilder.vm_rounding` sets VM rounding.
+- **`nearest_correlation`** floors eigenvalues at 1e-8, so its result factors
+  under the library's own Cholesky. SA-CCR's FX asset class is `"fx"`, as in
+  SIMM and schedule IM. An empty FRTB default-risk charge is +0.0.
 - **Comps scoring metrics are explicit.** A `ScoringDimension` metric is a
   `CompanyMetrics` field, `multiple:<name>` for a computed multiple or
   `custom:<key>` for a custom metric; a bare name such as `pe` is rejected.

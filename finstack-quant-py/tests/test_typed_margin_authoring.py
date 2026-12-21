@@ -112,3 +112,12 @@ def test_native_drc_position_validates_before_aggregation() -> None:
     assert FrtbSbaEngine().calculate(sens).drc == pytest.approx(22500.0)  # 75% LGD, A rating at 3%.
     with pytest.raises(ValueError, match="maturity"):
         DrcPosition(**(kwargs | {"maturity_years": -1.0}))
+
+
+def test_vm_rounding_is_a_typed_builder_term() -> None:
+    regulatory = CsaSpec.usd_regulatory()
+    exact = regulatory.to_builder().vm_rounding(Money(0, "USD")).vm_threshold(Money(0, "USD"), Money(0, "USD")).build()
+    assert exact.vm_rounding == Money(0, "USD")
+    assert exact.vm_settlement_lag == regulatory.vm_settlement_lag
+    with pytest.raises(ValueError, match="rounding"):
+        regulatory.to_builder().vm_rounding(Money(-1, "USD")).build()

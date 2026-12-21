@@ -108,6 +108,15 @@ impl PyCsaSpecBuilder {
         Ok(slf)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpecBuilder.vm_rounding")]
+    fn vm_rounding<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        rounding: &crate::bindings::core::money::PyMoney,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        slf.inner = Some(slf.take()?.vm_rounding(rounding.inner));
+        Ok(slf)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpecBuilder.im_simm")]
     fn im_simm(mut slf: PyRefMut<'_, Self>) -> PyResult<PyRefMut<'_, Self>> {
         let builder = slf

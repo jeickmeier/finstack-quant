@@ -380,6 +380,32 @@ fn empty_sensitivities_zero_charge() {
     );
 }
 
+/// A component the book does not supply is a positive zero. `f64` sums
+/// start from `-0.0`, which a report prints as `-0.00`; the sign is checked
+/// because `-0.0 == 0.0`.
+#[test]
+fn absent_components_are_positive_zero() {
+    let engine = FrtbSbaEngine::default();
+    let empty = engine
+        .calculate(&FrtbSensitivities::new(Currency::USD))
+        .expect("calculate");
+    let mut delta_only = FrtbSensitivities::new(Currency::USD);
+    delta_only
+        .add_girr_delta(Currency::USD, "USD-OIS", "5Y", 100_000.0)
+        .expect("valid GIRR delta");
+    let delta_only = engine.calculate(&delta_only).expect("calculate");
+    for (label, value) in [
+        ("empty total", empty.total),
+        ("empty drc", empty.drc),
+        ("empty rrao", empty.rrao),
+        ("delta-only drc", delta_only.drc),
+        ("delta-only rrao", delta_only.rrao),
+    ] {
+        assert_eq!(value, 0.0, "{label}");
+        assert!(value.is_sign_positive(), "{label} is {value:?}");
+    }
+}
+
 // Multi-risk-class portfolio
 
 #[test]

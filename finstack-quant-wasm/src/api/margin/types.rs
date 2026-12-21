@@ -171,6 +171,16 @@ impl JsCsaSpecBuilder {
         }
     }
 
+    /// Set the variation-margin rounding increment.
+    /// @param rounding - Nonnegative increment in the agreement currency applied to each delivery and return amount; zero transfers exact amounts. It replaces the rounding of whichever VM terms are elected, before or after this call, at build.
+    /// @returns Builder retaining the other elected VM terms. A negative or other-currency increment, or a builder without VM terms, fails at build.
+    #[wasm_bindgen(js_name = vmRounding)]
+    pub fn vm_rounding(self, rounding: &crate::api::core::money::JsMoney) -> JsCsaSpecBuilder {
+        Self {
+            inner: self.inner.vm_rounding(rounding.inner),
+        }
+    }
+
     /// Set the agreement's calendar id.
     /// @param value - Registered business-day calendar for the agreement.
     /// @returns Builder carrying the supplied agreement term.

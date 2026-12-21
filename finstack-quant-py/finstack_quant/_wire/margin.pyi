@@ -681,7 +681,7 @@ class MvaPoint(TypedDict):
     Elected funding spread in basis points.
     """
 
-SaCcrAssetClass: TypeAlias = Literal["interest_rate", "foreign_exchange", "credit", "equity", "commodity"]
+SaCcrAssetClass: TypeAlias = Literal["interest_rate", "fx", "credit", "equity", "commodity"]
 """
 SA-CCR asset class for add-on computation.
 

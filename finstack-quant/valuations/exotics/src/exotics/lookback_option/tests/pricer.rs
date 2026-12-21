@@ -294,6 +294,7 @@ fn lookback_honours_mc_antithetic() {
         LookbackOptionMcPricer::new()
             .price_internal(&inst, &market, as_of)
             .expect("mc price")
+            .0
             .amount()
     };
 
@@ -335,6 +336,7 @@ fn lookback_mc_includes_terminal_step_in_extremum() {
     let mc_pv = mc_pricer
         .price_internal(&option, &mkt, as_of)
         .expect("mc price")
+        .0
         .amount();
 
     // Independent conditional lognormal integration. Condition on the
@@ -546,4 +548,34 @@ fn expired_continuous_lookback_requires_observed_extremum_and_validates_invarian
         .downcast_ref::<LookbackOption>()
         .expect("downcast LookbackOption");
     assert_eq!(rolled_lookback.observed_max, Some(110.0));
+}
+
+/// Path-dependent GBM Monte Carlo publishes its sampling error as the
+/// `mc_stderr` measure, and that error scales as 1/sqrt(paths): quadrupling
+/// the paths halves it. Both runs share the instrument's seed scenario. The
+/// sample standard deviation over 20,000 paths has a relative error of about
+/// sqrt((kurtosis - 1) / (4 N)), under 2% for these payoffs, so the ratio of
+/// the two errors lies within 10% of 2.
+#[test]
+fn gbm_mc_publishes_stderr_scaling_with_paths() {
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::pricer::Pricer;
+    let as_of = date(2024, 1, 1);
+    let mkt = market(as_of, 100.0, 0.25, 0.05, 0.01);
+    let option = fixed_strike_call(date(2025, 1, 1), 100.0, None);
+    let stderr = |paths: usize| {
+        let mut option = option.clone();
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(paths);
+        let result = LookbackOptionMcPricer::new()
+            .price_dyn(&option, &mkt, as_of)
+            .expect("MC price");
+        *result
+            .measures
+            .get(&MetricId::custom("mc_stderr"))
+            .expect("mc_stderr measure")
+    };
+    let (coarse, fine) = (stderr(20_000), stderr(80_000));
+    assert!(coarse > 0.0 && fine > 0.0, "stderr {coarse}, {fine}");
+    let ratio = coarse / fine;
+    assert!((1.8..=2.2).contains(&ratio), "stderr ratio {ratio}");
 }

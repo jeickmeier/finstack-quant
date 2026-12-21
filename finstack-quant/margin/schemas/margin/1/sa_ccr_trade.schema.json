@@ -9,7 +9,7 @@
           "type": "string"
         },
         {
-          "const": "foreign_exchange",
+          "const": "fx",
           "description": "Foreign exchange derivatives.",
           "type": "string"
         },

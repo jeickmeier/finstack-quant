@@ -1437,3 +1437,40 @@ fn capture_keeps_arithmetic_price_and_records_the_matching_geometric_control() {
         assert_eq!(target.cashflows[0].payment_date, Some(expiry));
     }
 }
+
+/// Path-dependent GBM Monte Carlo publishes its sampling error as the
+/// `mc_stderr` measure, and that error scales as 1/sqrt(paths): quadrupling
+/// the paths halves it. Both runs share the instrument's seed scenario. The
+/// sample standard deviation over 20,000 paths has a relative error of about
+/// sqrt((kurtosis - 1) / (4 N)), under 2% for these payoffs, so the ratio of
+/// the two errors lies within 10% of 2.
+#[test]
+fn gbm_mc_publishes_stderr_scaling_with_paths() {
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::pricer::Pricer;
+    let as_of = date(2024, 1, 1);
+    let mkt = market(as_of, 100.0, 0.25, 0.05, 0.01);
+    let fixings = (1..=12).map(|month| date(2024, month, 28)).collect();
+    let option = asian_option(
+        AveragingMethod::Arithmetic,
+        OptionType::Call,
+        date(2024, 12, 28),
+        100.0,
+        fixings,
+    );
+    let stderr = |paths: usize| {
+        let mut option = option.clone();
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(paths);
+        let result = AsianOptionMcPricer::new()
+            .price_dyn(&option, &mkt, as_of)
+            .expect("MC price");
+        *result
+            .measures
+            .get(&MetricId::custom("mc_stderr"))
+            .expect("mc_stderr measure")
+    };
+    let (coarse, fine) = (stderr(20_000), stderr(80_000));
+    assert!(coarse > 0.0 && fine > 0.0, "stderr {coarse}, {fine}");
+    let ratio = coarse / fine;
+    assert!((1.8..=2.2).contains(&ratio), "stderr ratio {ratio}");
+}

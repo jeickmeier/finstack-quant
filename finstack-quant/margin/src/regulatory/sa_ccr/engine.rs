@@ -641,7 +641,7 @@ mod tests {
             supervisory_category: None,
             option_maturity_date: None,
             trade_id: "T2".to_string(),
-            asset_class: SaCcrAssetClass::ForeignExchange,
+            asset_class: SaCcrAssetClass::Fx,
             notional: 50_000_000.0,
             start_date: make_date(2024, 1, 15),
             end_date: make_date(2025, 1, 15),
@@ -668,10 +668,9 @@ mod tests {
             result.add_on_by_asset_class[&SaCcrAssetClass::InterestRate]
         );
         assert!(
-            (result.add_on_by_asset_class[&SaCcrAssetClass::ForeignExchange] - 2000000.0).abs()
-                < 1e-7,
-            "result.add_on_by_asset_class[&SaCcrAssetClass::ForeignExchange]: {}",
-            result.add_on_by_asset_class[&SaCcrAssetClass::ForeignExchange]
+            (result.add_on_by_asset_class[&SaCcrAssetClass::Fx] - 2000000.0).abs() < 1e-7,
+            "result.add_on_by_asset_class[&SaCcrAssetClass::Fx]: {}",
+            result.add_on_by_asset_class[&SaCcrAssetClass::Fx]
         );
         assert!(
             (result.add_on_aggregate - 4214125.577800403).abs() < 1e-7,

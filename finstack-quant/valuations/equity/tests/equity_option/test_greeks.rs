@@ -695,3 +695,46 @@ fn equity_option_native_rho_is_per_bp() {
         );
     }
 }
+
+/// Delta is `dPV/dS`: currency per one unit move of the equity underlying's
+/// price, which is numerically the position's underlying-equivalent quantity.
+/// The result must say which denominator the currency amount is per, as an
+/// equity future's quote already does, so a reader does not take a delta of
+/// `-521.88` for a cash amount. Gamma and vega keep their documented
+/// conventions: gamma is not a per-unit amount and vega is per vol point.
+#[test]
+fn delta_is_declared_per_unit_of_the_equity_underlying() {
+    use finstack_quant_valuations_core::metrics::{
+        MetricConvention, MetricDenominator, MetricNormalization, MetricUnit,
+    };
+    let as_of = date!(2024 - 01 - 01);
+    let put = create_put(as_of, date!(2025 - 01 - 01), 100.0);
+    let market = build_standard_market(as_of, 100.0, 0.25, 0.05, 0.0);
+    let result = put
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Delta, MetricId::Gamma, MetricId::Vega],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .unwrap();
+
+    assert_eq!(
+        result.metric_conventions.get(&MetricId::Delta),
+        Some(&MetricConvention {
+            unit: MetricUnit::Currency,
+            normalization: Some(MetricNormalization::PerUnit),
+            denominator: Some(MetricDenominator::EquityUnderlying),
+        })
+    );
+    assert_eq!(result.metric_units()["delta"], MetricUnit::Currency);
+    assert_eq!(result.metric_conventions.get(&MetricId::Gamma), None);
+    assert_eq!(
+        result.metric_conventions.get(&MetricId::Vega),
+        Some(&MetricConvention {
+            unit: MetricUnit::Currency,
+            normalization: Some(MetricNormalization::PerVolPoint),
+            denominator: Some(MetricDenominator::MarketVolatility),
+        })
+    );
+}

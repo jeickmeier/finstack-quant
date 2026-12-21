@@ -86,34 +86,35 @@ fn barrier_option(
     }
 }
 
-/// Exact bit patterns of the barrier PDE pricer (continuous and discrete
-/// monitoring), captured before the `TimeStepper` trait was replaced by
-/// the concrete `ThetaStepper`. macOS and the Linux libm on GitHub
-/// Actions each have one pattern.
+/// Exact bit patterns of the continuously monitored barrier PDE prices,
+/// captured before the `TimeStepper` trait was replaced by the concrete
+/// `ThetaStepper`. macOS and the Linux libm on GitHub Actions each have one
+/// pattern.
 #[rustfmt::skip]
 const BARRIER_PDE_PIN: &[u64] = &[
-    0x40223cefad505edc, 0x4026ccb20dcfa678, 0x3fb5b3baf9065e23, 0x3fd7c45b213973e4,
-    0x4009e4687b5f3ea4, 0x3feea3021fe081d0, 0x401d85c591709606, 0x401c610bed6e6290,
-    0x3fe60bef814818ea, 0x3ffa7352f64660c5, 0x401b391122781541, 0x401d2bd07148443b,
-    0x40275548b49fed1f, 0x4025674b21ed1b07, 0x3fe51c02da16ced0, 0x3fc5fabdb96b3ba0,
+    0x40223cefad505edc, 0x3fb5b3baf9065e23, 0x4009e4687b5f3ea4, 0x401d85c591709606,
+    0x3fe60bef814818ea, 0x401b391122781541, 0x40275548b49fed1f, 0x3fe51c02da16ced0,
 ];
 
 /// Linux libm (GitHub Actions) twin of `BARRIER_PDE_PIN`.
 #[rustfmt::skip]
 const LINUX_BARRIER_PDE_PIN: &[u64] = &[
-    0x40223cefad505ebe, 0x4026ccb20dcfa68c, 0x3fb5b3baf9065e4e, 0x3fd7c45b2139740d,
-    0x4009e4687b5f3e38, 0x3feea3021fe0821f, 0x401d85c5917095fd, 0x401c610bed6e62ae,
-    0x3fe60bef814818ea, 0x3ffa7352f64660c5, 0x401b39112278152a, 0x401d2bd07148442f,
-    0x40275548b49fed20, 0x4025674b21ed1b07, 0x3fe51c02da16cfe8, 0x3fc5fabdb96b3b00,
+    0x40223cefad505ebe, 0x3fb5b3baf9065e4e, 0x4009e4687b5f3e38, 0x401d85c5917095fd,
+    0x3fe60bef814818ea, 0x401b39112278152a, 0x40275548b49fed20, 0x3fe51c02da16cfe8,
 ];
 
 // Ubuntu 24.04.5, runner image 20261111.127.1, Rust 1.97.1.
 #[rustfmt::skip]
 const UBUNTU_24_04_5_BARRIER_PDE_PIN: &[u64] = &[
-    0x40223cefad505ebe, 0x4026ccb20dcfa68c, 0x3fb5b3baf9065e4e, 0x3fd7c45b2139740e,
-    0x4009e4687b5f3e38, 0x3feea3021fe08220, 0x401d85c5917095fd, 0x401c610bed6e62ae,
-    0x3fe60bef814818ea, 0x3ffa7352f64660c5, 0x401b39112278152a, 0x401d2bd07148442f,
-    0x40275548b49fed20, 0x4025674b21ed1b07, 0x3fe51c02da16cfe8, 0x3fc5fabdb96b3b00,
+    0x40223cefad505ebe, 0x3fb5b3baf9065e4e, 0x4009e4687b5f3e38, 0x401d85c5917095fd,
+    0x3fe60bef814818ea, 0x401b39112278152a, 0x40275548b49fed20, 0x3fe51c02da16cfe8,
+];
+
+const PIN_BARRIERS: [(BarrierType, f64); 4] = [
+    (BarrierType::DownAndOut, 90.0),
+    (BarrierType::DownAndIn, 90.0),
+    (BarrierType::UpAndOut, 120.0),
+    (BarrierType::UpAndIn, 120.0),
 ];
 
 fn barrier_pde_pin_values() -> Vec<u64> {
@@ -125,32 +126,14 @@ fn barrier_pde_pin_values() -> Vec<u64> {
         time_steps: 100,
     };
     let mut out = Vec::new();
-    for (barrier_type, level) in [
-        (BarrierType::DownAndOut, 90.0),
-        (BarrierType::DownAndIn, 90.0),
-        (BarrierType::UpAndOut, 120.0),
-        (BarrierType::UpAndIn, 120.0),
-    ] {
+    for (barrier_type, level) in PIN_BARRIERS {
         for option_type in [OptionType::Call, OptionType::Put] {
-            for discrete in [false, true] {
-                let mut option = barrier_option(barrier_type, option_type, expiry, 100.0, level);
-                if discrete {
-                    option.monitoring =
-                        finstack_quant_valuations_core::instruments::Monitoring::Discrete {
-                            observation_dates: vec![
-                                date(2024, 4, 1),
-                                date(2024, 7, 1),
-                                date(2024, 10, 1),
-                                expiry,
-                            ],
-                        };
-                }
-                let pv = pricer
-                    .price_internal(&option, &mkt, as_of)
-                    .expect("PDE price")
-                    .amount();
-                out.push(pv.to_bits());
-            }
+            let option = barrier_option(barrier_type, option_type, expiry, 100.0, level);
+            let pv = pricer
+                .price_internal(&option, &mkt, as_of)
+                .expect("PDE price")
+                .amount();
+            out.push(pv.to_bits());
         }
     }
     out
@@ -428,4 +411,133 @@ fn production_barrier_pde_expiry_only_monitoring_matches_truncated_call() {
         (pde - expected).abs() < 0.04,
         "PDE {pde}, exact truncated call {expected}"
     );
+}
+
+/// Discretely monitored prices at the default grid against recursive
+/// Gaussian quadrature computed outside the test: the exact lognormal
+/// transition density between consecutive observations, integrated by the
+/// trapezoid rule over the surviving log-spot domain (16,000 and 32,000
+/// intervals agree within 3e-7), with knock-ins as Black-Scholes vanilla
+/// minus the knock-out. The PDE's declared accuracy is 0.25% of price or
+/// 1e-3 absolute, whichever is larger.
+#[test]
+fn production_barrier_pde_discrete_monitoring_matches_quadrature() {
+    let as_of = date(2024, 1, 1);
+    let expiry = date(2025, 1, 1);
+    let mkt = market(as_of, 100.0, 0.25, 0.05);
+    let references = [
+        11.42735320117023,
+        0.38766336455547856,
+        0.9285000920872015,
+        7.0781027311736935,
+        1.6686741285239597,
+        7.2967980479745185,
+        10.687179164733472,
+        0.16896804775465402,
+    ];
+    let mut cases = Vec::new();
+    for (barrier_type, level) in PIN_BARRIERS {
+        for option_type in [OptionType::Call, OptionType::Put] {
+            cases.push((barrier_type, level, option_type));
+        }
+    }
+    for ((barrier_type, level, option_type), reference) in cases.into_iter().zip(references) {
+        let mut option = barrier_option(barrier_type, option_type, expiry, 100.0, level);
+        option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
+            observation_dates: vec![
+                date(2024, 4, 1),
+                date(2024, 7, 1),
+                date(2024, 10, 1),
+                expiry,
+            ],
+        };
+        let pv = BarrierOptionPdePricer::default()
+            .price_internal(&option, &mkt, as_of)
+            .expect("PDE price")
+            .amount();
+        assert!(
+            (pv - reference).abs() <= (2.5e-3 * reference).max(1e-3),
+            "{barrier_type:?} {option_type:?}: PDE {pv}, quadrature {reference}"
+        );
+    }
+}
+
+/// Daily monitoring: 364 calendar-daily observations of a one-year
+/// up-and-out call (spot = strike = 100, barrier 120, vol 20%, rate 5%).
+/// Recursive Gaussian quadrature computed outside the test (exact lognormal
+/// transition per day, trapezoid rule on [ln 120 - 2, ln 120] with 8,000,
+/// 16,000 and 32,000 intervals: 1.3051203, 1.3051364, 1.3051403) gives
+/// 1.305141; the Broadie-Glasserman-Kou continuity-corrected closed form
+/// gives 1.30879 and the continuous barrier 1.17960. Before the barrier
+/// was put on a node and the grid tied to the observation interval the
+/// default PDE gave 1.4099 (+8%).
+#[test]
+fn production_barrier_pde_daily_monitoring_matches_quadrature() {
+    let as_of = date(2024, 1, 1);
+    let expiry = date(2024, 12, 30);
+    let mkt = market(as_of, 100.0, 0.2, 0.05);
+    let mut option = barrier_option(
+        BarrierType::UpAndOut,
+        OptionType::Call,
+        expiry,
+        100.0,
+        120.0,
+    );
+    let mut observation_dates = Vec::new();
+    let mut day = as_of;
+    while day < expiry {
+        day = day.next_day().expect("next day");
+        observation_dates.push(day);
+    }
+    option.monitoring =
+        finstack_quant_valuations_core::instruments::Monitoring::Discrete { observation_dates };
+    let reference = 1.305141;
+    let pv = BarrierOptionPdePricer::default()
+        .price_internal(&option, &mkt, as_of)
+        .expect("PDE price")
+        .amount();
+    assert!(
+        (pv - reference).abs() <= 2.5e-3 * reference,
+        "daily-monitored PDE {pv}, quadrature {reference}"
+    );
+}
+
+/// Expiry not among the observation dates: the last quarterly observation
+/// leaves an unmonitored three-month stub. Quadrature computed outside the
+/// test starts at the last observation from the Black-Scholes value of the
+/// stub on the surviving domain and recurses backward with the exact
+/// lognormal transition (16,000 and 32,000 intervals agree within 4e-7).
+/// Declared accuracy as in the observed-expiry test.
+#[test]
+fn production_barrier_pde_unobserved_expiry_matches_quadrature() {
+    let as_of = date(2024, 1, 1);
+    let expiry = date(2025, 1, 1);
+    let mkt = market(as_of, 100.0, 0.25, 0.05);
+    for (barrier_type, option_type, level, reference) in [
+        (
+            BarrierType::UpAndOut,
+            OptionType::Call,
+            120.0,
+            3.641346197932584,
+        ),
+        (
+            BarrierType::DownAndOut,
+            OptionType::Put,
+            90.0,
+            1.2812230872901553,
+        ),
+    ] {
+        let mut option = barrier_option(barrier_type, option_type, expiry, 100.0, level);
+        option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
+            observation_dates: vec![date(2024, 4, 1), date(2024, 7, 1), date(2024, 10, 1)],
+        };
+        let pv = BarrierOptionPdePricer::default()
+            .price_internal(&option, &mkt, as_of)
+            .expect("PDE price")
+            .amount();
+        assert!(
+            (pv - reference).abs() <= (2.5e-3 * reference).max(1e-3),
+            "{barrier_type:?} {option_type:?}: PDE {pv}, quadrature {reference}"
+        );
+    }
 }

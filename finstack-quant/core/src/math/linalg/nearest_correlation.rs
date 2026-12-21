@@ -6,11 +6,12 @@
 //! correlation matrix:
 //!
 //! ```text
-//! X s.t. X = Xᵀ, diag(X) = 1, X ⪰ 0,   ‖X − A‖_F small.
+//! X s.t. X = Xᵀ, diag(X) = 1, λ_min(X) ≥ 1e-8,   ‖X − A‖_F small.
 //! ```
 //!
 //! Higham's alternating-projections algorithm iteratively projects onto the
-//! PSD cone and the "unit diagonal" hyperplane until convergence. This
+//! PSD cone (eigenvalues floored at `1e-8`, so a strict Cholesky accepts the
+//! result) and the "unit diagonal" hyperplane until convergence. This
 //! implementation carries a Dykstra correction term only for the PSD-cone
 //! projection; the unit-diagonal projection step needs no correction term
 //! because the unit-diagonal set is *affine*, and Dykstra increments are
@@ -42,6 +43,18 @@
 
 use super::CorrelationError;
 
+/// Smallest eigenvalue the PSD projection keeps.
+///
+/// The exact nearest correlation matrix sits on the boundary of the PSD cone,
+/// where rounding leaves its smallest eigenvalue on either side of zero
+/// (`-2.7e-11` for `[[1, .9, .7], [.9, 1, .3], [.7, .3, 1]]`). Flooring the
+/// projected spectrum at `1e-8` puts the repair a rounding-proof distance
+/// inside the cone, so [`cholesky_correlation`](super::cholesky_correlation)
+/// with a zero pivot tolerance factors it. On a unit-diagonal matrix the
+/// floor moves entries by `O(1e-8)`; the 3×3 equicorrelation optimum at
+/// `-1/2` becomes `-(1 - 1e-8) / 2`.
+const EIGENVALUE_FLOOR: f64 = 1e-8;
+
 /// Convergence parameters for [`nearest_correlation()`].
 ///
 /// The defaults (`max_iter = 200`, `tol = 1e-10`) are a conservative balance
@@ -68,10 +81,15 @@ impl Default for NearestCorrelationOpts {
 /// alternating-projection algorithm (Higham 2002, Algorithm 3.3).
 ///
 /// The returned matrix is symmetric, has unit diagonal, and is positive
-/// semidefinite. The iteration converges to the Frobenius-nearest valid
-/// correlation matrix up to the configured tolerance: the Dykstra correction
-/// is carried on the PSD-cone projection only, which suffices because the
-/// unit-diagonal set is affine (Boyle & Dykstra 1986).
+/// definite: [`validate_correlation_matrix`](super::validate_correlation_matrix)
+/// and [`cholesky_correlation`](super::cholesky_correlation) with a zero pivot
+/// tolerance both accept it. An input that already passes both is returned
+/// with its diagonal set to one. Otherwise the iteration converges to the
+/// Frobenius-nearest correlation matrix whose eigenvalues are at least `1e-8`,
+/// up to the configured tolerance: the Dykstra correction is carried on the
+/// PSD-cone projection only, which suffices because the unit-diagonal set is
+/// affine (Boyle & Dykstra 1986). Convergence is declared only once the
+/// iterate passes both checks.
 ///
 /// The input is expected to be nearly symmetric with a diagonal close to 1.
 /// Gross violations (asymmetry beyond 1e-6, diagonal entries far from 1, etc.)
@@ -87,7 +105,7 @@ impl Default for NearestCorrelationOpts {
 /// # Returns
 ///
 /// A new `n × n` matrix (row-major) that is symmetric, has unit diagonal, and
-/// is positive semidefinite.
+/// factors by strict Cholesky.
 ///
 /// # Errors
 ///
@@ -165,7 +183,7 @@ pub fn nearest_correlation(
     for i in 0..n {
         unit_diagonal[i * n + i] = 1.0;
     }
-    if super::validate_correlation_matrix(&unit_diagonal, n).is_ok() {
+    if is_factorable_correlation(&unit_diagonal, n) {
         return Ok(unit_diagonal);
     }
 
@@ -198,7 +216,7 @@ pub fn nearest_correlation(
         let converged = relative_frobenius_diff(&x, &prev_x, &x).is_some_and(|dx| dx <= opts.tol)
             && relative_frobenius_diff(&next, &prev, &next).is_some_and(|dy| dy <= opts.tol)
             && relative_frobenius_diff(&next, &x, &next).is_some_and(|dxy| dxy <= opts.tol);
-        if converged && super::validate_correlation_matrix(&next, n).is_ok() {
+        if converged && is_factorable_correlation(&next, n) {
             return Ok(next);
         }
         std::mem::swap(&mut prev_x, &mut x);
@@ -211,11 +229,19 @@ pub fn nearest_correlation(
     })
 }
 
-/// Project a symmetric matrix onto the PSD cone by zeroing negative
-/// eigenvalues (the Higham projection step), writing into `out`.
+/// Whether the library's validator and its strict (zero pivot tolerance)
+/// Cholesky both accept `matrix`.
+fn is_factorable_correlation(matrix: &[f64], n: usize) -> bool {
+    super::validate_correlation_matrix(matrix, n).is_ok()
+        && super::cholesky_correlation(matrix, n, 0.0).is_ok()
+}
+
+/// Project a symmetric matrix onto the set of matrices whose eigenvalues are
+/// at least [`EIGENVALUE_FLOOR`] (the Higham projection step), writing into
+/// `out`.
 ///
-/// Pre-scales the `p <= n` strictly positive eigenpairs into contiguous
-/// row-major `W[i, k] = sqrt(λ_k) * V[i, k]` so `X = W Wᵀ` uses branch-free
+/// Pre-scales every eigenpair into contiguous row-major
+/// `W[i, k] = sqrt(max(λ_k, floor)) * V[i, k]` so `X = W Wᵀ` uses branch-free
 /// contiguous dot products.
 fn project_psd_into(
     matrix: &[f64],
@@ -230,25 +256,18 @@ fn project_psd_into(
     let (eigenvalues, eigenvectors) = super::symmetric_eigen(matrix, n)
         .map_err(|_| CorrelationError::EigenDecompositionFailed)?;
 
-    // Collect strictly positive eigenvalues and their square roots once.
-    let mut pos_cols: Vec<(usize, f64)> = Vec::with_capacity(n);
-    for (k, &lam) in eigenvalues.iter().enumerate() {
-        if lam > 0.0 {
-            pos_cols.push((k, lam.sqrt()));
-        }
-    }
-    let p = pos_cols.len();
-    if p == 0 {
-        out.fill(0.0);
-        return Ok(());
-    }
+    let roots: Vec<f64> = eigenvalues
+        .iter()
+        .map(|&lam| lam.max(EIGENVALUE_FLOOR).sqrt())
+        .collect();
+    let p = n;
 
     w_buf.clear();
     w_buf.reserve(n * p);
     for i in 0..n {
         let v_row = &eigenvectors[i * n..(i + 1) * n];
-        for &(k, sqrt_lam) in &pos_cols {
-            w_buf.push(v_row[k] * sqrt_lam);
+        for (&v, &root) in v_row.iter().zip(&roots) {
+            w_buf.push(v * root);
         }
     }
 
@@ -534,6 +553,30 @@ mod tests {
         };
         let repaired = nearest_correlation(&input, 3, opts).expect("converges");
         validate_correlation_matrix(&repaired, 3).expect("valid despite loose tolerance");
+    }
+
+    /// A repair lands on the boundary of the PSD cone. Its smallest
+    /// eigenvalue must clear rounding, so the library's own strict Cholesky
+    /// (zero pivot tolerance) accepts what `nearest_correlation` returns, not
+    /// only the `1e-10`-admitting validator.
+    ///
+    /// The input `[[1, .9, .7], [.9, 1, .3], [.7, .3, 1]]` is indefinite: its
+    /// determinant is `1 - .81 - .49 - .09 + 2 * .9 * .7 * .3 = -0.012 < 0`
+    /// with every leading 2×2 minor positive, so exactly one eigenvalue is
+    /// negative and the projection has work to do.
+    #[test]
+    fn repaired_matrix_factors_at_zero_pivot_tolerance() {
+        let input = vec![
+            1.0, 0.9, 0.7, //
+            0.9, 1.0, 0.3, //
+            0.7, 0.3, 1.0,
+        ];
+        assert!(validate_correlation_matrix(&input, 3).is_err());
+        let repaired =
+            nearest_correlation(&input, 3, NearestCorrelationOpts::default()).expect("repair");
+        validate_correlation_matrix(&repaired, 3).expect("validator accepts the repair");
+        crate::math::linalg::cholesky_correlation(&repaired, 3, 0.0)
+            .expect("strict Cholesky accepts the repair");
     }
 
     #[test]

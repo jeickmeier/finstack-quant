@@ -33,20 +33,29 @@ impl LookbackOptionMcPricer {
     }
 
     /// Price a lookback option using Monte Carlo.
+    ///
+    /// Returns the present value with the Monte Carlo estimate behind it;
+    /// the estimate is `None` at or after expiry, where the payoff is known.
     pub(crate) fn price_internal(
         &self,
         inst: &LookbackOption,
         curves: &MarketContext,
         as_of: Date,
-    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+    ) -> finstack_quant_core::Result<(
+        finstack_quant_core::money::Money,
+        Option<finstack_quant_models::monte_carlo::results::MoneyEstimate>,
+    )> {
         require_observed_extremum(inst, as_of)?;
         if as_of >= inst.expiry {
             let payoff =
                 expired_lookback_payoff(inst, terminal_lookback_spot(inst, curves, as_of)?)?;
-            return finstack_quant_core::money::Money::from_model_value(
-                payoff * inst.quantity,
-                inst.currency,
-            );
+            return Ok((
+                finstack_quant_core::money::Money::from_model_value(
+                    payoff * inst.quantity,
+                    inst.currency,
+                )?,
+                None,
+            ));
         }
 
         let t = inst
@@ -55,10 +64,13 @@ impl LookbackOptionMcPricer {
         if t <= 0.0 {
             let payoff =
                 expired_lookback_payoff(inst, terminal_lookback_spot(inst, curves, as_of)?)?;
-            return finstack_quant_core::money::Money::from_model_value(
-                payoff * inst.quantity,
-                inst.currency,
-            );
+            return Ok((
+                finstack_quant_core::money::Money::from_model_value(
+                    payoff * inst.quantity,
+                    inst.currency,
+                )?,
+                None,
+            ));
         }
 
         let LookbackInputs {
@@ -196,7 +208,7 @@ impl LookbackOptionMcPricer {
             }
         };
 
-        Ok(result.estimate.mean)
+        Ok((result.estimate.mean, Some(result.estimate)))
     }
 }
 
@@ -226,9 +238,13 @@ impl Pricer for LookbackOptionMcPricer {
     ) -> std::result::Result<ValuationResult, PricingError> {
         let lookback = expect_inst::<LookbackOption>(instrument, InstrumentType::LookbackOption)?;
 
-        let pv = self.price_internal(lookback, market, as_of)?;
+        let (pv, estimate) = self.price_internal(lookback, market, as_of)?;
 
-        Ok(ValuationResult::stamped(lookback.id(), as_of, pv))
+        let mut result = ValuationResult::stamped(lookback.id(), as_of, pv);
+        if let Some(estimate) = estimate {
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(&mut result, &estimate);
+        }
+        Ok(result)
     }
 }
 
