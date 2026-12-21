@@ -166,7 +166,8 @@ impl MetricCalculator for CarryAccruedCalculator {
             return Ok(fund_carry);
         }
 
-        Ok(per_deal.values().copied().sum())
+        // Fold from +0.0: an empty f64 `sum` is -0.0.
+        Ok(per_deal.values().fold(0.0, |total, carry| total + carry))
     }
 }
 
@@ -725,6 +726,57 @@ mod tests {
             assert!(context.ext::<Arc<AllocationLedger>>().is_none());
         }
         WATERFALL_CALLS.with(|count| assert_eq!(count.get(), 2));
+    }
+
+    /// Before the first distribution there is no realized LP or GP cash, so
+    /// the realized metrics are exactly `+0.0`, not the `-0.0` an empty
+    /// `f64` sum produces.
+    #[test]
+    fn realized_metrics_are_positive_zero_before_any_distribution() {
+        let spec = PeFundWaterfallSpec {
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 0.8,
+                    gp_share: 0.2,
+                },
+            ],
+            ..Default::default()
+        };
+        let fund = PrivateMarketsFund::new(
+            "FUND",
+            test_currency(),
+            spec,
+            vec![
+                FundEvent::contribution(
+                    test_date(2020, 1, 1),
+                    Money::from((1_000_000_i64, test_currency())),
+                ),
+                FundEvent::distribution(
+                    test_date(2025, 1, 1),
+                    Money::from((2_000_000_i64, test_currency())),
+                ),
+            ],
+        )
+        .expect("fund");
+        let as_of = test_date(2022, 1, 1);
+        let curves = Arc::new(MarketContext::new());
+        let mut context = MetricContext::new(
+            Arc::new(fund),
+            curves,
+            as_of,
+            Money::from((0_i64, test_currency())),
+            MetricContext::default_config(),
+        );
+        for calculator in [
+            &DpiLpCalculator as &dyn MetricCalculator,
+            &GpCarryTotalCalculator,
+            &CarryAccruedCalculator,
+        ] {
+            let value = calculator.calculate(&mut context).expect("metric");
+            assert_eq!(value.to_bits(), 0.0_f64.to_bits(), "got {value:?}");
+        }
     }
 
     #[test]

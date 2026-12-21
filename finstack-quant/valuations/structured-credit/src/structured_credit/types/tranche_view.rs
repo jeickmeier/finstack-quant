@@ -48,6 +48,10 @@ impl StructuredCreditTranche {
 
     /// Create a note with a stable identifier derived from the deal and note IDs.
     ///
+    /// The identifier is `<deal id>-<tranche id>`. It holds no `:`, so the
+    /// note's fully qualified metric keys (`cs01::<id>`,
+    /// `bucketed_cs01::<id>::<tenor>`) carry it verbatim, unescaped.
+    ///
     /// # Arguments
     /// * `deal` - Originating deal with its unmodified waterfall and collateral.
     /// * `tranche_id` - Exact identifier of one note issued by the deal.
@@ -56,7 +60,7 @@ impl StructuredCreditTranche {
     /// Rejects invalid deals and unknown notes.
     pub fn from_deal(deal: StructuredCredit, tranche_id: &str) -> Result<Self> {
         Self::new(
-            InstrumentId::new(format!("{}::{tranche_id}", deal.id)),
+            InstrumentId::new(format!("{}-{tranche_id}", deal.id)),
             deal,
             tranche_id,
         )

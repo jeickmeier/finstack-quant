@@ -16,9 +16,9 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, AssetType, BalloonSpec, CmbsDscrCalculator, DealFees, DealType, PenaltyStep,
-    PeriodDiagnostics, PoolAsset, PrepaymentPenalty, SpecialServicingSpec, StructuredCredit,
-    Tranche, TrancheStructure,
+    AssetPool, AssetType, BalloonSpec, CmbsDscrCalculator, DealFees, DealType, NonWaterfallSource,
+    PenaltyStep, PeriodDiagnostics, PoolAsset, PrepaymentPenalty, SpecialServicingSpec,
+    StructuredCredit, Tranche, TrancheStructure,
 };
 use std::sync::Arc;
 use time::Month;
@@ -906,4 +906,53 @@ fn lockout_stops_the_deal_cpr_on_the_locked_loan() {
         .find(|(p, _)| p.payment_date > d(2025, 12, 31))
         .expect("after the schedule");
     assert_eq!(last.interest_collections, last_control.interest_collections);
+}
+
+/// A balloon maturing on the deal's legal final (2032-01-01, paid Friday
+/// 2032-01-02 on NYSE): 60% pays, 10% defaults at 35% severity with a
+/// 12-month workout, and the 30% extended share outlives the notes. The
+/// extended 3M is realized at par on the legal-final date, so with no
+/// periodic default the 7M A and 2M B are repaid in full: 6M balloon + 3M
+/// realized covers 9M. It used to be dropped, writing A and B down while the
+/// workout recovery was still paid a year later.
+#[test]
+fn balloon_extended_past_legal_final_is_realized_on_legal_final() {
+    let mut extended_loan = loan("L1", maturity());
+    extended_loan.balloon = Some(BalloonSpec {
+        extension_prob: 0.3,
+        extension_months: 24,
+        extension_rate: None,
+        loss_prob: 0.1,
+        severity_pct: 35.0,
+        workout_months: 12,
+    });
+    let run = cmbs(vec![extended_loan], TRANCHES_10M)
+        .run_simulation(&market(), close())
+        .expect("run");
+    for (id, face) in [("A", 7_000_000.0), ("B", 2_000_000.0)] {
+        let note = &run.tranches[id];
+        assert_eq!(note.total_writedown.amount(), 0.0, "{id}");
+        assert!(
+            (note.total_principal.amount() - face).abs() < 1e-6,
+            "{id} {:?}",
+            note.total_principal
+        );
+    }
+    let liquidation: Vec<_> = run
+        .diagnostics
+        .periods
+        .iter()
+        .flat_map(|period| &period.non_waterfall_payments)
+        .filter(|payment| payment.source == NonWaterfallSource::LegalFinalLiquidation)
+        .collect();
+    let realized: f64 = liquidation
+        .iter()
+        .map(|payment| payment.principal.amount())
+        .sum();
+    assert!((realized - 3_000_000.0).abs() < 1e-6, "{realized}");
+    assert!(
+        liquidation
+            .iter()
+            .all(|payment| payment.payment_date == d(2032, 1, 2))
+    );
 }

@@ -374,7 +374,10 @@ impl PrepaymentPenalty {
 /// collects interest on `1 − appraisal_reduction_pct / 100` of the balance
 /// and the shortfall falls on the most junior classes first through the
 /// sequential interest waterfall. The special servicing fee accrues only on
-/// specially serviced balances.
+/// specially serviced balances. The reduction is applied to the interest
+/// collected; it is not booked as a servicer advance, so
+/// `servicer_advances_outstanding` stays zero unless the deal carries a
+/// delinquency model with principal-and-interest advancing.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpecialServicingSpec {

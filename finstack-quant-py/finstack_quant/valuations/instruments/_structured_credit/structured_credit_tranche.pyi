@@ -46,7 +46,7 @@ class StructuredCreditTranche(_FactoryOnly):
         >>> from finstack_quant.valuations.instruments import StructuredCredit, StructuredCreditTranche
         >>> deal = StructuredCredit.example()
         >>> note = StructuredCreditTranche.from_deal(deal, StructuredCreditTranche.example().tranche_id)
-        >>> note.id.startswith(deal.id + "::")
+        >>> note.id.startswith(deal.id + "-")
         True
         """
         ...

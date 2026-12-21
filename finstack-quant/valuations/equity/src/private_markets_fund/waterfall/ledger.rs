@@ -115,21 +115,24 @@ pub struct AllocationLedger {
 
 impl AllocationLedger {
     /// Realized LP distributions in fund currency through the valuation date.
+    ///
+    /// Folds from `+0.0`: `Iterator::sum` over `f64` starts at `-0.0`, so a
+    /// fund with no distribution yet would otherwise report `-0.0`.
     pub(in crate::private_markets_fund) fn realized_lp_to_date(&self, as_of: Date) -> f64 {
         self.rows
             .iter()
             .filter(|row| row.date <= as_of)
-            .map(|row| row.to_lp.amount())
-            .sum()
+            .fold(0.0, |total, row| total + row.to_lp.amount())
     }
 
     /// GP carry paid in fund currency through the valuation date, net of clawbacks.
+    ///
+    /// Folds from `+0.0` for the same reason as [`Self::realized_lp_to_date`].
     pub(in crate::private_markets_fund) fn realized_gp_to_date(&self, as_of: Date) -> f64 {
         self.rows
             .iter()
             .filter(|row| row.date <= as_of)
-            .map(|row| row.to_gp.amount())
-            .sum()
+            .fold(0.0, |total, row| total + row.to_gp.amount())
     }
 
     /// Extract LP-only cashflows for NPV calculation.

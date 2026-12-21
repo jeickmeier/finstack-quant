@@ -329,6 +329,7 @@ impl<'a> SelectedScenario<'a> {
             Some(NonWaterfallSource::PrincipalAccountRelease) => "principal_account_release",
             Some(NonWaterfallSource::ReserveAccountRelease) => "reserve_account_release",
             Some(NonWaterfallSource::RecoveryRelease) => "recovery_release",
+            Some(NonWaterfallSource::LegalFinalLiquidation) => "legal_final_liquidation",
         };
         let path = &mut self.path;
         let step = path

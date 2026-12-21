@@ -64,6 +64,11 @@ impl IvControls {
     ///
     /// * `max_vol` - Positive upper endpoint in annual model volatility units.
     /// * `vol_tol` - Positive absolute coordinate tolerance in the same units.
+    ///   Brent stops on this coordinate width, then the premium replay checks
+    ///   `|price(sigma) - target| <= price_abs_tol + price_rel_tol × target`.
+    ///   The replay error is roughly `vega × volatility error`, so `vol_tol`
+    ///   must be small enough that `vega × vol_tol` fits inside the premium
+    ///   tolerance; otherwise the replay rejects a converged search.
     /// * `max_iterations` - Maximum number of Brent updates, at least one.
     /// * `price_abs_tol` - Nonnegative absolute error allowance in premium units.
     /// * `price_rel_tol` - Nonnegative fractional error allowance applied separately
@@ -403,7 +408,10 @@ fn target(model: &OptionModel, price: f64) -> Result<(Law, f64, f64)> {
 
 /// Invert a European option premium on an explicit annual-volatility bracket.
 /// The coordinate stopping tolerance does not certify volatility accuracy.
-/// Every candidate must reprice both the supplied option and its OTM time value.
+/// Every candidate must reprice both the supplied option and its OTM time value
+/// within `price_abs_tol + price_rel_tol × premium`; a `vol_tol` coarser than
+/// that premium tolerance divided by vega fails this replay (see
+/// [`IvControls::new`]).
 ///
 /// # Arguments
 ///

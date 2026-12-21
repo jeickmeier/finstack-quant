@@ -5222,6 +5222,10 @@ export interface EquityTotalReturnSwap {
    *
    * Pricing uses this only when the first period is in progress and no
    * matching entry exists in `past_fixings`. Future periods use live spot.
+   * When omitted, a first period starting on the valuation date prices as
+   * fully future (spot cancels from its return), so PV and `delta` do not
+   * move with spot until the start level is recorded; it is never
+   * defaulted to the live spot.
    */
   initial_level?: number | null;
   /**
@@ -7093,7 +7097,10 @@ export interface EarlyAmortizationSpec {
  * tranche interest shortfalls — providing credit enhancement from excess
  * spread. At termination it pays deferred debt coupons; a breached loss trap
  * then applies remaining interest to debt principal before releasing the
- * surplus to the residual holder.
+ * surplus to the residual holder. Without `trap_loss_decimal` (and with no
+ * breached coverage trigger) the account never repays principal: a note
+ * written down at legal final gets nothing from it, and the residual holder
+ * receives the captured interest at termination instead of as it was earned.
  */
 export interface ExcessSpreadSpec {
   /**

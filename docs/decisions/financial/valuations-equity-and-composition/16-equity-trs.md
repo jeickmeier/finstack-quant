@@ -122,7 +122,7 @@ For each period, use exact observed start/end levels when already fixed; initial
 
 Discrete total return is `(Fend−Fstart+net_dividends)/Fstart`. Dividends in `(period_start,period_end]` are after-tax; payment at dividend date uses `Ddividend/Dperiod_payment`, while period-end settlement uses ratio one. Already-paid dividend-date amounts are excluded. Continuous dividend return is the simple approximation `q×period_year_fraction×(1−tax)` added to price return.
 
-PV is receive/pay sign times return-leg PV minus financing-leg PV. Exported net cashflows merge same-date signed legs and carry projected financing fixings. IndexDelta pins an omitted initial level, bumps current spot centrally and divides by actual spot width. Dividend01 uses the shared yield bump; annuity and par-spread bp solve delegate to the shared engine. SIMM exposure is a proxy: signed notional×0.01 under the equity ticker; VM uses full PV.
+PV is receive/pay sign times return-leg PV minus financing-leg PV. Exported net cashflows merge same-date signed legs and carry projected financing fixings. IndexDelta reprices the unchanged contract (an omitted initial level is not pinned to spot, so a first period starting on as-of without a recorded start level has zero delta, like its PV), bumps current spot centrally and divides by actual spot width. Dividend01 uses the shared yield bump; annuity and par-spread bp solve delegate to the shared engine. SIMM exposure is a proxy: signed notional×0.01 under the equity ticker; VM uses full PV.
 
 ### Selection, controls and conventions
 

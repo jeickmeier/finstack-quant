@@ -23,7 +23,7 @@ pub(crate) fn register_vol_index_future_metrics(
         registry: registry,
         instrument: InstrumentType::VolatilityIndexFuture,
         metrics: [
-            // Register custom DeltaVol metric (not a standard MetricId)
+            // Futures-point delta; the contract's only delta key (record 05).
             (DeltaVol, DeltaVolCalculator),
         ]
     }

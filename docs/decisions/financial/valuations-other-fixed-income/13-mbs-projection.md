@@ -308,7 +308,7 @@
 ### Scope and algorithm
 
 1. Start from `current_face`. Find the earliest unpaid accrual month from `last_paid_accrual_end`, or infer it by comparing delayed payment dates with `as_of`. The holder path retains a prior month's P&I still in flight.
-2. Project monthly while balance is at least `.01`, the period cap is not reached and the legal-maturity stopping condition permits. WAM is remaining maturity at valuation; it shrinks once per projected month and is not reduced again for seasoning. PSA/other seasoning instead uses `floor(days_since_issue/30.4375)`.
+2. Project monthly while balance is at least `.01`, the period cap is not reached and the legal-maturity stopping condition permits. WAM is remaining maturity at valuation; it shrinks once per projected month and is not reduced again for seasoning. PSA/other seasoning instead uses the pool age (WALA) at the accrual month's exclusive end: calendar months from the issue month, so the month starting on the issue date is PSA month 1 and each accrual month advances the age by one.
 3. For balance `B`, remaining payments `n`, monthly mortgage rate `r=WAC/12`, scheduled principal is `B` for `n≤1`; otherwise `max(0,min(B, B r(1+r)^n/((1+r)^n−1) − Br))`. If `r≤1e-12`, use `B/n`.
 4. Apply `prepayment = max(B−scheduled,0) × SMM` after scheduled amortization. Interest is `B × net_coupon × accrual_fraction`; ending balance is floored at zero. `SMM` must be finite and in `[0,1]`.
 5. Emit separate interest, amortization and prepayment rows. Investor coupon must match `WAC − servicing_bp/10000 − guarantee_bp/10000` within `1e-6`. Discount payments strictly after `as_of` using the nominal curve's dated DF ratio; native value requests WAM+12 as a projection cap.

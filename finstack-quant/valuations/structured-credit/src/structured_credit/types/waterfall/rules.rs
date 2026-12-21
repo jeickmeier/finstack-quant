@@ -411,7 +411,10 @@ impl ReserveAccountSpec {
 /// tranche interest shortfalls — providing credit enhancement from excess
 /// spread. At termination it pays deferred debt coupons; a breached loss trap
 /// then applies remaining interest to debt principal before releasing the
-/// surplus to the residual holder.
+/// surplus to the residual holder. Without `trap_loss_decimal` (and with no
+/// breached coverage trigger) the account never repays principal: a note
+/// written down at legal final gets nothing from it, and the residual holder
+/// receives the captured interest at termination instead of as it was earned.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExcessSpreadSpec {

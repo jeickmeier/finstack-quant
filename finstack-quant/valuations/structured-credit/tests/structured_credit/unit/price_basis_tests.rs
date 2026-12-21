@@ -295,3 +295,52 @@ fn deal_level_price_uses_current_balances() {
         "deal-level dirty price {dirty} must be per current balances (expected {expected})"
     );
 }
+
+/// A note valued on its own payment date: the period paying on `as_of` is
+/// projected, its cash belongs to the seller and is excluded from PV, so the
+/// price must be quoted on the face left after that payment, not on the
+/// pre-payment `current_balance`.
+#[test]
+fn note_valued_on_its_payment_date_is_quoted_on_post_payment_face() {
+    let (mut deal, _) = fixture(true);
+    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
+    // 2024-04-01 is a Monday and a quarterly payment date of the deal.
+    let as_of = d(2024, 4, 1);
+    let market = market(as_of);
+    let flows = deal
+        .tranche_cashflows("A", &market, as_of)
+        .expect("tranche flows");
+    let paid_on_as_of: f64 = flows
+        .principal_flows
+        .iter()
+        .filter(|(date, _)| *date == as_of)
+        .map(|(_, amount)| amount.amount())
+        .sum();
+    assert!(paid_on_as_of > 0.0, "the as_of period retires principal");
+    // Identity on production outputs: the buyer's face is the current
+    // balance less the principal the seller receives on `as_of`.
+    let face = 40_000_000.0 - paid_on_as_of;
+
+    let metrics = tranche_metrics(
+        &deal,
+        "A",
+        &market,
+        as_of,
+        None,
+        &[MetricId::DirtyPricePct, MetricId::CleanPricePct],
+    )
+    .expect("metrics");
+    let dirty = metrics.dirty_price_pct.expect("positive face");
+    // The registry per-100 quotes use the same face as the summary.
+    assert!((metrics.metrics[&MetricId::DirtyPricePct] - dirty).abs() < 1e-9);
+    assert!(
+        (metrics.metrics[&MetricId::CleanPricePct] - metrics.clean_price_pct.expect("clean")).abs()
+            < 1e-9
+    );
+    assert!(
+        (dirty / 100.0 * face - metrics.pv).abs() < 1e-6,
+        "dirty {dirty} x face {face} vs pv {}",
+        metrics.pv
+    );
+    assert!((metrics.factor - face / 80_000_000.0).abs() < 1e-12);
+}

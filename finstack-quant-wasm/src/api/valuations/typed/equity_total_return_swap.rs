@@ -57,7 +57,7 @@ getters!(JsEquityTotalReturnSwap, "EquityTotalReturnSwap", |i| {
     /// @returns Trade side: receive receives the total-return leg and pays financing; pay pays the total return and receives financing.
     side as side: "generated.valuations.EquityTotalReturnSwap['side']" => json(i.side),
     /// Read the contract's initial level.
-    /// @returns Optional first-period start level. Pricing uses this only when the first period is in progress and no matching entry exists in past_fixings. Future periods use live spot.
+    /// @returns Optional first-period start level. Pricing uses this only when the first period is in progress and no matching entry exists in past_fixings. Future periods use live spot. When omitted, a first period starting on the valuation date prices as fully future, so PV and delta do not move with spot until the start level is recorded; it is never defaulted to the live spot.
     initial_level as initialLevel: "number | null" => json(i.initial_level),
     /// Read the contract's past fixings.
     /// @returns Observed underlying levels at contractual reset boundaries. Provide (reset_date, level) for each boundary on or before the valuation date that is needed by an unpaid return period. This includes the final period end when payment lag leaves its cashflow outstanding. The first boundary may use initial_level; a boundary equal to as_of may use live spot. Pricing errors when any other required fixing is unavailable.
@@ -132,7 +132,7 @@ setters!(JsEquityTotalReturnSwapBuilder, "EquityTotalReturnSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     side as side: "generated.valuations.EquityTotalReturnSwap['side']" => js_wire,
     /// Set the contract's initial level.
-    /// @param value - Optional first-period start level. Pricing uses this only when the first period is in progress and no matching entry exists in past_fixings. Future periods use live spot.
+    /// @param value - Optional first-period start level. Pricing uses this only when the first period is in progress and no matching entry exists in past_fixings. Future periods use live spot. When omitted, a first period starting on the valuation date prices as fully future, so PV and delta do not move with spot until the start level is recorded; it is never defaulted to the live spot.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     initial_level as initialLevel: "number | null" => opt_f64 via initial_level_opt,

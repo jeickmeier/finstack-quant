@@ -153,7 +153,7 @@ schedule.
 | `custom("real_estate::discount_rate01")` | PV change per +1bp property discount-rate move |
 | `custom("real_estate::going_in_cap_rate")` | First future NOI / `purchase_price`, falling back to the asset PV when `purchase_price` is unset |
 | `custom("real_estate::exit_cap_rate")` | The configured `terminal_cap_rate`; errors when unset |
-| `custom("real_estate::unlevered_irr")` | Requires `purchase_price` + `terminal_cap_rate` |
+| `custom("real_estate::unlevered_irr")` | XIRR of `-(purchase_price + acquisition costs)` at `as_of`, `NOI - CapEx` netted by date, and terminal sale proceeds. Requires `purchase_price` + `terminal_cap_rate`. Errors when the dated stream changes sign more than once, e.g. a CapEx on a date with no NOI (core XIRR has no multiple-root policy) |
 | `custom("real_estate::unlevered_multiple")` | Requires `purchase_price` + `terminal_cap_rate` |
 | `custom("real_estate::unlevered_cash_on_cash_first")` | Requires `purchase_price` |
 | `custom("real_estate::cap_rate01")` | PV change per +1bp cap-rate move: DirectCap bumps `cap_rate`, DCF bumps `terminal_cap_rate` |
@@ -163,7 +163,7 @@ schedule.
 | `MetricId` | Meaning |
 |-----------|---------|
 | `Dv01`, `BucketedDv01` | Parallel / key-rate market-curve risk of the financing stack |
-| `custom("real_estate::levered_irr")` | IRR on the equity cashflow schedule |
+| `custom("real_estate::levered_irr")` | XIRR of the equity cashflow schedule netted by date. Errors when that stream changes sign more than once, e.g. debt service on dates between annual NOI dates or a period where debt service exceeds NOI |
 | `custom("real_estate::equity_multiple")` | Equity multiple at exit |
 | `custom("real_estate::ltv")`, `custom("real_estate::ltv_at_origination")` | Loan-to-value |
 | `custom("real_estate::dscr_min")`, `custom("real_estate::dscr_min_interest_only")` | Minimum debt service coverage |

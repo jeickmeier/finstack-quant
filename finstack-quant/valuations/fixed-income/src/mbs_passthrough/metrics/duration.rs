@@ -305,8 +305,10 @@ mod tests {
         let result = duration_convexity(&mbs, &market, as_of, Some(50.0)).expect("result");
 
         // Offline annuity-ratio projection with 200 PSA, the USNY
-        // payment calendar and ±50 bp shocks. Units are years squared.
-        assert!((result.convexity - (-336.359_894_648_143_44)).abs() < 1e-6);
+        // payment calendar and ±50 bp shocks, the accrual month starting on
+        // the issue date being PSA month 1 (.plans/notebook-analyst-remediation/psa-references/t_mbs_duration.py).
+        // Units are years squared.
+        assert!((result.convexity - (-338.424_154_622_414)).abs() < 1e-6);
         // A premium agency MBS exhibits negative effective convexity.
         assert!(
             result.convexity < 0.0,
@@ -407,11 +409,13 @@ mod production_mortgage_audit {
             .expect("metrics");
         // Offline 348-month annuity-ratio projection on 950k face
         // including the December receivable and full principal at Jan 2052 maturity.
+        // Pool age counts calendar months from the January 2022 issue month
+        // to each accrual month's end (.plans/notebook-analyst-remediation/psa-references/t_mbs_duration.py).
         // A ±1 bp shift on the flat 4% curve scales PSA by 2^(∓0.01).
         // Compare years and USD per bp separately, allowing only rounding
         // in the price differences.
-        assert!((dynamic.duration - 7.525_913_372_273_981).abs() < 1e-9);
-        assert!((result.measures["dv01"] - (-716.034_867_293_143_2)).abs() < 1e-7);
+        assert!((dynamic.duration - 7.517_038_619_905_503).abs() < 1e-9);
+        assert!((result.measures["dv01"] - (-715.191_099_541_960_3)).abs() < 1e-7);
     }
 
     #[test]

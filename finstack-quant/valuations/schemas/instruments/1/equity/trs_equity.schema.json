@@ -257,7 +257,7 @@
           "description": "Unique instrument identifier."
         },
         "initial_level": {
-          "description": "Optional first-period start level.\n\nPricing uses this only when the first period is in progress and no\nmatching entry exists in `past_fixings`. Future periods use live spot.",
+          "description": "Optional first-period start level.\n\nPricing uses this only when the first period is in progress and no\nmatching entry exists in `past_fixings`. Future periods use live spot.\nWhen omitted, a first period starting on the valuation date prices as\nfully future (spot cancels from its return), so PV and `delta` do not\nmove with spot until the start level is recorded; it is never\ndefaulted to the live spot.",
           "format": "double",
           "type": [
             "number",

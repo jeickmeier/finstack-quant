@@ -748,3 +748,203 @@ fn par_cds_extrapolated_nodes_on_one_pillar_must_agree() {
         "{err}"
     );
 }
+
+/// USD-OIS-shaped discount curve (ACT/365F from 2025-01-15) with pillars at
+/// 34, 92, 372, 736, 1826 and 3656 days: only 1826 days (5Y) is a tenor
+/// anniversary, the others sit a few days off the 1M/3M/1Y/2Y/10Y grid the
+/// way calibrated deposit/swap pillars do.
+fn off_grid_market() -> MarketContext {
+    let knots: Vec<(f64, f64)> = [0.0, 34.0, 92.0, 372.0, 736.0, 1826.0, 3656.0]
+        .into_iter()
+        .zip([1.0, 0.996, 0.99, 0.96, 0.925, 0.83, 0.68])
+        .map(|(days, df)| (days / 365.0, df))
+        .collect();
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(date!(2025 - 01 - 15))
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(knots)
+        .build()
+        .expect("discount curve should build");
+    MarketContext::new().insert(curve).expect("insert curve")
+}
+
+fn discount_node_effects(
+    market: &mut MarketContext,
+    nodes: &[(&str, f64)],
+) -> Result<Vec<ScenarioEffect>> {
+    let mut model = FinancialModelSpec::new(
+        "test",
+        finstack_quant_core::dates::PeriodPlan::new(
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            vec![],
+        )
+        .expect("valid period plan"),
+    );
+    let ctx = ExecutionContext {
+        market,
+        model: Some(&mut model),
+        instruments: None,
+        calendar: None,
+        as_of: date!(2025 - 01 - 15),
+    };
+    let provider = CachedRecalibrationProvider::default();
+    let env = solve_env(&provider);
+    let nodes: Vec<(String, f64)> = nodes.iter().map(|(t, bp)| ((*t).into(), *bp)).collect();
+    curve_node_effects(
+        CurveKind::Discount,
+        &CurveId::from("USD-OIS"),
+        None,
+        &nodes,
+        TenorMatchMode::Interpolate,
+        &CurveApplyCtx::new(&ctx, &env),
+    )
+}
+
+/// Requests that resolve onto (nearly) the same pillars with different sizes
+/// are rejected, whether the pillars sit on the tenor grid or a few days off
+/// it. Off the grid the linear system is exactly solvable only by moving a
+/// neighbouring pillar by thousands of bp (e.g. 10Y = 3652/365 has weight
+/// 4/1830 on the 5Y pillar, so 10Y +50 with 30Y +75 flat on the 3656-day
+/// pillar needs (50·1830 − 75·1826)/4 = −11,362.5 bp there).
+#[test]
+fn off_grid_pillars_reject_near_conflicting_node_shocks() {
+    let cases: [&[(&str, f64)]; 5] = [
+        &[("10Y", 50.0), ("30Y", 75.0)],
+        // covid_2020 and gfc_2008 template rate nodes.
+        &[("2Y", -30.0), ("10Y", 10.0), ("30Y", 20.0)],
+        &[("2Y", -50.0), ("5Y", 0.0), ("10Y", 50.0), ("30Y", 75.0)],
+        // An all-positive steepener: 2Y (730 days) sits 6 days short of the
+        // 736-day pillar and 3Y pins that pillar, so delivering 2Y exactly
+        // needs the 372-day pillar to fall by over 100 bp. A larger 10Y node
+        // elsewhere on the curve must not mask it.
+        &[("2Y", 20.0), ("3Y", 25.0), ("5Y", 30.0), ("10Y", 35.0)],
+        &[
+            ("1M", 5.0),
+            ("3M", 10.0),
+            ("1Y", 15.0),
+            ("2Y", 20.0),
+            ("3Y", 25.0),
+            ("5Y", 30.0),
+            ("10Y", 35.0),
+        ],
+    ];
+    for nodes in cases {
+        let err = discount_node_effects(&mut off_grid_market(), nodes)
+            .err()
+            .unwrap_or_else(|| panic!("{nodes:?} must be rejected"));
+        assert!(
+            err.to_string().contains("cannot be delivered together"),
+            "{nodes:?}: {err}"
+        );
+    }
+
+    // The same 10Y/30Y request on pillars exactly at the tenor anniversaries
+    // is an exact conflict on the 10Y pillar and is rejected the same way.
+    let on_grid = DiscountCurve::builder("USD-OIS")
+        .base_date(date!(2025 - 01 - 15))
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(vec![
+            (0.0, 1.0),
+            (365.0 / 365.0, 0.96),
+            (730.0 / 365.0, 0.925),
+            (1826.0 / 365.0, 0.83),
+            (3652.0 / 365.0, 0.68),
+        ])
+        .build()
+        .expect("discount curve should build");
+    let mut market = MarketContext::new().insert(on_grid).expect("insert curve");
+    let err = discount_node_effects(&mut market, &[("10Y", 50.0), ("30Y", 75.0)])
+        .expect_err("on-grid conflict must be rejected");
+    assert!(
+        err.to_string().contains("cannot be delivered together"),
+        "{err}"
+    );
+}
+
+/// Well-separated requests on the off-grid curve still deliver: each
+/// requested tenor's continuous zero rate moves by exactly its size, and a
+/// node at the one anniversary pillar (5Y = 1826 days) is a single full-size
+/// key-rate bump on that pillar.
+#[test]
+fn off_grid_steepener_with_zero_front_nodes_is_delivered() {
+    // Every pillar named, the short end unchanged: the joint solve may put a
+    // small share on the t = 0 knot coupled to zero-size nodes, which is not a
+    // blow-up and must not be rejected.
+    let nodes = [
+        ("1M", 0.0),
+        ("3M", 0.0),
+        ("1Y", 7.0),
+        ("2Y", 20.0),
+        ("5Y", 60.0),
+        ("10Y", 80.0),
+    ];
+    discount_node_effects(&mut off_grid_market(), &nodes).expect("steepener applies");
+}
+
+#[test]
+fn off_grid_pillars_deliver_separated_node_shocks_exactly() {
+    let effects = discount_node_effects(&mut off_grid_market(), &[("5Y", 25.0)])
+        .expect("on-pillar node applies");
+    assert_eq!(effects.len(), 1, "{effects:?}");
+    let ScenarioEffect::MarketBump(bump) = &effects[0] else {
+        panic!("expected discount bump, got {effects:?}");
+    };
+    let (_, spec) = bump.target_and_spec().expect("curve bump");
+    assert!(
+        matches!(spec.bump_type, BumpType::TriangularKeyRate { target_bucket, .. }
+            if target_bucket == 1826.0 / 365.0),
+        "{spec:?}"
+    );
+    // Native-interpolant delivery tolerance is 1e-12 in decimal rate = 1e-8 bp.
+    assert!((spec.value - 25.0).abs() < 1e-8, "{spec:?}");
+
+    let nodes = [("2Y", -50.0), ("5Y", 0.0), ("10Y", 50.0)];
+    let mut market = off_grid_market();
+    let before = market.get_discount("USD-OIS").expect("curve");
+    let mut model = FinancialModelSpec::new(
+        "test",
+        finstack_quant_core::dates::PeriodPlan::new(
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            vec![],
+        )
+        .expect("valid period plan"),
+    );
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: Some(&mut model),
+        instruments: None,
+        calendar: None,
+        as_of: date!(2025 - 01 - 15),
+    };
+    crate::ScenarioEngine::default()
+        .apply(
+            &crate::ScenarioSpec {
+                id: "off-grid-steepener".into(),
+                operations: vec![OperationSpec::CurveNodeBp {
+                    curve_kind: CurveKind::Discount,
+                    curve_id: "USD-OIS".into(),
+                    discount_curve_id: None,
+                    nodes: nodes.iter().map(|(t, bp)| ((*t).into(), *bp)).collect(),
+                    match_mode: TenorMatchMode::Interpolate,
+                }],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect("separated nodes apply");
+    let after = ctx.market.get_discount("USD-OIS").expect("curve");
+    // Tenor anniversaries from 2025-01-15 under ACT/365F: 730, 1826, 3652 days.
+    for ((tenor, bp), days) in nodes.iter().zip([730.0, 1826.0, 3652.0]) {
+        let t = days / 365.0;
+        let cc = finstack_quant_core::math::Compounding::Continuous;
+        let moved = after.zero_rate(t, cc).unwrap() - before.zero_rate(t, cc).unwrap();
+        assert!(
+            (moved - bp * 1e-4).abs() < 1e-12,
+            "{tenor}: zero moved {moved}, requested {bp} bp"
+        );
+    }
+}

@@ -217,6 +217,7 @@ def test_factor_heatmap_and_tail_decomposition_keep_order_and_signs() -> None:
     np.testing.assert_array_equal(matrix_ax.images[0].get_array(), [[1, 2], [3, -1]])
     assert matrix_ax.images[0].get_clim() == (-3, 3)
     assert "CAD" in matrix_ax.get_title()
+    assert [text.get_text() for text in matrix_ax.texts] == ["1.00", "2.00", "3.00", "-1.00"]
     plots.factor_contributions(risk, unit="CAD", ax=factors)
     expected = {row.factor_id: row.absolute_risk for row in risk.factor_contributions}
     assert [bar.get_width() for bar in factors.patches] == [expected[t.get_text()] for t in factors.get_yticklabels()]

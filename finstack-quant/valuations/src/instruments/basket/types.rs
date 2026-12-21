@@ -129,7 +129,13 @@ pub struct Basket {
     /// Reporting currency of the basket: NAV and PV are stated in it and every
     /// constituent in another currency is FX-converted into it.
     pub reporting_currency: Currency,
-    /// Position notional used to scale basket NAV to portfolio PV.
+    /// Position size as a number of basket units, carried in the reporting
+    /// currency.
+    ///
+    /// PV is `NAV per basket unit × notional.amount()`, so the amount is a
+    /// unit count, not a cash amount to invest: a notional of USD 1,000,000
+    /// on a basket whose NAV is 150.40 per unit is worth USD 150.4m. The
+    /// currency must equal `reporting_currency`.
     pub notional: Money,
     /// Discount curve identifier for present value calculations
     pub discount_curve_id: finstack_quant_core::types::CurveId,
@@ -163,6 +169,12 @@ pub struct Basket {
 
 impl Basket {
     /// Create a canonical example basket with two market data constituents.
+    ///
+    /// The basket holds 0.6 units of `AAPL-SPOT` and 0.4 units of
+    /// `UST10Y-PRICE` per basket unit (weight-held constituents contribute
+    /// `price × weight`), and the position is 1,000,000 basket units (the
+    /// `notional` amount). With AAPL at 185 and the Treasury at 98.5 the NAV
+    /// is 150.40 per unit and the PV USD 150.4m.
     pub fn example() -> finstack_quant_core::Result<Self> {
         use finstack_quant_core::currency::Currency;
         let constituents = vec![

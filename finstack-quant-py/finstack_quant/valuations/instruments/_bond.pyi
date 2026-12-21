@@ -567,6 +567,13 @@ class Bond(_FactoryOnly):
         """
         Canonical example: fixed-rate bond with a principal amortization schedule (mirrors Rust ``Bond::example_amortizing``).
 
+        USD 1,000,000 notional, 4% semi-annual 30/360 coupon, 2024-01-15 to
+        2029-01-15, amortizing linearly to a fixed USD 200,000 final balance
+        repaid at maturity. The final balance is an absolute amount: changing
+        the notional with ``to_builder().notional(...)`` keeps the USD 200,000
+        balloon. Replace the ``linear_to`` target, or use a
+        ``percent_of_original_per_period`` schedule, for a balloon that scales.
+
         Returns
         -------
         Bond

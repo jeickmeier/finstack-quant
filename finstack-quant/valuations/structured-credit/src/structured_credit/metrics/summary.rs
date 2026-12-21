@@ -49,16 +49,19 @@ pub struct TrancheMetrics {
     pub currency: Currency,
     /// Present value of the tranche at valuation (currency units).
     pub pv: f64,
-    /// Model clean settlement price as a percentage of the tranche's CURRENT
-    /// balance, unavailable when there is no positive face.
+    /// Model clean settlement price as a percentage of the face the buyer
+    /// receives at settlement (`current_balance` moved by the principal
+    /// settled on or before settlement), unavailable when there is no
+    /// positive face.
     pub clean_price_pct: Option<f64>,
     /// Model dirty settlement price (clean plus accrued) as a percentage of
-    /// the tranche's CURRENT balance, unavailable without positive face.
+    /// the face at settlement, unavailable without positive face.
     pub dirty_price_pct: Option<f64>,
     /// Accrued coupon at buyer settlement (currency units).
     pub accrued: f64,
-    /// Pool factor of the note: `current_balance / original_balance`, so a
-    /// price on original face is `clean_price_pct * factor`.
+    /// Pool factor of the note at settlement: face at settlement over
+    /// `original_balance`, so a price on original face is
+    /// `clean_price_pct * factor`.
     pub factor: f64,
     /// Weighted-average life (years).
     pub wal: f64,
@@ -373,15 +376,10 @@ pub fn tranche_metrics(
     let valuation_date = lifecycle.effective_as_of(market, as_of);
     let tranche = deal.tranches.require(tranche_id)?;
     // Prices are per CURRENT face: the secondary market quotes a seasoned note
-    // on its factor-adjusted balance, and `Tranche.current_balance` is the
-    // balance the projection starts from.
+    // on its factor-adjusted balance. `Tranche.current_balance` is the
+    // balance the projection starts from; the quote moves it by the principal
+    // settled on or before settlement (see `SettlementQuote`).
     let current_balance = tranche.current_balance.amount();
-    let original_balance = tranche.original_balance.amount();
-    let factor = if original_balance > 0.0 {
-        current_balance / original_balance
-    } else {
-        0.0
-    };
 
     // To-maturity figures are projected without the call assumption; the
     // `*_to_call` twins re-project (deal call) or truncate (tranche call).
@@ -403,6 +401,12 @@ pub fn tranche_metrics(
         &cashflows,
     )?;
     let model_dirty = quote.model_dirty(&cashflows.cashflows, curve)?;
+    let original_balance = tranche.original_balance.amount();
+    let factor = if original_balance > 0.0 {
+        quote.notional / original_balance
+    } else {
+        0.0
+    };
     let wal = calculate_tranche_wal(&cashflows, valuation_date)?;
     let registry = registry_metrics(
         deal,
@@ -415,14 +419,15 @@ pub fn tranche_metrics(
     )?;
 
     // Cash may remain payable after face runs off. A note with positive
-    // current face but no surviving cash has a real zero dirty quote.
-    let clean_price_pct = (current_balance > 0.0)
+    // settlement face but no surviving cash has a real zero dirty quote.
+    let quoted_face = quote.notional;
+    let clean_price_pct = (quoted_face > 0.0)
         .then(|| quote.clean_price(model_dirty))
         .transpose()?;
-    let dirty_price_pct = (current_balance > 0.0)
+    let dirty_price_pct = (quoted_face > 0.0)
         .then(|| quote.dirty_price(model_dirty))
         .transpose()?;
-    if current_balance <= 0.0 || model_dirty <= 0.0 {
+    if quoted_face <= 0.0 || model_dirty <= 0.0 {
         let result = TrancheMetrics {
             tranche_id: tranche_id.to_string(),
             currency: pv.currency(),
@@ -756,7 +761,8 @@ impl StructuredCredit {
     /// * `as_of` - Valuation date; the investment is made on this date and only
     ///   later distributions count.
     /// * `purchase_price_pct` - Purchase price as a percent of the equity's
-    ///   current balance; `None` invests at par.
+    ///   face at `as_of` (its current balance after any principal event dated
+    ///   on or before `as_of`); `None` invests at par.
     ///
     /// # Returns
     ///
@@ -793,9 +799,15 @@ impl StructuredCredit {
                 "purchase_price_pct ({price}) must be a finite non-negative percent"
             )));
         }
-        let current_balance = equity.current_balance.amount();
-        let invested = current_balance * price / 100.0;
         let cashflows = self.tranche_cashflows(equity.id.as_str(), market, as_of)?;
+        // Distributions on or before `as_of` are the seller's, so the face
+        // bought is the balance after the principal events they settle.
+        let current_balance = super::quote::face_at_settlement(
+            equity.current_balance.amount(),
+            &cashflows.detailed_flows,
+            as_of,
+        );
+        let invested = current_balance * price / 100.0;
         let disc = market.get_discount(self.discount_curve_id.as_str())?;
         let curve = disc.as_ref();
 

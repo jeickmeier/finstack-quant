@@ -147,9 +147,10 @@ fn test_price_cmo() {
 
     let pv = price_cmo(&cmo, &market, as_of).expect("should price");
 
-    // USD dirty price on the independent 100 PSA monthly ledger,
-    // US bank following dates, and linear Act/365F discount factors.
-    assert!((pv.amount() - 38_635_401.898_217_32).abs() < 1e-6, "{pv}");
+    // USD dirty price on the independent 100 PSA monthly ledger (January
+    // 2024, the issue month, is PSA month 1), US bank following dates, and
+    // linear Act/365F discount factors (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py).
+    assert!((pv.amount() - 38_658_244.357_052_23).abs() < 1e-6, "{pv}");
 }
 
 /// PAC targets come from the persisted contract, including its payment dates.
@@ -174,38 +175,39 @@ fn test_pac_tranche_amortizes_on_pac_schedule_not_sequential() {
     // Independent 24-month PAC contract on a USD 100m mortgage annuity
     // at 4.5% with a 100–300 PSA collar. The lower speed sets each target
     // in this window. Allow sub-cent differences from annuity arithmetic.
-    // Each row gives the target and the payment. Collateral ages in
-    // whole months of 30.4375 days, so available principal can fall short.
+    // The collateral runs at 100 PSA on the same pool ages as the contract
+    // (January 2024, the issue month, is PSA month 1), so every month pays
+    // its full target (.plans/notebook-analyst-remediation/psa-references/t_cmo_ledgers.py).
     let expected = [
-        (148_345.306_124_45, 148_345.306_124_45),
-        (165_458.008_084_4, 148_792.250_350_49),
-        (182_522.577_260_9, 165_881.621_374_17),
-        (199_530.159_652_37, 182_922.601_923_44),
-        (216_471.918_291_49, 199_906.348_402_37),
-        (233_339.040_859_97, 216_824.034_487_01),
-        (250_122.747_311_4, 233_666.858_732_69),
-        (266_814.297_494_31, 250_426.052_189_89),
-        (283_404.998_764_74, 267_092.886_018_93),
-        (299_886.213_581_2, 283_658.679_095_57),
-        (316_249.367_070_6, 300_114.805_596_52),
-        (332_485.954_558_09, 316_452.702_558),
-        (348_587.549_049_81, 348_587.549_049_81),
-        (364_545.808_660_84, 348_680.306_793_73),
-        (380_352.483_977_87, 364_610.155_182_3),
-        (395_999.425_348_58, 380_388.326_357_66),
-        (411_478.590_088_07, 396_006.684_784),
-        (426_782.049_593_39, 411_457.202_008_87),
-        (441_901.996_357_29, 426_731.963_766_53),
-        (456_830.750_872_66, 441_823.176_980_12),
-        (471_560.768_418_46, 456_723.176_654_29),
-        (486_084.645_718_87, 471_424.432_649_34),
-        (500_395.127_467_48, 485_919.556_328_54),
-        (514_485.112_707_3, 500_201.307_069_7),
+        148_345.306_124_45,
+        165_458.008_084_4,
+        182_522.577_260_9,
+        199_530.159_652_37,
+        216_471.918_291_49,
+        233_339.040_859_97,
+        250_122.747_311_4,
+        266_814.297_494_31,
+        283_404.998_764_74,
+        299_886.213_581_2,
+        316_249.367_070_6,
+        332_485.954_558_09,
+        348_587.549_049_81,
+        364_545.808_660_84,
+        380_352.483_977_87,
+        395_999.425_348_58,
+        411_478.590_088_07,
+        426_782.049_593_39,
+        441_901.996_357_29,
+        456_830.750_872_66,
+        471_560.768_418_46,
+        486_084.645_718_87,
+        500_395.127_467_48,
+        514_485.112_707_3,
     ];
     assert_eq!(pac_cfs.len(), expected.len());
-    for (cf, (target, payment)) in pac_cfs.iter().zip(expected) {
+    for (cf, target) in pac_cfs.iter().zip(expected) {
         assert!((schedule.get_payment(cf.payment_date) - target).abs() < 1e-6);
-        assert!((cf.scheduled_principal - payment).abs() < 1e-6);
+        assert!((cf.scheduled_principal - target).abs() < 1e-6);
         assert!(cf.prepayment_principal.abs() < 1e-6);
     }
 }
@@ -395,15 +397,16 @@ fn io_plus_po_pv_bounded_by_collateral_pv() {
     assert!(po_pv.amount() > 0.0, "PO PV must be positive");
 
     // Independently valued monthly strip ledgers in USD. 100 PSA on
-    // 4% WAC, 3.5% pass-through, QuantLib Federal Reserve following on the
-    // 25th, Act/365F dated linear discounts. The two strips exhaust the
+    // 4% WAC, 3.5% pass-through, January 2024 as PSA month 1, Federal
+    // Reserve following on the 25th, Act/365F dated linear discounts
+    // (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py). The two strips exhaust the
     // collateral. The tolerance permits only floating-point accumulation.
     assert!(
-        (io_pv.amount() - 27_415_236.847_751_11).abs() < 1e-6,
+        (io_pv.amount() - 27_308_428.186_116_483).abs() < 1e-6,
         "IO {io_pv}"
     );
     assert!(
-        (po_pv.amount() - 65_341_935.220_409_18).abs() < 1e-6,
+        (po_pv.amount() - 65_478_001.936_619_6).abs() < 1e-6,
         "PO {po_pv}"
     );
 }
@@ -468,9 +471,10 @@ fn z_accretion_accelerates_senior_retirement() {
 
     let plain_retire = retirement_period(&plain);
     let accrual_retire = retirement_period(&accrual);
-    // Zero-based payoff rows on the independent monthly ledgers.
-    assert_eq!(plain_retire, 86);
-    assert_eq!(accrual_retire, 69);
+    // Zero-based payoff rows on the independent monthly ledgers
+    // (.plans/notebook-analyst-remediation/psa-references/t_cmo_ledgers.py).
+    assert_eq!(plain_retire, 85);
+    assert_eq!(accrual_retire, 68);
 }
 
 /// Deal-level cash conservation with a Z tranche: across every period,
@@ -489,7 +493,9 @@ fn z_deal_cash_conservation_across_periods() {
     // Offline ledger in USD for each of the 360 contractual months.
     // Columns are A, B, Z, excess interest and collateral cash. The
     // 4.5% mortgage annuity runs at 100 PSA after scheduled amortization.
-    // Ages use whole elapsed months of 30.4375 days at each month end.
+    // Pool age counts calendar months from the January 2024 issue month to
+    // each accrual month's end, so January is PSA month 1
+    // (.plans/notebook-analyst-remediation/psa-references/t_cmo_ledgers.py writes this ledger).
     // Z accrues 4% annually, compounded monthly until A and B retire, directing
     // its coupon to them. Roundoff allowance is below one cent per row.
     let ledger: Vec<[f64; 5]> =
@@ -702,13 +708,14 @@ fn seasoned_pac_keeps_original_dated_targets_after_serialization() {
         .expect("contract");
     assert_eq!(serde_json::to_value(plan).expect("schedule"), original);
     assert!(flows[0].payment_date > plan.payments[0].date);
-    // Offline 4.5% WAC ledger on 80M with 358 months left. The first
-    // three months at 100 PSA are collateral-limited. All available
+    // Offline 4.5% WAC ledger on 80M with 358 months left, February to
+    // April 2024 being PSA months 2 to 4 (.plans/notebook-analyst-remediation/psa-references/t_cmo_ledgers.py).
+    // The first three months at 100 PSA are collateral-limited. All available
     // principal pays the scheduled PAC claim, including the in-flight row.
     let expected = [
-        (date!(2024 - 03 - 25), 119_748.465_565_861_87),
-        (date!(2024 - 04 - 25), 133_441.930_490_923_38),
-        (date!(2024 - 05 - 28), 147_096.360_167_992_36),
+        (date!(2024 - 03 - 25), 133_100.789_533_010_65),
+        (date!(2024 - 04 - 25), 146_774.202_818_540_6),
+        (date!(2024 - 05 - 28), 160_401.692_391_205_64),
     ];
     assert_eq!(flows.len(), expected.len());
     for (flow, (date, principal)) in flows.iter().zip(expected) {
@@ -767,10 +774,11 @@ mod rate_risk_rebuild_tests {
     fn cmo_dv01_shifts_the_collateral_speed() {
         let cmo = AgencyCmo::example().expect("cmo");
         // Offline sequential Class A ledger including December's in-flight
-        // payment. At 4% ±1 bp the 100 PSA speed halves per +100 bp. The
-        // signed central USD move differs from static PSA (−10,881.64).
+        // payment, January 2024 being PSA month 1 (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py).
+        // At 4% ±1 bp the 100 PSA speed halves per +100 bp. The
+        // signed central USD move differs from static PSA (−10,838.25).
         let actual = dv01(&cmo);
-        let expected = -13_585.625_981_882_215_f64;
+        let expected = -13_549.291_349_437_088_f64;
         assert!(
             (actual - expected).abs() < 1e-6 * expected.abs(),
             "DV01 {actual} vs {expected}"

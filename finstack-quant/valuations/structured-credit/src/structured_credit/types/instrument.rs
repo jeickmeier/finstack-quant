@@ -632,18 +632,20 @@ impl StructuredCredit {
                         .to_string(),
                 ));
             }
-            // A charge-off curve is inverted through the roll rates to size
-            // the bucket entries; a bucket that never rolls cannot be.
+            // A charge-off curve is inverted through the charge-off
+            // probability to size the bucket entries; a bucket that never
+            // rolls (or is fully modified every month) cannot be.
             let charge_off_curve = matches!(
                 self.credit_model.default_spec,
                 finstack_quant_cashflows::builder::DefaultModelSpec::CumulativeLoss { .. }
                     | finstack_quant_cashflows::builder::DefaultModelSpec::Timing { .. }
             );
-            if charge_off_curve && model.roll_rates.iter().any(|roll| *roll <= 0.0) {
+            if charge_off_curve && model.charge_off_probability() <= 0.0 {
                 return Err(invalid(
-                    "credit_model.delinquency: every roll_rate must be positive when the default \
-                     model is a cumulative-loss or timing curve (the curve's charge-offs are \
-                     inverted through the roll rates to size the delinquency entries)"
+                    "credit_model.delinquency: every roll_rate must be positive and the \
+                     modification share below 1 when the default model is a cumulative-loss or \
+                     timing curve (the curve's charge-offs are inverted through the charge-off \
+                     probability to size the delinquency entries)"
                         .to_string(),
                 ));
             }

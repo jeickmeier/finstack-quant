@@ -539,6 +539,11 @@
           "const": "recovery_release",
           "description": "A recovery claim still pending at deal end, settled at its lagged date.",
           "type": "string"
+        },
+        {
+          "const": "legal_final_liquidation",
+          "description": "Collateral still outstanding after the legal-final payment date (an\nextended balloon, an asset maturing after the notes), realized on that\ndate at the deal's liquidation price and paid by note priority.",
+          "type": "string"
         }
       ]
     },
@@ -678,7 +683,7 @@
         },
         "servicer_advances_outstanding": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-          "description": "Servicer advances of missed principal and interest outstanding at\nperiod end (not yet repaid by cures or liquidations)."
+          "description": "Servicer advances of missed principal and interest outstanding at\nperiod end (not yet repaid by cures or liquidations). Advances exist\nonly under `credit_model.delinquency` with\n`AdvancingPolicy::PrincipalAndInterest`; without a delinquency model\nno payment is missed, so this is zero. A CMBS appraisal reduction\n(`SpecialServicingSpec`) cuts the interest collected, it does not\ncreate advances."
         },
         "spread_account": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",

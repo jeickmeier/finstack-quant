@@ -6403,9 +6403,10 @@ export type MetricNormalization = "amount" | "fraction" | "per_hundred" | "per_u
  * Unit family of a metric value.
  *
  * The classification follows the unit documented on each `MetricId`
- * constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
- * reported as [`MetricUnit::Currency`]: the value is a currency amount and
- * the bump is part of the metric's definition, not of its unit.
+ * constant. Currency-per-bump sensitivities (`dv01`, `cs01` and `rho` per
+ * 1bp, `vega` per volatility point) are reported as
+ * [`MetricUnit::Currency`]: the value is a currency amount and the bump is
+ * part of the metric's definition, not of its unit.
  */
 export type MetricUnit =
   | "currency"
@@ -8647,7 +8648,9 @@ export interface AssetBackedFacility {
   drawn: Money;
   /**
    * Scheduled draws after closing, ascending by date; each funds on the
-   * first payment date at or after its date.
+   * first payment date at or after its date. The advance buys collateral
+   * while the line revolves, so draws need asset or rep-line collateral
+   * (instrument collateral is rejected).
    */
   draws?: DrawEvent[];
   /**
@@ -8697,7 +8700,7 @@ export interface AssetBackedFacility {
   rate: RateSpec;
   /**
    * Re-advance the facility each revolving period up to the commitment
-   * and the borrowing base.
+   * and the borrowing base; needs asset or rep-line collateral.
    */
   readvance_to_borrowing_base?: boolean;
   /**
@@ -9175,7 +9178,10 @@ export interface PenaltyStep {
  * collects interest on `1 − appraisal_reduction_pct / 100` of the balance
  * and the shortfall falls on the most junior classes first through the
  * sequential interest waterfall. The special servicing fee accrues only on
- * specially serviced balances.
+ * specially serviced balances. The reduction is applied to the interest
+ * collected; it is not booked as a servicer advance, so
+ * `servicer_advances_outstanding` stays zero unless the deal carries a
+ * delinquency model with principal-and-interest advancing.
  */
 export interface SpecialServicingSpec {
   /**
@@ -12550,7 +12556,13 @@ export interface Basket {
    */
   metric_pricing_overrides?: MetricPricingOverrides;
   /**
-   * Position notional used to scale basket NAV to portfolio PV.
+   * Position size as a number of basket units, carried in the reporting
+   * currency.
+   *
+   * PV is `NAV per basket unit × notional.amount()`, so the amount is a
+   * unit count, not a cash amount to invest: a notional of USD 1,000,000
+   * on a basket whose NAV is 150.40 per unit is worth USD 150.4m. The
+   * currency must equal `reporting_currency`.
    */
   notional: Money;
   /**

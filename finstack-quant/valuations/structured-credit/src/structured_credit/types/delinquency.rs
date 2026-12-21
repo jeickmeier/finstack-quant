@@ -9,6 +9,13 @@
 //! count for OC tests and step-down metrics) but pay no interest or
 //! scheduled principal until they cure; a servicer may advance the missed
 //! amounts and is reimbursed from recovery proceeds ahead of the waterfall.
+//!
+//! A rate-based default model (CDR, SDA, vector) is read as the entry rate,
+//! so most of it cures. A cumulative-loss or timing curve instead states the
+//! charge-offs: the entries are grossed up by the probability that an entry
+//! charges off ([`DelinquencyModel`] stays delay it, cures and modifications
+//! end it), so the curve still fixes lifetime losses and the buckets only
+//! move their timing.
 
 use serde::{Deserialize, Serialize};
 
@@ -133,6 +140,32 @@ impl DelinquencyModel {
         self.roll_rates.len()
     }
 
+    /// Probability that a balance entering the first bucket is eventually
+    /// charged off rather than cured or modified.
+    ///
+    /// Each month a bucket's balance is first modified with probability `m`
+    /// (the modification share), and the rest rolls with probability `r`,
+    /// cures with `c` or stays with `1 − r − c`. A stay only delays the
+    /// outcome, so the chance of leaving bucket `b` by rolling is
+    /// `(1 − m)·r / (1 − (1 − m)·(1 − r − c))`, and the charge-off probability
+    /// is the product over the buckets. Without stays or modification this is
+    /// the product of the roll rates.
+    pub(crate) fn charge_off_probability(&self) -> f64 {
+        let keep = 1.0 - self.modification.map_or(0.0, |m| m.share_of_delinquent);
+        self.roll_rates
+            .iter()
+            .zip(&self.cure_rates)
+            .map(|(roll, cure)| {
+                let leave = 1.0 - keep * (1.0 - roll - cure).max(0.0);
+                if leave > 0.0 {
+                    keep * roll / leave
+                } else {
+                    0.0
+                }
+            })
+            .product()
+    }
+
     /// Validate the transition probabilities, the advancing cap and the
     /// modification terms.
     ///
@@ -198,5 +231,36 @@ impl DelinquencyModel {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DelinquencyModel, ModificationSpec};
+
+    /// Notebook roll rates [0.6, 0.7, 1.0] with cures [0.3, 0.15, 0]: a stay
+    /// only delays the outcome, so bucket 0 rolls with 0.6 / 0.9 = 2/3,
+    /// bucket 1 with 0.7 / 0.85 = 14/17 and bucket 2 always: 28/51, not the
+    /// 0.42 product of the roll rates.
+    #[test]
+    fn charge_off_probability_counts_stays_as_delays() {
+        let model = DelinquencyModel::new(vec![0.6, 0.7, 1.0], vec![0.3, 0.15, 0.0]);
+        assert!((model.charge_off_probability() - 28.0 / 51.0).abs() < 1e-15);
+    }
+
+    /// A 20% monthly modification share ahead of roll 0.5 / cure 0.25:
+    /// rolling 0.8 · 0.5 = 0.4 of the balance a month against leaving at
+    /// 1 − 0.8 · 0.25 = 0.8 gives 1/2 a bucket, 1/4 over two buckets.
+    #[test]
+    fn charge_off_probability_counts_modification_as_an_exit() {
+        let model = DelinquencyModel {
+            modification: Some(ModificationSpec {
+                rate_reduction_bp: 100.0,
+                term_extension_months: 0,
+                share_of_delinquent: 0.2,
+            }),
+            ..DelinquencyModel::new(vec![0.5, 0.5], vec![0.25, 0.25])
+        };
+        assert!((model.charge_off_probability() - 0.25).abs() < 1e-15);
     }
 }

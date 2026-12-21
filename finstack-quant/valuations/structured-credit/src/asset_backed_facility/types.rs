@@ -231,12 +231,14 @@ pub struct AssetBackedFacility {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fees: Option<DealFees>,
     /// Scheduled draws after closing, ascending by date; each funds on the
-    /// first payment date at or after its date.
+    /// first payment date at or after its date. The advance buys collateral
+    /// while the line revolves, so draws need asset or rep-line collateral
+    /// (instrument collateral is rejected).
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub draws: Vec<DrawEvent>,
     /// Re-advance the facility each revolving period up to the commitment
-    /// and the borrowing base.
+    /// and the borrowing base; needs asset or rep-line collateral.
     #[builder(default)]
     #[serde(default)]
     pub readvance_to_borrowing_base: bool,
@@ -250,6 +252,10 @@ pub struct AssetBackedFacility {
     pub discount_curve_id: CurveId,
     /// Collateral behavior (prepayment, default, recovery, delinquency,
     /// card) applied by the engine; flattened on the wire like the deal's.
+    /// For instrument collateral an instrument that names a hazard curve
+    /// (`credit_curve_id`) defaults along that curve at its recovery rate, and
+    /// the default and recovery specs here
+    /// apply only to instruments without one; prepayment applies to all.
     #[builder(default)]
     #[serde(default, flatten)]
     pub credit_model: CreditModelConfig,
@@ -394,12 +400,19 @@ impl AssetBackedFacility {
 
     /// Borrowing base on the closing collateral balances.
     ///
+    /// Rep lines and instrument collateral count through the asset rows they
+    /// normalize to (as in the engine's borrowing-base test), so a pool built
+    /// with `with_instruments` has the borrowing base of its bonds, loans and
+    /// revolvers.
+    ///
     /// # Errors
     ///
-    /// Returns `Error::Validation` when the rules are malformed.
+    /// Returns `Error::Validation` when the rules are malformed or the
+    /// collateral does not normalize.
     pub fn borrowing_base(&self) -> finstack_quant_core::Result<BorrowingBaseReport> {
         self.borrowing_base_rules.validate()?;
-        self.borrowing_base_rules.evaluate(&self.collateral, None)
+        let collateral = self.collateral.normalized(self.closing_date)?;
+        self.borrowing_base_rules.evaluate(&collateral, None)
     }
 
     /// Undrawn commitment at closing.
@@ -512,6 +525,19 @@ impl AssetBackedFacility {
             return Err(invalid(format!(
                 "liquidation_price_pct ({price}) must be a finite positive percent of par"
             )));
+        }
+        // Instrument collateral cannot take reinvestment (schedule-driven
+        // instruments cannot absorb principal), so a draw's cash would join
+        // principal proceeds and repay the note in the period it funds.
+        if self.collateral.instruments.is_some()
+            && (!self.draws.is_empty() || self.readvance_to_borrowing_base)
+        {
+            return Err(invalid(
+                "draws and readvance_to_borrowing_base need asset or rep-line collateral: \
+                 instrument collateral cannot buy new collateral with the advance, so it \
+                 would repay the facility in the period it funds"
+                    .to_string(),
+            ));
         }
         let mut previous_draw: Option<Date> = None;
         for draw in &self.draws {

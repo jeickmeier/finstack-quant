@@ -36,7 +36,11 @@
 //! # Risk Metrics
 //!
 //! Key metrics for VIX futures:
-//! - **DeltaVol**: Sensitivity to parallel shift in vol index curve
+//! - **DeltaVol** (`delta_vol`): P&L for a one-point move in this expiry's
+//!   futures price (`sign × contracts × multiplier`). It is the contract's
+//!   delta key under accepted record
+//!   VALUATIONS-EQUITY-AND-COMPOSITION-05; the generic `delta` is not
+//!   registered for this instrument.
 //! - **Theta**: Time decay (primarily from roll-down in contango)
 //! - **Basis**: Difference between futures and spot VIX
 //!

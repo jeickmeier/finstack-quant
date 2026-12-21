@@ -2114,6 +2114,7 @@ NonWaterfallSource: TypeAlias = Literal[
     "principal_account_release",
     "reserve_account_release",
     "recovery_release",
+    "legal_final_liquidation",
 ]
 """
 Where cash paid to a tranche outside the waterfall came from.
@@ -3016,8 +3017,10 @@ class TrancheMetricsDict(TypedDict):
     """
     clean_price_pct: NotRequired[float | None]
     """
-    Model clean settlement price as a percentage of the tranche's CURRENT
-    balance, unavailable when there is no positive face.
+    Model clean settlement price as a percentage of the face the buyer
+    receives at settlement (`current_balance` moved by the principal
+    settled on or before settlement), unavailable when there is no
+    positive face.
     """
     cs01: float
     """
@@ -3031,7 +3034,7 @@ class TrancheMetricsDict(TypedDict):
     dirty_price_pct: NotRequired[float | None]
     """
     Model dirty settlement price (clean plus accrued) as a percentage of
-    the tranche's CURRENT balance, unavailable without positive face.
+    the face at settlement, unavailable without positive face.
     """
     dm_bp: NotRequired[float | None]
     """
@@ -3058,8 +3061,9 @@ class TrancheMetricsDict(TypedDict):
     """
     factor: float
     """
-    Pool factor of the note: `current_balance / original_balance`, so a
-    price on original face is `clean_price_pct * factor`.
+    Pool factor of the note at settlement: face at settlement over
+    `original_balance`, so a price on original face is
+    `clean_price_pct * factor`.
     """
     metrics: NotRequired[dict[str, float]]
     """
@@ -4078,7 +4082,12 @@ class PeriodDiagnostics(TypedDict):
     servicer_advances_outstanding: Money
     """
     Servicer advances of missed principal and interest outstanding at
-    period end (not yet repaid by cures or liquidations).
+    period end (not yet repaid by cures or liquidations). Advances exist
+    only under `credit_model.delinquency` with
+    `AdvancingPolicy::PrincipalAndInterest`; without a delinquency model
+    no payment is missed, so this is zero. A CMBS appraisal reduction
+    (`SpecialServicingSpec`) cuts the interest collected, it does not
+    create advances.
     """
     spread_account: Money
     """

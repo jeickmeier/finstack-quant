@@ -188,10 +188,12 @@ pub(super) fn base_period_rates(request: &PoolFlowRequest<'_, '_>) -> Result<Bas
     // of the pool's life. With a delinquency model the default rate is
     // the entry into the first bucket, which charges off only after
     // rolling through every bucket, so the entry is sized from the
-    // curve `k` months ahead (`k` = buckets) grossed up by the roll
-    // probabilities, on the performing balance the entry applies to.
-    // Exact when each bucket fully rolls or cures every month; a `stay`
-    // share delays part of the charge-off past the curve's month.
+    // curve `k` months ahead (`k` = buckets) grossed up by the probability
+    // that an entry is eventually charged off (not cured or modified), on
+    // the performing balance the entry applies to. That keeps the curve's
+    // lifetime charge-offs; the timing is exact when each bucket fully
+    // rolls, cures or is modified every month, and a `stay` share delays
+    // part of the charge-off past the curve's month.
     let curve_lookahead = request
         .instrument
         .credit_model
@@ -218,7 +220,7 @@ pub(super) fn base_period_rates(request: &PoolFlowRequest<'_, '_>) -> Result<Bas
             } else {
                 1.0
             };
-            let roll_through: f64 = model.roll_rates.iter().product();
+            let roll_through = model.charge_off_probability();
             let months_to_charge_off = u32::try_from(model.buckets()).unwrap_or(u32::MAX);
             (
                 months_to_charge_off,

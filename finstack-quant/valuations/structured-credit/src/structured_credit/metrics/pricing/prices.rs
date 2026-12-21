@@ -30,3 +30,29 @@ impl MetricCalculator for CleanPriceCalculator {
         &[MetricId::DirtyPrice, MetricId::Accrued]
     }
 }
+
+/// Per-100 quote of the matching cash metric on the face the buyer receives
+/// at settlement (see `quote::SettlementQuote`): the current balance moved by
+/// every principal event dated on or before settlement, so cash the seller
+/// keeps is out of both the amount and the face.
+pub(crate) enum PricePctCalculator {
+    /// Clean cash per 100 of settlement face.
+    Clean,
+    /// Dirty cash per 100 of settlement face.
+    Dirty,
+}
+
+impl MetricCalculator for PricePctCalculator {
+    fn dependencies(&self) -> &[MetricId] {
+        match self {
+            Self::Clean => &[MetricId::CleanPrice],
+            Self::Dirty => &[MetricId::DirtyPrice],
+        }
+    }
+
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let amount = context.computed_metric(&self.dependencies()[0])?;
+        let face = quote::SettlementQuote::from_context(context)?.notional;
+        finstack_quant_valuations_core::metrics::price_per_100(amount, face)
+    }
+}

@@ -345,7 +345,15 @@ impl AssetBackedFacility {
     }
 
     /// Internal rate of return of the lender: XIRR of `−drawn` on `as_of`
-    /// against every projected interest, principal and fee receipt.
+    /// against [`FacilityProjection::lender_cashflows`], the projected
+    /// interest, principal and fee receipts net of later draws (outflows),
+    /// summed per date.
+    ///
+    /// The XIRR contract (record CORE-CONVENTIONS-017) accepts only a stream
+    /// with exactly one sign change, the one stream with a unique rate. A draw
+    /// that exceeds the same date's receipts turns that date negative, so a
+    /// facility with scheduled draws or re-advances usually has several sign
+    /// changes and no lender IRR; price it with its PV and spread metrics.
     ///
     /// # Arguments
     ///
@@ -354,8 +362,8 @@ impl AssetBackedFacility {
     ///
     /// # Errors
     ///
-    /// Returns the projection errors, or `Error::Validation` when no rate
-    /// solves.
+    /// Returns the projection errors, or the XIRR error when the stream has
+    /// more than one sign change or no rate solves.
     #[tracing::instrument(
         name = "asset_backed_facility.facility_irr",
         level = "debug",

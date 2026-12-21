@@ -723,3 +723,51 @@ fn test_equity_trs_theta_across_a_financing_reset() {
         assert!(result.measures["theta"].is_finite(), "{compounding:?}");
     }
 }
+
+/// A TRS starting today with no recorded start level prices its first period
+/// as fully future, so its PV does not move with spot. Delta is the
+/// derivative of that same PV and must therefore be zero; it must not
+/// invent an initial level from spot that the PV never uses.
+#[test]
+fn delta_matches_pv_when_starting_today_without_an_initial_level() {
+    let market = create_market_context();
+    let as_of = as_of_date();
+    let mut trs = TestEquityTrsBuilder::new().build();
+    trs.schedule =
+        TrsScheduleSpec::from_params(as_of, trs.schedule.end, ScheduleParams::quarterly_act360());
+    assert_eq!(trs.initial_level, None);
+
+    let pv_at = |level: f64| {
+        let shocked = market.clone().insert_price(
+            "SPX-SPOT",
+            MarketScalar::unitless(level).expect("valid scalar"),
+        );
+        trs.value(&shocked, as_of).expect("pv").amount()
+    };
+    // Identity on production outputs: the PV is the same at two spots.
+    assert_eq!(pv_at(4_500.0), pv_at(5_500.0));
+
+    let result = trs
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[finstack_quant_valuations_core::metrics::MetricId::Delta],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect("delta");
+    assert_eq!(result.measures["delta"], 0.0);
+
+    // An authored trade-date level fixes the strike, so PV and delta both move.
+    let mut struck = trs.clone();
+    struck.initial_level = Some(5_000.0);
+    let struck_delta = struck
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[finstack_quant_valuations_core::metrics::MetricId::Delta],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect("struck delta")
+        .measures["delta"];
+    assert!(struck_delta > 0.0, "struck delta {struck_delta}");
+}

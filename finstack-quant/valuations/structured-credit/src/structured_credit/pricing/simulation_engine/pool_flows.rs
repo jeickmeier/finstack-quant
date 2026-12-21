@@ -225,6 +225,7 @@ pub(super) fn calculate_pool_flows_with_rates(
 ) -> Result<PoolFlows> {
     let state = request.state;
     let currency = state.currency;
+    let half_minor_unit = 0.5 * 10_f64.powi(-i32::from(currency.decimals()));
     let mut total_interest = Money::from((0_i64, currency));
     let mut total_scheduled = Money::from((0_i64, currency));
     let mut total_prepay = Money::from((0_i64, currency));
@@ -909,6 +910,18 @@ pub(super) fn calculate_pool_flows_with_rates(
         } else {
             0.0
         };
+        // The level payment and the balance follow different binary paths, so
+        // a payment that retires the loan can leave a residue of about 1e-10.
+        // A performing balance below half a minor unit is not money: the
+        // payment retires it, so no sub-cent balance reaches later periods or
+        // the notes' flows.
+        let residue = performing_after - scheduled_principal;
+        let scheduled_principal =
+            if scheduled_principal > 0.0 && residue > 0.0 && residue < half_minor_unit {
+                performing_after
+            } else {
+                scheduled_principal
+            };
 
         // Admit each projected balance once. Their differences conserve par over
         // the life of the asset, including its final balloon payment.

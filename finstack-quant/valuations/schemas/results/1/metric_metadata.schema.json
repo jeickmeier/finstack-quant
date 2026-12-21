@@ -169,7 +169,7 @@
       ]
     },
     "MetricUnit": {
-      "description": "Unit family of a metric value.\n\nThe classification follows the unit documented on each `MetricId`\nconstant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are\nreported as [`MetricUnit::Currency`]: the value is a currency amount and\nthe bump is part of the metric's definition, not of its unit.",
+      "description": "Unit family of a metric value.\n\nThe classification follows the unit documented on each `MetricId`\nconstant. Currency-per-bump sensitivities (`dv01`, `cs01` and `rho` per\n1bp, `vega` per volatility point) are reported as\n[`MetricUnit::Currency`]: the value is a currency amount and the bump is\npart of the metric's definition, not of its unit.",
       "oneOf": [
         {
           "const": "currency",

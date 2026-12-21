@@ -400,9 +400,9 @@ pub fn tranche_oas(
     let mean_pv = mean_opt.unwrap_or(0.0);
     let var = var_opt.unwrap_or(0.0);
     let model_price = quote.clean_price(mean_pv)?;
-    let price_std_error = if num_paths > 1 && current_balance > 0.0 {
+    let price_std_error = if num_paths > 1 && quote.notional > 0.0 {
         // Bessel-corrected standard error of the mean: sqrt(var / n).
-        (var / path_count).sqrt() / current_balance * 100.0
+        (var / path_count).sqrt() / quote.notional * 100.0
     } else {
         0.0
     };

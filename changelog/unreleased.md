@@ -46,6 +46,27 @@
   commodity option takes its volatility from the model parameters and its
   forward from the price curve, so the volatility surface and spot do not move
   its price.
+- **Structured credit.** A note valued on its payment date is quoted on its
+  post-payment face (price, factor and equity invested). Collateral left at
+  the legal final is realized like a call (`liquidation_price_pct`, par when
+  unset; source `legal_final_liquidation`) instead of written off. Derived
+  note ids are `DEAL-TRANCHE`, so CS01 keys read `cs01::DEAL-TRANCHE`.
+  Delinquency grosses charge-offs up by the true charge-off probability, so a
+  cumulative-loss curve fixes lifetime losses. Auto ABS risk metrics no longer
+  overflow. A facility's borrowing base counts instrument collateral, and
+  draws or re-advance on instrument collateral are rejected.
+- **Agency MBS seasoning** counts calendar months from the issue month, so
+  the PSA ramp reads one month per accrual month (it skipped and repeated
+  months before). MBS, TBA, dollar-roll and CMO values move accordingly.
+- **Scenario node shocks** that a curve's pillars can only deliver by moving
+  a pillar more than twice the largest requested shock are rejected, on
+  calibrated and hand-built curves alike, instead of applying shocks of
+  thousands of basis points.
+- **Equity TRS delta** on the start date without an initial level reprices
+  the unstruck contract (zero), matching its PV. Private fund `dpi_lp` and
+  `gp_carry_total` return 0.0, not -0.0, before any distribution.
+- **Plots.** `plots.tranche_scenarios` and `plots.factor_sensitivities` label
+  cells in plain numbers; the sensitivity heatmap is titled per factor unit.
 - **Bond trees settle a call or put that falls on a holiday on the next
   business day**, on the bond's calendar. Accrued interest runs to the
   contractual date and leaves out the coupon paid that day, which the tree pays

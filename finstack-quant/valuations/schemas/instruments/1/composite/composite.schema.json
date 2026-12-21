@@ -1243,7 +1243,7 @@
           "description": "Amount drawn at closing, in the collateral currency; at most the\ncommitment and strictly below the collateral balance."
         },
         "draws": {
-          "description": "Scheduled draws after closing, ascending by date; each funds on the\nfirst payment date at or after its date.",
+          "description": "Scheduled draws after closing, ascending by date; each funds on the\nfirst payment date at or after its date. The advance buys collateral\nwhile the line revolves, so draws need asset or rep-line collateral\n(instrument collateral is rejected).",
           "items": {
             "$ref": "#/$defs/DrawEvent"
           },
@@ -1306,7 +1306,7 @@
         },
         "readvance_to_borrowing_base": {
           "default": false,
-          "description": "Re-advance the facility each revolving period up to the commitment\nand the borrowing base.",
+          "description": "Re-advance the facility each revolving period up to the commitment\nand the borrowing base; needs asset or rep-line collateral.",
           "type": "boolean"
         },
         "recovery_spec": {
@@ -2683,7 +2683,7 @@
         },
         "notional": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-          "description": "Position notional used to scale basket NAV to portfolio PV."
+          "description": "Position size as a number of basket units, carried in the reporting\ncurrency.\n\nPV is `NAV per basket unit × notional.amount()`, so the amount is a\nunit count, not a cash amount to invest: a notional of USD 1,000,000\non a basket whose NAV is 150.40 per unit is worth USD 150.4m. The\ncurrency must equal `reporting_currency`."
         },
         "pricing_config": {
           "$ref": "#/$defs/BasketPricingConfig",
@@ -10667,7 +10667,7 @@
           "description": "Unique instrument identifier."
         },
         "initial_level": {
-          "description": "Optional first-period start level.\n\nPricing uses this only when the first period is in progress and no\nmatching entry exists in `past_fixings`. Future periods use live spot.",
+          "description": "Optional first-period start level.\n\nPricing uses this only when the first period is in progress and no\nmatching entry exists in `past_fixings`. Future periods use live spot.\nWhen omitted, a first period starting on the valuation date prices as\nfully future (spot cancels from its return), so PV and `delta` do not\nmove with spot until the start level is recorded; it is never\ndefaulted to the live spot.",
           "format": "double",
           "type": [
             "number",
@@ -10781,7 +10781,7 @@
     },
     "ExcessSpreadSpec": {
       "additionalProperties": false,
-      "description": "Excess-spread / spread-account specification.\n\nEach period the account captures residual interest (that would otherwise be\ndistributed to equity) up to `target_balance`, and draws down to cover debt\ntranche interest shortfalls — providing credit enhancement from excess\nspread. At termination it pays deferred debt coupons; a breached loss trap\nthen applies remaining interest to debt principal before releasing the\nsurplus to the residual holder.",
+      "description": "Excess-spread / spread-account specification.\n\nEach period the account captures residual interest (that would otherwise be\ndistributed to equity) up to `target_balance`, and draws down to cover debt\ntranche interest shortfalls — providing credit enhancement from excess\nspread. At termination it pays deferred debt coupons; a breached loss trap\nthen applies remaining interest to debt principal before releasing the\nsurplus to the residual holder. Without `trap_loss_decimal` (and with no\nbreached coverage trigger) the account never repays principal: a note\nwritten down at legal final gets nothing from it, and the residual holder\nreceives the captured interest at termination instead of as it was earned.",
       "properties": {
         "target_balance": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
@@ -22299,7 +22299,7 @@
     },
     "SpecialServicingSpec": {
       "additionalProperties": false,
-      "description": "Special-servicing state of a commercial mortgage.\n\nThe appraisal reduction cuts the interest advanced on the loan\n(an appraisal subordinate entitlement reduction, ASER): the trust\ncollects interest on `1 − appraisal_reduction_pct / 100` of the balance\nand the shortfall falls on the most junior classes first through the\nsequential interest waterfall. The special servicing fee accrues only on\nspecially serviced balances.",
+      "description": "Special-servicing state of a commercial mortgage.\n\nThe appraisal reduction cuts the interest advanced on the loan\n(an appraisal subordinate entitlement reduction, ASER): the trust\ncollects interest on `1 − appraisal_reduction_pct / 100` of the balance\nand the shortfall falls on the most junior classes first through the\nsequential interest waterfall. The special servicing fee accrues only on\nspecially serviced balances. The reduction is applied to the interest\ncollected; it is not booked as a servicer advance, so\n`servicer_advances_outstanding` stays zero unless the deal carries a\ndelinquency model with principal-and-interest advancing.",
       "properties": {
         "appraisal_reduction_pct": {
           "description": "Appraisal reduction in percent of the loan balance (`40.0` = 40%).",

@@ -62,8 +62,9 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
         .quoted_clean_price_pct = Some(quote);
 
     // Offline bisection on a fixed 100 PSA cashflow schedule gives
-    // this deterministic spread for a USD 920,000 target.
-    let static_zspread = 0.006_131_807_368_540_395;
+    // this deterministic spread for a USD 920,000 target
+    // (.plans/notebook-analyst-remediation/psa-references/t_mc_proxy.py).
+    let static_zspread = 0.006_175_823_816_028_282;
     let config = McOasConfig {
         num_paths: 512,
         hw1f_mean_reversion: 0.05,
@@ -89,8 +90,9 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
         .expect("Oas metric should compute");
 
     // Independently projected by annuity ratios and bisection using seed
-    // 85807892881300016 rate observations. Tolerance is one solver step.
-    assert!((metric_oas - (-0.000_052_784_896_000_913_2)).abs() <= 1e-7);
+    // 85807892881300016 rate observations, January 2024 being PSA month 1
+    // (.plans/notebook-analyst-remediation/psa-references/t_mc_replay.py). Tolerance is one solver step.
+    assert!((metric_oas - (-0.000_020_513_397_096_861_325)).abs() <= 1e-7);
     // The metric must equal the MC-OAS (deterministic seed) ...
     assert!(
         (metric_oas - mc_oas).abs() < 1e-9,

@@ -160,7 +160,8 @@ def factor_sensitivities(matrix: SensitivityMatrix, *, ax: Axes | None = None) -
     matrix : SensitivityMatrix
         Result of compute_factor_sensitivities or FactorModel.compute_sensitivities.
         Rows represent positions and columns represent factors. Cells are in
-        base currency per configured factor bump, which can differ by column.
+        base currency per unit of each factor (per 1 bp for a rates factor),
+        whatever bump size computed them.
     ax : Axes or None
         Existing panel to populate. Omit for a new figure.
 
@@ -191,8 +192,8 @@ def factor_sensitivities(matrix: SensitivityMatrix, *, ax: Axes | None = None) -
         raise ValueError("A sensitivity matrix needs both positions and factors.")
     rows = [matrix.position_deltas(i) for i in range(matrix.n_positions)]
     limit = max(abs(value) for row in rows for value in row)
-    ax = _axes(ax, title=f"Sensitivities · {matrix.base_currency} per bump", xlabel="Factor", ylabel="Position")
-    return _heatmap(ax, rows, matrix.factor_ids, matrix.position_ids, limit=limit, fmt=",.3g")
+    ax = _axes(ax, title=f"Sensitivities · {matrix.base_currency} per factor unit", xlabel="Factor", ylabel="Position")
+    return _heatmap(ax, rows, matrix.factor_ids, matrix.position_ids, limit=limit, fmt=",.2f")
 
 
 def factor_pnl(profile: FactorPnlProfile, *, ax: Axes | None = None) -> Axes:

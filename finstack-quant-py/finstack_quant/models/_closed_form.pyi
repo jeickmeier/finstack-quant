@@ -578,6 +578,10 @@ class BsGreeks(_FactoryOnly):
         """
         Rho to the domestic / risk-free rate per 1% (0.01) move.
 
+        The instrument ``rho`` metric from ``price_instrument`` is per 1 bp
+        instead: ``rho_r / 100`` per unit of quantity when the option has no
+        discrete dividends.
+
         Returns
         -------
         float
@@ -1457,7 +1461,11 @@ def implied_vol(model: OptionModel, price: float, controls: IvControls) -> float
         Supply the positive upper volatility bound ``max_vol``, positive
         volatility tolerance ``vol_tol`` and positive integer ``max_iterations``.
         Premium tolerances ``price_abs_tol`` (premium units) and ``price_rel_tol``
-        (fraction) must be nonnegative with at least one positive.
+        (fraction) must be nonnegative with at least one positive. The search
+        stops on ``vol_tol`` and the result must then reprice within
+        ``price_abs_tol + price_rel_tol * price``; since the repricing error is
+        about ``vega * vol_tol``, choose ``vol_tol`` below that premium
+        tolerance divided by vega or the replay raises ``RuntimeError``.
 
     Returns
     -------

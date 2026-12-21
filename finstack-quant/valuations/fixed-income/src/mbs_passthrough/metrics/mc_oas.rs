@@ -251,8 +251,7 @@ fn mc_step_schedule(
             accrual_end,
             DayCountContext::default(),
         )?);
-        let period_end = accrual_end - time::Duration::days(1);
-        base_smms.push(mbs.smm(period_end)?);
+        base_smms.push(mbs.smm(accrual_end)?);
     }
     Ok(McStepSchedule {
         reset_times,
@@ -545,9 +544,10 @@ mod production_mortgage_audit {
                     .expect("curve"),
             )
             .expect("insert market curve");
-        // Offline 12-month annuity-ratio projection at 100 PSA, flat
-        // zero rates and 14 days of 30/360 accrued, in clean price points.
-        let clean = 102.022_306_513_781_73;
+        // Offline 12-month annuity-ratio projection at 100 PSA (January
+        // 2024 is PSA month 1), flat zero rates and 14 days of 30/360
+        // accrued, in clean price points (.plans/notebook-analyst-remediation/psa-references/t_mc_deterministic.py).
+        let clean = 102.021_272_042_840_27;
         let config = McOasConfig {
             num_paths: 2,
             hw1f_sigma: 1e-10,

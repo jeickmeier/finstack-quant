@@ -427,7 +427,7 @@ def tranche_scenarios(
     units = {
         "price": ("Price (% of current balance)", ".2f"),
         "wal": ("Weighted average life (years)", ".2f"),
-        "writedown": (f"Writedown ({table.currency})", ",.7g"),
+        "writedown": (f"Writedown ({table.currency})", ",.0f"),
     }
     if metric not in units:
         raise ValueError("Choose price, wal or writedown.")

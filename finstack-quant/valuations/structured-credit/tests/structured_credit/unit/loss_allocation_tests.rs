@@ -13,8 +13,8 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, DealType, LossAllocationPolicy, LossRecognition, PoolAsset, StepDownSpec,
-    StepDownTrigger, StructuredCredit, Tranche, TrancheStructure, WaterfallRules,
+    AssetPool, DealType, LossAllocationPolicy, LossRecognition, NonWaterfallSource, PoolAsset,
+    StepDownSpec, StepDownTrigger, StructuredCredit, Tranche, TrancheStructure, WaterfallRules,
 };
 use time::Month;
 
@@ -360,4 +360,66 @@ fn at_liquidation_books_the_loss_when_the_claim_settles() {
     // With the settled-loss trigger M shares the March 2027 recovery.
     assert_eq!(at_liquidation["M"].principal_flows[0].0, d(2027, 3, 1));
     assert!(at_default["M"].principal_flows.is_empty());
+}
+
+/// Collateral that outlives the notes (here every loan matures two years
+/// after legal final) is realized at legal final, at par when the deal sets
+/// no liquidation price, and pays the notes by priority. It used to be
+/// dropped, so with no default and no prepayment every note was written
+/// down in full under either loss policy.
+#[test]
+fn collateral_outstanding_at_legal_final_is_realized_not_written_off() {
+    for policy in [
+        LossAllocationPolicy::ParPreserving,
+        LossAllocationPolicy::WriteDown,
+    ] {
+        let (mut deal, as_of) = clo(Some(policy));
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        for asset in &mut deal.pool.assets {
+            asset.maturity = d(2034, 1, 1);
+        }
+        let run = deal
+            .run_simulation(&market(as_of), as_of)
+            .expect("simulation");
+        for (id, face) in [
+            ("A", 60_000_000.0),
+            ("B", 15_000_000.0),
+            ("C", 10_000_000.0),
+            ("D", 5_000_000.0),
+            ("E", 10_000_000.0),
+        ] {
+            let note = &run.tranches[id];
+            assert_eq!(note.total_writedown.amount(), 0.0, "{policy:?} {id}");
+            assert!(
+                (note.total_principal.amount() - face).abs() < 1e-6,
+                "{policy:?} {id} {:?}",
+                note.total_principal
+            );
+        }
+        // The 100M pool at par repays exactly the 100M capital structure on
+        // the legal-final payment date (2032-01-01 is a holiday: 2032-01-02).
+        let liquidation: Vec<_> = run
+            .diagnostics
+            .periods
+            .last()
+            .expect("legal-final period")
+            .non_waterfall_payments
+            .iter()
+            .filter(|payment| payment.source == NonWaterfallSource::LegalFinalLiquidation)
+            .collect();
+        assert_eq!(liquidation.len(), 5, "{policy:?}");
+        let realized: f64 = liquidation
+            .iter()
+            .map(|payment| payment.principal.amount())
+            .sum();
+        assert!(
+            (realized - 100_000_000.0).abs() < 1e-6,
+            "{policy:?} {realized}"
+        );
+        assert!(
+            liquidation
+                .iter()
+                .all(|payment| payment.payment_date == d(2032, 1, 2))
+        );
+    }
 }

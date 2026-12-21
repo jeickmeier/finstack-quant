@@ -423,22 +423,31 @@ impl AgencyMbsPassthrough {
         )
     }
 
-    /// Calculate seasoning in months from issue date to given date.
+    /// Pool age (WALA) on a date: calendar months from the issue month to the
+    /// date's month.
+    ///
+    /// A pool issued in October 2024 is 3 months old anywhere in January 2025,
+    /// whatever the issue day, so each accrual month advances the age by
+    /// exactly one. Dates in or before the issue month give 0.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Date at which the age is measured.
     pub fn seasoning_months(&self, as_of: Date) -> u32 {
-        let days = (as_of - self.issue_date).whole_days();
-        if days <= 0 {
-            0
-        } else {
-            (days as f64 / 30.4375).floor() as u32
-        }
+        let months = (as_of.year() - self.issue_date.year()) * 12
+            + i32::from(u8::from(as_of.month()))
+            - i32::from(u8::from(self.issue_date.month()));
+        u32::try_from(months).unwrap_or(0)
     }
 
     /// SMM (single monthly mortality) at the pool age on `date`.
     ///
     /// # Arguments
     ///
-    /// * `date` - Date whose pool age (months since issue, WALA) drives the
-    ///   PSA/CDR seasoning ramp.
+    /// * `date` - Date whose pool age ([`Self::seasoning_months`]) drives the
+    ///   PSA/CDR seasoning ramp. For an accrual month pass its exclusive end
+    ///   (the first day of the next month): the month that starts on the
+    ///   issue date then reads PSA month 1, the next month 2.
     ///
     /// # Errors
     ///

@@ -4,7 +4,10 @@
 //! cashflow-replay regression fixture for the `#[ignore]`d `accuracy_seeds!`
 //! performance suite (see `fi_fixtures_reference.py` for independent verification
 //! of `first_payment_years`, bracket monotonicity, deterministic `RatePath` PVs,
-//! and the zero-volatility analytical MBS OAS benchmark).
+//! and the zero-volatility analytical MBS OAS benchmark). The fresh-pool cases
+//! were regenerated with the issue month as PSA month 1 by replaying the
+//! cases' Hull-White rate paths through an independent projection
+//! (`.plans/notebook-analyst-remediation/psa-references/t_mc_replay.py`).
 //!
 //! Separately, `deterministic_zero_vol_mbs_oas_matches_analytical_annuity` tests
 //! the real `calculate_mc_oas` solver with `hw1f_sigma = 0.0` against the
@@ -363,7 +366,8 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
         discount.day_count_context(),
     )
     .expect("early-payoff schedule");
-    // Same independent annuity-factor calculation as the full-size cases.
+    // Independent annuity-factor calculation with January 2025, the issue
+    // month, as PSA month 1 (.plans/notebook-analyst-remediation/psa-references/t_mc_deterministic.py).
     // With 100% CPR the remaining balance falls below one cent after month 1.
     for (candidate_pool, candidate_path, candidate_steps, active_months, expected) in [
         (
@@ -372,14 +376,14 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
             &steps,
             12,
             [
-                78452.16127069885,
-                76351.79915115492,
-                74722.90176350143,
-                74322.63555097728,
-                73925.11041666829,
-                72362.00732069633,
-                70467.35651716002,
-                66866.25580862918,
+                81822.8510086734,
+                79634.17381078463,
+                77936.6858058741,
+                77519.55127260783,
+                77105.26791224636,
+                75476.21679130371,
+                73501.51296796447,
+                69747.88711980323,
             ],
         ),
         (
@@ -388,14 +392,14 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
             &steps,
             2,
             [
-                9993.710820986265,
-                9951.379525443597,
-                9917.68235135968,
-                9909.281275714948,
-                9900.889464181408,
-                9867.414629509287,
-                9825.7781538251,
-                9743.190028099682,
+                10307.11613455579,
+                10262.730851980257,
+                10227.400184694536,
+                10218.592076581866,
+                10209.793767504154,
+                10174.698277846881,
+                10131.047935129272,
+                10044.471584114897,
             ],
         ),
         (

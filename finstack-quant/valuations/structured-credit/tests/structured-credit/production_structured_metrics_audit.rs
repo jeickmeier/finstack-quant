@@ -326,5 +326,10 @@ fn production_structured_metrics_deferred_coupon_is_not_current_accrual() {
         matured.ytm.is_none(),
         "matured notes have no meaningful yield and must not fabricate one"
     );
-    assert_eq!(matured.dirty_price_pct, Some(0.0));
+    // Past legal final the projection retires the whole face (the realized
+    // collateral and any write-down) on the last contractual boundary, before
+    // settlement, so the buyer's face is zero and there is no per-100 quote.
+    assert_eq!(matured.pv, 0.0);
+    assert_eq!(matured.factor, 0.0);
+    assert_eq!(matured.dirty_price_pct, None);
 }

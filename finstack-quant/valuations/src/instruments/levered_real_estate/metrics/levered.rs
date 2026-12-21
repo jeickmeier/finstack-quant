@@ -9,6 +9,10 @@ use finstack_quant_valuations_equity::real_estate::metrics::moic;
 use finstack_quant_valuations_equity::real_estate::pricer as asset_pricer;
 
 /// Levered equity IRR (XIRR-style) from the levered equity cashflow schedule.
+///
+/// The schedule is netted by date only. Core XIRR requires exactly one sign
+/// change, so financing whose debt-service dates fall between the NOI dates
+/// (or any period where debt service exceeds NOI) makes the metric error.
 #[derive(Debug, Default)]
 pub(super) struct LeveredIrr;
 

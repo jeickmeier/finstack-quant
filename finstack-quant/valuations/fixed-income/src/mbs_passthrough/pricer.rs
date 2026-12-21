@@ -113,9 +113,10 @@ pub fn generate_cashflows(
 
         projected_count += 1;
 
-        // PSA/CDR seasoning ramps key off pool age (WALA), measured from the
-        // issue date.
-        let smm = mbs.smm(period_end)?;
+        // PSA/CDR seasoning ramps key off pool age (WALA) at the end of the
+        // accrual month: the month starting on the issue date is month 1.
+        let accrual_period_end = next_month_start(period_start);
+        let smm = mbs.smm(accrual_period_end)?;
 
         // `wam_months` is the *remaining* WAM at the valuation date, so the level-pay
         // amortization horizon shrinks by one per projected period — not by
@@ -132,7 +133,6 @@ pub fn generate_cashflows(
         // For 30/360 this recovers exactly 1/12 each month, but Act/360 and
         // Act/365F vary by month length (28–31 days), so a fixed 1/12
         // mis-states accrued interest.
-        let accrual_period_end = next_month_start(period_start);
         let period_yf = mbs.day_count.year_fraction(
             period_start,
             accrual_period_end,
@@ -871,5 +871,71 @@ mod tests {
             "SMM must reach the pricer unclamped: expected {expected_smm}, got {}",
             first.smm
         );
+    }
+
+    /// PSA month m runs at CPR = min(m, 30) / 30 · 6% · speed, SMM =
+    /// 1 − (1 − CPR)^(1/12), and the accrual month that starts on the issue
+    /// date is month 1. A pool issued 2024-10-01 and valued 2025-01-15 first
+    /// projects the December 2024 accrual month (paid 2025-01-27), its third
+    /// month, then months 4, 5, 6 with no repeat. Day-count ageing
+    /// (days / 30.4375, floored) read months 2, 4, 4, 5 instead. SMMs at 100%
+    /// PSA, computed outside the test: month 3 0.0005013802940021517,
+    /// 4 0.0006691236782786492, 5 0.0008371773591205889,
+    /// 6 0.0010055425391276573; month 30 and later 0.005143012831822946.
+    #[test]
+    fn psa_ramp_reads_one_month_per_accrual_month_from_issue() {
+        let mbs = AgencyMbsPassthrough::builder()
+            .id(InstrumentId::new("FN-NEW-5.0"))
+            .pool_id("NEW50".into())
+            .agency(super::super::AgencyProgram::Fnma)
+            .pool_type(super::super::PoolType::Generic)
+            .original_face(Money::from((10_000_000_i64, Currency::USD)))
+            .current_face(Money::from((10_000_000_i64, Currency::USD)))
+            .wac(0.0575)
+            .coupon(0.05)
+            .servicing_fee_bp(25.0)
+            .guarantee_fee_bp(50.0)
+            .wam_months(357)
+            .issue_date(Date::from_calendar_date(2024, Month::October, 1).expect("valid"))
+            .maturity(Date::from_calendar_date(2054, Month::October, 1).expect("valid"))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .day_count(DayCount::Thirty360)
+            .build()
+            .expect("valid mbs");
+        let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid");
+        let flows = generate_cashflows(&mbs, as_of, Some(40)).expect("cashflows");
+
+        assert_eq!(
+            flows[0].period_start,
+            Date::from_calendar_date(2024, Month::December, 1).expect("valid")
+        );
+        let expected = [
+            0.000_501_380_294_002_151_7,
+            0.000_669_123_678_278_649_2,
+            0.000_837_177_359_120_588_9,
+            0.001_005_542_539_127_657_3,
+        ];
+        for (flow, smm) in flows.iter().zip(expected) {
+            assert!(
+                (flow.smm - smm).abs() < 1e-15,
+                "{}: {} vs {smm}",
+                flow.period_start,
+                flow.smm
+            );
+        }
+        // March 2027 is the pool's 30th month: the plateau starts there and
+        // every earlier month (February 2027 is month 29) is still on the ramp.
+        let plateau = 0.005_143_012_831_822_946;
+        let march_2027 = Date::from_calendar_date(2027, Month::March, 1).expect("valid");
+        for flow in &flows {
+            assert_eq!(
+                (flow.smm - plateau).abs() < 1e-15,
+                flow.period_start >= march_2027,
+                "{}: {}",
+                flow.period_start,
+                flow.smm
+            );
+        }
     }
 }

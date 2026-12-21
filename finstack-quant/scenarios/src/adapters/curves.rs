@@ -293,7 +293,7 @@ fn resolve_bump_targets(
         }
     }
     if !rows.is_empty() {
-        let deltas = min_norm_pillar_bumps(curve_id, &rows, knots.len())?;
+        let deltas = min_norm_pillar_bumps(curve_id, &rows, knots)?;
         // Solve-to-par sends only nonzero quote bumps. Direct curves keep every
         // weighted pillar as a free parameter of the native-interpolant
         // calibration, even where the linear min-norm guess is zero.
@@ -329,14 +329,29 @@ struct NodeRow {
     requested: f64,
 }
 
+/// Largest bump the joint node split may put on a pillar, as a multiple of
+/// the largest shock in the request.
+///
+/// Legitimate splits stay within it: a single off-pillar node needs at most
+/// `(1 + √2)/2 ≈ 1.21×` (the `w·r/Σw²` split at weight `1 − 1/√2`), and a
+/// twist through a shared pillar (`+r` and `−r` at the midpoints either side
+/// of it) puts exactly `2r` on the outer pillars. Two different shocks
+/// resolving onto nearly the same pillars (a tenor a few days short of a
+/// pillar together with another node on that pillar or flat-extrapolated onto
+/// it) can only be met exactly by moving a neighbouring pillar by the inverse
+/// of a tiny interpolation weight, so they are rejected like exact conflicts.
+const MAX_PILLAR_AMPLIFICATION: f64 = 2.0;
+
 /// Minimum-norm pillar bumps `x` with `W x = r` for all interpolated nodes at
 /// once, `x = Wᵀ(WWᵀ)⁺ r`. Solving jointly sends each pillar once and keeps
 /// every node's interpolated delivery exact; summing per-node splits would
 /// over-deliver on shared pillars. A single node reduces to the `w·r/Σw²`
 /// split. Requests no pillar bump can deliver together (e.g. two different
-/// shocks flat-extrapolated onto the same end pillar) are rejected.
-fn min_norm_pillar_bumps(curve_id: &str, rows: &[NodeRow], n_knots: usize) -> Result<Vec<f64>> {
-    let w = nalgebra::DMatrix::from_fn(rows.len(), n_knots, |i, j| {
+/// shocks flat-extrapolated onto the same end pillar), or can deliver only by
+/// moving a pillar more than [`MAX_PILLAR_AMPLIFICATION`] times the largest
+/// requested shock, are rejected.
+fn min_norm_pillar_bumps(curve_id: &str, rows: &[NodeRow], knots: &[f64]) -> Result<Vec<f64>> {
+    let w = nalgebra::DMatrix::from_fn(rows.len(), knots.len(), |i, j| {
         rows[i]
             .weights
             .iter()
@@ -349,17 +364,37 @@ fn min_norm_pillar_bumps(curve_id: &str, rows: &[NodeRow], n_knots: usize) -> Re
         .svd(true, true)
         .solve(&r, 1e-12)
         .map_err(|e| Error::Internal(format!("pillar bump solve on '{curve_id}': {e}")))?;
+    let tenors = || {
+        rows.iter()
+            .map(|row| format!("{:.2}Y", row.t))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let residual = &w * &x - &r;
     let scale = r.amax().max(1.0);
     if residual.amax() > 1e-9 * scale {
         return Err(Error::Validation(format!(
             "Interpolated node shocks on '{curve_id}' at tenors [{}] cannot be delivered \
              together: they resolve onto the same pillars with conflicting sizes",
-            rows.iter()
-                .map(|row| format!("{:.2}Y", row.t))
-                .collect::<Vec<_>>()
-                .join(", ")
+            tenors()
         )));
+    }
+    // Bound against the largest requested shock anywhere in the request: a
+    // pillar coupled to zero-size nodes may carry a small share of the joint
+    // solve, while a blow-up moves a pillar by many times every request.
+    let largest_request = r.amax();
+    for (pillar, &needed) in x.iter().enumerate() {
+        if needed.abs() - MAX_PILLAR_AMPLIFICATION * largest_request > 1e-9 * scale {
+            return Err(Error::Validation(format!(
+                "Interpolated node shocks on '{curve_id}' at tenors [{}] cannot be delivered \
+                 together: they resolve onto nearly the same pillars with conflicting sizes, \
+                 so the {:.4}Y pillar would have to move {needed:.2} for requested shocks of \
+                 at most {largest_request:.2} (limit {MAX_PILLAR_AMPLIFICATION}x). Request \
+                 tenors on distinct pillars or give nearby tenors the same size",
+                tenors(),
+                knots[pillar]
+            )));
+        }
     }
     // Exact zeros stay dropped; round solver noise on untouched pillars to zero.
     Ok(x.iter()

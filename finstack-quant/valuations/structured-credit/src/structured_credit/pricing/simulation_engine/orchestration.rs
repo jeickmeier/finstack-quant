@@ -326,6 +326,55 @@ fn liquidation_value(
         .sum()
 }
 
+/// Realize the collateral still outstanding once the last contractual period
+/// (the legal-final payment date) has run, and pay the proceeds by note
+/// priority with any surplus to the residual class.
+///
+/// The notes are due at legal final, so nothing the pool would collect later
+/// can reach them through the waterfall: an extended balloon or an asset
+/// maturing after the notes is realized on the legal-final date at
+/// [`StructuredCredit::liquidation_price_pct`] of par (par when unset),
+/// unresolved NPL rows at their net liquidation proceeds and delinquent
+/// balances at the recovery rate, exactly as a deal call values them.
+/// Recovery claims already pending keep settling at their lagged dates.
+/// Without this step the remaining balance was dropped and charged to the
+/// notes as a principal shortfall.
+fn liquidate_at_legal_final(
+    state: &mut SimulationState<'_>,
+    instrument: &StructuredCredit,
+) -> Result<()> {
+    let Some(date) = state.prev_date else {
+        return Ok(());
+    };
+    let seasoning_months =
+        state.closing_seasoning_months + state.closing_date.months_until(date)?;
+    let proceeds = liquidation_value(
+        state,
+        instrument.liquidation_price_pct.unwrap_or(100.0) / 100.0,
+        instrument
+            .credit_model
+            .recovery_spec
+            .recovery_rate(seasoning_months.max(1))?,
+    );
+    if proceeds <= 0.0 {
+        return Ok(());
+    }
+    distribute_terminal_principal(
+        state,
+        Money::from_model_value(proceeds, state.currency)?,
+        date,
+        NonWaterfallSource::LegalFinalLiquidation,
+    )?;
+    let zero = Money::from((0_i64, state.currency));
+    state.pool_outstanding = zero;
+    state
+        .pool_state
+        .balances
+        .iter_mut()
+        .for_each(|balance| *balance = 0.0);
+    Ok(())
+}
+
 /// Redeem every note in seniority order from `proceeds` at
 /// `redemption_price_pct` (equity at par) plus deferred interest, then pay
 /// the surplus to the most junior class. Consumes the pending recoveries and
@@ -714,6 +763,7 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
     state.hedge_schedules = super::hedges::hedge_schedules(instrument, context, as_of)?;
 
     // Simulate period-by-period
+    let mut redeemed = false;
     for (period, contractual_period) in prepared.periods.iter().enumerate() {
         let pay_date = contractual_period.payment_date;
         if state.is_pool_exhausted() {
@@ -842,9 +892,16 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
             }
             if accepted {
                 redeem(&mut state, proceeds, redemption_price_pct, pay_date)?;
+                redeemed = true;
                 break; // Terminate simulation after the redemption
             }
         }
+    }
+
+    // Collateral outstanding after the legal-final payment date is realized
+    // on that date rather than stranded (see `liquidate_at_legal_final`).
+    if !redeemed {
+        liquidate_at_legal_final(&mut state, instrument)?;
     }
 
     // Current terminal accounts settle before later, lagged recoveries.

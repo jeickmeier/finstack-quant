@@ -60,9 +60,14 @@ impl MetricCalculator for FinancingAnnuityCalculator {
 
 /// Calculates delta to the underlying equity index level.
 ///
-/// Delta measures the sensitivity of the actual lifecycle-aware TRS PV to the
-/// underlying equity level. Contractual reset fixings are held constant while
-/// the live spot is bumped.
+/// Delta is the central difference of the same lifecycle-aware TRS PV the
+/// pricer reports, with the live spot bumped and contractual reset fixings
+/// and any authored `initial_level` held constant. An omitted
+/// `initial_level` is not invented from spot: until the first period's start
+/// level is recorded the period prices as fully future, the spot cancels
+/// from its return and delta is zero, matching a PV that does not move with
+/// spot. Supply the trade-date fixing as `initial_level` (or in
+/// `past_fixings`) to report the struck position's delta.
 pub(crate) struct EquityDeltaCalculator;
 
 impl MetricCalculator for EquityDeltaCalculator {
@@ -78,17 +83,10 @@ impl MetricCalculator for EquityDeltaCalculator {
             ));
         }
 
-        // If the trade is fresh and no initial fixing was supplied, freeze the
-        // contractual level before bumping the live market spot. Otherwise a
-        // naive reprice would move both the driver and the contract anchor.
-        let mut frozen = trs.clone();
-        if frozen.initial_level.is_none() {
-            frozen.initial_level = Some(spot);
-        }
         let up = bump_scalar_price(context.curves.as_ref(), &trs.underlying.spot_id, spot_bump)?;
         let down = bump_scalar_price(context.curves.as_ref(), &trs.underlying.spot_id, -spot_bump)?;
-        let pv_up = frozen.value(&up, context.as_of)?.amount();
-        let pv_down = frozen.value(&down, context.as_of)?.amount();
+        let pv_up = trs.value(&up, context.as_of)?.amount();
+        let pv_down = trs.value(&down, context.as_of)?.amount();
         Ok((pv_up - pv_down) / (2.0 * spot * spot_bump))
     }
 }

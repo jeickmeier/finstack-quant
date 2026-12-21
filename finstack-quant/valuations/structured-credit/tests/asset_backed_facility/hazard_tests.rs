@@ -152,3 +152,52 @@ fn assumed_default_rates_do_not_gain_hazard_exposure_from_unrelated_market_curve
         );
     }
 }
+
+/// The borrowing base counts instrument collateral through the rows it
+/// normalizes to. Without concentration limits the example's 80% advance
+/// on the USD 100M of bonds is USD 80M; against USD 70M drawn the cushion is
+/// (80 − 70) / 80 = 12.5% and utilization 70 / 80 = 0.875.
+#[test]
+fn borrowing_base_counts_instrument_collateral() {
+    let mut facility = facility();
+    facility.borrowing_base_rules.concentration_limits.clear();
+    let report = facility.borrowing_base().expect("borrowing base");
+    assert!((report.borrowing_base.amount() - 80_000_000.0).abs() < 1e-6);
+
+    let as_of = facility.closing_date;
+    let result = facility
+        .price_with_metrics(
+            &market(as_of, INTENSITIES),
+            as_of,
+            &[
+                MetricId::AbfBorrowingBaseCushion,
+                MetricId::AbfAdvanceRateUtilization,
+            ],
+            PricingOptions::default(),
+        )
+        .expect("borrowing-base metrics");
+    assert!((result.measures["abf_borrowing_base_cushion"] - 12.5).abs() < 1e-12);
+    assert!((result.measures["abf_advance_rate_utilization"] - 0.875).abs() < 1e-12);
+}
+
+/// Instrument collateral cannot buy new collateral, so a scheduled draw's
+/// cash would repay the facility in the period it funds: draws and
+/// re-advances are refused instead of round-tripping.
+#[test]
+fn draws_on_instrument_collateral_are_rejected() {
+    use finstack_quant_valuations_fixed_income::loan_terms::DrawEvent;
+
+    let mut drawn = facility();
+    drawn.draws = vec![DrawEvent {
+        date: date!(2024 - 06 - 03),
+        amount: Money::from((4_000_000_i64, Currency::USD)),
+    }];
+    let err = drawn
+        .validate()
+        .expect_err("draws on instrument collateral");
+    assert!(err.to_string().contains("instrument collateral"), "{err}");
+
+    let mut readvance = facility();
+    readvance.readvance_to_borrowing_base = true;
+    assert!(readvance.validate().is_err());
+}

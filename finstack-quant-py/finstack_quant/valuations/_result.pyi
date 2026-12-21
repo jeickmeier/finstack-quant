@@ -431,7 +431,9 @@ class ValuationResult(_FactoryOnly):
         -------
         dict[str, str]
             One of ``"currency"`` (PV components and currency-per-bump
-            sensitivities such as ``dv01``, ``cs01``, ``vega``), ``"decimal"``
+            sensitivities: the bump is part of each metric's definition, so
+            ``dv01``, ``cs01`` and ``rho`` are per 1 bp and ``vega`` per 1
+            volatility point), ``"decimal"``
             (``ytm``, ``z_spread``, ``par_rate``, probabilities),
             ``"basis_points"`` (``par_spread``), ``"years"`` (durations, WAL),
             ``"percent"`` (5.0 means 5%), ``"dimensionless"`` (ratios, counts,
@@ -442,7 +444,11 @@ class ValuationResult(_FactoryOnly):
 
         Notes
         -----
-        This method does not raise; it returns the derived mapping.
+        This method does not raise; it returns the derived mapping. The
+        ``rho`` metric is per 1 bp, whereas
+        ``finstack_quant.models.bs_greeks(...).rho_r`` is per 1% (100 bp);
+        without discrete dividends the metric equals ``rho_r / 100`` times
+        the position quantity (discrete dividends add an escrowed-spot term).
         """
         ...
 

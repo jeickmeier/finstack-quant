@@ -10,6 +10,8 @@ use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
+use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
     AssetPool, AssetType, DealType, DelinquencyModel, PoolAsset, StructuredCredit, Tranche,
@@ -261,6 +263,19 @@ fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
     // Retain the 1% allowance for timing through the three delinquency buckets.
     assert_principal_and_loss(&simulate(&deal), 700_000.0, 300_000.0, 3_000.0);
 
+    // A quarter of every bucket stays a month: the stay only delays the
+    // outcome, so an entry charges off with (0.5 / 0.75)³ = 8/27, and
+    // the entries are grossed up by that, not the 0.5³ roll product
+    // (which overstated lifetime losses by 27/8 · 1/8 = 2.37x).
+    let mut staying = auto_abs(true);
+    staying.credit_model.default_spec =
+        DefaultModelSpec::cumulative_loss(LOSS_CURVE_PCT.to_vec(), 0.5);
+    staying.credit_model.delinquency = Some(DelinquencyModel::new(
+        vec![0.5, 0.5, 0.5],
+        vec![0.25, 0.25, 0.25],
+    ));
+    assert_principal_and_loss(&simulate(&staying), 700_000.0, 300_000.0, 3_000.0);
+
     // A bucket that never rolls cannot be inverted.
     let mut stuck = auto_abs(true);
     stuck.credit_model.default_spec =
@@ -273,4 +288,133 @@ fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
             .is_err(),
         "a zero roll rate under a charge-off curve is rejected"
     );
+
+    // Modifying every delinquent balance each month means nothing charges
+    // off either.
+    let mut modified = auto_abs(true);
+    modified.credit_model.default_spec =
+        DefaultModelSpec::timing(0.04, vec![15.0, 30.0, 30.0, 15.0, 10.0]);
+    modified.credit_model.delinquency = Some(DelinquencyModel {
+        modification: Some(
+            finstack_quant_valuations_structured_credit::structured_credit::ModificationSpec {
+                rate_reduction_bp: 100.0,
+                term_extension_months: 0,
+                share_of_delinquent: 1.0,
+            },
+        ),
+        ..DelinquencyModel::new(vec![0.5, 0.5], vec![0.25, 0.25])
+    });
+    assert!(
+        modified.run_simulation(&market(), close()).is_err(),
+        "a full modification share under a charge-off curve is rejected"
+    );
+}
+
+/// Notebook auto ABS: four 25M level-pay auto loans at 6.5% (30/360) to
+/// 2029-01-15, closing 2025-01-15, A 90M / B 10M, a 0.1%-a-month net-loss
+/// ramp over 48 months at 55% severity and 45% recovery after six months.
+fn notebook_auto_abs(abs_speed: f64) -> StructuredCredit {
+    let close = d(2025, 1, 15);
+    let maturity = d(2029, 1, 15);
+    let mut pool = AssetPool::new("AUTO-POOL", DealType::Auto, Currency::USD);
+    for i in 1..=4 {
+        let mut asset = PoolAsset::fixed_rate_bond(
+            format!("AUTO-{i}"),
+            usd(25_000_000.0),
+            0.065,
+            maturity,
+            DayCount::Thirty360,
+        );
+        asset.asset_type = AssetType::NewAutoLoan { ltv: None };
+        pool.assets.push(asset);
+    }
+    let tranches = TrancheStructure::new(vec![
+        Tranche::new(
+            "A",
+            0.0,
+            90.0,
+            TrancheSeniority::Senior,
+            usd(90_000_000.0),
+            RateSpec::Fixed { rate: 0.045 },
+            maturity,
+        )
+        .expect("A"),
+        Tranche::new(
+            "B",
+            90.0,
+            100.0,
+            TrancheSeniority::Subordinated,
+            usd(10_000_000.0),
+            RateSpec::Fixed { rate: 0.0 },
+            maturity,
+        )
+        .expect("B"),
+    ])
+    .expect("structure");
+    let mut deal = StructuredCredit::new_standard(
+        DealType::Abs,
+        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
+            id: "AUTO-ABS".into(),
+            pool,
+            tranches,
+            closing_date: close,
+            maturity,
+            discount_curve_id: "USD-OIS".into(),
+            calendar_id: Some("weekends_only".into()),
+        },
+    )
+    .expect("valid structured-credit dates");
+    deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(abs_speed);
+    deal.credit_model.default_spec =
+        DefaultModelSpec::cumulative_loss((1..=48).map(|m| 0.1 * f64::from(m)).collect(), 0.55);
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.45, 6);
+    deal
+}
+
+/// Near the end of a fast pool a loan amortizes to a binary residue of
+/// about 1e-10 USD; at 1.49% ABS (and the 1.5% ± 1/12bp `prepayment01` legs)
+/// that residue next to a USD 31k balance spans more than Decimal's 28 digits
+/// and failed the projection with "Decimal conversion overflow". Every speed
+/// must project, and the pool's par must leave it exactly once: principal
+/// collected plus par charged off equals the USD 100M cut-off balance.
+#[test]
+fn notebook_auto_abs_projects_at_every_abs_speed() {
+    let close = d(2025, 1, 15);
+    let curve = DiscountCurve::flat("USD-OIS", close, 0.05, DayCount::Act365F).expect("curve");
+    let market = MarketContext::new().insert(curve).expect("market");
+    for speed in [
+        0.0149,
+        0.015,
+        0.015 + 0.0001 / 12.0,
+        0.015 - 0.0001 / 12.0,
+        0.0151,
+    ] {
+        let run = notebook_auto_abs(speed)
+            .run_simulation(&market, close)
+            .unwrap_or_else(|err| panic!("ABS {speed}: {err}"));
+        let par_out: f64 = run
+            .diagnostics
+            .periods
+            .iter()
+            .map(|p| p.principal_collections.amount() + p.defaults.amount())
+            .sum();
+        assert!(
+            (par_out - 100_000_000.0).abs() < 0.01,
+            "ABS {speed}: par out {par_out}"
+        );
+    }
+    // The notebook's symptom: both credit-model risks at 1.5% ABS.
+    let deal = notebook_auto_abs(0.015);
+    let result = deal
+        .price_with_metrics(
+            &market,
+            close,
+            &[MetricId::Prepayment01, MetricId::Default01],
+            PricingOptions::default(),
+        )
+        .expect("prepayment01 and default01 at 1.5% ABS");
+    for metric in ["prepayment01", "default01"] {
+        let value = result.measures[metric];
+        assert!(value.is_finite() && value != 0.0, "{metric}: {value}");
+    }
 }

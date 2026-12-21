@@ -4273,7 +4273,7 @@
     },
     "ExcessSpreadSpec": {
       "additionalProperties": false,
-      "description": "Excess-spread / spread-account specification.\n\nEach period the account captures residual interest (that would otherwise be\ndistributed to equity) up to `target_balance`, and draws down to cover debt\ntranche interest shortfalls — providing credit enhancement from excess\nspread. At termination it pays deferred debt coupons; a breached loss trap\nthen applies remaining interest to debt principal before releasing the\nsurplus to the residual holder.",
+      "description": "Excess-spread / spread-account specification.\n\nEach period the account captures residual interest (that would otherwise be\ndistributed to equity) up to `target_balance`, and draws down to cover debt\ntranche interest shortfalls — providing credit enhancement from excess\nspread. At termination it pays deferred debt coupons; a breached loss trap\nthen applies remaining interest to debt principal before releasing the\nsurplus to the residual holder. Without `trap_loss_decimal` (and with no\nbreached coverage trigger) the account never repays principal: a note\nwritten down at legal final gets nothing from it, and the residual holder\nreceives the captured interest at termination instead of as it was earned.",
       "properties": {
         "target_balance": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
@@ -8713,7 +8713,7 @@
     },
     "SpecialServicingSpec": {
       "additionalProperties": false,
-      "description": "Special-servicing state of a commercial mortgage.\n\nThe appraisal reduction cuts the interest advanced on the loan\n(an appraisal subordinate entitlement reduction, ASER): the trust\ncollects interest on `1 − appraisal_reduction_pct / 100` of the balance\nand the shortfall falls on the most junior classes first through the\nsequential interest waterfall. The special servicing fee accrues only on\nspecially serviced balances.",
+      "description": "Special-servicing state of a commercial mortgage.\n\nThe appraisal reduction cuts the interest advanced on the loan\n(an appraisal subordinate entitlement reduction, ASER): the trust\ncollects interest on `1 − appraisal_reduction_pct / 100` of the balance\nand the shortfall falls on the most junior classes first through the\nsequential interest waterfall. The special servicing fee accrues only on\nspecially serviced balances. The reduction is applied to the interest\ncollected; it is not booked as a servicer advance, so\n`servicer_advances_outstanding` stays zero unless the deal carries a\ndelinquency model with principal-and-interest advancing.",
       "properties": {
         "appraisal_reduction_pct": {
           "description": "Appraisal reduction in percent of the loan balance (`40.0` = 40%).",

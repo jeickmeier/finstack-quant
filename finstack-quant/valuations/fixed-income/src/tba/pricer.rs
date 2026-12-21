@@ -331,9 +331,10 @@ mod tests {
             mode: BreakevenMode::Linear,
         });
         // Offline annuity-ratio projection for the SIFMA March 2027
-        // settlement, linear DF curve and a seven-day forward roll.
-        // USD changes use the same rounding allowance as before.
-        let change = 285.399_867_969_651_2;
+        // settlement, linear DF curve and a seven-day forward roll; the
+        // generic pool's settlement month is PSA month 1
+        // (.plans/notebook-analyst-remediation/psa-references/t_tba.py). USD changes use the same rounding allowance.
+        let change = 285.048_886_118_456_7;
         for (metric, expected) in [
             (MetricId::Theta, change),
             (MetricId::ThetaCarry, 0.0),
@@ -374,8 +375,8 @@ mod tests {
         assert_eq!(result.measures["carry_decomposition_degenerate"], 1.0);
         assert_eq!(result.measures["theta_period_days"], 7.0);
         // Offline ±1 bp PSA-sensitive risk and linear break-even in bp.
-        assert!((result.measures["dv01"] - (-7_491.389_618_946_239)).abs() < 1e-7);
-        assert!((result.measures["breakeven"] - 0.038_097_053_081_828_15).abs() < 1e-12);
+        assert!((result.measures["dv01"] - (-7_477.117_350_679_822)).abs() < 1e-7);
+        assert!((result.measures["breakeven"] - 0.038_122_831_667_546_31).abs() < 1e-12);
     }
 
     #[test]
@@ -496,9 +497,10 @@ mod production_mortgage_audit {
         let flows = generate_cashflows(&pool, as_of, None).expect("flows");
         assert_eq!(flows[0].period_start, as_of);
         // Undiscounted annuity-ratio projection on $10m, 4.5% WAC,
-        // 4% coupon and 100 PSA, net of the 98.5 invoice plus 10 days
-        // of 30/360 accrued. Tolerance covers USD summation roundoff.
-        let expected = 4_527_612.685_761_042;
+        // 4% coupon and 100 PSA (March 2026 is PSA month 1), net of the
+        // 98.5 invoice plus 10 days of 30/360 accrued
+        // (.plans/notebook-analyst-remediation/psa-references/t_tba_owns.py). Tolerance covers USD summation roundoff.
+        let expected = 4_516_867.136_391_47;
         let pv = price_tba(&tba, &market, as_of).expect("pv").amount();
         assert!((pv - expected).abs() < 1e-7, "pv={pv}, expected={expected}");
     }

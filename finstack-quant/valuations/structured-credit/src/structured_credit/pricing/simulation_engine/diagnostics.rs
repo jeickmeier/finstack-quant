@@ -78,6 +78,10 @@ pub enum NonWaterfallSource {
     ReserveAccountRelease,
     /// A recovery claim still pending at deal end, settled at its lagged date.
     RecoveryRelease,
+    /// Collateral still outstanding after the legal-final payment date (an
+    /// extended balloon, an asset maturing after the notes), realized on that
+    /// date at the deal's liquidation price and paid by note priority.
+    LegalFinalLiquidation,
 }
 
 /// Optional observations taken in the actual waterfall. Only selected
@@ -184,7 +188,12 @@ pub struct PeriodDiagnostics {
     /// Delinquent collateral balance at period end (delinquency model).
     pub delinquent_balance: Money,
     /// Servicer advances of missed principal and interest outstanding at
-    /// period end (not yet repaid by cures or liquidations).
+    /// period end (not yet repaid by cures or liquidations). Advances exist
+    /// only under `credit_model.delinquency` with
+    /// `AdvancingPolicy::PrincipalAndInterest`; without a delinquency model
+    /// no payment is missed, so this is zero. A CMBS appraisal reduction
+    /// (`SpecialServicingSpec`) cuts the interest collected, it does not
+    /// create advances.
     pub servicer_advances_outstanding: Money,
     /// Excess spread realized this period, annualized, as a decimal of the
     /// opening pool balance (`0.02` is 2% a year): `(I − D − F − L) ÷ P × 12 ÷ m`.

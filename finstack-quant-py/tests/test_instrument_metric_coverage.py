@@ -101,9 +101,10 @@ def _breakeven(args: tuple[dict, MarketContext, str, str], target: str) -> Valua
 @pytest.mark.parametrize(
     ("kind", "target", "sensitivity", "unit", "risk", "carry", "breakeven"),
     [
-        # Offline 100 PSA pool, 4.5% WAC, 25-day delay. Parallel 1bp shocks
-        # include the PSA half-life of 100bp on the refinancing rate.
-        ("agency_tba", "ytm", "dv01", "basis_points", -6808.6861002988515, 74.56090386198714, 0.010950850540563835),
+        # Offline 100 PSA pool, 4.5% WAC, 25-day delay, settlement month as PSA
+        # month 1. Parallel 1bp shocks include the PSA half-life of 100bp on the
+        # refinancing rate (.plans/notebook-analyst-remediation/psa-references/t_tba_catalogue.py).
+        ("agency_tba", "ytm", "dv01", "basis_points", -6790.466062347405, 74.46277423202991, 0.010965782546932984),
         # QuantLib US Government Bond dates, forward at 22 Sep 2025, conversion factor 0.8234.
         ("bond_future", "ytm", "dv01", "basis_points", -946.9096668377751, 0, 0),
         # Contract sizes and relative quote shocks, in the reported units.

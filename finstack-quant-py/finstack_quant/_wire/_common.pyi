@@ -5839,9 +5839,10 @@ MetricUnit: TypeAlias = Literal[
 Unit family of a metric value.
 
 The classification follows the unit documented on each `MetricId`
-constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
-reported as [`MetricUnit::Currency`]: the value is a currency amount and
-the bump is part of the metric's definition, not of its unit.
+constant. Currency-per-bump sensitivities (`dv01`, `cs01` and `rho` per
+1bp, `vega` per volatility point) are reported as
+[`MetricUnit::Currency`]: the value is a currency amount and the bump is
+part of the metric's definition, not of its unit.
 """
 
 class ModificationSpec(TypedDict):
@@ -9143,7 +9144,10 @@ class SpecialServicingSpecDict(TypedDict):
     collects interest on `1 − appraisal_reduction_pct / 100` of the balance
     and the shortfall falls on the most junior classes first through the
     sequential interest waterfall. The special servicing fee accrues only on
-    specially serviced balances.
+    specially serviced balances. The reduction is applied to the interest
+    collected; it is not booked as a servicer advance, so
+    `servicer_advances_outstanding` stays zero unless the deal carries a
+    delinquency model with principal-and-interest advancing.
     """
 
     appraisal_reduction_pct: float
@@ -13978,7 +13982,10 @@ class ExcessSpreadSpec(TypedDict):
     tranche interest shortfalls — providing credit enhancement from excess
     spread. At termination it pays deferred debt coupons; a breached loss trap
     then applies remaining interest to debt principal before releasing the
-    surplus to the residual holder.
+    surplus to the residual holder. Without `trap_loss_decimal` (and with no
+    breached coverage trigger) the account never repays principal: a note
+    written down at legal final gets nothing from it, and the residual holder
+    receives the captured interest at termination instead of as it was earned.
     """
 
     target_balance: Money
@@ -25931,6 +25938,10 @@ class EquityTotalReturnSwapDict(TypedDict):
 
     Pricing uses this only when the first period is in progress and no
     matching entry exists in `past_fixings`. Future periods use live spot.
+    When omitted, a first period starting on the valuation date prices as
+    fully future (spot cancels from its return), so PV and `delta` do not
+    move with spot until the start level is recorded; it is never
+    defaulted to the live spot.
     """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
@@ -29159,7 +29170,9 @@ class AssetBackedFacilityDict(TypedDict):
     draws: NotRequired[list[DrawEvent]]
     """
     Scheduled draws after closing, ascending by date; each funds on the
-    first payment date at or after its date.
+    first payment date at or after its date. The advance buys collateral
+    while the line revolves, so draws need asset or rep-line collateral
+    (instrument collateral is rejected).
     """
     fees: NotRequired[DealFees | None]
     """
@@ -29209,7 +29222,7 @@ class AssetBackedFacilityDict(TypedDict):
     readvance_to_borrowing_base: NotRequired[bool]
     """
     Re-advance the facility each revolving period up to the commitment
-    and the borrowing base.
+    and the borrowing base; needs asset or rep-line collateral.
     """
     recovery_spec: NotRequired[RecoveryModelSpec]
     """
@@ -29386,7 +29399,13 @@ class BasketDict(TypedDict):
     """
     notional: Money
     """
-    Position notional used to scale basket NAV to portfolio PV.
+    Position size as a number of basket units, carried in the reporting
+    currency.
+
+    PV is `NAV per basket unit × notional.amount()`, so the amount is a
+    unit count, not a cash amount to invest: a notional of USD 1,000,000
+    on a basket whose NAV is 150.40 per unit is worth USD 150.4m. The
+    currency must equal `reporting_currency`.
     """
     pricing_config: BasketPricingConfig
     """

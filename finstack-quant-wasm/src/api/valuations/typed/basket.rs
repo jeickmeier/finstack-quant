@@ -52,7 +52,7 @@ getters!(JsBasket, "Basket", |i| {
     /// @returns Reporting currency of the basket: NAV and PV are stated in it and every constituent in another currency is FX-converted into it.
     reporting_currency as reportingCurrency: "string" => text(i.reporting_currency),
     /// Read the contract's notional.
-    /// @returns Position notional used to scale basket NAV to portfolio PV.
+    /// @returns Position size as a number of basket units in the reporting currency: PV is the NAV per basket unit times this amount, not a cash amount to invest.
     notional as notional: "Money" => money(i.notional),
     /// Read the contract's discount curve id.
     /// @returns Discount curve identifier for present value calculations
@@ -134,7 +134,7 @@ common_setters!(JsBasketBuilder, "BasketBuilder");
 
 handle_setters!(JsBasketBuilder, "BasketBuilder", {
     /// Set the contract's notional.
-    /// @param value - Position notional used to scale basket NAV to portfolio PV.
+    /// @param value - Position size as a number of basket units in the reporting currency: PV is the NAV per basket unit times this amount, not a cash amount to invest.
     /// @returns The active builder.
     /// @throws FinstackError if the builder has already been consumed.
     notional as notional => JsMoney,

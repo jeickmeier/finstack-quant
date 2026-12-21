@@ -64,6 +64,12 @@ class Basket(_FactoryOnly):
     def example() -> Basket:
         """Construct the built-in basket example.
 
+        The basket holds 0.6 units of ``AAPL-SPOT`` and 0.4 units of
+        ``UST10Y-PRICE`` per basket unit, and the position is 1,000,000
+        basket units (the ``notional`` amount, a unit count). With AAPL at 185
+        and the Treasury at 98.5 the NAV is 150.40 per unit and the PV
+        USD 150.4m.
+
         Returns
         -------
         Basket
@@ -368,7 +374,9 @@ class Basket(_FactoryOnly):
         Returns
         -------
         Money
-            Position notional used to scale basket NAV to portfolio PV.
+            Position size as a number of basket units in the reporting
+            currency: PV is the NAV per basket unit times this amount, so
+            USD 1,000,000 on a 150.40-per-unit basket is worth USD 150.4m.
 
         Notes
         -----
@@ -542,7 +550,9 @@ class BasketBuilder(_FactoryOnly):
         Parameters
         ----------
         value : Money
-            Position notional used to scale basket NAV to portfolio PV.
+            Position size as a number of basket units, in the basket's
+            reporting currency. PV is the NAV per basket unit times this
+            amount; it is a unit count, not a cash amount to invest.
 
         Returns
         -------

@@ -347,6 +347,15 @@ accumulation funding account, `FractionOfOriginal` the cut-off balance) and then
   (`covers_principal_at_final`, default on) or releases it to the residual
   holder.
 
+The excess-spread account (`WaterfallRules.excess_spread`,
+`ExcessSpreadSpec`) is narrower: it captures residual interest up to
+`target_balance` and draws only to cover debt coupon shortfalls. At legal
+final it pays deferred debt coupons and releases the rest to the residual
+class. It repays note principal only when `trap_loss_decimal` is set and
+cumulative losses reach it (or a coverage trigger stays breached); without a
+trap a written-down note gets nothing from it, and the residual class
+receives the captured interest later rather than less of it.
+
 `pool.reserve_target` (revolver repayments replenishing the reserve) and
 `reserve_account_rate` / `reserve_interest_destination` are unchanged and
 compose with these rules.
@@ -695,6 +704,14 @@ and the modified coupon.
 
 `unit/call_tests.rs` covers the redemption, the twins and the proceeds test.
 
+**Legal final.** The schedule ends at `StructuredCredit::maturity`. Collateral
+still outstanding after that payment date (an extended balloon, an asset
+maturing after the notes) is realized on it at `liquidation_price_pct`, valued
+like a deal call, and paid by note priority with the surplus to the residual
+class (`NonWaterfallSource::LegalFinalLiquidation`). Recovery claims already
+pending keep settling at their lagged dates after legal final; only a note
+balance left unpaid after both is written down.
+
 ### Deal diagnostics and equity analytics
 
 `run_simulation` returns `SimulationRun { tranches,
@@ -805,7 +822,7 @@ Registered for `InstrumentType::StructuredCredit`:
 
 | Group | `MetricId` |
 |-------|-----------|
-| Pricing | `Accrued`, `CleanPrice`, `DirtyPrice` in native cash, `CleanPricePct`, `DirtyPricePct` per 100 of positive current face and `WAL` in years |
+| Pricing | `Accrued`, `CleanPrice`, `DirtyPrice` in native cash, `CleanPricePct`, `DirtyPricePct` per 100 of positive face at settlement and `WAL` in years |
 | Risk | `DurationMac`, `DurationMod`, `Convexity`, `Ytm`, `ZSpread`, `SpreadDuration` |
 | Rates | `Dv01`, `BucketedDv01` |
 | Credit | `Cs01`, `BucketedCs01` |
@@ -821,6 +838,15 @@ each amount by positive current face and multiply by 100 for
 `dirty_price_pct` and `clean_price_pct`. A note at factor 0.5 that is worth
 par still quotes at 100. A deal uses the sum of current balances. The
 yield and spread solvers take the dirty cash amount directly.
+
+The face is taken at settlement. The projection starts from
+`Tranche.current_balance` and, on a payment date, still projects the period
+paying that day; that cash belongs to the seller and is excluded from PV, so
+the quote face is `current_balance` moved by every principal event
+(repayment, write-down, PIK, draw) dated on or before settlement, and
+`TrancheMetrics::factor` is that face over the original balance. A seasoned
+note valued on its own payment date therefore quotes on its post-payment
+face; `equity_metrics` invests on the same basis.
 
 **Metric time basis**: every structured-credit risk metric measures time on
 Act/365F (the crate-internal `structured_credit::metrics::METRIC_TIME_BASIS`),

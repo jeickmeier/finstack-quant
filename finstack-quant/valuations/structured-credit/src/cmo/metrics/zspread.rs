@@ -147,10 +147,11 @@ mod tests {
         let market = create_test_market(as_of);
 
         // Offline sequential waterfall on 100 PSA, 4.5% WAC and a 3.5%
-        // class A coupon. QuantLib Federal Reserve following dates, dated
-        // Act/365F linear discounts, 14/360 accrued removed from the quote.
+        // class A coupon, January 2024 as PSA month 1. Federal Reserve
+        // following dates, dated Act/365F linear discounts, 14/360 accrued
+        // removed from the quote (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py).
         // Zero spread in decimal units, within the solver's tolerance.
-        let clean_pct = 96.452_393_634_432_18;
+        let clean_pct = 96.509_499_781_519_45;
         let spread = calculate_tranche_zspread(&cmo, clean_pct, &market, as_of).expect("zspread");
         assert!(spread.abs() < 1e-8, "spread {spread}");
     }
@@ -179,15 +180,16 @@ mod production_mortgage_audit {
                     .expect("curve"),
             )
             .expect("insert market curve");
-        // Same independent monthly waterfall at zero rates. USD dirty PV
+        // Same independent monthly waterfall at zero rates
+        // (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py). USD dirty PV
         // and clean percentage per USD 100 current face exclude different
         // amounts of accrued interest. Check each convention separately.
         let dirty = price_cmo(&cmo, &market, as_of).expect("price").amount();
         assert!(
-            (dirty - 45_442_750.309_593_93).abs() < 1e-6,
+            (dirty - 45_368_015.130_747_28).abs() < 1e-6,
             "dirty {dirty}"
         );
-        let clean = 113.470_764_662_873_7;
+        let clean = 113.283_926_715_757_09;
         let spread = calculate_tranche_zspread(&cmo, clean, &market, as_of).expect("spread");
         assert!(spread.abs() < 1e-9, "spread {spread}");
     }
@@ -231,12 +233,17 @@ mod production_mortgage_audit {
             "Z-spread must not jump across the payment date: before={before} after={after}"
         );
         // Offline bisection on the buyer's February accrual onward at
-        // 100 PSA. US bank following dates, 30/360 spreads, 99.60 clean.
-        // The decimal spread tolerance is the Brent stopping error.
+        // 100 PSA, February 2024 being PSA month 14 of the January 2023
+        // issue (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py). US bank following dates, 30/360
+        // spreads, 99.60 clean. The decimal spread tolerance is the Brent
+        // stopping error.
         assert!(
-            (before + 0.000_004_078_524_851_184).abs() < 1e-8,
+            (before - 0.000_001_009_989_209_358_731_4).abs() < 1e-8,
             "{before}"
         );
-        assert!((after + 0.000_005_393_229_546_884).abs() < 1e-8, "{after}");
+        assert!(
+            (after + 0.000_000_237_331_230_181_647_8).abs() < 1e-8,
+            "{after}"
+        );
     }
 }

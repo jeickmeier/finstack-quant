@@ -35,7 +35,7 @@
       "type": "number"
     },
     "clean_price_pct": {
-      "description": "Model clean settlement price as a percentage of the tranche's CURRENT\nbalance, unavailable when there is no positive face.",
+      "description": "Model clean settlement price as a percentage of the face the buyer\nreceives at settlement (`current_balance` moved by the principal\nsettled on or before settlement), unavailable when there is no\npositive face.",
       "format": "double",
       "type": [
         "number",
@@ -52,7 +52,7 @@
       "description": "ISO-4217 code of the currency `pv`, `accrued` and `cs01` are denominated in."
     },
     "dirty_price_pct": {
-      "description": "Model dirty settlement price (clean plus accrued) as a percentage of\nthe tranche's CURRENT balance, unavailable without positive face.",
+      "description": "Model dirty settlement price (clean plus accrued) as a percentage of\nthe face at settlement, unavailable without positive face.",
       "format": "double",
       "type": [
         "number",
@@ -86,7 +86,7 @@
       "type": "number"
     },
     "factor": {
-      "description": "Pool factor of the note: `current_balance / original_balance`, so a\nprice on original face is `clean_price_pct * factor`.",
+      "description": "Pool factor of the note at settlement: face at settlement over\n`original_balance`, so a price on original face is\n`clean_price_pct * factor`.",
       "format": "double",
       "type": "number"
     },

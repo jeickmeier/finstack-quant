@@ -39,6 +39,11 @@ fn build_unlevered_cashflow_map(
 /// - initial purchase price + Σ acquisition_costs at `as_of` (negative)
 /// - unlevered net cash flows `NOI - CapEx`
 /// - terminal sale proceeds from exit cap rate (positive)
+///
+/// Flows are netted by date only. Core XIRR requires exactly one sign change
+/// and has no multiple-root policy, so a CapEx dated where no NOI falls (a
+/// negative flow between NOI receipts) makes the metric error rather than
+/// return one of several possible rates.
 #[derive(Debug, Default)]
 pub(super) struct UnleveredIrr;
 

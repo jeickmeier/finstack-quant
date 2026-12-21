@@ -597,6 +597,8 @@ mod zspread_quote_tests {
         context.cashflows = Some(vec![(payment_date, Money::from((100_i64, Currency::USD)))]);
         context.discount_curve_id = Some(discount_curve_id);
         context.notional = Some(Money::from((100_i64, Currency::USD)));
+        // No principal event settles on or before the valuation date.
+        context.tagged_cashflows = Some(Vec::new());
         context.computed.insert(MetricId::DirtyPrice, 95.0);
         context
     }

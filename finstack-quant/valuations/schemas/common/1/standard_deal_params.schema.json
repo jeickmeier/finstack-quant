@@ -6131,7 +6131,7 @@
     },
     "SpecialServicingSpec": {
       "additionalProperties": false,
-      "description": "Special-servicing state of a commercial mortgage.\n\nThe appraisal reduction cuts the interest advanced on the loan\n(an appraisal subordinate entitlement reduction, ASER): the trust\ncollects interest on `1 − appraisal_reduction_pct / 100` of the balance\nand the shortfall falls on the most junior classes first through the\nsequential interest waterfall. The special servicing fee accrues only on\nspecially serviced balances.",
+      "description": "Special-servicing state of a commercial mortgage.\n\nThe appraisal reduction cuts the interest advanced on the loan\n(an appraisal subordinate entitlement reduction, ASER): the trust\ncollects interest on `1 − appraisal_reduction_pct / 100` of the balance\nand the shortfall falls on the most junior classes first through the\nsequential interest waterfall. The special servicing fee accrues only on\nspecially serviced balances. The reduction is applied to the interest\ncollected; it is not booked as a servicer advance, so\n`servicer_advances_outstanding` stays zero unless the deal carries a\ndelinquency model with principal-and-interest advancing.",
       "properties": {
         "appraisal_reduction_pct": {
           "description": "Appraisal reduction in percent of the loan balance (`40.0` = 40%).",

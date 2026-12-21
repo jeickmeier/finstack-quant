@@ -1187,6 +1187,29 @@ fn tranche_dv01_is_per_tranche_and_sums_to_the_deal() {
 }
 
 #[test]
+fn note_cs01_keys_carry_the_derived_note_id_unescaped() {
+    let deal = two_tranche_clo();
+    let close = deal.closing_date;
+    let mkt = market(close);
+    let note = StructuredCreditTranche::from_deal(deal, "A").expect("A");
+    // The derived id joins deal "DV01" and note "A" without the metric-key
+    // separator, so the AGENTS.md key `cs01::<instrument id>` reads literally.
+    assert_eq!(note.id(), "DV01-A");
+    let result = note
+        .price_with_metrics(
+            &mkt,
+            close,
+            &[MetricId::Cs01, MetricId::BucketedCs01],
+            PricingOptions::default(),
+        )
+        .expect("note CS01");
+    let keys: Vec<&str> = result.measures.keys().map(|key| key.as_str()).collect();
+    assert!(keys.contains(&"cs01::DV01-A"), "{keys:?}");
+    assert!(keys.contains(&"bucketed_cs01::DV01-A::5y"), "{keys:?}");
+    assert!(keys.iter().all(|key| !key.contains("_x")), "{keys:?}");
+}
+
+#[test]
 fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
     let deal = two_tranche_clo();
     let close = deal.closing_date;

@@ -204,3 +204,6 @@ def test_tranche_scenario_grid_uses_selected_severity_and_coordinates(
     np.testing.assert_array_equal(ax.images[0].get_array(), [[expected[d, p] for p in cprs] for d in cdrs])
     assert [t.get_text() for t in ax.get_xticklabels()] == ["4%", "12%", "20%"]
     assert [t.get_text() for t in ax.get_yticklabels()] == ["1%", "3%"]
+    if metric == "writedown":
+        # Whole currency units with thousands separators, never scientific notation.
+        assert [t.get_text() for t in ax.texts] == [f"{expected[d, p]:,.0f}" for d in cdrs for p in cprs]

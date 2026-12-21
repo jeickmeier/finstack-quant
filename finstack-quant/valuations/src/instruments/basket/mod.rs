@@ -21,7 +21,8 @@
 //! drag           = elected cash expense per basket unit
 //! ```
 //!
-//! The basket PV is the NAV scaled by the position amount.
+//! The basket PV is the NAV per basket unit times `notional.amount()`, which
+//! is therefore a count of basket units, not a cash amount to invest.
 //!
 //! # Metrics
 //!

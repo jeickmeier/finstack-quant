@@ -2,6 +2,7 @@
 
 use super::pricing::accrued_at;
 use crate::structured_credit::{StructuredCredit, TrancheCashflows};
+use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
@@ -20,8 +21,16 @@ pub(crate) fn settlement_date(deal: &StructuredCredit, as_of: Date) -> Result<Da
 }
 
 /// One buyer entitlement date and clean/dirty conversion on the CURRENT-face
-/// quote basis (`notional` is the current balance the price is quoted
-/// against, never the original face).
+/// quote basis (`notional` is the face the buyer receives at settlement,
+/// never the original face).
+///
+/// Cash dated on or before settlement belongs to the seller, so the price
+/// excludes it (`model_dirty` discounts only later flows). The face the
+/// price is quoted on matches that cash basis: the projection's opening
+/// balance (`Tranche.current_balance`) moved by every principal event
+/// (repayment, write-down, PIK, draw) dated on or before settlement. A
+/// seasoned note valued on a payment date is therefore quoted on its
+/// post-payment face.
 pub(crate) struct SettlementQuote {
     pub(crate) settlement: Date,
     pub(crate) notional: f64,
@@ -29,10 +38,11 @@ pub(crate) struct SettlementQuote {
 }
 
 impl SettlementQuote {
+    /// `opening_face` is the balance the projection starts from.
     pub(crate) fn for_tranche(
         deal: &StructuredCredit,
         as_of: Date,
-        notional: f64,
+        opening_face: f64,
         cashflows: &TrancheCashflows,
     ) -> Result<Self> {
         let settlement = settlement_date(deal, as_of)?;
@@ -42,6 +52,7 @@ impl SettlementQuote {
             .try_fold(0.0, |sum, period| {
                 Ok::<_, Error>(sum + period.accrued(settlement)?)
             })?;
+        let notional = face_at_settlement(opening_face, &cashflows.detailed_flows, settlement);
         Self::new(settlement, notional, accrued)
     }
 
@@ -50,12 +61,18 @@ impl SettlementQuote {
             crate::structured_credit::metrics::metric_deal(context)?,
             context.as_of,
         )?;
-        let notional = context
+        let opening_face = context
             .notional
             .ok_or_else(|| {
                 Error::Validation("structured-credit quote requires the current face".into())
             })?
             .amount();
+        let flows = context.tagged_cashflows.as_deref().ok_or_else(|| {
+            Error::Validation(
+                "structured-credit quote requires the projected principal events".into(),
+            )
+        })?;
+        let notional = face_at_settlement(opening_face, flows, settlement);
         let accrued = accrued_at(context, settlement)?;
         Self::new(settlement, notional, accrued)
     }
@@ -126,6 +143,22 @@ impl SettlementQuote {
     pub(crate) fn dirty_price(&self, dirty_currency: f64) -> Result<f64> {
         price_per_100(dirty_currency, self.notional)
     }
+}
+
+/// The face outstanding once every principal event dated on or before
+/// `settlement` has settled: `opening_face` plus the signed principal deltas
+/// (negative for repayments and write-downs, positive for PIK and draws).
+pub(crate) fn face_at_settlement(opening_face: f64, flows: &[CashFlow], settlement: Date) -> f64 {
+    let settled: f64 = flows
+        .iter()
+        .filter(|flow| {
+            flow.get_balance_date()
+                .is_some_and(|date| date <= settlement)
+        })
+        .filter_map(CashFlow::get_principal_delta)
+        .map(|delta| delta.amount())
+        .sum();
+    (opening_face + settled).max(0.0)
 }
 
 pub(crate) fn model_dirty(

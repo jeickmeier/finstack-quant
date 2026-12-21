@@ -977,7 +977,14 @@ impl Bond {
     ///
     /// Returns a 5-year USD amortizing bond with:
     /// - $1M notional, 4% semi-annual coupon, 30/360
-    /// - Linear amortization to $200K final notional
+    /// - Linear amortization to a fixed USD 200,000 final balance
+    ///   (`AmortizationSpec::LinearTo`), repaid at maturity
+    ///
+    /// The final balance is an absolute amount, not a fraction of notional:
+    /// rebuilding the example with another notional keeps the USD 200,000
+    /// balloon (a USD 850,000 notional amortizes USD 650,000). Set a new
+    /// `LinearTo` target, or use `PercentOfOriginalPerPeriod`, for a balloon
+    /// that scales with notional.
     pub fn example_amortizing() -> finstack_quant_core::Result<Self> {
         use finstack_quant_cashflows::builder::AmortizationSpec;
         use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};

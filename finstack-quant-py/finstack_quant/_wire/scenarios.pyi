@@ -1089,8 +1089,13 @@ inflation implied annual-compounded CPI growth, and commodity price
 forwards). The initial guess is the minimum-norm
 `1/Σw²` split; a few scale/Newton iterations adjust it when the live
 interpolant is not linear-on-rate. On-pillar requests reduce to a single
-full-size pillar bump. Delivery is first-order only for par-CDS
-solve-to-par recalibration, which still emits
+full-size pillar bump. Interpolated nodes are split jointly; requests that
+resolve onto the same pillars with different sizes are rejected, and so
+are requests that resolve onto nearly the same pillars (for example `10Y`
+a few days short of a calibrated 10Y pillar together with a `30Y` node
+flat-extrapolated onto it) whose split would move a pillar by more than
+twice the largest shock in the request. Delivery is
+first-order only for par-CDS solve-to-par recalibration, which still emits
 [`Warning::InterpolatedNodeBumpFirstOrder`](crate::warning::Warning::InterpolatedNodeBumpFirstOrder).
 """
 

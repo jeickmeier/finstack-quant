@@ -12,9 +12,10 @@ use serde::{Deserialize, Serialize};
 /// Unit family of a metric value.
 ///
 /// The classification follows the unit documented on each `MetricId`
-/// constant. Currency-per-bump sensitivities (`dv01`, `cs01`, `vega`) are
-/// reported as [`MetricUnit::Currency`]: the value is a currency amount and
-/// the bump is part of the metric's definition, not of its unit.
+/// constant. Currency-per-bump sensitivities (`dv01`, `cs01` and `rho` per
+/// 1bp, `vega` per volatility point) are reported as
+/// [`MetricUnit::Currency`]: the value is a currency amount and the bump is
+/// part of the metric's definition, not of its unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MetricUnit {
