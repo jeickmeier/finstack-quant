@@ -17,6 +17,21 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Covenant Monte Carlo streams and strict dates
+
+- **Covenant Monte Carlo** (`num_paths > 0`) now gives paths independent
+  random streams. Streams were numbered by path, which correlated neighbouring
+  paths, so results scattered more than `breach_probability_stderr` reported:
+  at 100,000 paths up to 26% of 95% intervals missed the analytic probability
+  on a four-quarter fixture, and half of them at the money. Seeded Monte Carlo
+  results change. The analytic mode (`num_paths = 0`) does not.
+- **Breaking.** `parse_iso_date` accepts `YYYY-MM-DD` only. WASM date
+  arguments therefore reject timestamps, which used to lose their time and
+  offset: `toISOString()` of local midnight in Tokyo was read as the day
+  before. Pass the calendar date itself. Python still takes datetime strings
+  and uses their wall-clock date, but no longer the basic (`20250331`), week
+  (`2025-W14-1`) or ordinal (`2025-090`) date forms.
+
 ### Owner decisions after the notebook review
 
 - **Total return swap resets** on a weekend or holiday move to the next

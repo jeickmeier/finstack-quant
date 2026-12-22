@@ -126,9 +126,9 @@ fn test_pcg64_rng_streams_independent() {
 }
 
 #[test]
-fn test_pcg64_rng_adjacent_streams_truly_independent() {
-    // Verify that adjacent stream IDs (including even/odd pairs) use
-    // distinct PCG increments and produce uncorrelated sequences.
+fn test_pcg64_rng_adjacent_streams_differ() {
+    // Adjacent stream IDs (including even/odd pairs) use distinct PCG
+    // increments. Distinct is not independent: their first draws are correlated.
     let pairs: &[(u64, u64)] = &[(0, 1), (2, 3), (100, 101), (0, 2), (1, 3)];
     for &(s1, s2) in pairs {
         let mut rng1 = Pcg64Rng::new(42, s1);

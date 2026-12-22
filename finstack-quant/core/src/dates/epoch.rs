@@ -17,24 +17,43 @@ use time::Date;
 /// and credit derivative markets.
 pub const CALENDAR_DAYS_PER_YEAR: f64 = 365.0;
 
-/// Parse an ISO 8601 (extended) date string into a [`Date`].
+/// Parse a calendar date written as `YYYY-MM-DD`.
 ///
-/// Convenience wrapper around [`time::Date::parse`] using the
-/// [`time::format_description::well_known::Iso8601::DEFAULT`] format. Returns
-/// a structured [`crate::Error::Validation`] on failure with the offending
-/// input echoed in the message.
+/// Every other form is an error, including the timestamps and the basic, week
+/// and ordinal dates that ISO 8601 also defines. A timestamp names an instant,
+/// so its calendar date depends on a time zone that only the caller knows.
 ///
 /// # Arguments
 ///
-/// * `s` - ISO 8601 extended date text, such as `2025-03-19`.
+/// * `s` - Exactly ten characters: a four-digit year, a two-digit month and a
+///   two-digit day separated by hyphens, such as `2025-03-19`.
 ///
 /// # Errors
 ///
-/// Returns [`crate::Error::Validation`] if `s` is not a valid ISO 8601 date.
+/// Returns [`crate::Error::Validation`] naming the input if `s` has any other
+/// form or is not a calendar date, such as `2025-02-29`.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::dates::{create_date, parse_iso_date};
+/// use time::Month;
+///
+/// assert_eq!(parse_iso_date("2025-03-19")?, create_date(2025, Month::March, 19)?);
+/// assert!(parse_iso_date("2025-03-19T00:00:00Z").is_err());
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
 pub fn parse_iso_date(s: &str) -> crate::Result<Date> {
-    let format = time::format_description::well_known::Iso8601::DEFAULT;
-    Date::parse(s, &format)
-        .map_err(|e| crate::Error::Validation(format!("Invalid date '{s}': {e}")))
+    let format = time::macros::format_description!("[year]-[month]-[day]");
+    // The format alone also takes a signed year, which is one byte longer.
+    Some(s)
+        .filter(|s| s.len() == 10)
+        .and_then(|s| Date::parse(s, format).ok())
+        .ok_or_else(|| {
+            crate::Error::Validation(format!(
+                "Invalid date '{s}': expected a calendar date as YYYY-MM-DD"
+            ))
+        })
 }
 
 /// Safe date creation helper that returns a Result instead of panicking.

@@ -97,3 +97,43 @@ fn test_create_date_comparison_with_direct_usage() {
         );
     }
 }
+
+#[test]
+fn parse_iso_date_accepts_only_yyyy_mm_dd() {
+    assert_eq!(
+        parse_iso_date("2024-02-29").unwrap(),
+        create_date(2024, Month::February, 29).unwrap()
+    );
+    for text in [
+        // Timestamps. The first is Tokyo midnight on 31 March.
+        "2025-03-30T15:00:00.000Z",
+        "2025-03-31T00:00:00+09:00",
+        "2025-03-31T00:00",
+        "2025-03-31 00:00:00",
+        // Other ISO 8601 date forms: basic, week and ordinal.
+        "20250331",
+        "2025-W14-1",
+        "2025-090",
+        // Signed and expanded years, missing padding, whitespace.
+        "-2025-03-31",
+        "+2025-03-31",
+        "+002025-03-31",
+        "2025-3-31",
+        "2025-03-31 ",
+        " 2025-03-31",
+        "",
+        // Not calendar dates.
+        "2025-02-29",
+        "2025-13-01",
+        "2025-04-00",
+        // Ten characters or ten bytes, but not ASCII digits.
+        "２０２５-０３-３１",
+        "2025-03-é",
+    ] {
+        let message = parse_iso_date(text).unwrap_err().to_string();
+        assert!(
+            message.contains(&format!("Invalid date '{text}'")),
+            "{message}"
+        );
+    }
+}

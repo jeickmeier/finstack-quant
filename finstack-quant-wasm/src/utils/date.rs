@@ -40,5 +40,6 @@ mod tests {
     fn rejects_non_iso_input() {
         assert!(parse_iso_date("15/03/2024").is_err());
         assert!(parse_iso_date("2024-3-15").is_err());
+        assert!(parse_iso_date("2024-03-15T00:00:00.000Z").is_err());
     }
 }

@@ -52,7 +52,7 @@ Full item documentation is in the rustdoc (`cargo doc -p finstack-quant-core
 | Path | What it is |
 |------|------------|
 | `dates::Date` | Re-export of `time::Date`; import `Month`, `Duration` and other `time` types from `time`. |
-| `dates::{create_date, parse_iso_date}` | Fallible constructors (no `unwrap` on `from_calendar_date`). |
+| `dates::{create_date, parse_iso_date}` | Fallible constructors (no `unwrap` on `from_calendar_date`). `parse_iso_date` takes `YYYY-MM-DD` only. |
 | `dates::DayCount` | Day-count conventions, plus `DayCountContext` for conventions (Act/Act ICMA, Bus/252) that need a coupon period or calendar. |
 | `dates::{adjust, BusinessDayConvention, HolidayCalendar, CalendarMetadata}` | Business-day rolling. |
 | `dates::{calendar_by_id_strict, available_calendars, WEEKENDS_ONLY}` | Calendar registry by ID. The built-in calendars are generated from `data/calendars/*.json` at build time, and a `+`-joined id (`"nyse+gblo"`) resolves to their union. |

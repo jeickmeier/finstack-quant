@@ -34,7 +34,7 @@
 //!
 //! # Parallel Simulations
 //!
-//! For parallel Monte Carlo, use distinct stream selectors:
+//! Give each of a few long-running workers its own stream selector:
 //!
 //! ```rust
 //! use finstack_quant_core::math::random::Pcg64Rng;
@@ -45,6 +45,11 @@
 //!     .map(|thread_id| Pcg64Rng::new(42, thread_id as u64))
 //!     .collect();
 //! ```
+//!
+//! Do not number one stream per path this way. The first draws of streams with
+//! neighbouring selectors are correlated, so an average over many short streams
+//! is less precise than its standard error reports. Draw the paths from one
+//! stream in order, or pass each path number through a mixing function first.
 //!
 //! # References
 //!

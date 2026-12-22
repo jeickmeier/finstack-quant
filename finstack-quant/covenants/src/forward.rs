@@ -841,6 +841,18 @@ fn lognormal_breach_probability(
     })
 }
 
+/// PCG stream of one sampling unit: the SplitMix64 output for state `unit`.
+///
+/// PCG streams with neighbouring selectors start out correlated, so numbering
+/// them by unit makes the sample less precise than its standard error reports.
+/// The map is one-to-one, so every unit still has its own stream.
+fn unit_stream(unit: u64) -> u64 {
+    let z = unit.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 /// Path-consistent Monte Carlo breach probabilities for the eligible dates.
 ///
 /// Simulates GBM terminal values of the covenant metric under the same
@@ -853,8 +865,8 @@ fn lognormal_breach_probability(
 ///
 /// The marginal law of `W(T_k)` is `N(0, T_k)`, so each date's estimator
 /// converges to the analytic closed form while paths stay jointly consistent
-/// across test dates. Deterministic: path `p` draws from
-/// `Pcg64Rng::new(seed, p)`, so results are reproducible and
+/// across test dates. Deterministic: sampling unit `u` draws from
+/// `Pcg64Rng::new(seed, unit_stream(u))`, so results are reproducible and
 /// independent of evaluation order. With `antithetic`, `(Z, -Z)` pairs are
 /// simulated and `num_paths` is rounded up to a whole number of pairs
 /// (Glasserman 2003, *Monte Carlo Methods in Financial Engineering*, §4.1).
@@ -875,7 +887,7 @@ fn mc_breach_probabilities(
     let mut stats = vec![OnlineStats::new(); n_dates];
 
     for unit in 0..n_units {
-        let mut rng = Pcg64Rng::new(seed, unit as u64);
+        let mut rng = Pcg64Rng::new(seed, unit_stream(unit as u64));
         let mut w_pos = 0.0_f64;
         let mut w_neg = 0.0_f64;
         let mut t_prev = 0.0_f64;

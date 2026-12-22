@@ -2,9 +2,11 @@
 
 **Decision status:** Accepted 2026-11-17 for fixed-grid Monte Carlo paths, explicit replay inputs and sampling uncertainty.
 
-**Implementation status:** Brownian increments and pair-level error estimates are implemented. Fixed-grid stream assignment, explicit seed, exact antithetic counts, checked log-space comparison and sampling disclosure remain pending.
+**Implementation status:** Brownian increments, pair-level error estimates and mixed per-unit streams are implemented. Fixed-grid stream assignment across windows, explicit seed, exact antithetic counts, checked log-space comparison and sampling disclosure remain pending.
 
 **Validation status:** All 115 Covenants Rust tests and five focused Monte Carlo and antithetic tests passed on 2026-11-17 against current behavior. Cross-window consistency, numerical extremes and the accepted sampling rules still need qualification.
+
+On 2026-12-21 the reported standard error was checked against the spread across seeds: 100,000 paths, four quarterly dates, 3,000 seeds, plain and antithetic. The ratio was 0.99–1.02 and nominal 95% intervals missed the analytic probability in 4.4–5.8% of runs. Streams numbered directly by unit had given ratios up to 1.65 and misses up to 26% on the same fixture (300 seeds). This compares the simulation with the crate's own closed form on one fixture; it is not an independent qualification of the generator.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -19,7 +21,7 @@
 
 With stochastic mode and `num_paths>0`, eligible dates are active, finite-positive metric projections with positive sigma and horizon. All other dates retain deterministic decisions. Simulate independent units `N=num_paths` without antithetics or `N=ceil(num_paths/2)` with them. Validation requires at least two units; antithetic requests of three paths therefore simulate four paths. Antithetic true with zero paths errors only in stochastic mode. No adaptive stopping or error target is implemented.
 
-For unit `u`, initialize core `Pcg64Rng::new_with_stream(seed,u)`, with absent seed resolved to zero. Core draws normals by cached Box–Muller over PCG64 uniforms. Starting at `T0=0,W0=0`, at eligible date `k` draw `Zk` and accumulate `Wk=W(k-1)+sqrt(Tk-T(k-1))*Zk`; the paired path accumulates its negative. Values are `bk*exp(-0.5 sigma²Tk + sigma Wk)`. The existing breach comparator produces each indicator. This preserves Brownian increments across the eligible dates of a single spec forecast while allowing the supplied base projection to vary arbitrarily by date.
+For unit `u`, initialize core `Pcg64Rng::new(seed,unit_stream(u))`, with absent seed resolved to zero. `unit_stream` is the SplitMix64 output for state `u`: one-to-one, so each unit keeps its own stream, and mixed, because the first draws of PCG streams with neighbouring selectors are correlated and would make the sample less precise than its standard error. Core draws normals by cached Box–Muller over PCG64 uniforms. Starting at `T0=0,W0=0`, at eligible date `k` draw `Zk` and accumulate `Wk=W(k-1)+sqrt(Tk-T(k-1))*Zk`; the paired path accumulates its negative. Values are `bk*exp(-0.5 sigma²Tk + sigma Wk)`. The existing breach comparator produces each indicator. This preserves Brownian increments across the eligible dates of a single spec forecast while allowing the supplied base projection to vary arbitrarily by date.
 
 A plain unit contributes `Yu=Iu`; an antithetic unit contributes `(Iu+ + Iu-)/2`. For each date, compute `p=sum(Y)/N`, unbiased unit variance `s²=max((sum(Y²)-N*p²)/(N-1),0)`, then standard error `sqrt(s²/N)`. Counting paired paths as independent samples is deliberately avoided. A zero-hit/all-hit simulation reports zero estimated error without a confidence interval or rare-event upper bound.
 
