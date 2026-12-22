@@ -43,6 +43,42 @@
   the log of a Beta quantile for a log probability, including tails too small
   for `beta_quantile`.
 
+### Performance analytics: drawdowns, period statistics and regressions
+
+- **Drawdowns of a price panel now end when the price is back at its peak.**
+  `Performance` compounded rounded returns, so a full recovery could stop about
+  1e-17 short and the drawdown stayed open. Prices of 100, 96, 100, 90, 100, 86,
+  100 and 105 were one seven-day drawdown; they are now three two-day ones.
+  Episode lists, longest duration, and the Burke and Sterling ratios change where
+  this happened. Drawdown depths move only by rounding.
+- **A return panel cannot see prices,** so it still compounds. Build the panel
+  from prices when you have them.
+- **`Performance` JSON** of a price panel has a new `prices` field, which must
+  reproduce `returns` exactly. JSON saved by an earlier version restores as a
+  return panel.
+- **`period_stats` no longer fails on equal returns.** Three or more periods
+  of, for example, 0.6% gave "extrema, mean or win rate are inconsistent",
+  because the rounded mean fell just outside the range of the returns. Such a
+  mean is now the nearest return it averages, so `avg_win`, `avg_loss` and the
+  payoff ratio can also move in the last digit.
+- **Regressions on nearly collinear factors return a result.**
+  `multi_factor_greeks` and `constrained_least_squares` rejected valid fits of
+  factors that differ by about one part in 100,000 or less. Those fits are now
+  refined in higher precision. Against exact solutions the loadings are right to
+  at least nine digits down to one part in ten billion, and to seven at one part
+  in a trillion. An error that remains gives the condition number of the factors.
+  Other regressions move only by rounding: at most 3e-16 in absolute terms in
+  2,460 values checked.
+- **Faster:** `skewness`, `kurtosis`, `parametric_var`, `cornish_fisher_var`,
+  `treynor` and `summary` run at least 100 times faster, and `beta` and `greeks`
+  at least 50 times. They do the same exact arithmetic on integers, so results
+  are unchanged to the last bit. A summary of four series with 2,500 returns
+  takes 4 ms instead of 450 ms.
+- **Restored results are checked.** `BetaResult`, `GreeksResult` and rolling
+  `DatedSeries` JSON with impossible values, such as a negative standard error,
+  an R-squared of 3 or a negative volatility, is rejected.
+- **Python:** `ticker_idx` accepts NumPy integers.
+
 ### Range accruals with bounds relative to the initial spot
 
 - **Breaking.** `bounds_type: "relative_to_initial_spot"` requires the new

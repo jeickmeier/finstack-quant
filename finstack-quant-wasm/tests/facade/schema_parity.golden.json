@@ -11,7 +11,7 @@
             "$id": "https://finstack_quant.dev/schemas/analytics/1/beta_result.schema.json",
             "type_name": "BetaResult",
             "kind": "output",
-            "bytes": 3277
+            "bytes": 3766
           },
           {
             "path": "schemas/analytics/1/cagr_day_count.schema.json",
@@ -46,7 +46,7 @@
             "$id": "https://finstack_quant.dev/schemas/analytics/1/greeks_result.schema.json",
             "type_name": "GreeksResult",
             "kind": "output",
-            "bytes": 2936
+            "bytes": 3477
           },
           {
             "path": "schemas/analytics/1/lookback_returns.schema.json",
@@ -74,7 +74,7 @@
             "$id": "https://finstack_quant.dev/schemas/analytics/1/performance.schema.json",
             "type_name": "Performance",
             "kind": "input",
-            "bytes": 4563
+            "bytes": 5235
           },
           {
             "path": "schemas/analytics/1/performance_panel.schema.json",
@@ -6015,7 +6015,7 @@
             "$id": "https://finstack_quant.dev/schemas/analytics/1/beta_result.schema.json",
             "type_name": "BetaResult",
             "kind": "output",
-            "bytes": 3277
+            "bytes": 3766
           },
           {
             "domain": "analytics",
@@ -6055,7 +6055,7 @@
             "$id": "https://finstack_quant.dev/schemas/analytics/1/greeks_result.schema.json",
             "type_name": "GreeksResult",
             "kind": "output",
-            "bytes": 2936
+            "bytes": 3477
           },
           {
             "domain": "analytics",
@@ -6087,7 +6087,7 @@
             "$id": "https://finstack_quant.dev/schemas/analytics/1/performance.schema.json",
             "type_name": "Performance",
             "kind": "input",
-            "bytes": 4563
+            "bytes": 5235
           },
           {
             "domain": "analytics",

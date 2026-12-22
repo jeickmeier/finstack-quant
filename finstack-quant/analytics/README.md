@@ -68,7 +68,7 @@ provenance.
 | Correlation | [`correlation.rs`](src/correlation.rs): common-sample Pearson matrix with `CorrelationResult` sample provenance, no automatic repair. |
 | Multifactor regression | [`multi_factor.rs`](src/multi_factor.rs): raw `multi_factor_greeks` and a Total-return panel adapter. |
 | Constrained regression | [`regression.rs`](src/regression.rs): normalized full-rank SVD and single-equality `constrained_least_squares`. |
-| Summary | [`scalar.rs`](src/performance/scalar.rs): fixed 22-metric `TableEnvelope`, explicit cash/MAR/Omega/confidence and per-row sample metadata. |
+| Summary | [`scalar.rs`](src/performance/scalar.rs): fixed 23-metric `TableEnvelope`, explicit cash/MAR/Omega/confidence and per-row sample metadata. |
 
 The crate root re-exports `Performance`, its panel/result types,
 `validate_summary`, and the standalone

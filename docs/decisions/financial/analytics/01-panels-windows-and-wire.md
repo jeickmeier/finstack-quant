@@ -8,6 +8,12 @@
 
 **Audit provenance:** The original source audit was performed on 2026-11-05 at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. Its historical discrepancies are superseded by the accepted contracts and this implementation. The [source ledger](coverage.json) retains source ownership and dated inspection fingerprints.
 
+> **Amended 2026-12-22 (owner: "Fix everything", after the analytics review).**
+> A price panel keeps its observed levels in its source state, because
+> [record 05](05-drawdown-paths-and-episodes.md) now measures its drawdowns from
+> them. The fixed summary has 23 metrics: `total_return`, the compounded return
+> over each ticker's own active span, is the last one.
+
 ## Accepted decision: explicit observation frequency
 
 **Accepted:** 2026-11-06.
@@ -193,7 +199,8 @@ direct construction and wire import/export. Reject unknown fields and
 malformed date/kind/shape/identity metadata without repair.
 
 Persist canonical validated source state: actual valuation grid, compact
-finite return columns and exact spans, ticker identities/order, optional
+finite return columns and exact spans, the observed levels of a price panel
+(which must derive the stored returns exactly), ticker identities/order, optional
 frequency/benchmark and effective active selection. Restoration validates the
 same financial domains and interval chronology as construction, plus nested
 span shapes, selection/index bounds and known benchmark identity. Reject
@@ -205,14 +212,15 @@ observations. No old-shape fallback or migration path is retained.
 
 ### Fixed summary composition and explicit inputs
 
-Retain the existing fixed 22-metric summary, with one ticker row in supplied
+Retain the existing fixed 23-metric summary, with one ticker row in supplied
 order and the existing metric keys/order:
 
 ```text
 cagr, mean_return, volatility, sharpe, sortino, calmar, max_drawdown,
 value_at_risk, expected_shortfall, tracking_error, information_ratio,
 skewness, kurtosis, geometric_mean, downside_deviation, omega_ratio,
-gain_to_pain, ulcer_index, pain_index, recovery_factor, tail_ratio, r_squared
+gain_to_pain, ulcer_index, pain_index, recovery_factor, tail_ratio, r_squared,
+total_return
 ```
 
 Require explicit annual-effective cash, per-observation MAR, a separate

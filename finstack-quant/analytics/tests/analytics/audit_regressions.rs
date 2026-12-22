@@ -818,3 +818,145 @@ fn aggregation_propagates_unrepresentable_boundaries() {
         );
     }
 }
+
+/// Three separate declines, each back at the opening price of 100. Compounding
+/// the rounded returns leaves about 1e-17 of loss at each recovery.
+fn recovering_prices() -> Vec<f64> {
+    vec![100.0, 96.0, 100.0, 90.0, 100.0, 86.0, 100.0, 105.0]
+}
+
+fn price_panel(columns: Vec<Vec<f64>>, names: &[&str]) -> Performance {
+    Performance::new(&crate::support::prices_panel(
+        dates(columns[0].len()),
+        columns,
+        names.iter().map(|name| (*name).to_string()).collect(),
+        Some(names[0]),
+        PeriodKind::Daily,
+    ))
+    .unwrap()
+}
+
+#[test]
+fn a_price_back_at_its_peak_ends_the_drawdown() {
+    let mut perf = price_panel(vec![recovering_prices()], &["A"]);
+    let path = [0.0, -0.1, 0.0, -0.14, 0.0, 0.0];
+    assert_eq!(perf.get_drawdown_series()[0][0], -0.04);
+    assert_eq!(perf.get_drawdown_series()[0][1..], path);
+    let days = dates(8);
+    let episodes = perf.drawdown_details(0, 9).unwrap();
+    let spans: Vec<_> = episodes
+        .iter()
+        .map(|e| (e.start, e.valley, e.end, e.max_drawdown))
+        .collect();
+    assert_eq!(
+        spans,
+        [
+            (days[4], days[5], Some(days[6]), -0.14),
+            (days[2], days[3], Some(days[4]), -0.1),
+            (days[0], days[1], Some(days[2]), -0.04),
+        ]
+    );
+    assert_eq!(perf.max_drawdown_duration().unwrap(), vec![Some(2)]);
+
+    // A selected window rebases at its own opening price and restores alike.
+    perf.reset_date_range(days[2], days[7]).unwrap();
+    assert_eq!(perf.get_drawdown_series()[0], path);
+    let restored: Performance =
+        serde_json::from_str(&serde_json::to_string(&perf).unwrap()).unwrap();
+    assert_eq!(restored.get_drawdown_series()[0], path);
+}
+
+#[test]
+fn paired_and_ragged_price_drawdowns_use_the_common_opening() {
+    let nan = f64::NAN;
+    let perf = price_panel(
+        vec![
+            recovering_prices(),
+            vec![nan, 50.0, 48.0, 50.0, 45.0, 50.0, nan, nan],
+        ],
+        &["A", "B"],
+    );
+    assert_eq!(perf.get_drawdown_series()[1], [-0.04, 0.0, -0.1, 0.0]);
+    // Common returns span the second to the sixth valuation, where A opens at 96.
+    // A falls 10% and then 14% from 100; B is at 48, 50, 45 and 50 of 50.
+    let difference = &perf.drawdown_difference().unwrap()[1];
+    assert_eq!(difference.len(), 4);
+    for (actual, expected) in difference.iter().zip([-0.04, 0.1, -0.1, 0.14]) {
+        close(*actual, expected);
+    }
+    assert_eq!(perf.drawdown_difference().unwrap()[0], [0.0; 7]);
+}
+
+#[test]
+fn restored_prices_must_reproduce_the_stored_returns() {
+    let perf = price_panel(vec![recovering_prices()], &["A"]);
+    let state = serde_json::to_value(&perf).unwrap();
+    assert_eq!(state["prices"][0], json!(recovering_prices()));
+    for (key, value) in [
+        ("returns", json!([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]])),
+        ("prices", json!([[100.0, 96.0]])),
+        ("prices", json!([])),
+        (
+            "prices",
+            json!([[100.0, 96.0, 100.0, 90.0, 100.0, 86.0, 100.0, -5.0]]),
+        ),
+    ] {
+        let mut invalid = state.clone();
+        invalid[key] = value;
+        assert!(
+            serde_json::from_value::<Performance>(invalid).is_err(),
+            "accepted {key}"
+        );
+    }
+    // A return panel has no observed levels to store.
+    let returns = serde_json::to_value(panel(vec![0.1, -0.1], PeriodKind::Daily)).unwrap();
+    assert!(returns.get("prices").is_none());
+}
+
+#[test]
+fn equal_returns_have_their_own_value_as_every_mean() {
+    for value in [0.006, 0.012, 0.0033, -0.006] {
+        for count in [3, 6, 12, 24] {
+            let stats = panel(vec![value; count], PeriodKind::Daily)
+                .period_stats(0, PeriodKind::Daily, None)
+                .unwrap();
+            assert_eq!(stats.n_obs, count);
+            assert_eq!([stats.best, stats.worst, stats.avg_return], [value; 3]);
+            let (used, unused) = if value > 0.0 {
+                (stats.avg_win, stats.avg_loss)
+            } else {
+                (stats.avg_loss, stats.avg_win)
+            };
+            assert_eq!(used, value);
+            assert!(unused.is_nan());
+        }
+    }
+    // Equal wins beside one loss: the conditional mean is still the win.
+    let stats = panel(vec![0.006, 0.006, 0.006, -0.01], PeriodKind::Daily)
+        .period_stats(0, PeriodKind::Daily, None)
+        .unwrap();
+    assert_eq!((stats.avg_win, stats.avg_loss), (0.006, -0.01));
+}
+
+#[test]
+fn rolling_series_json_rejects_values_outside_the_metric_domain() {
+    let perf = panel(vec![0.01, -0.02, 0.03, 0.01], PeriodKind::Daily);
+    let volatility = serde_json::to_value(perf.rolling_volatility(0, 3).unwrap()).unwrap();
+    let returns = serde_json::to_value(perf.rolling_returns(0, 3).unwrap()).unwrap();
+    for (state, bad) in [
+        (&volatility, json!(-0.5)),
+        (&volatility, json!("inf")),
+        (&returns, json!(-1.5)),
+        (&returns, json!("nan")),
+    ] {
+        assert!(
+            serde_json::from_value::<finstack_quant_analytics::DatedSeries>(state.clone()).is_ok()
+        );
+        let mut invalid = state.clone();
+        invalid["values"][0] = bad;
+        let error = serde_json::from_value::<finstack_quant_analytics::DatedSeries>(invalid)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("outside its domain"), "{error}");
+    }
+}

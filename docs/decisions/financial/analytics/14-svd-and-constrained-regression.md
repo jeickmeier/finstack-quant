@@ -8,6 +8,14 @@
 
 **Audit provenance:** The original source audit was performed on 2026-11-05 at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. Its historical discrepancies are superseded by the accepted contracts and this implementation. The [source ledger](coverage.json) retains source ownership and dated inspection fingerprints.
 
+> **Amended 2026-12-22 (owner: "Fix everything", after the analytics review).**
+> The final equality and optimality budgets add a last-place allowance for the
+> returned coefficients. Nearly collinear factors have large offsetting
+> coefficients, and rounding those to binary64 alone can move the fit by more
+> than `eta = 1e-12`. The exact solution, rounded, then failed its own check, so
+> valid full-rank fits returned an error. See
+> [final checks](#final-feasibility-optimality-and-failure-checks).
+
 ## Accepted decision: normalized SVD and constrained regression
 
 **Accepted:** 2026-11-07.
@@ -203,9 +211,31 @@ Check every successful path, including unchanged OLS and corrected output:
   These are scaled projection/KKT conditions for this original objective;
   they avoid requiring a representable multiplier or forming normal
   equations. A zero reference scale requires a zero check residual.
+- Coefficients are returned in binary64, so each may sit one unit in its last
+  place from the exact minimizer. Add what that can move to each budget, with
+  `eps = 2^-52` and `x_j` a design column:
+  `eps * sum_j(abs(f_j) * ||x_j||)` for optimality and
+  `eps * sum_j(abs(f_j) * abs(w'x_j))` for the weighted equality. The bounds
+  follow from the triangle inequality and are not tuned. In a well-conditioned
+  fit they are thousands of times smaller than the `eta` budgets. They matter
+  only when near-collinear columns carry large offsetting coefficients.
+  Unheld assets still cannot loosen the equality.
+- Measure the optimality residual by projecting onto the original design, not
+  onto stored singular vectors, which lose the direction that separates nearly
+  collinear columns. Hold the residual to twice the working precision, because a
+  small singular value amplifies whatever its rounding drops. Under an active
+  equality, remove the multiplier's component from it before projecting.
+- A fit that needs the last-place allowance is refined from that residual before
+  it is accepted. A fit within the `eta` budget alone is not refined. Measured
+  against exact rational solutions (25 two-factor fits per level), the worst
+  relative loading error is `1e-14` for unrelated factors, `4e-10` when they
+  differ by one part in `1e6`, `5e-12` at `1e10` and `2e-8` at `1e12`. R-squared
+  comes from the rounded loadings, so it keeps their rounding: `4e-9` at `1e8`
+  and `3e-6` at `1e12`.
 - If a check fails, attempt adequately scaled same-estimator reconstruction;
   persistent failure errors the call. No partial vector, zero substitution,
   automatic estimator change or repair of an invalid result is returned.
+  The error states the condition number of the scaled design.
 
 Invalid dimensions/nonfinite inputs and unsupported rank or genuinely
 infeasible equality are request/model errors. Decomposition failure,

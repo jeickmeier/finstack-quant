@@ -229,6 +229,26 @@ impl NonFiniteFields for PeriodStats {
 }
 
 impl PeriodStats {
+    /// Keep each rounded mean inside the observed values it averages.
+    ///
+    /// An exact mean always lies there. Rounding the sum and then the quotient
+    /// can step one unit outside, for example for six returns of `0.006`.
+    fn bound_means(&mut self, returns: &[f64]) {
+        self.avg_return = self.avg_return.clamp(self.worst, self.best);
+        if self.wins > 0 {
+            let wins = returns.iter().copied().filter(|value| *value > 0.0);
+            self.avg_win = self
+                .avg_win
+                .clamp(wins.fold(self.best, f64::min), self.best);
+        }
+        if self.losses > 0 {
+            let losses = returns.iter().copied().filter(|value| *value < 0.0);
+            self.avg_loss = self
+                .avg_loss
+                .clamp(self.worst, losses.fold(self.worst, f64::max));
+        }
+    }
+
     fn empty() -> Self {
         Self {
             n_obs: 0,
@@ -627,6 +647,7 @@ pub(crate) fn period_stats_slice(returns: &[f64]) -> finstack_quant_core::Result
             true
         };
         if avg_ok && win_ok && loss_ok {
+            stats.bound_means(returns);
             if stats.wins > 0 && stats.losses > 0 {
                 let pf = gain_sum / loss_sum;
                 let pr = stats.avg_win / -stats.avg_loss;
@@ -757,6 +778,7 @@ fn period_stats_scaled(returns: &[f64]) -> finstack_quant_core::Result<PeriodSta
             "conditional mean is not representable".into(),
         ));
     }
+    stats.bound_means(returns);
     if stats.wins > 0 && stats.losses > 0 {
         let direct_pf = match (raw_gain_sum, raw_loss_sum) {
             (Some(g), Some(l)) => g / l,

@@ -6,7 +6,7 @@ use finstack_quant_core::dates::{Date, DateExt, FiscalConfig, PeriodKind};
 use time::Month;
 
 use super::panel::{PanelSeriesKind, PerformancePanel};
-use crate::drawdown::{to_drawdown_series, to_drawdown_series_validated};
+use crate::drawdown::{level_drawdowns, to_drawdown_series_validated};
 use crate::returns::pairwise_returns;
 
 /// Calendar MTD, QTD, YTD, and fiscal-YTD window start dates for `ref_date`.
@@ -127,6 +127,10 @@ pub struct Performance {
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub(super) price_dates: Vec<Date>,
     pub(super) returns: Vec<Vec<f64>>,
+    /// Observed levels of a price panel, one more per ticker than its returns.
+    /// Absent for a return panel, whose drawdowns must compound the returns.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) prices: Option<Vec<Vec<f64>>>,
     pub(super) return_spans: Vec<TickerSpan>,
     pub(super) ticker_names: Vec<String>,
     pub(super) benchmark_idx: Option<usize>,
@@ -277,7 +281,10 @@ pub(super) fn check_panel_inputs(
         return Err(invalid_return_series(
             "<panel>",
             0,
-            format!("{what} or dates is empty"),
+            format!(
+                "a panel needs at least one series and two valuation dates; got {n_columns} {what} series and {} dates",
+                dates.len()
+            ),
         ));
     }
     validate_strictly_ascending_dates(dates)?;
@@ -594,6 +601,8 @@ impl Performance {
         };
 
         let mut returns: Vec<Vec<f64>> = Vec::with_capacity(panel.series.len());
+        let mut prices = matches!(panel.kind, PanelSeriesKind::Prices)
+            .then(|| Vec::with_capacity(panel.series.len()));
         let mut return_spans: Vec<TickerSpan> = Vec::with_capacity(panel.series.len());
         let mut drawdowns: Vec<Vec<f64>> = Vec::with_capacity(panel.series.len());
         for (ticker, col) in panel.ticker_names.iter().zip(&panel.series) {
@@ -603,7 +612,14 @@ impl Performance {
                     return_column_to_span(col, ticker, panel.dates.len() - 1)?
                 }
             };
-            drawdowns.push(to_drawdown_series_validated(&column)?);
+            drawdowns.push(if let Some(prices) = &mut prices {
+                let levels = col[span.start..=span.end].to_vec();
+                let path = level_drawdowns(&levels);
+                prices.push(levels);
+                path
+            } else {
+                to_drawdown_series_validated(&column)?
+            });
             returns.push(column);
             return_spans.push(span);
         }
@@ -611,6 +627,7 @@ impl Performance {
         Ok(Self {
             price_dates: panel.dates.clone(),
             returns,
+            prices,
             return_spans,
             ticker_names: panel.ticker_names.clone(),
             benchmark_idx,
@@ -622,13 +639,14 @@ impl Performance {
         })
     }
 
-    /// Validate return columns, build per-ticker drawdown caches, and finalize state.
+    /// Validate restored columns, build per-ticker drawdown caches, and finalize state.
     ///
-    /// Shared by both [`PanelSeriesKind`]s of [`Self::new`]: a price panel
-    /// arrives here with its pre-computed simple returns.
+    /// Restored price levels must derive exactly the restored returns, so the
+    /// drawdown path and the return statistics always describe one history.
     pub(super) fn assemble(
         price_dates: Vec<Date>,
         returns: Vec<Vec<f64>>,
+        prices: Option<Vec<Vec<f64>>>,
         return_spans: Vec<TickerSpan>,
         ticker_names: Vec<String>,
         benchmark_ticker: Option<&str>,
@@ -638,7 +656,11 @@ impl Performance {
             return Err(invalid_return_series(
                 "<panel>",
                 0,
-                "returns or dates is empty",
+                format!(
+                    "a panel needs at least one series and two valuation dates; got {} returns series and {} dates",
+                    returns.len(),
+                    price_dates.len()
+                ),
             ));
         }
         validate_strictly_ascending_dates(&price_dates)?;
@@ -674,8 +696,27 @@ impl Performance {
             ));
         }
 
+        if let Some(prices) = &prices
+            && prices.len() != returns.len()
+        {
+            return Err(invalid_return_series(
+                "<panel>",
+                0,
+                format!(
+                    "prices.len() = {} does not match returns.len() = {}",
+                    prices.len(),
+                    returns.len()
+                ),
+            ));
+        }
+
         let mut all_drawdowns: Vec<Vec<f64>> = Vec::with_capacity(returns.len());
-        for ((col, span), ticker) in returns.iter().zip(&return_spans).zip(&ticker_names) {
+        for (i, ((col, span), ticker)) in returns
+            .iter()
+            .zip(&return_spans)
+            .zip(&ticker_names)
+            .enumerate()
+        {
             if span.start >= span.end || span.end > end_idx || span.len() != col.len() {
                 return Err(invalid_return_series(
                     ticker,
@@ -692,13 +733,25 @@ impl Performance {
                     ));
                 }
             }
-            let dd = to_drawdown_series(col)?;
-            all_drawdowns.push(dd);
+            all_drawdowns.push(match &prices {
+                Some(prices) => {
+                    if pairwise_returns(&prices[i])? != *col {
+                        return Err(invalid_return_series(
+                            ticker,
+                            span.start,
+                            "price levels do not reproduce the stored returns",
+                        ));
+                    }
+                    level_drawdowns(&prices[i])
+                }
+                None => to_drawdown_series_validated(col)?,
+            });
         }
 
         Ok(Self {
             price_dates,
             returns,
+            prices,
             return_spans,
             ticker_names,
             benchmark_idx,
@@ -791,11 +844,29 @@ impl Performance {
         }
         (0..self.returns.len())
             .map(|ticker_idx| {
-                let span = self.return_spans[ticker_idx].intersect(active);
-                to_drawdown_series_validated(self.returns_for_span(ticker_idx, span))
+                self.drawdown_for_span(ticker_idx, self.return_spans[ticker_idx].intersect(active))
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()
             .map(Some)
+    }
+
+    /// Drawdown path of one ticker over `span`, rebased at the valuation that
+    /// opens it. `span` must lie inside the ticker's own return span.
+    pub(super) fn drawdown_for_span(
+        &self,
+        ticker_idx: usize,
+        span: TickerSpan,
+    ) -> finstack_quant_core::Result<Vec<f64>> {
+        match &self.prices {
+            Some(_) if span.is_empty() => Ok(Vec::new()),
+            Some(prices) => {
+                let first = self.return_spans[ticker_idx].start;
+                Ok(level_drawdowns(
+                    &prices[ticker_idx][span.start - first..=span.end - first],
+                ))
+            }
+            None => to_drawdown_series_validated(self.returns_for_span(ticker_idx, span)),
+        }
     }
 
     pub(super) fn refresh_active_drawdown_cache(&mut self) -> finstack_quant_core::Result<()> {

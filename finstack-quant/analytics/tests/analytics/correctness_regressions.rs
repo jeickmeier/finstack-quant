@@ -974,7 +974,7 @@ fn return_panel_requires_actual_opening_and_explicit_metric_context() {
     panel.dates.remove(0);
     assert!(
         matches!(Performance::new(&panel), Err(finstack_quant_core::Error::Validation(reason))
-        if reason.contains("returns or dates is empty"))
+        if reason.contains("two valuation dates; got 1 returns series and 1 dates"))
     );
 }
 

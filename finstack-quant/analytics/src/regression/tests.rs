@@ -434,3 +434,137 @@ fn shifted_solve_coordinates_resolve_exact_offset_intercept_fit() {
     assert!((cls[1] - 2621.44).abs() < 1e-8);
     assert!((cls[0] + 2621.44).abs() < 1e-8);
 }
+
+/// Two factors that differ by about one part in 1e6 and in 1e8. Exact rational
+/// solutions of the normal equations (Python `fractions`), rounded once.
+struct NearCollinear {
+    first: [f64; 12],
+    second: [f64; 12],
+    response: [f64; 12],
+    ols: [f64; 3],
+    constrained: [f64; 3],
+    tolerance: f64,
+}
+
+const NEAR_COLLINEAR: [NearCollinear; 2] = [
+    NearCollinear {
+        first: [
+            0.0009, 0.0125, -0.0093, 0.0099, -0.0026, -0.0026, 0.019, 0.0016, -0.0004, 0.0073,
+            0.0113, -0.0003,
+        ],
+        second: [
+            0.0009000058999999999,
+            0.012499990300000001,
+            -0.0093000037,
+            0.009899995600000001,
+            -0.0026000133,
+            -0.0026000151,
+            0.0189999837,
+            0.0015999976000000001,
+            -0.0004000017,
+            0.0072999968,
+            0.0113000007,
+            -0.0003000134,
+        ],
+        response: [
+            0.0001, 0.0072, -0.0016, 0.0016, -0.0029, -0.0094, 0.0075, -0.008, -0.0059, 0.0081,
+            -0.0032, 0.003,
+        ],
+        ols: [-0.0025160193975761404, 75696.85671539832, -75696.414984164],
+        constrained: [0.0016142868001076385, -78060.43491223146, 78060.90391827645],
+        tolerance: 1e-14,
+    },
+    NearCollinear {
+        first: [
+            0.0033, -0.0031, 0.0046, 0.0053, 0.0105, -0.0023, -0.0059, -0.006, -0.0099, -0.0004,
+            -0.0079, 0.0107,
+        ],
+        second: [
+            0.003299999813,
+            -0.003100000109,
+            0.004599999905,
+            0.005299999791,
+            0.01050000019,
+            -0.002300000241,
+            -0.005900000028,
+            -0.006000000053,
+            -0.009899999834,
+            -0.00040000019900000004,
+            -0.007899999893000002,
+            0.010699999927,
+        ],
+        response: [
+            0.001, -0.0042, 0.0049, -0.0019, 0.0049, 0.0003, 0.0044, -0.0126, 0.0012, 0.0036,
+            -0.0059, 0.0066,
+        ],
+        ols: [0.0005038422154438392, -4437784.368265138, 4437784.824706843],
+        constrained: [-5.753814422582982e-06, -6507785.07996565, 6507785.536970372],
+        tolerance: 1e-14,
+    },
+];
+
+#[test]
+fn near_collinear_factors_return_the_least_squares_solution() {
+    use nalgebra::DMatrix;
+    // The intercept is in return units and may be near zero. It inherits one
+    // unit in the last place of each loading times that column's mean, here at
+    // most 1e-9 * 5e-4 for two columns, or 1e-12.
+    let close = |actual: &[f64], expected: &[f64], tolerance: f64| {
+        assert_eq!(actual.len(), expected.len());
+        assert!((actual[0] - expected[0]).abs() <= 1e-12, "{actual:?}");
+        for (a, e) in actual.iter().zip(expected).skip(1) {
+            assert!((a - e).abs() <= tolerance * e.abs(), "{a} vs {e}");
+        }
+    };
+    for case in NEAR_COLLINEAR {
+        let rows: Vec<f64> = case
+            .first
+            .iter()
+            .zip(&case.second)
+            .flat_map(|(&a, &b)| [1.0, a, b])
+            .collect();
+        let design = DMatrix::from_row_slice(12, 3, &rows);
+        let target = DMatrix::from_column_slice(12, 1, &case.response);
+        let fit = super::normalized_svd_fit(design, &target).unwrap();
+        close(fit.coefficients.as_slice(), &case.ols, case.tolerance);
+        let mut weights = [0.0; 12];
+        weights[..3].copy_from_slice(&[0.25, 0.5, 0.25]);
+        let fit = constrained_least_squares(&rows, 3, &case.response, &weights).unwrap();
+        close(&fit, &case.constrained, case.tolerance);
+    }
+}
+
+#[test]
+fn last_place_allowance_still_rejects_a_wrong_fit() {
+    use super::svd::{Acceptance, NormalizedSvd};
+    use finstack_quant_core::math::scaled::ScaledFloat;
+    use nalgebra::DMatrix;
+    for case in NEAR_COLLINEAR {
+        let design = DMatrix::from_fn(12, 3, |i, j| [1.0, case.first[i], case.second[i]][j]);
+        let model = NormalizedSvd::new(design).unwrap();
+        let target: Vec<_> = case.response.into_iter().map(ScaledFloat::new).collect();
+        let stationary = |coefficients: &[f64]| {
+            let fitted = model.fitted(coefficients).unwrap();
+            model
+                .stationarity(&target, coefficients, &fitted, None)
+                .unwrap()
+        };
+        // The exact solution, rounded, needs only the last-place allowance.
+        assert_eq!(stationary(&case.ols), Acceptance::RoundingOnly);
+        // The first factor alone, a dropped intercept and a relative error of
+        // 1e-9 in one of the offsetting loadings all miss the optimum.
+        let [alpha, first, second] = case.ols;
+        assert!(matches!(
+            stationary(&[alpha, first + second, 0.0]),
+            Acceptance::Failed(_)
+        ));
+        assert!(matches!(
+            stationary(&[0.0, first, second]),
+            Acceptance::Failed(_)
+        ));
+        assert!(matches!(
+            stationary(&[alpha, first * (1.0 + 1e-9), second]),
+            Acceptance::Failed(_)
+        ));
+    }
+}

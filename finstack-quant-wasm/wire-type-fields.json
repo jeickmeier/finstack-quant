@@ -6736,6 +6736,7 @@
     "end_idx",
     "frequency",
     "price_dates",
+    "prices",
     "return_spans",
     "returns",
     "start_idx",

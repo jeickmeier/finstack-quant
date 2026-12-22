@@ -264,7 +264,6 @@ impl JsPerformance {
         result_vec_f64_to_js(self.inner.cagr(day_count, ctx))
     }
 
-    /// Annualized all-observation downside deviation.
     /// Longest observed drawdown duration in calendar days.
     /// @returns One calendar-day count per ticker, or null for an empty active history.
     /// @throws Error - Rejects an invalid derived drawdown path or serialization failure; empty ticker histories produce null durations.
@@ -309,6 +308,9 @@ impl JsPerformance {
     }
 
     /// Geometric drawdown path rebased at the actual selected opening valuation.
+    /// A price panel measures each drawdown from its observed prices, so a price
+    /// back at its earlier peak gives exactly zero. A return panel compounds its
+    /// returns, which can leave a rounding-sized drawdown at such a recovery.
     /// @returns One Float64Array per ticker in supplied order; empty histories produce empty rows.
     #[wasm_bindgen(js_name = getDrawdownSeries, unchecked_return_type = "Float64Array[]")]
     pub fn get_drawdown_series(&self) -> JsValue {
