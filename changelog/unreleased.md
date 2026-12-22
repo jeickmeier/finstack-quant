@@ -62,6 +62,18 @@
 - **In Rust,** `RangeAccrualTerms::effective_bounds()` returns the resolved band
   and replaces `effective_lower_bound(spot)` and `effective_upper_bound(spot)`.
 
+### Labelled tables for transition, generator and covariance matrices
+
+- **New error:** `TransitionMatrix(...)`, `TransitionMatrix.from_labeled`,
+  `GeneratorMatrix(...)` and `FactorCovarianceMatrix(...)` in Python refuse a
+  DataFrame or Arrow table whose rows or columns are labelled in another order
+  than the rating scale or the factor identifiers. They used to read it by
+  position and ignore the labels. A pivoted table is alphabetical, so a B
+  rating could take the default probability of BBB (0.18% instead of 4%).
+  Reorder the table first, for example `frame.loc[labels, labels]`.
+- A table without labels, such as `pd.DataFrame(array)`, is still read by
+  position.
+
 ### Variance swaps on a narrow range of strikes
 
 - **Equity and FX variance swaps no longer miss the options beyond three times

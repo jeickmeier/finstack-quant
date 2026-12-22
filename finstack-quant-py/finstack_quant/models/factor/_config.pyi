@@ -38,7 +38,7 @@ class FactorCovarianceMatrix:
     def __init__(
         self,
         factor_ids: list[str],
-        data: list[float] | list[list[float]] | npt.NDArray[np.float64],
+        data: list[float] | list[list[float]] | npt.NDArray[np.float64] | pd.DataFrame | pl.DataFrame | Any,
     ) -> None:
         """
         Build and validate a covariance matrix.
@@ -47,15 +47,18 @@ class FactorCovarianceMatrix:
         ----------
         factor_ids : list[str]
             Ordered, unique factor identifiers defining both axes.
-        data : list[float] | list[list[float]] | numpy.ndarray
-            Covariances for one horizon as a nested list or 2-D array of shape
-            ``(n, n)``, or a flat row-major list of ``n * n`` values, in
-            ``factor_ids`` order.
+        data : list[float] | list[list[float]] | numpy.ndarray | DataFrame
+            Covariances for one horizon as a nested list, 2-D array or pandas,
+            Polars or Arrow table of shape ``(n, n)``, or a flat row-major list
+            of ``n * n`` values, in ``factor_ids`` order. A table that names its
+            rows or columns must name them in that order; default positions
+            (0, 1, ...) count as unnamed.
 
         Raises
         ------
         ValueError
-            If ``data`` is not ``n x n``, an identifier repeats, the matrix is
+            If ``data`` is not ``n x n``, a table is labelled in another order
+            than ``factor_ids``, an identifier repeats, the matrix is
             asymmetric or nonfinite, a zero-variance factor has a nonzero covariance,
             or the normalized covariance is indefinite.
         RuntimeError

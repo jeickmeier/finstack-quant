@@ -2,6 +2,7 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::matrix_input::extract_labeled_square_matrix;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_models::credit::migration::{
@@ -148,12 +149,8 @@ impl PyTransitionMatrix {
     #[new]
     #[pyo3(text_signature = "(scale, data, horizon)")]
     fn new(scale: &PyRatingScale, data: &Bound<'_, PyAny>, horizon: f64) -> PyResult<Self> {
-        let data = crate::bindings::matrix_input::extract_square_matrix(
-            data.py(),
-            data,
-            scale.inner.n_states(),
-            "data",
-        )?;
+        let labels = scale.inner.labels();
+        let data = extract_labeled_square_matrix(data, labels, labels, "data")?;
         TransitionMatrix::new(scale.inner.clone(), &data, horizon)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -202,12 +199,7 @@ impl PyTransitionMatrix {
         horizon: f64,
         scale: Option<&PyRatingScale>,
     ) -> PyResult<Self> {
-        let data = crate::bindings::matrix_input::extract_square_matrix(
-            data.py(),
-            data,
-            row_labels.len(),
-            "data",
-        )?;
+        let data = extract_labeled_square_matrix(data, &row_labels, &column_labels, "data")?;
         TransitionMatrix::from_labeled(
             &row_labels,
             &column_labels,
@@ -311,12 +303,8 @@ impl PyGeneratorMatrix {
     #[new]
     #[pyo3(text_signature = "(scale, data)")]
     fn new(scale: &PyRatingScale, data: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let data = crate::bindings::matrix_input::extract_square_matrix(
-            data.py(),
-            data,
-            scale.inner.n_states(),
-            "data",
-        )?;
+        let labels = scale.inner.labels();
+        let data = extract_labeled_square_matrix(data, labels, labels, "data")?;
         GeneratorMatrix::new(scale.inner.clone(), &data)
             .map(Self::from_inner)
             .map_err(core_to_py)
