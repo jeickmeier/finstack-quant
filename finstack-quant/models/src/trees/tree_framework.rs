@@ -88,14 +88,136 @@ pub trait TreeValuator: Send + Sync {
     }
 }
 
+/// How often an issuer calls over one exercise interval, as a yearly rate that
+/// moves continuously with the held value.
+///
+/// With `x` the held value less the call price, the continuously compounded
+/// call rate is
+///
+/// ```text
+/// b(x) = base * 2^(min(x, 0) / discount_halving)
+/// rate = b(x) + (max(x, 0) / premium_scale)^2
+/// ```
+///
+/// A premium shrinks as the issuer calls, so above the call price the chance of
+/// a call solves `dx/dt = -rate * x` exactly over `exposure`. The claim's value
+/// then never falls as its held value rises. Below the call price `b(x)` is
+/// held at its value for the node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CallRate {
+    /// Continuously compounded calls per year when the held value equals the
+    /// call price; nonnegative.
+    pub base: f64,
+    /// Premium over the call price, in value units, that adds a rate of one per
+    /// year. Twice the premium adds four times the rate. Positive.
+    pub premium_scale: f64,
+    /// Discount to the call price, in value units, that halves `base`. Positive.
+    pub discount_halving: f64,
+    /// Years of call exposure this one decision covers; nonnegative.
+    pub exposure: f64,
+}
+
+impl CallRate {
+    /// Chance that the claim is still outstanding after `exposure`.
+    fn uncalled(&self, premium: f64) -> f64 {
+        let base = self.base * (premium.min(0.0) / self.discount_halving).exp2();
+        let decay = (-base * self.exposure).exp();
+        let elapsed = if base > 0.0 {
+            -(-2.0 * base * self.exposure).exp_m1() / (2.0 * base)
+        } else {
+            self.exposure
+        };
+        let scaled = premium.max(0.0) / self.premium_scale;
+        decay / (1.0 + 2.0 * scaled * scaled * elapsed).sqrt()
+    }
+
+    fn is_valid(&self) -> bool {
+        self.base.is_finite()
+            && self.base >= 0.0
+            && self.premium_scale.is_finite()
+            && self.premium_scale > 0.0
+            && self.discount_halving.is_finite()
+            && self.discount_halving > 0.0
+            && self.exposure.is_finite()
+            && self.exposure >= 0.0
+    }
+}
+
+/// How an issuer uses a call right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CallExercise {
+    /// Call with certainty once the held value exceeds the call price by more
+    /// than `friction`.
+    Threshold {
+        /// Excess over the call price, in value units, required before the
+        /// issuer calls; zero for a frictionless call.
+        friction: f64,
+    },
+    /// Call with a chance that rises continuously with the held value.
+    Rate(CallRate),
+}
+
 /// An issuer's right to redeem a claim at a fixed price.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CallCap {
     /// Redemption price in the claim's value units.
     pub price: f64,
-    /// Amount by which the hold value must exceed `price` before the issuer
-    /// calls, in the same units; zero for a frictionless call.
-    pub friction: f64,
+    /// Rule deciding whether the issuer calls at this node.
+    pub exercise: CallExercise,
+}
+
+impl CallCap {
+    /// Chance that the issuer calls at this node: zero or one under
+    /// [`CallExercise::Threshold`], in between under [`CallExercise::Rate`].
+    ///
+    /// # Arguments
+    ///
+    /// * `held` - Claim value if it is not called, after any holder put and
+    ///   excluding payments made at the node, in the units of `price`.
+    #[must_use]
+    pub fn call_probability(&self, held: f64) -> f64 {
+        match self.exercise {
+            CallExercise::Threshold { friction } => {
+                f64::from(u8::from(held > self.price + friction))
+            }
+            CallExercise::Rate(rate) => 1.0 - rate.uncalled(held - self.price),
+        }
+    }
+
+    /// Claim value once the issuer's decision is taken at this node alone.
+    fn redeem(&self, held: f64) -> f64 {
+        match self.exercise {
+            CallExercise::Threshold { friction } => {
+                if held > self.price + friction {
+                    self.price
+                } else {
+                    held
+                }
+            }
+            CallExercise::Rate(rate) => {
+                let premium = held - self.price;
+                self.price + rate.uncalled(premium) * premium
+            }
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        match self.exercise {
+            CallExercise::Threshold { friction } => {
+                checked_node(self.price + friction)?;
+            }
+            CallExercise::Rate(rate) => {
+                checked_node(self.price)?;
+                if !rate.is_valid() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "tree call rate needs a finite nonnegative base and exposure and \
+                         positive finite scales, got {rate:?}"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// One node's value split around its exercise decision.
@@ -112,8 +234,8 @@ pub struct NodeClaim {
     pub recovery: Option<f64>,
     /// Holder's exercise value: the claim is worth at least this.
     pub floor: Option<f64>,
-    /// Issuer's call right: the claim is redeemed at the cap price once the
-    /// held value exceeds it by more than the friction.
+    /// Issuer's call right: the claim is redeemed at the cap price when, or as
+    /// often as, the cap's exercise rule says.
     pub cap: Option<CallCap>,
     /// Payments made at this node whatever the exercise decision.
     pub cashflow: f64,
@@ -142,15 +264,24 @@ impl NodeClaim {
         self.decision().1 + self.cashflow
     }
 
+    /// Claim value after any holder put and before the issuer's decision.
+    pub(crate) fn held(&self) -> f64 {
+        self.floor.map_or(self.hold, |floor| self.hold.max(floor))
+    }
+
     /// Pointwise action and claim value before current contractual payments.
+    ///
+    /// A [`CallExercise::Rate`] call takes no yes-or-no decision: the action
+    /// stays "hold" or "put" and the value blends the call price and the held
+    /// value by [`CallCap::call_probability`].
     pub(crate) fn decision(&self) -> (&'static str, f64) {
-        let value = self.floor.map_or(self.hold, |floor| self.hold.max(floor));
-        if let Some(cap) = self.cap
-            && value > cap.price + cap.friction
-        {
-            return ("call", cap.price);
-        }
-        (if value > self.hold { "put" } else { "hold" }, value)
+        let held = self.held();
+        let action = if held > self.hold { "put" } else { "hold" };
+        let Some(cap) = self.cap else {
+            return (action, held);
+        };
+        let called = matches!(cap.exercise, CallExercise::Threshold { friction } if held > cap.price + friction);
+        (if called { "call" } else { action }, cap.redeem(held))
     }
 }
 
@@ -177,7 +308,7 @@ pub(crate) fn resolve_level_with_scratch(
     let mut any_floor = false;
     let mut all_floor = !claims.is_empty();
     let mut any_cap = false;
-    let mut all_cap = !claims.is_empty();
+    let mut all_threshold = !claims.is_empty();
     for claim in claims {
         checked_node(claim.hold)?;
         checked_node(claim.cashflow)?;
@@ -185,14 +316,20 @@ pub(crate) fn resolve_level_with_scratch(
             checked_node(floor)?;
         }
         if let Some(cap) = claim.cap {
-            checked_node(cap.price + cap.friction)?;
+            cap.check()?;
         }
         let has_floor = claim.floor.is_some();
-        let has_cap = claim.cap.is_some();
+        let threshold = matches!(
+            claim.cap,
+            Some(CallCap {
+                exercise: CallExercise::Threshold { .. },
+                ..
+            })
+        );
         any_floor |= has_floor;
         all_floor &= has_floor;
-        any_cap |= has_cap;
-        all_cap &= has_cap;
+        any_cap |= claim.cap.is_some();
+        all_threshold &= threshold;
     }
     if !any_floor && !any_cap {
         for (value, claim) in values.iter_mut().zip(claims) {
@@ -218,22 +355,24 @@ pub(crate) fn resolve_level_with_scratch(
         }
     }
     if any_cap {
-        if all_cap {
+        if all_threshold {
             scratch.prices.clear();
             scratch.frictions.clear();
             for claim in claims {
-                if let Some(cap) = claim.cap {
-                    scratch.prices.push(cap.price);
-                    scratch.frictions.push(cap.friction);
+                if let Some(CallCap {
+                    price,
+                    exercise: CallExercise::Threshold { friction },
+                }) = claim.cap
+                {
+                    scratch.prices.push(price);
+                    scratch.frictions.push(friction);
                 }
             }
             smoothed_call(values, &scratch.prices, &scratch.frictions);
         } else {
             for (value, claim) in values.iter_mut().zip(claims) {
-                if let Some(cap) = claim.cap
-                    && *value > cap.price + cap.friction
-                {
-                    *value = cap.price;
+                if let Some(cap) = claim.cap {
+                    *value = cap.redeem(*value);
                 }
             }
         }
@@ -247,11 +386,12 @@ pub(crate) fn resolve_level_with_scratch(
 /// Resolve the exercise decisions of one lattice level.
 ///
 /// When every node of the level carries a put floor, or every node carries a
-/// call cap, the decision is taken with [`smoothed_max`] or
-/// [`smoothed_call`], which correct the exercise kink between adjacent nodes
-/// and, for a call with friction, the jump in value at its threshold. A level
-/// whose nodes do not share the right has no boundary to locate and keeps
-/// each node's own [`NodeClaim::value`] rule. A level with no exercise right
+/// [`CallExercise::Threshold`] call, the decision is taken with
+/// [`smoothed_max`] or [`smoothed_call`], which correct the exercise kink
+/// between adjacent nodes and, for a call with friction, the jump in value at
+/// its threshold. A level whose nodes do not share the right, or whose calls
+/// follow a [`CallExercise::Rate`], has no boundary to locate and keeps each
+/// node's own [`NodeClaim::value`] rule. A level with no exercise right
 /// resolves to `hold + cashflow` at every node.
 ///
 /// # Arguments
@@ -459,7 +599,9 @@ mod tests {
                 None,
                 Some(CallCap {
                     price: 1.0,
-                    friction: f64::INFINITY,
+                    exercise: CallExercise::Threshold {
+                        friction: f64::INFINITY,
+                    },
                 }),
                 0.0,
             ),
@@ -474,7 +616,7 @@ mod tests {
     fn resolve_level_matches_the_node_rule_away_from_an_exercise_boundary() {
         let cap = Some(CallCap {
             price: 100.0,
-            friction: 0.0,
+            exercise: CallExercise::Threshold { friction: 0.0 },
         });
         // Every node is called, then every node is held: no boundary in either level.
         for holds in [[104.0, 103.0, 102.0, 101.0], [99.0, 98.0, 97.0, 96.0]] {
@@ -499,7 +641,7 @@ mod tests {
     fn resolve_level_corrects_only_the_nodes_beside_a_frictionless_boundary() {
         let cap = Some(CallCap {
             price: 100.0,
-            friction: 0.0,
+            exercise: CallExercise::Threshold { friction: 0.0 },
         });
         let claims: Vec<NodeClaim> = [103.0, 101.0, 99.0, 97.0]
             .iter()
@@ -520,7 +662,7 @@ mod tests {
      {
         let frictional = Some(CallCap {
             price: 100.0,
-            friction: 0.5,
+            exercise: CallExercise::Threshold { friction: 0.5 },
         });
         let with_friction: Vec<NodeClaim> = [103.0, 100.4, 99.0]
             .iter()
@@ -542,6 +684,113 @@ mod tests {
         let mut values = [0.0; 2];
         resolve_level(&mixed, &mut values).unwrap();
         assert_eq!(values, [98.0, 99.0]);
+    }
+
+    /// Chances from `(base, premium_scale, discount_halving, premium, exposure)`,
+    /// evaluated offline from the closed form at 60 digits and confirmed by a
+    /// 20,000-step Runge-Kutta integration of `dx/dt = -rate * x`.
+    #[test]
+    fn call_rate_probability_matches_offline_values() {
+        for (base, premium_scale, discount_halving, premium, exposure, expected) in [
+            (0.25, 0.5, 4.0, 2.0, 0.25, 0.678_166_131_775_581),
+            (0.25, 0.5, 4.0, 0.0, 1.0, 0.221_199_216_928_595_13),
+            (0.25, 0.5, 4.0, -6.0, 0.5, 0.043_231_839_897_343_43),
+            (0.0, 0.5, 4.0, 1.5, 0.125, 0.445_299_803_774_770_9),
+            (2.5, 0.5, 1.0, 40.0, 0.25, 0.987_479_214_200_475_4),
+            (0.25, 0.5, 4.0, -90.0, 1.0, 0.000_000_042_146_847_623),
+        ] {
+            let cap = CallCap {
+                price: 100.0,
+                exercise: CallExercise::Rate(CallRate {
+                    base,
+                    premium_scale,
+                    discount_halving,
+                    exposure,
+                }),
+            };
+            let actual = cap.call_probability(100.0 + premium);
+            assert!((actual - expected).abs() < 1e-14, "{actual} vs {expected}");
+        }
+    }
+
+    /// Below the call price the value can rise faster than the held value,
+    /// because a par call also becomes more likely. The steepest slope is the
+    /// maximum of `exp(-u) * (1 + u * ln(7.5 / u))`, 1.4606, for the largest
+    /// `base * exposure` of 7.5 used here: 0.0292 per 0.02 step.
+    #[test]
+    fn call_rate_value_is_continuous_and_never_falls_as_the_held_value_rises() {
+        for exposure in [0.0, 1.0 / 365.0, 0.25, 3.0] {
+            for premium_scale in [0.01, 0.5, 50.0] {
+                let cap = Some(CallCap {
+                    price: 100.0,
+                    exercise: CallExercise::Rate(CallRate {
+                        base: 2.5,
+                        premium_scale,
+                        discount_halving: 1.25,
+                        exposure,
+                    }),
+                });
+                let values: Vec<f64> = (0..=4000)
+                    .map(|i| claim(60.0 + 0.02 * f64::from(i), None, cap, 0.0).value())
+                    .collect();
+                for pair in values.windows(2) {
+                    let rise = pair[1] - pair[0];
+                    assert!(rise > -1e-12, "{exposure} {premium_scale} {rise}");
+                    assert!(rise < 0.029_3, "{exposure} {premium_scale} {rise}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn resolve_level_blends_each_rate_call_on_its_own_node() {
+        let rate = CallRate {
+            base: 0.25,
+            premium_scale: 0.5,
+            discount_halving: 4.0,
+            exposure: 0.25,
+        };
+        let cap = |exercise| {
+            Some(CallCap {
+                price: 100.0,
+                exercise,
+            })
+        };
+        let claims = [
+            claim(102.0, None, cap(CallExercise::Rate(rate)), 1.0),
+            claim(99.0, Some(100.0), cap(CallExercise::Rate(rate)), 1.0),
+            claim(94.0, None, cap(CallExercise::Rate(rate)), 1.0),
+        ];
+        let mut values = [0.0; 3];
+        resolve_level(&claims, &mut values).unwrap();
+        for (value, claim) in values.iter().zip(&claims) {
+            assert_eq!(value.to_bits(), claim.value().to_bits());
+        }
+        // Offline: 100 + 2 * (1 - 0.678166131775581) plus the payment of 1.
+        assert!((values[0] - 101.643_667_736_448_84).abs() < 1e-12);
+        // The put lifts the claim to the call price, where a call changes nothing.
+        assert_eq!(values[1], 101.0);
+        assert_eq!(claims[0].decision().0, "hold");
+        assert_eq!(claims[1].decision().0, "put");
+
+        for invalid in [
+            CallRate { base: -0.1, ..rate },
+            CallRate {
+                premium_scale: 0.0,
+                ..rate
+            },
+            CallRate {
+                discount_halving: f64::NAN,
+                ..rate
+            },
+            CallRate {
+                exposure: f64::INFINITY,
+                ..rate
+            },
+        ] {
+            let invalid = claim(102.0, None, cap(CallExercise::Rate(invalid)), 0.0);
+            assert!(resolve_level(&[invalid], &mut [0.0]).is_err());
+        }
     }
 
     /// W-07: equity_crr with vol·√dt underflowing to 0 must return a descriptive

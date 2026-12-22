@@ -20,7 +20,9 @@ use finstack_quant_models::trees::binomial_tree::BinomialTree;
 use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
 use finstack_quant_models::trees::kink_smoothing::smoothed_min;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
-use finstack_quant_models::trees::tree_framework::{CallCap, NodeClaim, NodeState, TreeValuator};
+use finstack_quant_models::trees::tree_framework::{
+    CallCap, CallExercise, NodeClaim, NodeState, TreeValuator,
+};
 use finstack_quant_models::trees::two_factor_rates_credit::{
     NodeCoupon, RatesCreditCalibrationTargets, RatesCreditConfig, RatesCreditPathState,
     RatesCreditTree,
@@ -149,7 +151,7 @@ impl TreeValuator for Schedule {
 
 const PAR_CAP: CallCap = CallCap {
     price: 1.0,
-    friction: 0.0,
+    exercise: CallExercise::Threshold { friction: 0.0 },
 };
 
 // Each offline row is [time, discount factor, survival probability].

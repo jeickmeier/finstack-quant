@@ -63,6 +63,7 @@ export type {
   CallExercisePolicy,
   CallPut,
   CallPutSchedule,
+  CallRateModel,
   CallScope,
   CallableRangeAccrual,
   CapFloor,

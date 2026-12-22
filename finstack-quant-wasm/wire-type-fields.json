@@ -1013,6 +1013,12 @@
   "CallExercisePolicy": ["policy"],
   "CallPut": ["end", "make_whole", "price_pct_of_par", "start"],
   "CallPutSchedule": ["calls", "puts"],
+  "CallRateModel": [
+    "base_rate",
+    "discount_halving_points",
+    "maturity_refinanced_share",
+    "premium_scale_points"
+  ],
   "CallScope": [],
   "CallableRangeAccrual": [
     "attributes",
@@ -6170,6 +6176,7 @@
     "bk_mean_reversion",
     "bk_sigma",
     "call_friction_cents",
+    "call_rate",
     "government_curve_id",
     "hazard_mean_reversion",
     "hazard_sigma",
@@ -9113,6 +9120,7 @@
   "TreeEdge": ["child", "log_probability", "parent", "probability", "step"],
   "TreeNode": [
     "call_friction",
+    "call_probability",
     "call_value",
     "cash_discount_factor",
     "cash_value",

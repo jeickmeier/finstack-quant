@@ -110,6 +110,22 @@
   over one month). An iterative breakeven now fails when the shift cannot move the price, such as a
   quoted futures price or an authored volatility.
 
+### Selectable call rule for term loans
+
+- **`model_config.call_rate`** prices a callable term loan with a yearly call rate instead of a
+  cutoff. The rate halves as the loan falls below its call price, rises with the square of the
+  premium above it and rises again in the last two years, so price moves smoothly and OAS has one
+  answer for each quote. It takes `base_rate`, `premium_scale_points`, `discount_halving_points`
+  and `maturity_refinanced_share`, all required, with no library default. `call_friction_cents`
+  still selects the price-friction rule and neither input still means an optimal call; those
+  prices do not move. Setting both is an error, and bonds reject `call_rate`.
+- **Pricing captures** gain `call_probability`, the chance of a call at each node under a call rate.
+- **Term loans check their model inputs earlier.** `TermLoan::validate` and direct
+  `TermLoanTreePricer` calls now reject out-of-range pricing overrides, as standard pricing calls
+  already did.
+- **Rust:** `CallCap::friction` is replaced by `CallCap::exercise`, a `CallExercise::Threshold` or
+  `CallExercise::Rate(CallRate)`.
+
 ### Library fixes found by the notebook review
 
 - **Variance-swap replication** (equity and FX) splits the option strip at

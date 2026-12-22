@@ -246,14 +246,54 @@
    benchmark. An unresolved future stochastic make-whole
    benchmark requires a qualified model.
 
-   Use explicit nonnegative friction `f` in cents per 100 par,
-   including zero. At the admitted simultaneous phase select
+   Elect one borrower call rule (amended 2026-12-21). Without an
+   election the borrower calls optimally at the legal price.
+   `call_friction_cents` elects a price-friction threshold.
+   `call_rate` elects a yearly call rate that moves continuously
+   with the loan's value. Electing both is an error. Every rule
+   pays the lender the contractual redemption `C`, and applies
+   only after contractual eligibility is resolved.
+
+   Under price friction use explicit nonnegative `f` in cents per
+   100 par, including zero. At the admitted simultaneous phase select
    the cheapest legally available complete borrower redemption
    on the common entitlement basis. Call only when hold value
    strictly exceeds `C + N_ex f/10000`. Hold on equality.
    Pay `C` on exercise. Friction is a decision threshold in
-   the selected risky lender-value comparison. This exercise
-   policy applies only after contractual eligibility is resolved.
+   the selected risky lender-value comparison.
+
+   Under a call rate let `x` be hold value less `C`, in points
+   per 100 of `N_ex`, and `τ` the years from the decision to
+   legal maturity. Four explicit inputs describe the market, not
+   one borrower, and none has a default: the yearly share `p`
+   called at `x=0`, the premium scale `c`, the discount `Y` per
+   year of remaining life that halves the rate, and the share `s`
+   of loans at `x=0` refinanced between two years and one year
+   before maturity beyond `p`. With `m=−ln(1−s)` inside the last
+   730 days and zero before,
+   `b(x)=(−ln(1−p)+m)·2^(min(x,0)/(Yτ))` and the yearly rate is
+   `b(x)+(max(x,0)/c)²`. A call removes the premium that drives
+   it, so solve `dx/dt=−rate·x` exactly over the decision's
+   exposure `δ`: with `E=exp(−b(x)δ)` and
+   `g=(1−E²)/(2b(x))`, or `δ` when `b(x)=0`, the chance of a call
+   is `π=1−E/√(1+2(max(x,0)/c)²g)`. The claim is worth
+   `πC+(1−π)·hold`, which is continuous and never falls as hold
+   value rises. Below the call price hold `b(x)` at its value for
+   the decision. Measure `δ` and `τ` in actual days over 365,
+   independently of the curve's day count. `δ` runs to the next
+   permitted decision, or to maturity after the last, so a loan
+   callable only on coupon dates is exposed for the same time as
+   one callable daily. Weight `m` by the part of `δ` inside the
+   730 days. The rule covers par repayment. It excludes purchases
+   below par, and a soft-call premium stays in the call schedule.
+
+   The inputs suggested and approved on 2026-12-21 are `p=.22`,
+   `c=.5` points, `Y=1.25` points a year and `s=.90`. `p` is
+   LCD's 2018 to 2025 average yearly repayment of 21.7%, as
+   published in Eagle Point Credit's fourth-quarter 2025 investor
+   update, and observed loan lives imply about 21%. No published
+   series found splits repayments by loan price or rating, so `c`
+   and `Y` are judgements, not fitted to data.
    [Related payoff and make-whole law](../valuations-bonds/04-rates-tree-exercise.md),
    [filed repricing premium terms](https://www.sec.gov/Archives/edgar/data/1401680/000119312520048774/d842548dex991.htm),
    [filed make-whole agreement](https://www.sec.gov/Archives/edgar/data/1704235/000119312517252868/d375817dex105.htm).
@@ -278,7 +318,8 @@
    fit by sign-preserving midpoint trials. Friction can create
    a jump in price. A bracket that merely straddles a jump
    does not pass. Admit an exact endpoint only on a qualified
-   isolated branch. Reject an insensitive or unidentifiable
+   isolated branch. A call-rate election has no such jump.
+   Reject an insensitive or unidentifiable
    objective and an unsupported closed-claim fit. Reprice the
    actual represented result and qualify `|J(s)/F−Q_target|`
    before display rounding. Preserve the actual spread,
@@ -321,7 +362,7 @@ The [tree engine](../../../../finstack-quant/valuations/fixed-income/src/term_lo
 2. A supplied hazard curve selects the two-factor rates-credit lattice, calibrated to discount and conditional-survival targets. Its volatilities and correlations come from `resolve_rates_credit_config`; unset factor volatilities are deterministic. No credit curve selects `ShortRateTree` with the Ho–Lee default configuration. Fixed-rate default sigma is `.01`, while floating-rate default sigma is zero.
 3. Book coupon/fee and signed principal cashflows separately. Track outstanding before and after each event. Survival discounts continuation; add fractional recovery of post-payment outstanding using `continuous_frp_weight` over the interval.
 4. Calls are standing provisions from each start date until replaced. Redemption is clean call price plus accrued cash; exercise claims account for accrued but not yet capitalized PIK. Make-whole prices use the named reference curve and contractual spread, floored by the call percentage. `Soft` and `Hard` have the same price/exercise rule.
-5. Issuer exercise replaces hold value only when `hold > dirty_call + outstanding × call_friction_cents/10000`. On the short-rate lattice the decision is resolved across each level with the exercise-kink correction and, with friction, the cell-fraction drop of `models/src/trees/kink_smoothing.rs`; the rates-credit lattice decides node by node. A standing call with friction is exercised on every step, so its value depends on the step count with or without the correction. Coupon and principal booked at the node are added outside this continuation decision. Future stochastic floating resets are rebuilt from rate nodes; calls inside a reset-to-payment period are disabled.
+5. The borrower follows the rule `ModelConfig` selects. Under `call_rate` each callable node blends the dirty call price and the hold value by the chance of a call (item 7), node by node on both lattices and with no level correction. Otherwise exercise replaces hold value only when `hold > dirty_call + outstanding × call_friction_cents/10000`, with zero friction when neither input is set. For that threshold, on the short-rate lattice the decision is resolved across each level with the exercise-kink correction and, with friction, the cell-fraction drop of `models/src/trees/kink_smoothing.rs`; the rates-credit lattice decides node by node. A standing call with friction is exercised on every step, so its value depends on the step count with or without the correction. Coupon and principal booked at the node are added outside this continuation decision. Future stochastic floating resets are rebuilt from rate nodes; calls inside a reset-to-payment period are disabled.
 6. OAS freezes the prepared tree and solves price minus dirty quote in basis points with Brent: tolerance `1e-6 bp`, 50 iterations, initial bracket size 1000 bp. Failed trials return a large numeric sentinel. The first underlying error is surfaced only if the solver fails. The returned spread has no independent dirty-price residual gate.
 
 ### Controls and unsupported combinations
@@ -330,7 +371,7 @@ Rates-only trees reject floating coupons with positive sigma and reject unused h
 
 ### Limitations and alternatives
 
-Call-grid exercise and the reset-boundary restriction approximate continuous borrower behavior. Friction is a threshold, not a cash fee retained by the lender. A zero-volatility lattice is available; there is no automatic accuracy-based grid refinement. The rates-only calibration and cashflow timing adjustment call `disc.df(t)` with settlement-relative times. Correct re-anchoring for a nonflat curve whose base differs from settlement is not established by the inspected evidence. Models that explicitly simulate borrower refinancing or stochastic make-whole curves are unimplemented alternatives.
+Call-grid exercise and the reset-boundary restriction approximate continuous borrower behavior. Friction is a threshold, not a cash fee retained by the lender. A call rate is applied once per step, so its error shrinks in proportion to the step: a five-year 9% loan at a flat 5% curve and 3% hazard, callable at par from issue, is worth 100.752 of par at 120 steps and 100.789 at 480. A zero-volatility lattice is available; there is no automatic accuracy-based grid refinement. The rates-only calibration and cashflow timing adjustment call `disc.df(t)` with settlement-relative times. Correct re-anchoring for a nonflat curve whose base differs from settlement is not established by the inspected evidence. Models that explicitly simulate borrower refinancing or stochastic make-whole curves are unimplemented alternatives.
 
 ### Evidence
 
@@ -365,6 +406,17 @@ Call-grid exercise and the reset-boundary restriction approximate continuous bor
   coupon `3` and amortization `20`, total cash is
   `110.85`. Friction of 50 cents per 100 makes the decision
   threshold `88.275`. At equality the borrower holds.
+- Under a call rate with a continuous base of `.25` a year, a
+  premium scale of `.5` points and a quarter-year exposure, a
+  loan worth `2` points over a call price of `100` is called with
+  chance `.678166131776` and is worth `100.643667736`. At the call
+  price a full year gives `.221199216929`.
+- A USD 10 million one-year 6% quarterly ACT/360 loan, callable
+  at par from issue, on a flat 5% ACT/360 continuous curve with
+  next-day settlement and daily decisions is worth
+  `10095111.119734` without a call, `10000277.642759` under an
+  optimal call and `10031666.294023` under the suggested call-rate
+  inputs.
 - For a root decision with hold `101 exp(−s)`, call `100`
   and friction threshold increment `.50`, the switch
   occurs near `s=.00496278934213`. A narrow bracket around

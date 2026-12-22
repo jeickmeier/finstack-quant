@@ -1396,6 +1396,39 @@
       ],
       "type": "object"
     },
+    "CallRateModel": {
+      "additionalProperties": false,
+      "description": "How often borrowers call a term loan, as a yearly rate that depends on the\nloan's value and its time to maturity.\n\nThe borrower does not call at a fixed cutoff. With `x` the loan's value if\nheld less its call price, in points per 100 of outstanding principal, and\n`tau` the years to maturity, loans are called at a yearly rate that\n\n- equals `base_rate` at the call price;\n- halves for every `discount_halving_points * tau` points of discount, so a\n  distressed loan is rarely repaid at par;\n- gains `(x / premium_scale_points)^2` above the call price, so a loan worth\n  well above it is almost certain to be refinanced;\n- rises inside the last two years, so that `maturity_refinanced_share` of the\n  loans at the call price are refinanced between two years and one year\n  before maturity, on top of `base_rate`.\n\nThe four inputs describe the market rather than one borrower, so the same\nset serves premium, par and distressed loans. All four are required and none\nhas a default. The lender receives the contractual call price. Yearly rates\nrun on actual days over 365. Where calls are allowed only on coupon dates,\neach date covers the time up to the next one.",
+      "properties": {
+        "base_rate": {
+          "description": "Share of loans called in a year when the loan is worth its call price,\nas a decimal in `[0, 1)`: `0.22` means 22% a year. Raise it when\nacquisition and refinancing activity is high.",
+          "format": "double",
+          "type": "number"
+        },
+        "discount_halving_points": {
+          "description": "Discount to the call price that halves the call rate, in points per 100\nof outstanding principal **for each year to maturity**. Must be positive.",
+          "format": "double",
+          "type": "number"
+        },
+        "maturity_refinanced_share": {
+          "description": "Share of loans worth their call price that are refinanced between two\nyears and one year before maturity, beyond `base_rate`, as a decimal in\n`[0, 1)`. The same yearly rate continues to maturity.",
+          "format": "double",
+          "type": "number"
+        },
+        "premium_scale_points": {
+          "description": "Premium over the call price, in points per 100 of outstanding principal,\nthat adds a continuously compounded call rate of 100% a year. Twice the\npremium adds four times the rate. Must be positive; smaller values move\nthe rule towards an optimal call.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "base_rate",
+        "premium_scale_points",
+        "discount_halving_points",
+        "maturity_refinanced_share"
+      ],
+      "type": "object"
+    },
     "CapFloor": {
       "additionalProperties": false,
       "description": "Interest rate option instrument.\n\nEvery caplet and floorlet is European and cash-settled; the contract has no\nexercise-style or settlement election.\n\n# Pre-1.0 API evolution\n\nCompounded-RFR contractual terms and contractual spread are typed public\nfields. Adding them is intentionally source-breaking for downstream exhaustive\nstruct literals; canonical constructors and the generated builder retain\nbackward-compatible defaults. Prefer those construction APIs for forward\ncompatibility.",
@@ -7791,12 +7824,23 @@
           ]
         },
         "call_friction_cents": {
-          "description": "Exercise friction cost for issuer/borrower calls, expressed as **cents per 100 of par**.\n\nThis models the real-world costs of refinancing / reissue (fees, OID, documentation),\nby requiring the issuer/borrower to see sufficient economic benefit before exercising.\n\n## Convention\n- `0.0` (or `None`) means frictionless optimal exercise (pure model)\n- `50.0` means **$0.50 per $100** of outstanding principal (0.50 points)\n- `200.0` means **$2.00 per $100** of outstanding principal (2.00 points)\n\nThe friction affects the **exercise decision threshold**, but redemption still occurs\nat the contractual call price.",
+          "description": "Exercise friction cost for issuer/borrower calls, expressed as **cents per 100 of par**.\n\nThis models the real-world costs of refinancing / reissue (fees, OID, documentation),\nby requiring the issuer/borrower to see sufficient economic benefit before exercising.\n\n## Convention\n- `0.0` (or `None`) means frictionless optimal exercise (pure model)\n- `50.0` means **$0.50 per $100** of outstanding principal (0.50 points)\n- `200.0` means **$2.00 per $100** of outstanding principal (2.00 points)\n\nThe friction affects the **exercise decision threshold**, but redemption still occurs\nat the contractual call price.\n\nOn a term loan this selects the price-friction call rule. Set\n[`Self::call_rate`] instead to select the call-rate rule; setting both is\nan error.",
           "format": "double",
           "type": [
             "number",
             "null"
           ]
+        },
+        "call_rate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CallRateModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Call-rate rule for borrower calls on a term loan priced on a tree.\n\nSelects how the borrower uses the loan's call schedule:\n- unset, with `call_friction_cents` unset or zero: an optimal call as soon\n  as the loan is worth more than its call price;\n- `call_friction_cents` set: a call once the loan is worth that much more\n  than its call price;\n- `call_rate` set: a yearly call rate that moves smoothly with the loan's\n  value, so price has no jump at a cutoff.\n\nIt has no effect on a loan without a call schedule. Bonds reject it."
         },
         "government_curve_id": {
           "anyOf": [

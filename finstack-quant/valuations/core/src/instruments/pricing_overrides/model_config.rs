@@ -1,9 +1,11 @@
 //! Model selection, tree/lattice settings, and Monte Carlo controls.
 
 use super::check_finite_fields;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_models::credit::pool::PoolGranularity;
+use finstack_quant_models::trees::tree_framework::CallRate;
 
 /// Short-rate lattice used by the rates-only bond tree.
 ///
@@ -60,6 +62,9 @@ pub enum VolSurfaceExtrapolation {
 const OAS_QUOTE_COMPOUNDING_PATH: &str =
     "instrument_pricing_overrides.model_config.oas_quote_compounding";
 
+/// Wire path of the loan call-rate rule, quoted in errors.
+const CALL_RATE_PATH: &str = "instrument_pricing_overrides.model_config.call_rate";
+
 const fn default_oas_quote_compounding() -> Compounding {
     Compounding::Continuous
 }
@@ -72,6 +77,137 @@ fn validate_oas_quote_compounding(compounding: Compounding) -> finstack_quant_co
     Err(finstack_quant_core::Error::Validation(format!(
         "{OAS_QUOTE_COMPOUNDING_PATH} must be \"continuous\" or {{\"periodic\": 2}}, got {compounding}"
     )))
+}
+
+/// Actual/365 year of the call-rate clock, which does not follow the discount
+/// curve's day count.
+const CALL_CLOCK_DAYS: f64 = 365.0;
+/// Days before maturity at which refinancing ahead of maturity starts.
+const MATURITY_WINDOW_DAYS: i64 = 730;
+
+/// How often borrowers call a term loan, as a yearly rate that depends on the
+/// loan's value and its time to maturity.
+///
+/// The borrower does not call at a fixed cutoff. With `x` the loan's value if
+/// held less its call price, in points per 100 of outstanding principal, and
+/// `tau` the years to maturity, loans are called at a yearly rate that
+///
+/// - equals `base_rate` at the call price;
+/// - halves for every `discount_halving_points * tau` points of discount, so a
+///   distressed loan is rarely repaid at par;
+/// - gains `(x / premium_scale_points)^2` above the call price, so a loan worth
+///   well above it is almost certain to be refinanced;
+/// - rises inside the last two years, so that `maturity_refinanced_share` of the
+///   loans at the call price are refinanced between two years and one year
+///   before maturity, on top of `base_rate`.
+///
+/// The four inputs describe the market rather than one borrower, so the same
+/// set serves premium, par and distressed loans. All four are required and none
+/// has a default. The lender receives the contractual call price. Yearly rates
+/// run on actual days over 365. Where calls are allowed only on coupon dates,
+/// each date covers the time up to the next one.
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct CallRateModel {
+    /// Share of loans called in a year when the loan is worth its call price,
+    /// as a decimal in `[0, 1)`: `0.22` means 22% a year. Raise it when
+    /// acquisition and refinancing activity is high.
+    pub base_rate: f64,
+    /// Premium over the call price, in points per 100 of outstanding principal,
+    /// that adds a continuously compounded call rate of 100% a year. Twice the
+    /// premium adds four times the rate. Must be positive; smaller values move
+    /// the rule towards an optimal call.
+    pub premium_scale_points: f64,
+    /// Discount to the call price that halves the call rate, in points per 100
+    /// of outstanding principal **for each year to maturity**. Must be positive.
+    pub discount_halving_points: f64,
+    /// Share of loans worth their call price that are refinanced between two
+    /// years and one year before maturity, beyond `base_rate`, as a decimal in
+    /// `[0, 1)`. The same yearly rate continues to maturity.
+    pub maturity_refinanced_share: f64,
+}
+
+impl CallRateModel {
+    /// Check that the shares lie in `[0, 1)` and the point scales are positive.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error naming the first input out of range.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        for (name, value, valid, range) in [
+            (
+                "base_rate",
+                self.base_rate,
+                (0.0..1.0).contains(&self.base_rate),
+                "in [0, 1)",
+            ),
+            (
+                "premium_scale_points",
+                self.premium_scale_points,
+                self.premium_scale_points.is_finite() && self.premium_scale_points > 0.0,
+                "positive and finite",
+            ),
+            (
+                "discount_halving_points",
+                self.discount_halving_points,
+                self.discount_halving_points.is_finite() && self.discount_halving_points > 0.0,
+                "positive and finite",
+            ),
+            (
+                "maturity_refinanced_share",
+                self.maturity_refinanced_share,
+                (0.0..1.0).contains(&self.maturity_refinanced_share),
+                "in [0, 1)",
+            ),
+        ] {
+            if !valid {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{CALL_RATE_PATH}.{name} must be {range}, got {value}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The call rate applied by one exercise decision.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Date of the decision, before `maturity`.
+    /// * `end` - Date up to which this decision covers the call right: the next
+    ///   decision date, or maturity for the last one. Not before `start`.
+    /// * `maturity` - Legal maturity of the loan, which sets the discount fade
+    ///   and the two-year refinancing window.
+    /// * `outstanding` - Positive principal outstanding at `start`, in currency
+    ///   units. Converts points per 100 into claim value units.
+    #[must_use]
+    pub fn over_interval(
+        &self,
+        start: Date,
+        end: Date,
+        maturity: Date,
+        outstanding: f64,
+    ) -> CallRate {
+        let covered = (end - start).whole_days();
+        let days_left = (maturity - start).whole_days();
+        let before_window = (days_left - MATURITY_WINDOW_DAYS).clamp(0, covered);
+        let window_share = if covered > 0 {
+            (covered - before_window) as f64 / covered as f64
+        } else {
+            0.0
+        };
+        let point = outstanding / 100.0;
+        CallRate {
+            base: -(-self.base_rate).ln_1p()
+                - (-self.maturity_refinanced_share).ln_1p() * window_share,
+            premium_scale: self.premium_scale_points * point,
+            discount_halving: self.discount_halving_points * point * days_left as f64
+                / CALL_CLOCK_DAYS,
+            exposure: covered as f64 / CALL_CLOCK_DAYS,
+        }
+    }
 }
 
 /// Model selection and tree pricing parameters.
@@ -106,8 +242,25 @@ pub struct ModelConfig {
     ///
     /// The friction affects the **exercise decision threshold**, but redemption still occurs
     /// at the contractual call price.
+    ///
+    /// On a term loan this selects the price-friction call rule. Set
+    /// [`Self::call_rate`] instead to select the call-rate rule; setting both is
+    /// an error.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub call_friction_cents: Option<f64>,
+    /// Call-rate rule for borrower calls on a term loan priced on a tree.
+    ///
+    /// Selects how the borrower uses the loan's call schedule:
+    /// - unset, with `call_friction_cents` unset or zero: an optimal call as soon
+    ///   as the loan is worth more than its call price;
+    /// - `call_friction_cents` set: a call once the loan is worth that much more
+    ///   than its call price;
+    /// - `call_rate` set: a yearly call rate that moves smoothly with the loan's
+    ///   value, so price has no jump at a cutoff.
+    ///
+    /// It has no effect on a loan without a call schedule. Bonds reject it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call_rate: Option<CallRateModel>,
     /// Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.
     ///
     /// This is the **short-rate** σ used directly in the HW1F stochastic differential
@@ -305,6 +458,7 @@ impl Default for ModelConfig {
             tree_steps: None,
             tree_node_budget: None,
             call_friction_cents: None,
+            call_rate: None,
             hw1f_sigma: None,
             hw1f_sigma_schedule: None,
             hw1f_mean_reversion: None,
@@ -404,6 +558,15 @@ impl ModelConfig {
             )));
         }
         validate_oas_quote_compounding(self.oas_quote_compounding)?;
+        if let Some(call_rate) = &self.call_rate {
+            call_rate.validate()?;
+            if self.call_friction_cents.is_some() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "set either {CALL_RATE_PATH} or call_friction_cents, not both: each \
+                     selects a different borrower call rule"
+                )));
+            }
+        }
         if let Some(rho) = self.rate_credit_correlation
             && (!rho.is_finite() || !(-1.0..=1.0).contains(&rho))
         {

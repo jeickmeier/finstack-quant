@@ -310,7 +310,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1341387
+            "bytes": 1345086
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
@@ -438,6 +438,7 @@
           "CallExercisePolicy",
           "CallPut",
           "CallPutSchedule",
+          "CallRateModel",
           "CallScope",
           "CallableRangeAccrual",
           "CapFloor",
@@ -3928,7 +3929,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1185255
+            "bytes": 1188954
           },
           {
             "path": "schemas/scenarios/1/horizon_breakeven.schema.json",
@@ -4065,7 +4066,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 483985
+            "bytes": 487684
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4248,6 +4249,7 @@
           "CalibrationParameter",
           "CallPut",
           "CallPutSchedule",
+          "CallRateModel",
           "CapFloor",
           "CapFloorVolType",
           "CapitalFxPolicy",
@@ -4488,6 +4490,7 @@
           "CalibrationParameter",
           "CallPut",
           "CallPutSchedule",
+          "CallRateModel",
           "CapFloor",
           "CapFloorVolType",
           "CapitalFxPolicy",
@@ -4911,7 +4914,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json",
             "type_name": "InstrumentPricingOverrides",
             "kind": "component",
-            "bytes": 27396
+            "bytes": 31095
           },
           {
             "path": "schemas/common/1/ir_future_conventions.schema.json",
@@ -5702,7 +5705,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/merton_mc_result.schema.json",
             "type_name": "MertonMcResult",
             "kind": "output",
-            "bytes": 111655
+            "bytes": 112008
           },
           {
             "path": "schemas/results/1/metric_field_unit.schema.json",
@@ -5814,7 +5817,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 194108
+            "bytes": 194461
           },
           {
             "path": "schemas/results/1/var_result.schema.json",
@@ -6132,7 +6135,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1341387
+            "bytes": 1345086
           },
           {
             "domain": "attribution",
@@ -8844,7 +8847,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
             "type_name": "LsmcResult",
             "kind": "output",
-            "bytes": 160707
+            "bytes": 161060
           },
           {
             "domain": "models",
@@ -8924,7 +8927,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
             "type_name": "MonteCarloResult",
             "kind": "output",
-            "bytes": 156241
+            "bytes": 156594
           },
           {
             "domain": "models",
@@ -9084,7 +9087,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
             "type_name": "PricingCapture",
             "kind": "output",
-            "bytes": 149970
+            "bytes": 150323
           },
           {
             "domain": "models",
@@ -9348,7 +9351,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/tree_dataset.schema.json",
             "type_name": "TreeDataset",
             "kind": "output",
-            "bytes": 13578
+            "bytes": 14039
           },
           {
             "domain": "models",
@@ -9908,7 +9911,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1185255
+            "bytes": 1188954
           },
           {
             "domain": "scenarios",
@@ -9980,7 +9983,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 483985
+            "bytes": 487684
           },
           {
             "domain": "statements",
@@ -11052,7 +11055,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json",
             "type_name": "InstrumentPricingOverrides",
             "kind": "component",
-            "bytes": 27396
+            "bytes": 31095
           },
           {
             "domain": "valuations",
@@ -11956,7 +11959,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/merton_mc_result.schema.json",
             "type_name": "MertonMcResult",
             "kind": "output",
-            "bytes": 111655
+            "bytes": 112008
           },
           {
             "domain": "valuations",
@@ -12084,7 +12087,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 194108
+            "bytes": 194461
           },
           {
             "domain": "valuations",

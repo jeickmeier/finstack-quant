@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditCalibrationConfig, CreditCalibrationInputs, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditCalibrationConfig, CreditCalibrationInputs, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardRateAgreement, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -7499,8 +7499,26 @@ export interface ModelConfig {
    *
    * The friction affects the **exercise decision threshold**, but redemption still occurs
    * at the contractual call price.
+   *
+   * On a term loan this selects the price-friction call rule. Set
+   * [`Self::call_rate`] instead to select the call-rate rule; setting both is
+   * an error.
    */
   call_friction_cents?: number | null;
+  /**
+   * Call-rate rule for borrower calls on a term loan priced on a tree.
+   *
+   * Selects how the borrower uses the loan's call schedule:
+   * - unset, with `call_friction_cents` unset or zero: an optimal call as soon
+   *   as the loan is worth more than its call price;
+   * - `call_friction_cents` set: a call once the loan is worth that much more
+   *   than its call price;
+   * - `call_rate` set: a yearly call rate that moves smoothly with the loan's
+   *   value, so price has no jump at a cutoff.
+   *
+   * It has no effect on a loan without a call schedule. Bonds reject it.
+   */
+  call_rate?: CallRateModel | null;
   /**
    * Optional government discount curve identifier for the bond `g_spread` metric.
    *
@@ -7703,6 +7721,55 @@ export interface ModelConfig {
    * Volatility surface extrapolation policy when `implied_volatility` is not set.
    */
   vol_surface_extrapolation?: VolSurfaceExtrapolation;
+}
+/**
+ * How often borrowers call a term loan, as a yearly rate that depends on the
+ * loan's value and its time to maturity.
+ *
+ * The borrower does not call at a fixed cutoff. With `x` the loan's value if
+ * held less its call price, in points per 100 of outstanding principal, and
+ * `tau` the years to maturity, loans are called at a yearly rate that
+ *
+ * - equals `base_rate` at the call price;
+ * - halves for every `discount_halving_points * tau` points of discount, so a
+ *   distressed loan is rarely repaid at par;
+ * - gains `(x / premium_scale_points)^2` above the call price, so a loan worth
+ *   well above it is almost certain to be refinanced;
+ * - rises inside the last two years, so that `maturity_refinanced_share` of the
+ *   loans at the call price are refinanced between two years and one year
+ *   before maturity, on top of `base_rate`.
+ *
+ * The four inputs describe the market rather than one borrower, so the same
+ * set serves premium, par and distressed loans. All four are required and none
+ * has a default. The lender receives the contractual call price. Yearly rates
+ * run on actual days over 365. Where calls are allowed only on coupon dates,
+ * each date covers the time up to the next one.
+ */
+export interface CallRateModel {
+  /**
+   * Share of loans called in a year when the loan is worth its call price,
+   * as a decimal in `[0, 1)`: `0.22` means 22% a year. Raise it when
+   * acquisition and refinancing activity is high.
+   */
+  base_rate: number;
+  /**
+   * Discount to the call price that halves the call rate, in points per 100
+   * of outstanding principal **for each year to maturity**. Must be positive.
+   */
+  discount_halving_points: number;
+  /**
+   * Share of loans worth their call price that are refinanced between two
+   * years and one year before maturity, beyond `base_rate`, as a decimal in
+   * `[0, 1)`. The same yearly rate continues to maturity.
+   */
+  maturity_refinanced_share: number;
+  /**
+   * Premium over the call price, in points per 100 of outstanding principal,
+   * that adds a continuously compounded call rate of 100% a year. Twice the
+   * premium adds four times the rate. Must be positive; smaller values move
+   * the rule towards an optimal call.
+   */
+  premium_scale_points: number;
 }
 /**
  * A finite, right-continuous piecewise-constant curve.
@@ -13782,98 +13849,4 @@ export interface InflationCapFloor {
    * quotes, not merely relabelling the old surface.
    */
   volatility_expiry?: InflationVolatilityExpiry;
-}
-/**
- * Forward Rate Agreement instrument.
- *
- * A FRA is a forward contract on an interest rate. The holder receives
- * the difference between the realized rate and the fixed rate, paid at
- * the start of the interest period (FRA convention).
- *
- * # Direction Convention
- *
- * - `side = PayReceive::Receive`: Receive fixed rate, pay floating rate.
- *   When forward rate > fixed rate, PV is negative (you're paying more than receiving).
- * - `side = PayReceive::Pay`: Pay fixed rate, receive floating rate.
- *   When forward rate > fixed rate, PV is positive (you're receiving more than paying).
- *
- * # Side field
- *
- * Use `side` to indicate the fixed leg direction. If omitted in JSON,
- * deserialization defaults to `Pay`.
- */
-export interface ForwardRateAgreement {
-  /**
-   * Attributes for scenario selection and tagging
-   */
-  attributes: Attributes;
-  /**
-   * Day count convention for interest accrual
-   */
-  day_count: DayCount;
-  /**
-   * Discount curve identifier
-   */
-  discount_curve_id: Id;
-  /**
-   * Fixed rate (decimal, e.g., 0.05 for 5%)
-   */
-  fixed_rate: DecimalWire;
-  /**
-   * Optional business day convention for fixing date adjustment (default: ModifiedFollowing)
-   */
-  fixing_business_day_convention?: BusinessDayConvention | null;
-  /**
-   * Optional fixing calendar identifier for business day adjustment
-   */
-  fixing_calendar_id?: Id | null;
-  /**
-   * Rate fixing date. If `None`, inferred from `start_date - reset_lag_days` business days.
-   */
-  fixing_date?: DateWire | null;
-  /**
-   * Forward curve identifier
-   */
-  forward_curve_id: Id;
-  /**
-   * Unique identifier
-   */
-  id: Id;
-  /**
-   * Instrument-owned pricing inputs.
-   */
-  instrument_pricing_overrides?: InstrumentPricingOverrides;
-  /**
-   * Business-day adjusted accrual end, exclusive.
-   */
-  maturity: DateWire;
-  /**
-   * Metric-time pricing configuration.
-   */
-  metric_pricing_overrides?: MetricPricingOverrides;
-  /**
-   * Notional amount
-   */
-  notional: Money;
-  /**
-   * Annual decimal fixing, eligible only once the benchmark has been published.
-   */
-  observed_fixing?: number | null;
-  /**
-   * Reset lag in business days (fixing to value date)
-   */
-  reset_lag_days: number;
-  /**
-   * Scenario-only pricing adjustments.
-   */
-  scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Direction of the FRA: Pay means paying the fixed rate (receiving floating),
-   * Receive means receiving the fixed rate (paying floating).
-   */
-  side?: PayReceive;
-  /**
-   * Business-day adjusted accrual start and upfront payment date.
-   */
-  start_date: DateWire;
 }

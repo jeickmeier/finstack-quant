@@ -142,6 +142,19 @@ volatility; positive rate volatility is rejected because an exercise-date
 reference-curve process is not modeled. Make-whole provisions are not removed
 from the call schedule.
 
+**Borrower call rule**: `instrument_pricing_overrides.model_config` selects how
+the borrower uses the call schedule. The lender receives the contractual call
+price under each rule.
+
+| Input set | Rule |
+|---|---|
+| neither | Optimal call as soon as the loan is worth more than its call price |
+| `call_friction_cents` | Call once the loan is worth that much more than its call price |
+| `call_rate` | A yearly call rate that moves smoothly with the loan's value, the discount to its call price and the time to maturity |
+
+Setting both is an error. The four `call_rate` inputs describe the market rather
+than one borrower and have no defaults.
+
 **Floating + rates-only tree**: a positive `hw1f_sigma` without
 `credit_curve_id` is rejected. An unset volatility uses a frozen projection;
 supply a hazard curve so stochastic future resets can re-fix on the

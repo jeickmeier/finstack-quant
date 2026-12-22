@@ -442,6 +442,17 @@ impl Bond {
     /// ```
     pub fn validate(&self) -> Result<()> {
         self.instrument_pricing_overrides.validate()?;
+        validation::require_with(
+            self.instrument_pricing_overrides
+                .model_config
+                .call_rate
+                .is_none(),
+            || {
+                "Bond does not support model_config.call_rate, which is a term-loan rule; \
+                 use call_friction_cents"
+                    .to_string()
+            },
+        )?;
         self.metric_pricing_overrides.validate()?;
         self.scenario_pricing_overrides.validate()?;
         if let Some(ref merton_mc_config) = self.merton_mc_config {

@@ -372,7 +372,7 @@ test('typed, JSON and prepared routes expose the same actual lattice window', ()
   assert.deepEqual([...new Set(column(tree.nodesTable(), 'step'))], [2, 3, 4]);
   assert.deepEqual([...new Set(column(tree.edgesTable(), 'step'))], [2, 3]);
   const nodes = tree.nodesTable();
-  for (const name of ['cash_discount_factor', 'call_friction', 'recovery']) {
+  for (const name of ['cash_discount_factor', 'call_friction', 'call_probability', 'recovery']) {
     assert.deepEqual(
       column(nodes, name),
       tree.nodes.map((node) => node[name] ?? null)

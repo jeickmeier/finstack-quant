@@ -1,5 +1,6 @@
 //! Term loan instrument tests
 
+mod call_rate;
 mod cashflows;
 mod construction;
 mod integration;

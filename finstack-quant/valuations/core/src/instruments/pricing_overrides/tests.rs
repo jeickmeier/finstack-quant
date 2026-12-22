@@ -77,6 +77,84 @@ fn black_karasinski_model_config_round_trips_and_validates() {
 }
 
 #[test]
+fn call_rate_wire_requires_all_four_inputs_and_checks_their_ranges() {
+    let wire = serde_json::json!({
+        "call_rate": {
+            "base_rate": 0.22,
+            "premium_scale_points": 0.5,
+            "discount_halving_points": 1.25,
+            "maturity_refinanced_share": 0.9
+        }
+    });
+    let config: ModelConfig = serde_json::from_value(wire.clone()).expect("call_rate");
+    config.validate().expect("valid call rate");
+    assert_eq!(
+        serde_json::to_value(&config).expect("serialize")["call_rate"],
+        wire["call_rate"]
+    );
+    assert!(
+        serde_json::to_value(ModelConfig::default())
+            .expect("serialize")
+            .get("call_rate")
+            .is_none()
+    );
+
+    for (field, invalid) in [
+        ("base_rate", [-0.01, 1.0]),
+        ("premium_scale_points", [0.0, -0.5]),
+        ("discount_halving_points", [0.0, -1.25]),
+        ("maturity_refinanced_share", [-0.1, 1.0]),
+    ] {
+        // schema-rejection-test: every input is required
+        let mut partial = wire.clone();
+        partial["call_rate"]
+            .as_object_mut()
+            .expect("object")
+            .remove(field);
+        assert!(serde_json::from_value::<ModelConfig>(partial).is_err());
+        for value in invalid {
+            let mut out_of_range = wire.clone();
+            out_of_range["call_rate"][field] = value.into();
+            let error = serde_json::from_value::<ModelConfig>(out_of_range)
+                .expect("shape")
+                .validate()
+                .expect_err("range")
+                .to_string();
+            assert!(error.contains(field), "{error}");
+        }
+    }
+
+    // schema-rejection-test: unknown call-rate key
+    let mut unknown = wire;
+    unknown["call_rate"]["slope"] = 1.0.into();
+    assert!(serde_json::from_value::<ModelConfig>(unknown).is_err());
+}
+
+/// Ten days that start 735 days before maturity lie half inside the two-year
+/// refinancing window. Values worked out offline for USD 5 million.
+#[test]
+fn call_rate_counts_only_the_part_of_an_interval_inside_the_maturity_window() {
+    use time::macros::date;
+    let model = CallRateModel {
+        base_rate: 0.22,
+        premium_scale_points: 0.5,
+        discount_halving_points: 1.25,
+        maturity_refinanced_share: 0.9,
+    };
+    let maturity = date!(2030 - 01 - 01);
+    let start = maturity - time::Duration::days(735);
+    let rate = model.over_interval(start, start + time::Duration::days(10), maturity, 5e6);
+    assert!((rate.base - 1.399_753_905_795_522_4).abs() < 1e-14);
+    assert_eq!(rate.premium_scale, 25_000.0);
+    assert!((rate.discount_halving - 125_856.164_383_561_64).abs() < 1e-9);
+    assert!((rate.exposure - 0.027_397_260_273_972_6).abs() < 1e-16);
+    assert_eq!(
+        model.over_interval(start, start, maturity, 5e6).exposure,
+        0.0
+    );
+}
+
+#[test]
 fn market_quotes_reject_retired_clean_price_key() {
     // schema-rejection-test
     let err = serde_json::from_str::<MarketQuoteOverrides>(r#"{"quoted_clean_price": 99.5}"#)

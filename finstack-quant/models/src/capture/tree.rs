@@ -3,7 +3,7 @@
 //! A capture never changes the calibration grid or the rollback horizon. The
 //! final displayed level may still have continuation value beyond the window.
 
-use crate::trees::tree_framework::NodeClaim;
+use crate::trees::tree_framework::{CallExercise, NodeClaim};
 use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -101,7 +101,11 @@ pub struct TreeNode {
     pub call_value: Option<f64>,
     /// Extra amount above call proceeds required for the issuer to call,
     /// in the same price units as `call_value`. This amount is never paid.
+    /// Absent when the issuer follows a call rate.
     pub call_friction: Option<f64>,
+    /// Chance that an issuer following a call rate calls at this node, in
+    /// `[0, 1]`. `raw_value` blends `call_value` and the held value by it.
+    pub call_probability: Option<f64>,
     /// Redemption value on holder put.
     pub put_value: Option<f64>,
     /// Pointwise action before any numerical smoothing of the boundary.
@@ -123,15 +127,25 @@ impl TreeNode {
     /// # Arguments
     ///
     /// * `claim` - Pricer's alternatives and contractual payment in the node's
-    ///   price units. A call takes precedence when the holder's selected value
-    ///   exceeds the issuer's call price plus friction.
+    ///   price units. A threshold call takes precedence when the holder's
+    ///   selected value exceeds the issuer's call price plus friction. A call
+    ///   rate records its chance and leaves the decision at "hold" or "put".
     pub fn set_claim(&mut self, claim: NodeClaim) {
         self.continuation = Some(claim.hold);
         self.cashflow = Some(claim.cashflow);
         self.recovery = claim.recovery;
         self.put_value = claim.floor;
         self.call_value = claim.cap.map(|c| c.price);
-        self.call_friction = claim.cap.map(|c| c.friction);
+        self.call_friction = None;
+        self.call_probability = None;
+        if let Some(cap) = claim.cap {
+            match cap.exercise {
+                CallExercise::Threshold { friction } => self.call_friction = Some(friction),
+                CallExercise::Rate(_) => {
+                    self.call_probability = Some(cap.call_probability(claim.held()));
+                }
+            }
+        }
         let (decision, amount) = claim.decision();
         self.decision = Some(decision.to_owned());
         self.exercise_value = (decision != "hold").then_some(amount);
@@ -489,6 +503,9 @@ impl TreeNode {
                 .call_friction
                 .is_none_or(|x| self.call_value.is_some() && x >= 0.0 && x.is_finite())
             && self
+                .call_probability
+                .is_none_or(|p| self.call_value.is_some() && (0.0..=1.0).contains(&p))
+            && self
                 .survival_probability
                 .is_none_or(|p| (0.0..=1.0).contains(&p))
             && [
@@ -670,7 +687,7 @@ impl TreeRecorder {
 mod tests {
     use super::*;
     use crate::capture::{CaptureRequest, with_capture};
-    use crate::trees::tree_framework::CallCap;
+    use crate::trees::tree_framework::{CallCap, CallRate};
 
     #[test]
     fn capture_claim_preserves_threshold_and_recovery_separately() {
@@ -684,7 +701,7 @@ mod tests {
                 floor: None,
                 cap: Some(CallCap {
                     price: 100.0,
-                    friction: 1.0,
+                    exercise: CallExercise::Threshold { friction: 1.0 },
                 }),
                 cashflow: 2.0,
             };
@@ -696,6 +713,35 @@ mod tests {
             assert_eq!(node.raw_value, Some(raw));
             assert_eq!(claim.value(), raw);
         }
+    }
+
+    #[test]
+    fn capture_claim_records_the_chance_of_a_rate_call() {
+        let mut node = TreeNode::default();
+        node.set_claim(NodeClaim {
+            hold: 102.0,
+            recovery: None,
+            floor: None,
+            cap: Some(CallCap {
+                price: 100.0,
+                exercise: CallExercise::Rate(CallRate {
+                    base: 0.25,
+                    premium_scale: 0.5,
+                    discount_halving: 4.0,
+                    exposure: 0.25,
+                }),
+            }),
+            cashflow: 1.0,
+        });
+        // Offline chance and blended value of the same call-rate case.
+        assert!((node.call_probability.unwrap() - 0.678_166_131_775_581).abs() < 1e-14);
+        assert!((node.raw_value.unwrap() - 101.643_667_736_448_84).abs() < 1e-12);
+        assert_eq!(node.decision.as_deref(), Some("hold"));
+        assert_eq!(node.call_value, Some(100.0));
+        assert_eq!((node.call_friction, node.exercise_value), (None, None));
+        assert!(node.is_valid());
+        node.call_probability = Some(1.5);
+        assert!(!node.is_valid());
     }
 
     #[test]

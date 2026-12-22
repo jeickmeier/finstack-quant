@@ -1,7 +1,15 @@
 //! Tree-based pricing engine for callable term loans.
 //!
 //! This module provides market-style optionality pricing for term loans with borrower
-//! call schedules, using backward induction on a tree and a frictional exercise rule.
+//! call schedules, using backward induction on a tree.
+//!
+//! # Borrower call rule
+//!
+//! `ModelConfig` selects one of three rules for using a live call: an optimal
+//! call at the call price (neither input set), a cutoff above it
+//! (`call_friction_cents`), or a yearly call rate that moves smoothly with the
+//! loan's value ([`CallRateModel`] in `call_rate`). The lender receives the
+//! contractual call price under each.
 //!
 //! # Model routing
 //!
@@ -51,9 +59,12 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
-use finstack_quant_models::trees::tree_framework::{CallCap, NodeClaim, NodeState, TreeValuator};
+use finstack_quant_models::trees::tree_framework::{
+    CallCap, CallExercise, CallRate, NodeClaim, NodeState, TreeValuator,
+};
 use finstack_quant_models::trees::two_factor_rates_credit::{NodeCoupon, RatesCreditTree};
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::pricing_overrides::CallRateModel;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError,
 };
@@ -225,7 +236,7 @@ impl PreparedTree {
 /// Term loan valuator for tree-based callable pricing.
 ///
 /// Implements `TreeValuator` by mapping dated loan cashflows and call schedules into
-/// step-indexed vectors and applying borrower call exercise with friction costs.
+/// step-indexed vectors and applying the selected borrower call rule.
 /// Call redemption is dirty: clean strike plus cash accrued at the step date.
 struct TermLoanValuator {
     loan: TermLoan,
@@ -253,8 +264,16 @@ struct TermLoanValuator {
     recovery_outstanding_vec: Vec<f64>,
     /// Optional recovery rate from hazard curve.
     recovery_rate: Option<f64>,
-    /// Call friction in cents per 100 of outstanding.
+    /// Call friction in cents per 100 of outstanding, used when `call_rate` is
+    /// unset.
     call_friction_cents: f64,
+    /// Call-rate rule selected in place of friction.
+    call_rate: Option<CallRateModel>,
+    /// Resolved call rate by step under `call_rate`; empty otherwise. `None`
+    /// where the loan cannot be called or has nothing outstanding to call.
+    call_rate_vec: Vec<Option<CallRate>>,
+    /// Calendar date of each step.
+    step_dates: Vec<Date>,
     /// Uniform tree time grid, kept for node-coupon descriptor
     /// construction on the stochastic-rate rates-credit path.
     time_steps: Vec<f64>,
@@ -505,13 +524,11 @@ impl TermLoanValuator {
             }
         }
 
-        let call_friction_cents = loan
-            .instrument_pricing_overrides
-            .model_config
-            .call_friction_cents
-            .unwrap_or(0.0);
+        let model_config = &loan.instrument_pricing_overrides.model_config;
+        let call_friction_cents = model_config.call_friction_cents.unwrap_or(0.0);
+        let call_rate = model_config.call_rate;
 
-        Ok(Self {
+        let mut valuator = Self {
             loan,
             coupon_fee_vec,
             coupon_fee_components,
@@ -524,10 +541,40 @@ impl TermLoanValuator {
             recovery_outstanding_vec,
             recovery_rate,
             call_friction_cents,
+            call_rate,
+            call_rate_vec: Vec::new(),
+            step_dates,
             time_steps,
             origin,
             schedule,
-        })
+        };
+        valuator.resolve_call_rates();
+        Ok(valuator)
+    }
+
+    /// Give each callable step the call exposure up to the next callable step,
+    /// or to maturity after the last one.
+    ///
+    /// Runs again whenever the callable steps change, so that the yearly rate
+    /// covers the same total time however few steps allow a call.
+    fn resolve_call_rates(&mut self) {
+        let Some(model) = self.call_rate else {
+            return;
+        };
+        let maturity = self.loan.maturity;
+        let mut covered_to = maturity;
+        let mut rates = vec![None; self.call_vec.len()];
+        for (step, rate) in rates.iter_mut().enumerate().rev() {
+            let Some(outstanding) = self.call_outstanding_at(step) else {
+                continue;
+            };
+            let date = self.step_dates[step];
+            if outstanding > 0.0 {
+                *rate = Some(model.over_interval(date, covered_to, maturity, outstanding));
+            }
+            covered_to = date;
+        }
+        self.call_rate_vec = rates;
     }
 
     /// Build node-coupon descriptors for stochastic future floating resets.
@@ -587,6 +634,10 @@ impl TermLoanValuator {
     /// prepayment on coupon dates. Steps outside node-dependent periods
     /// (in particular the current, already-fixed period) keep every-step
     /// exercise, matching the deterministic engine.
+    ///
+    /// Under a call rate, each remaining step covers the time up to the next
+    /// one. A right that starts inside a floating period begins at that
+    /// period's payment date.
     fn restrict_exercise_to_reset_boundaries(&mut self, coupons: &[NodeCoupon]) {
         if coupons.is_empty() {
             return;
@@ -601,6 +652,7 @@ impl TermLoanValuator {
                 self.call_outstanding_vec[step] = None;
             }
         }
+        self.resolve_call_rates();
     }
 
     #[inline]
@@ -657,6 +709,26 @@ impl TermLoanValuator {
     #[inline]
     fn call_outstanding_at(&self, step: usize) -> Option<f64> {
         self.call_outstanding_vec.get(step).copied().flatten()
+    }
+
+    /// Rule the borrower follows at a callable step; `None` when a call rate has
+    /// no outstanding principal to act on.
+    #[inline]
+    fn call_exercise_at(&self, step: usize) -> Option<CallExercise> {
+        if self.call_rate.is_some() {
+            return self
+                .call_rate_vec
+                .get(step)
+                .copied()
+                .flatten()
+                .map(CallExercise::Rate);
+        }
+        Some(CallExercise::Threshold {
+            friction: self
+                .call_outstanding_at(step)
+                .unwrap_or_else(|| self.outstanding_at(step))
+                * (self.call_friction_cents / 10_000.0),
+        })
     }
 
     #[inline]
@@ -721,19 +793,17 @@ impl TreeValuator for TermLoanValuator {
         };
 
         // The borrower's call is left unresolved so the lattice can take the
-        // decision across the whole level. Friction raises only the exercise
-        // threshold; the lender still receives the call price.
+        // decision across the whole level. Friction and the call rate decide
+        // only whether or how often the borrower calls; the lender still
+        // receives the call price.
         Ok(NodeClaim {
             hold: risky_continuation,
             recovery,
             floor: None,
-            cap: self.call_at(step, oas_rate).map(|price| CallCap {
-                price,
-                friction: self
-                    .call_outstanding_at(step)
-                    .unwrap_or_else(|| self.outstanding_at(step))
-                    * (self.call_friction_cents / 10_000.0),
-            }),
+            cap: self
+                .call_at(step, oas_rate)
+                .zip(self.call_exercise_at(step))
+                .map(|(price, exercise)| CallCap { price, exercise }),
             cashflow: coupon_fee + principal_cf,
         })
     }
@@ -793,6 +863,7 @@ impl TermLoanTreePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<Option<PreparedTree>> {
+        loan.instrument_pricing_overrides.model_config.validate()?;
         let origin = loan.settlement_date(as_of)?;
         if origin >= loan.maturity {
             return Ok(None);
@@ -1120,6 +1191,9 @@ mod tests {
             recovery_outstanding_vec: vec![recovery_outstanding, 0.0],
             recovery_rate,
             call_friction_cents,
+            call_rate: None,
+            call_rate_vec: Vec::new(),
+            step_dates: vec![date!(2025 - 01 - 01), date!(2026 - 01 - 01)],
             time_steps: vec![0.0, 1.0],
             origin: date!(2025 - 01 - 01),
             schedule: finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(

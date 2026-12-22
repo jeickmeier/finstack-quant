@@ -8,7 +8,7 @@ use finstack_quant_models::capture::{TreeNode, TreeRecorder, tree_window, update
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
 use finstack_quant_models::trees::kink_smoothing::{smoothed_call, smoothed_max};
 use finstack_quant_models::trees::tree_framework::{
-    CallCap, NodeClaim, NodeState, TreeValuator, tree_oas_rate,
+    CallCap, CallExercise, NodeClaim, NodeState, TreeValuator, tree_oas_rate,
 };
 use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
 
@@ -20,8 +20,10 @@ impl BondValuator {
             floor: self.put_at(step),
             cap: self.call_at(step).map(|price| CallCap {
                 price,
-                friction: self.outstanding_principal_at(step)
-                    * (self.call_friction_cents / 10_000.0),
+                exercise: CallExercise::Threshold {
+                    friction: self.outstanding_principal_at(step)
+                        * (self.call_friction_cents / 10_000.0),
+                },
             }),
             cashflow,
         }

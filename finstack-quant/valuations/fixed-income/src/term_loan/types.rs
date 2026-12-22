@@ -257,6 +257,7 @@ impl TermLoan {
     /// Validate the complete loan contract, including DDTL and event schedules.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         let context = format!("Term loan '{}'", self.id.as_str());
+        self.instrument_pricing_overrides.validate()?;
         if self.issue_date >= self.maturity {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "{context} issue_date must precede maturity"
