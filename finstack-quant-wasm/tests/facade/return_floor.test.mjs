@@ -254,8 +254,12 @@ test('10% 5Y par bullet: MOIC ≈ 1.50 (5 × 0.10 coupons + 1.0 principal)', () 
   assert.ok(Math.abs(moic - 1.5) < 0.02, `MOIC ≈ 1.50, got ${moic}`);
 });
 
-test('10% 5Y par bullet: XIRR ≈ 10% (equals coupon rate at par)', () => {
-  const result = priceWithMetrics(bondInstrumentJson(), ['xirr', 'xirr_to_worst']);
+test('10% 5Y bullet bought at a par quote: XIRR ≈ 10% (equals the coupon rate)', () => {
+  const instrument = JSON.parse(bondInstrumentJson());
+  instrument.instrument.spec.instrument_pricing_overrides.market_quotes = {
+    quoted_clean_price_pct: 100,
+  };
+  const result = priceWithMetrics(JSON.stringify(instrument), ['xirr', 'xirr_to_worst']);
   const xirr = result.measures.xirr;
   assert.equal(typeof xirr, 'number', 'xirr is a number');
   assert.ok(Math.abs(xirr - 0.1) < 0.005, `XIRR ≈ 0.10, got ${xirr}`);

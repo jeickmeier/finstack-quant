@@ -2,25 +2,90 @@
   "instrument": {
     "spec": {
       "attributes": {},
-      "contract_specs": {
-        "repo_day_count": "act_360",
-        "standard_coupon": 0.06,
-        "standard_maturity_years": 10.0
-      },
-      "ctd_bond_id": "US91282CJL54",
       "deliverable_basket": [
         {
-          "bond_id": "US91282CJL54",
-          "conversion_factor": 0.8234
+          "bond": {
+            "attributes": {},
+            "call_put": null,
+            "cashflow_spec": {
+              "fixed": {
+                "business_day_convention": "following",
+                "calendar_id": "usny",
+                "coupon_type": "cash",
+                "day_count": "act_act_isma",
+                "end_of_month": false,
+                "frequency": {
+                  "count": 6,
+                  "unit": "months"
+                },
+                "payment_lag_days": 0,
+                "rate": "0.03875",
+                "stub": "short_front"
+              }
+            },
+            "credit_curve_id": null,
+            "discount_curve_id": "USD-TREASURY",
+            "ex_coupon_calendar_id": "usny",
+            "ex_coupon_days": 0,
+            "id": "91282CHT1",
+            "issue_date": "2023-08-15",
+            "maturity": "2033-08-15",
+            "notional": {
+              "amount": "100000",
+              "currency": "USD"
+            },
+            "quote_compounding": {
+              "periodic": 2
+            },
+            "settlement_calendar_id": "ficc_gsd",
+            "settlement_days": 1
+          },
+          "conversion_factor": 0.8698
         },
         {
-          "bond_id": "US91282CHT18",
-          "conversion_factor": 0.7915
+          "bond": {
+            "attributes": {},
+            "call_put": null,
+            "cashflow_spec": {
+              "fixed": {
+                "business_day_convention": "following",
+                "calendar_id": "usny",
+                "coupon_type": "cash",
+                "day_count": "act_act_isma",
+                "end_of_month": false,
+                "frequency": {
+                  "count": 6,
+                  "unit": "months"
+                },
+                "payment_lag_days": 0,
+                "rate": "0.045",
+                "stub": "short_front"
+              }
+            },
+            "credit_curve_id": null,
+            "discount_curve_id": "USD-TREASURY",
+            "ex_coupon_calendar_id": "usny",
+            "ex_coupon_days": 0,
+            "id": "91282CJJ1",
+            "issue_date": "2023-11-15",
+            "maturity": "2033-11-15",
+            "notional": {
+              "amount": "100000",
+              "currency": "USD"
+            },
+            "quote_compounding": {
+              "periodic": 2
+            },
+            "settlement_calendar_id": "ficc_gsd",
+            "settlement_days": 1
+          },
+          "conversion_factor": 0.9058
         }
       ],
       "delivery_start": "2025-09-22",
       "discount_curve_id": "USD-TREASURY",
       "id": "TYU5",
+      "repo_day_count": "act_360",
       "terms": {
         "contracts": 10.0,
         "currency": "USD",

@@ -279,7 +279,7 @@ fn for_each_financing_period(
         Err(err) if err.kind() == finstack_quant_core::ErrorKind::NotFound => None,
         Err(err) => return Err(err),
     };
-    let period_schedule = schedule.period_schedule()?;
+    let accrual_dates = schedule.accrual_dates()?;
     // Overnight accrual boundaries always land on business days; unadjusted
     // schedules fall back to Modified Following for that adjustment.
     let accrual_bdc =
@@ -301,9 +301,8 @@ fn for_each_financing_period(
         collect_fixings,
     };
 
-    for i in 1..period_schedule.get_dates().len() {
-        let period_start = period_schedule.get_dates()[i - 1];
-        let period_end = period_schedule.get_dates()[i];
+    for window in accrual_dates.windows(2) {
+        let (period_start, period_end) = (window[0], window[1]);
         let payment_date = schedule.payment_date_for(period_end)?;
 
         if payment_date <= as_of {
@@ -413,9 +412,9 @@ pub trait TrsReturnModel: Send + Sync {
 pub struct PeriodReturnInputs {
     /// Valuation date.
     pub as_of: Date,
-    /// Start date of the period.
+    /// Opening reset date of the period, on a business day.
     pub period_start: Date,
-    /// End date of the period.
+    /// Closing reset date of the period, on a business day.
     pub period_end: Date,
     /// Year fraction from `as_of` to the period start (negative when the
     /// period is already in progress).
@@ -816,13 +815,13 @@ fn for_each_total_return_period(
     model: &impl TrsReturnModel,
     mut visit: impl FnMut(Date, f64) -> finstack_quant_core::Result<()>,
 ) -> finstack_quant_core::Result<()> {
-    let period_schedule = params.schedule.period_schedule()?;
-    for i in 1..period_schedule.get_dates().len() {
-        let period_start = period_schedule.get_dates()[i - 1];
-        let period_end = period_schedule.get_dates()[i];
+    let resets = params.schedule.reset_dates()?;
+    for window in resets.windows(2) {
+        let (period_start, period_end) = (window[0], window[1]);
         let payment_date = params.schedule.payment_date_for(period_end)?;
 
-        if payment_date <= as_of {
+        // Two boundaries moved to one reset date hold no return.
+        if payment_date <= as_of || period_start == period_end {
             continue;
         }
 

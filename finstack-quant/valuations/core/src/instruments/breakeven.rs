@@ -140,7 +140,8 @@ pub enum BreakevenMode {
     ///
     /// Captures convexity *and* the horizon change in sensitivity. Not
     /// supported for targets documented as linear only, or for credit-curve
-    /// instruments under `ZSpread`/`Oas`.
+    /// instruments under `ZSpread`/`Oas`. Fails when the shift does not move
+    /// the price, for example a quoted futures price or an authored volatility.
     Iterative,
 }
 

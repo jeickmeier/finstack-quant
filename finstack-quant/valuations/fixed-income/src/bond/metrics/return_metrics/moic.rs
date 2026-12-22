@@ -41,9 +41,7 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 /// Returns `Error::Validation` if an [`IssuePrice::Amount`] currency does not
 /// match the bond's notional currency, or if the resolved `V0` is not strictly
 /// positive.
-pub(crate) fn cost_basis(
-    bond: &Bond,
-) -> finstack_quant_core::Result<(finstack_quant_core::dates::Date, f64)> {
+fn cost_basis(bond: &Bond) -> finstack_quant_core::Result<(finstack_quant_core::dates::Date, f64)> {
     let issue_price = bond
         .return_floor
         .as_ref()
@@ -57,10 +55,10 @@ pub(crate) fn cost_basis(
     Ok((bond.issue_date, v0))
 }
 
-/// Full holder-view contractual cashflows used by lifetime return metrics.
+/// Full holder-view contractual cashflows of the lifetime money multiple.
 /// Unlike pricing cashflows, this intentionally retains already-paid coupons
 /// so an issue-date cost basis is matched with an issue-date return horizon.
-pub(crate) fn lifetime_dated_cashflows(
+fn lifetime_dated_cashflows(
     bond: &Bond,
     curves: &finstack_quant_core::market_data::context::MarketContext,
     as_of: finstack_quant_core::dates::Date,
@@ -97,22 +95,22 @@ fn held_to_maturity_moic(
         / v0
 }
 
-/// Inputs shared by the to-worst return metrics: the cost basis, the
-/// effective bond's lifetime holder flows and every early-exit candidate with
-/// its redemption amount.
-pub(crate) struct ExitPaths {
+/// Inputs of the to-worst multiple: the cost basis, the effective bond's
+/// lifetime holder flows and every early-exit candidate with its redemption
+/// amount.
+struct ExitPaths {
     /// Cost-basis anchor date (the issue date).
-    pub(crate) t0: finstack_quant_core::dates::Date,
+    t0: finstack_quant_core::dates::Date,
     /// Invested capital `V0` in currency.
-    pub(crate) v0: f64,
+    v0: f64,
     /// Lifetime holder cashflows of the effective (floor-lowered) bond.
-    pub(crate) flows: Vec<(
+    flows: Vec<(
         finstack_quant_core::dates::Date,
         finstack_quant_core::money::Money,
     )>,
     /// Each call/put exit date with its redemption amount (clean price plus
     /// accrued, in currency).
-    pub(crate) exits: Vec<(finstack_quant_core::dates::Date, f64)>,
+    exits: Vec<(finstack_quant_core::dates::Date, f64)>,
 }
 
 /// Enumerate the held-to-maturity flows and every call/put exit of the
@@ -123,7 +121,7 @@ pub(crate) struct ExitPaths {
 /// Returns an error if the instrument is not a `Bond`, the cost basis is
 /// invalid, the effective bond cannot be derived, or cashflow generation or
 /// redemption resolution fails.
-pub(crate) fn exit_paths(ctx: &MetricContext) -> finstack_quant_core::Result<ExitPaths> {
+fn exit_paths(ctx: &MetricContext) -> finstack_quant_core::Result<ExitPaths> {
     let bond: &Bond = ctx.instrument_as()?;
     let (t0, v0) = cost_basis(bond)?;
 

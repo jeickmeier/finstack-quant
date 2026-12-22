@@ -103,10 +103,11 @@ test('H29: TermLoanBuilder.currency validates ISO-4217 codes case-insensitively'
 test('H30: BondFuture and InterestRateFuture expose full contract getters', () => {
   const bf = instruments.BondFuture.example();
   assert.equal(typeof bf.deliveryStart, 'string');
-  assert.equal(typeof bf.contractSpecs, 'object');
-  assert.ok(Array.isArray(bf.deliverableBasket) && bf.deliverableBasket.length > 0);
-  assert.ok(bf.ctdBondId === null || typeof bf.ctdBondId === 'string');
-  assert.ok(bf.ctdBond === null || typeof bf.ctdBond === 'object');
+  assert.equal(bf.repoDayCount, 'act_360');
+  assert.deepEqual(
+    bf.deliverableBasket.map(({ bond }) => bond.id),
+    ['91282CHT1', '91282CJJ1']
+  );
   assert.equal(typeof bf.discountCurveId, 'string');
   assert.ok(bf.repoCurveId === null || typeof bf.repoCurveId === 'string');
 

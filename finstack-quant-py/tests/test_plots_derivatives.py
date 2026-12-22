@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
-from finstack_quant.models import OptionMarketParams
+from finstack_quant.models import OptionMarketParams, delta_hedge
 from finstack_quant.models.monte_carlo import EuropeanPricer, LsmcPricer, PathDependentPricer, simulate_paths
 from finstack_quant.reporting import plots
 from finstack_quant.valuations import ValuationResult
@@ -290,3 +290,14 @@ def test_exercise_boundary_marks_missing_crossings_without_filling_zero() -> Non
     np.testing.assert_allclose(ax.lines[0].get_ydata(), np.asarray([p.critical_spot for p in rows], dtype=float))
     assert np.isnan(ax.lines[0].get_ydata()).any()
     np.testing.assert_array_equal(ax.lines[1].get_xdata(), [p.time for p in rows if p.critical_spot is None])
+
+
+def test_hedge_pnl_draws_each_close_after_the_opening_trade() -> None:
+    ledger = delta_hedge(_CALL, -1.0, "2025-01-15", [("2025-01-16", 101.0), ("2025-01-17", 99.0)])
+    ax = Figure().subplots()
+    assert plots.hedge_pnl(ledger, ax=ax) is ax
+    closes = ledger.rows[1:]
+    bars = [bar.get_height() for bar in ax.patches]
+    assert bars == [row.pnl for row in closes] + [row.gamma_theta_pnl for row in closes]
+    assert ax.lines[0].get_ydata().tolist() == [row.cumulative_pnl for row in closes]
+    assert [tick.get_text() for tick in ax.get_xticklabels()] == ["Thu 16 Jan", "Fri 17 Jan"]

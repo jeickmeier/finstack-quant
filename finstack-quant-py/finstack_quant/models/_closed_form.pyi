@@ -1,6 +1,7 @@
 """Stub declarations mirroring ``finstack-quant-py/src/bindings/models/closed_form.rs``."""
 
 from collections.abc import Mapping, Sequence
+import datetime
 from typing import Any, Literal
 import numpy as np
 import numpy.typing as npt
@@ -775,6 +776,462 @@ class BsGreeks(_FactoryOnly):
         """
         ...
 
+class DeltaHedgeRow(_FactoryOnly):
+    """One date of a :class:`DeltaHedgeLedger`.
+
+    ``option_value`` and ``delta`` are per option unit held long. ``shares``,
+    ``cash`` and the income and P&L fields are for the whole hedged position,
+    in the currency of the spot. Immutable, compares by value, picklable.
+
+    Examples
+    --------
+    >>> from finstack_quant.models import delta_hedge
+    >>> call = dict(
+    ...     spot=100.0,
+    ...     strike=100.0,
+    ...     rate=0.05,
+    ...     dividend_yield=0.02,
+    ...     volatility=0.2,
+    ...     time_to_expiry=1.0,
+    ...     option_type="call",
+    ... )
+    >>> row = delta_hedge(call, -1.0, "2025-01-15", [("2025-01-22", 103.0)]).rows[1]
+    >>> row.date.isoformat(), row.spot, round(row.pnl, 4)
+    ('2025-01-22', 103.0, -0.0083)
+    """
+
+    @property
+    def date(self) -> datetime.date:
+        """Date of the closing level.
+
+        Returns
+        -------
+        datetime.date
+            Opening trade date on the first row, then the close dates.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def spot(self) -> float:
+        """Closing level of the underlying.
+
+        Returns
+        -------
+        float
+            Level in the units of the option's strike.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def option_value(self) -> float:
+        """Black-Scholes value of one option unit at the close.
+
+        Returns
+        -------
+        float
+            Value per long option unit, in the currency of the spot.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def delta(self) -> float:
+        """Spot delta of one option unit at the close.
+
+        Returns
+        -------
+        float
+            Delta per long option unit; zero on the expiry date.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def shares(self) -> float:
+        """Units of the underlying held after rebalancing.
+
+        Returns
+        -------
+        float
+            ``-quantity * delta``; negative when short the underlying.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def cash(self) -> float:
+        """Cash balance after rebalancing.
+
+        Returns
+        -------
+        float
+            Balance for the position; negative when borrowed.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def interest(self) -> float:
+        """Interest on the previous cash balance.
+
+        Returns
+        -------
+        float
+            Amount since the previous date; negative on a borrowed balance.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def dividends(self) -> float:
+        """Dividend yield on the shares held.
+
+        Returns
+        -------
+        float
+            Amount since the previous date.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def pnl(self) -> float:
+        """P&L of option, shares and cash since the previous date.
+
+        Returns
+        -------
+        float
+            Position P&L; zero on the opening row.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def gamma_theta_pnl(self) -> float:
+        """Estimate of the P&L from theta and gamma.
+
+        Returns
+        -------
+        float
+            Previous date's theta and gamma terms plus interest and dividends.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def cumulative_pnl(self) -> float:
+        """P&L since the opening trade.
+
+        Returns
+        -------
+        float
+            Running sum of ``pnl``.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize to compact JSON with the canonical field names.
+
+        Returns
+        -------
+        str
+            JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DeltaHedgeRow:
+        """Deserialize from the JSON produced by :meth:`to_json`.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields of this class.
+
+        Returns
+        -------
+        DeltaHedgeRow
+            Reconstructed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or a field is missing, unknown or of the
+            wrong type.
+
+        Examples
+        --------
+        >>> from finstack_quant.models import DeltaHedgeRow, delta_hedge
+        >>> call = dict(
+        ...     spot=100.0,
+        ...     strike=100.0,
+        ...     rate=0.05,
+        ...     dividend_yield=0.02,
+        ...     volatility=0.2,
+        ...     time_to_expiry=1.0,
+        ...     option_type="call",
+        ... )
+        >>> value = delta_hedge(call, -1.0, "2025-01-15", [("2025-01-22", 103.0)]).rows[1]
+        >>> DeltaHedgeRow.from_json(value.to_json()) == value
+        True
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Reconstruct this value for ``pickle`` through its canonical JSON form.
+
+        Returns
+        -------
+        tuple[Any, tuple[str]]
+            The bound ``from_json`` reconstruction callable and its JSON payload.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
+class DeltaHedgeLedger(_FactoryOnly):
+    """Daily accounting of an option position hedged with its underlying.
+
+    Returned by :func:`delta_hedge`. On every row ``cash + shares * spot +
+    quantity * option_value`` equals ``cumulative_pnl``. Immutable, compares by
+    value, picklable.
+
+    Examples
+    --------
+    >>> from finstack_quant.models import delta_hedge
+    >>> call = dict(
+    ...     spot=100.0,
+    ...     strike=100.0,
+    ...     rate=0.05,
+    ...     dividend_yield=0.02,
+    ...     volatility=0.2,
+    ...     time_to_expiry=1.0,
+    ...     option_type="call",
+    ... )
+    >>> ledger = delta_hedge(call, -1.0, "2025-01-15", [("2025-01-22", 103.0)])
+    >>> ledger.quantity, len(ledger.rows)
+    (-1.0, 2)
+    >>> list(ledger.to_pandas().columns)[:4]
+    ['date', 'spot', 'option_value', 'delta']
+    """
+
+    @property
+    def quantity(self) -> float:
+        """Option units held.
+
+        Returns
+        -------
+        float
+            Positive for a long option position, negative for a short one.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def rows(self) -> list[DeltaHedgeRow]:
+        """Rows in date order.
+
+        Returns
+        -------
+        list[DeltaHedgeRow]
+            The opening trade, then one row per closing level.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Return the ledger as a :class:`~finstack_quant.core.table.ArrowTable`, one row per date.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``date, spot, option_value, delta, shares, cash, interest, dividends,
+            pnl, gamma_theta_pnl, cumulative_pnl``.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be constructed.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Return the ledger as a ``pandas.DataFrame``, one row per date.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``date, spot, option_value, delta, shares, cash, interest, dividends,
+            pnl, gamma_theta_pnl, cumulative_pnl``.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+        ValueError
+            If the table cannot be constructed.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Return the ledger as a ``polars.DataFrame``, one row per date.
+
+        Returns
+        -------
+        polars.DataFrame
+            Columns ``date, spot, option_value, delta, shares, cash, interest, dividends,
+            pnl, gamma_theta_pnl, cumulative_pnl``.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        ValueError
+            If the table cannot be constructed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Return the ledger as a ``pyarrow.Table``, one row per date.
+
+        Returns
+        -------
+        pyarrow.Table
+            Columns ``date, spot, option_value, delta, shares, cash, interest, dividends,
+            pnl, gamma_theta_pnl, cumulative_pnl``.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        ValueError
+            If the table cannot be constructed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
+    def to_json(self) -> str:
+        """Serialize to compact JSON with the canonical field names.
+
+        Returns
+        -------
+        str
+            JSON accepted by ``from_json``.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> DeltaHedgeLedger:
+        """Deserialize from the JSON produced by :meth:`to_json`.
+
+        Parameters
+        ----------
+        json : str
+            JSON object with the fields of this class.
+
+        Returns
+        -------
+        DeltaHedgeLedger
+            Reconstructed value.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or a field is missing, unknown or of the
+            wrong type.
+
+        Examples
+        --------
+        >>> from finstack_quant.models import DeltaHedgeLedger, delta_hedge
+        >>> call = dict(
+        ...     spot=100.0,
+        ...     strike=100.0,
+        ...     rate=0.05,
+        ...     dividend_yield=0.02,
+        ...     volatility=0.2,
+        ...     time_to_expiry=1.0,
+        ...     option_type="call",
+        ... )
+        >>> value = delta_hedge(call, -1.0, "2025-01-15", [("2025-01-22", 103.0)])
+        >>> DeltaHedgeLedger.from_json(value.to_json()) == value
+        True
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Reconstruct this value for ``pickle`` through its canonical JSON form.
+
+        Returns
+        -------
+        tuple[Any, tuple[str]]
+            The bound ``from_json`` reconstruction callable and its JSON payload.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
 class ForwardGreeks(_FactoryOnly):
     """
     Undiscounted forward Greeks of a European option on a forward.
@@ -1268,6 +1725,71 @@ def bs_greeks_many(
     ... )
     >>> len(bs_greeks_many(market, strikes=[90.0, 100.0]))
     2
+    """
+    ...
+
+def delta_hedge(
+    market: OptionMarketParams | Mapping[str, Any],
+    quantity: float,
+    as_of: datetime.date | str,
+    closes: Sequence[tuple[datetime.date | str, float]],
+) -> DeltaHedgeLedger:
+    """Run a delta hedge of an option through dated closing levels.
+
+    The position trades at its Black-Scholes value on ``as_of`` and holds
+    ``-quantity * delta`` units of the underlying, both financed in one cash
+    account. At each close the previous cash balance earns simple interest at
+    the option's rate, the shares earn the dividend yield, the option is
+    revalued with the elapsed days (ACT/365F) off its life, and the shares are
+    rebalanced at that close. Volatility, rate and dividend yield stay at their
+    opening values and trading is free.
+
+    Parameters
+    ----------
+    market : OptionMarketParams or Mapping[str, Any]
+        Inputs of one option unit on ``as_of``: spot and strike in the same
+        units, continuous annual decimal rate and dividend yield, positive
+        annual decimal volatility, and a positive life in years counted
+        ACT/365F.
+    quantity : float
+        Option units held, nonzero: positive for a long position, negative for
+        a short one.
+    as_of : datetime.date or str
+        Opening trade date, on which the underlying is at ``market.spot``.
+    closes : Sequence[tuple[datetime.date or str, float]]
+        Date and closing level of the underlying, after ``as_of`` in strictly
+        increasing date order and none past the option's expiry. A close on the
+        expiry date values the option at its payoff and closes the hedge.
+
+    Returns
+    -------
+    DeltaHedgeLedger
+        The opening trade and one row per close, with interest, dividends, P&L
+        and the P&L estimated from the previous date's theta and gamma.
+
+    Raises
+    ------
+    ValueError
+        If the market is invalid, the quantity is zero, there are no closes, a
+        date is out of order or past expiry, or a level is not positive.
+    TypeError
+        If a date or level has the wrong type.
+
+    Examples
+    --------
+    >>> from finstack_quant.models import delta_hedge
+    >>> call = dict(
+    ...     spot=100.0,
+    ...     strike=100.0,
+    ...     rate=0.05,
+    ...     dividend_yield=0.02,
+    ...     volatility=0.2,
+    ...     time_to_expiry=1.0,
+    ...     option_type="call",
+    ... )
+    >>> ledger = delta_hedge(call, -1.0, "2025-01-15", [("2025-01-22", 103.0)])
+    >>> [round(row.cash, 2) for row in ledger.rows]
+    [-49.46, -55.12]
     """
     ...
 

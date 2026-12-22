@@ -48,7 +48,6 @@ export type {
   BinOp,
   Bond,
   BondFuture,
-  BondFutureSpecs,
   BondQuoteInput,
   BondRiskBasis,
   BorrowingBaseRules,

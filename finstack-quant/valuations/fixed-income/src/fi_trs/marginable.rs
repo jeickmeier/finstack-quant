@@ -31,7 +31,7 @@ impl Marginable for FiIndexTotalReturnSwap {
     fn simm_sensitivities(&self, market: &MarketContext, as_of: Date) -> Result<SimmSensitivities> {
         let currency = self.notional.currency();
         let mut sens = SimmSensitivities::new(currency);
-        if as_of >= self.schedule.end {
+        if as_of >= self.schedule.reset_date_for(self.schedule.end)? {
             return Ok(sens);
         }
 

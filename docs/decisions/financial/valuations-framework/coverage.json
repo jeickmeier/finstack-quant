@@ -359,8 +359,8 @@
       "records": [
         "VALUATIONS-FRAMEWORK-06"
       ],
-      "reason": "TRS schedule defaults, invariant/calendar validation and period-generation parameter mapping.",
-      "sha256": "60b08e87323400b10974d112084bc6076974697040a7513dd4b35fedffaeec97"
+      "reason": "TRS schedule defaults, invariant/calendar validation, period generation, and reset and payment dates moved to the next trading day.",
+      "sha256": "b17fb1f85c53e60e642aebcbcb834218aa5ea2e6974b4f58b57dd0956a766580"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/position.rs",

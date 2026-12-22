@@ -17,6 +17,76 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Owner decisions after the notebook review
+
+- **Total return swap resets** on a weekend or holiday move to the next
+  trading day of the schedule's calendar, also when `adjust_accrual_dates` is
+  false. Price return, carry, dividends, delta, SIMM, theta, expiry and
+  simulated exposure read the moved date, and `past_fixings` must carry it.
+  Both legs pay the payment lag after the moved closing reset, so an
+  unadjusted month-end period under Modified Following now pays after its
+  reset instead of before it. The fixed-income index TRS follows the same
+  rule. Rust: `TrsScheduleSpec::reset_dates` and `reset_date_for`. Values move
+  for schedules with a boundary on a non-business day.
+- **`delta_hedge(market, quantity, as_of, closes)`** (WASM `deltaHedge`, with
+  `deltaHedgeTable`) returns the dated ledger of a financed delta hedge of a
+  long or short option: spot, option value, delta, shares, cash, interest,
+  dividends, P&L, gamma-theta estimate and cumulative P&L.
+  `plots.hedge_pnl(ledger)` draws the daily P&L.
+- **`LsmcSettings`** requires only `time_grid`, `exercise_at_start` and
+  `currency`. Path counts (20,000 each), seed (42), antithetic pairing (on),
+  parallel execution (on, off on WASM), polynomial degree (3), rank tolerance
+  (1e-10) and iteration budget (100) are defaults defined in Rust. Rust adds
+  `LsmcSettings::new`.
+- **Jump to default** has one definition for every instrument: value right after an immediate
+  default less current value. `jump_to_default` moves on three families.
+  A CDS now also gives up the dirty PV of the rights the default ends (IBM 10 million golden:
+  5,988,055.56 to 6,181,913.70, now next to Bloomberg's default exposure). A CDS index is the same
+  for one name's slice, instead of a gross payment, and reports `jump_to_default::<reference
+  entity>` when priced on constituents. A CDS tranche is signed for the holder and includes the
+  change in value of what remains, so a tranche whose subordination absorbs the loss no longer
+  reports zero; a pool with issuer curves reports `jump_to_default::<issuer>`.
+- **`default_payout`** is the gross protection payment on one default, signed, for a CDS, CDS index
+  and CDS tranche, with the same per-name keys. It replaces the CDS id
+  `jump_to_default_lgd_only`. `default_exposure` is unchanged. Rust adds
+  `CdsTranchePricer::calculate_default_payout`.
+- **CDS index names:** single-curve default metrics require `num_constituents` and no longer
+  guess it from the index name. On constituents they require a distinct `reference_entity` for
+  each surviving name.
+- **Portfolio sizing:** `jump_to_default`, `default_payout` and `default_exposure` now scale with a
+  position's quantity and sign on every instrument. They had been treated as size-independent. They
+  have no portfolio total, because averages over different names do not add.
+- **DCF goal seek:** `dcf_goal_seek(model, request, spec, market)` (WASM `dcfGoalSeek`) solves
+  the terminal growth rate, WACC or exit multiple at which a corporate DCF gives a target
+  enterprise value, equity value or equity value per share, for example the growth an equity
+  price implies. `DcfGoalSeekSpec` names the input, target, tolerances and optional search range;
+  `DcfGoalSeekResult` carries the solved input, achieved value, residual and the full valuation.
+  An unreachable target fails with the value at both ends of the range.
+- **Bond futures find their cheapest-to-deliver bond.** A deliverable is now a bond with its
+  conversion factor (`{"bond": bond, "conversion_factor": 0.8698}`). Every valuation selects the
+  bond with the lowest forward clean price over factor, so price, DV01 and the other metrics follow a
+  switch. The builder's `ctd_bond_id`, `ctd_bond` and `contract_specs` are removed, with
+  `BondFutureSpecs`. `repo_day_count` (`act_360` or `act_365f`) is a required field. For "as if this
+  bond were delivered", use a one-bond basket. Results of one-bond baskets do not move.
+- **`bond_future_basis(future, market, as_of)`** (WASM `bondFutureBasis`, `bondFutureBasisTable`)
+  reports each deliverable's clean and dirty price, factor, invoice price, gross basis, carry, net
+  basis and implied repo rate, with the cheapest marked. New bond-future metrics: `gross_basis`,
+  `net_basis` and `implied_repo`.
+- **`ust_conversion_factor(contract, bond, delivery_month)`** (WASM `ustConversionFactor`) gives the
+  CME conversion factor by product code (`"ZN"`, `"TN"`, ...). It replaces the Rust-only
+  `BondFuturePricer::calculate_conversion_factor`, rounds the coupon to an eighth and rejects
+  callable bonds.
+- **Bond `xirr` and `xirr_to_worst`** measure buying the bond now (Bloomberg convention): the invoice
+  price on the settlement date, or the model price without a quote, against the cash the buyer then
+  receives. They previously ran from the issue date at the issue price. `xirr_to_worst` walks the
+  exits of `ytw` and fails when an exit has no rate instead of skipping it. `moic`, `moic_to_worst`
+  and return floors stay on the issue basis.
+- **Carry and breakeven of a quoted bond or term loan** hold the spread the quote implies, as DV01
+  and CS01 do. `carry_total` and its components previously held the quoted price, and an iterative
+  breakeven returned a meaningless shift (5,232 bp instead of 5.69 bp for a 5% 2035 bond at 98.1
+  over one month). An iterative breakeven now fails when the shift cannot move the price, such as a
+  quoted futures price or an authored volatility.
+
 ### Library fixes found by the notebook review
 
 - **Variance-swap replication** (equity and FX) splits the option strip at

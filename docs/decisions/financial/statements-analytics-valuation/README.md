@@ -16,7 +16,7 @@ The comparable-company population, multiples and statistics contract was accepte
 
 The comparable-company scoring contract was accepted on 2026-11-15. It covers explicit dimensions and directions, sample residual scores, composite weight coverage and fit diagnostics. Implementation reconciliation and independent qualification remain pending. [Accepted comparable-company scoring contract](06-comps-scoring.md#accepted-decision-for-comparable-company-scoring).
 
-The Statements goal-seek contract was accepted on 2026-11-15. It covers a selected forecast assumption, explicit bounded solving, typed forward verification and replay evidence. Implementation reconciliation and independent qualification remain pending. [Accepted goal-seek contract](07-goal-seek.md#accepted-decision-for-statements-goal-seek).
+The Statements goal-seek contract was accepted on 2026-11-15. It covers a selected forecast assumption, explicit bounded solving, typed forward verification and replay evidence. Implementation reconciliation and independent qualification remain pending. [Accepted goal-seek contract](07-goal-seek.md#accepted-decision-for-statements-goal-seek). The 2026-12-21 amendment adds `dcf_goal_seek`, which solves a DCF's terminal growth, WACC or exit multiple for a target value.
 
 The forecast-error contract was accepted on 2026-11-15. It covers as-issued forecast pairing, checked equal-weight errors, exact-zero denominator rules and per-metric coverage. Implementation reconciliation and independent qualification remain pending. [Accepted forecast-error contract](08-forecast-errors.md#accepted-decision-for-forecast-error-pairing-and-metrics).
 

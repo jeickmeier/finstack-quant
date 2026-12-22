@@ -155,7 +155,7 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
                 val
             } else if let Some(id) = &self.trs.fixing_series_id {
                 context.get_series(id)?.get_value_exact(date)?
-            } else if date == self.trs.schedule.start {
+            } else if date == self.trs.schedule.reset_date_for(self.trs.schedule.start)? {
                 self.trs.initial_level.ok_or_else(|| {
                     finstack_quant_core::Error::Validation(format!(
                         "FI TRS requires initial_level or a fixing series for {date}"

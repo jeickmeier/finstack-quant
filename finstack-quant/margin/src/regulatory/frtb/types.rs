@@ -217,6 +217,7 @@ pub struct DrcPosition {
     pub issuer: String,
     /// Signed JTD *notional* (positive = long, negative = short). Does
     /// **not** include the LGD multiplier — `FrtbSbaEngine` applies LGD.
+    /// It is not the pricing metric `jump_to_default`, a P&L after recovery.
     pub jtd_amount: f64,
     /// Credit rating bucket (1-based per FRTB specification).
     pub rating_bucket: u8,

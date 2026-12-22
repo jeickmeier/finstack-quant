@@ -7834,6 +7834,44 @@ export interface ModelsNamespace {
    */
   readonly bsGreeksMany: typeof wasm.bsGreeksMany;
   /**
+   * Run a delta hedge of an option through dated closing levels.
+   *
+   * The position trades at its Black-Scholes value on `asOf` and holds
+   * `-quantity * delta` units of the underlying, both financed in one cash
+   * account at the option's rate. At each close the option is revalued with the
+   * elapsed days off its life and the shares are rebalanced. Volatility, rate
+   * and dividend yield stay at their opening values and trading is free.
+   * @param market - `OptionMarketParams` object or JSON text for one option unit on `asOf`, with positive volatility and a positive life in years counted ACT/365F.
+   * @param quantity - Option units held, nonzero: positive for a long position, negative for a short one.
+   * @param asOf - ISO `YYYY-MM-DD` opening trade date, on which the underlying is at `market.spot`.
+   * @param closes - `[isoDate, level]` pairs (or their JSON text) after `asOf` in strictly increasing date order, none past the option's expiry, with positive levels in the units of `market.spot`.
+   * @returns Ledger with `quantity` and one row for the opening trade and each close. `option_value` and `delta` are per long option unit; `shares`, `cash`, `interest`, `dividends`, `pnl`, `gamma_theta_pnl` and `cumulative_pnl` are for the position. On the expiry date the option is worth its payoff and the hedge is closed.
+   * @throws A validation error for an invalid market, a zero quantity, no closes, dates out of order or past expiry, or a nonpositive level.
+   *
+   * @example
+   * ```typescript
+   * import init, { models } from "finstack-quant-wasm";
+   * await init();
+   * const ledger = models.deltaHedge(
+   *   { spot: 100, strike: 100, rate: 0.05, dividend_yield: 0.02, volatility: 0.2, time_to_expiry: 1, option_type: "call" },
+   *   -1,
+   *   "2025-01-15",
+   *   [["2025-01-22", 103]],
+   * );
+   * console.log(ledger.rows[1].pnl.toFixed(4)); // "-0.0083"
+   * ```
+   */
+  readonly deltaHedge: typeof wasm.deltaHedge;
+  /**
+   * One row per date of a delta-hedge ledger (mirrors Rust `DeltaHedgeLedger::to_table`).
+   *
+   * Python reaches the same table through `DeltaHedgeLedger.to_pandas`.
+   * @param ledger - `DeltaHedgeLedger` object or JSON text, as `deltaHedge` returns it.
+   * @returns `TableEnvelope` in date order with columns `date` (ISO string), `spot`, `option_value`, `delta`, `shares`, `cash`, `interest`, `dividends`, `pnl`, `gamma_theta_pnl` and `cumulative_pnl`.
+   * @throws A validation error if `ledger` does not match the `DeltaHedgeLedger` schema.
+   */
+  readonly deltaHedgeTable: typeof wasm.deltaHedgeTable;
+  /**
    * Validate a finite Black-Scholes Greek bundle with positive gamma and vega.
    * Delta and the rate rho share the option direction. Dividend rho has the
    * opposite sign. The delta bound depends on the carry.
@@ -10174,6 +10212,37 @@ export interface ValuationsInstrumentsNamespace {
    * @throws Error - Throws with kind `validation` if `ladder` does not match the `BondWorkoutLadder` schema.
    */
   readonly bondWorkoutLadderTable: typeof wasm.bondWorkoutLadderTable;
+  /**
+   * Basis, carry and implied repo rate of every deliverable of a bond future, with the cheapest marked (mirrors Rust `bond_future_basis`).
+   *
+   * The cheapest bond to deliver has the highest implied repo rate: the simple rate on the future's repo day count at which buying the bond at its dirty price on its settlement date and delivering it for the invoice price breaks even, coupons received before delivery reinvested at that rate.
+   * @param future - Borrowed `BondFuture` handle; it is not consumed. Its quoted or official price is used when it has one, otherwise the model price.
+   * @param marketJson - Canonical market-context JSON holding the curves of every deliverable bond and the financing curve.
+   * @param asOf - ISO-8601 valuation date; each bond settles on its own convention.
+   * @returns `BondFutureBasis` plain object: `futures_price`, `delivery_date`, `ctd_bond_id` and `rows` in basket order, each with `bond_id`, `conversion_factor`, `clean_price`, `dirty_price`, `invoice_price`, `gross_basis`, `carry` and `net_basis` in points per 100 face, `implied_repo` as a decimal (`null` when delivery is not after settlement) and `is_ctd`.
+   * @throws Error - Throws with kind `not_found` if a curve is missing, and kind `validation` if the market JSON or `asOf` is malformed or the contract has stopped trading and has no settlement price.
+   */
+  readonly bondFutureBasis: typeof wasm.bondFutureBasis;
+  /**
+   * One row per deliverable of a bond-future basis report (mirrors Rust `BondFutureBasis::to_table`).
+   *
+   * Python reaches the same table through `BondFutureBasis.to_pandas`.
+   * @param basis - `BondFutureBasis` plain object or JSON string, as `bondFutureBasis` returns it.
+   * @returns `TableEnvelope` in basket order with columns `bond_id`, `clean_price`, `dirty_price`, `conversion_factor`, `invoice_price`, `gross_basis`, `carry`, `net_basis`, `implied_repo` (nullable decimal) and `is_ctd` (boolean).
+   * @throws Error - Throws with kind `validation` if `basis` does not match the `BondFutureBasis` schema.
+   */
+  readonly bondFutureBasisTable: typeof wasm.bondFutureBasisTable;
+  /**
+   * CME conversion factor of a U.S. Treasury security for one delivery month (mirrors Rust `ust_conversion_factor`).
+   *
+   * The price per 1 of face at which the security yields 6% on the first day of the delivery month. For a listed contract the factor CME publishes is authoritative.
+   * @param contract - Product code of the futures contract; it decides whether the time to maturity is rounded down to a month or a quarter.
+   * @param bond - Borrowed `Bond` handle; it is not consumed. A level fixed coupon paid twice a year, not callable or puttable. Its eligibility for the contract is not checked.
+   * @param deliveryMonth - ISO-8601 date anywhere in the delivery month.
+   * @returns The conversion factor, a pure number with four decimals.
+   * @throws Error - Throws with kind `validation` if the product code is unknown, the bond is not a level semiannual fixed-coupon bond without exercise rights, or it matures by the first day of the delivery month.
+   */
+  readonly ustConversionFactor: typeof wasm.ustConversionFactor;
   /**
    * Price, delta, parity, conversion premium, regime and bond floor of a convertible at a ladder of share prices (mirrors Rust `convertible_spot_ladder`).
    *
@@ -12888,6 +12957,27 @@ export interface StatementsAnalyticsNamespace {
    * @throws If any field is malformed or unknown.
    */
   readonly dcfOptions: typeof wasm.dcfOptions;
+  /**
+   * Solve the terminal growth, WACC or exit multiple at which a DCF gives a target value.
+   *
+   * Every other input of the request stays fixed, and the value the request gives
+   * for the solved input is not used. The result comes from a fresh valuation at
+   * the solved input.
+   * @param model - Identified statement model with the forecast cash flow and a reporting currency.
+   * @param request - Valuation cut, WACC, terminal method, equity bridge and share count held fixed.
+   * @param spec - DCF input to solve, target enterprise value, equity value or equity value per share, absolute tolerances and optional search range. The default range is -10% up to WACC less 10 bp for growth (or the stable-growth ceiling or H-model high growth if lower), 10 bp above the larger of zero and stable growth up to 50% for WACC, and 0 to 100 turns for a multiple.
+   * @param market - Optional market state for statements with linked capital-structure instruments.
+   * @returns Solved input (decimal rate or turns), achieved output, residual, range searched, and the full valuation at the solution.
+   * @throws If the terminal method does not use the input, the target currency differs, a per-share target has no `shares_outstanding`, the range leaves the valuation domain, or no value in the range gives the target (the message states the output at both ends).
+   */
+  readonly dcfGoalSeek: typeof wasm.dcfGoalSeek;
+  /**
+   * Validate a DCF goal-seek request.
+   * @param spec - DCF input to solve (`terminal_growth`, `wacc` or `exit_multiple`), target output and value, absolute tolerances, iteration budget and optional search range.
+   * @returns The canonical request; an omitted search range is `null` and selects the default range.
+   * @throws If the target value does not fit the target, or a tolerance or the search range is invalid.
+   */
+  readonly dcfGoalSeekSpec: typeof wasm.dcfGoalSeekSpec;
   /**
    * Validate a rectangular grid's ordered axes.
    * @param axes - Lists of unique, nonempty finite WACC rates and growth rates or exit multiples.

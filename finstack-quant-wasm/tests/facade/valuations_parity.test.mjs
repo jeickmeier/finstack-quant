@@ -1196,6 +1196,34 @@ test('commodity spot money currency is checked at expiry and in Monte Carlo', ()
   }
 });
 
+test('bondFutureBasis and ustConversionFactor match Python', () => {
+  const {
+    cases,
+    bond: bondJson,
+    delivery_month: month,
+    conversion_factors: factors,
+  } = golden.bond_future_basis;
+  for (const { future: futureJson, market, as_of: asOf, basis } of cases) {
+    const future = instruments.BondFuture.fromJson(futureJson);
+    try {
+      same(plain(instruments.bondFutureBasis(future, market, asOf)), basis, 'bond future basis');
+    } finally {
+      future.free();
+    }
+  }
+  assert.ok(cases[0].basis.rows.every((row) => row.implied_repo !== null));
+  assert.ok(cases[1].basis.rows.every((row) => row.implied_repo === null));
+  const bond = instruments.Bond.fromJson(bondJson);
+  try {
+    for (const [code, factor] of Object.entries(factors)) {
+      assert.equal(instruments.ustConversionFactor(code, bond, month), factor, code);
+    }
+    assert.throws(() => instruments.ustConversionFactor('TY', bond, month), { kind: 'validation' });
+  } finally {
+    bond.free();
+  }
+});
+
 test('bondWorkoutLadder matches Python, a null yield included', () => {
   const { market, as_of: asOf, cases } = golden.bond_workout_ladder;
   for (const { bond: bondJson, ladder } of cases) {
@@ -1274,8 +1302,86 @@ test('recovery01 and jump_to_default match Python and error off a hazard curve',
   } finally {
     bond.free();
   }
-  const units = instruments.metricMetadata(['recovery01', 'jump_to_default']).map((m) => m.unit);
-  assert.deepEqual(units, ['currency', 'currency']);
+  const ids = ['recovery01', 'jump_to_default', 'default_payout'];
+  const units = instruments.metricMetadata(ids).map((m) => m.unit);
+  assert.deepEqual(units, ['currency', 'currency', 'currency']);
+});
+
+test('a CDS index keys its default metrics by constituent', () => {
+  // Same trade and hand calculation as test_defaults_are_keyed_by_constituent
+  // in Python: with no rates and no hazard, a default pays (1 - R) of its slice
+  // and saves 217 days of 100 bp premium.
+  const asOf = '2025-08-15';
+  const hazard = (id, recovery) => ({
+    type: 'hazard',
+    id,
+    base: asOf,
+    knot_points: [
+      [1.0, 0.0],
+      [10.0, 0.0],
+    ],
+    recovery_rate: recovery,
+    issuer: null,
+    seniority: null,
+    currency: null,
+    day_count: 'act_365f',
+  });
+  const market = JSON.stringify({
+    schema_version: 1,
+    curves: [
+      {
+        type: 'discount',
+        id: 'USD-OIS',
+        base: asOf,
+        day_count: 'act_365f',
+        knot_points: [
+          [0.0, 1.0],
+          [10.0, 1.0],
+        ],
+        interp_style: 'log_linear',
+        extrapolation: 'extend',
+      },
+      hazard('ACME-HZD', 0.4),
+      hazard('BETA-HZD', 0.7),
+    ],
+    fx: null,
+    surfaces: [],
+    prices: {},
+    series: [],
+    inflation_indices: [],
+    dividends: [],
+    credit_indices: [],
+    fx_delta_vol_surfaces: [],
+    vol_cubes: [],
+    hierarchy: null,
+  });
+  const spec = JSON.parse(instruments.CdsIndex.example().toJson());
+  const terms = spec.instrument.spec;
+  Object.assign(terms.premium_leg, { start: '2025-03-20', end: '2026-03-20', coupon_bp: '100' });
+  terms.pricing = 'constituents';
+  terms.constituents = [
+    ['ACME', 0.4, 0.25],
+    ['BETA', 0.7, 0.75],
+  ].map(([name, recovery, weight]) => ({
+    credit: { reference_entity: name, recovery_rate: recovery, credit_curve_id: `${name}-HZD` },
+    weight,
+  }));
+  const index = instruments.CdsIndex.fromJson(JSON.stringify(spec));
+  try {
+    const { measures } = index.price(market, asOf, null, ['default_payout', 'jump_to_default']);
+    for (const [key, expected] of Object.entries({
+      'default_payout::ACME': 1_500_000,
+      'default_payout::BETA': 2_250_000,
+      default_payout: 1_875_000,
+      'jump_to_default::ACME': 1_515_069.4444444445,
+      'jump_to_default::BETA': 2_295_208.3333333335,
+      jump_to_default: 1_905_138.888888889,
+    })) {
+      close(measures[key], expected, 1e-12, key);
+    }
+  } finally {
+    index.free();
+  }
 });
 
 test('computeQuotes matches Python, a null field included, and rejects a kind the bond lacks', () => {

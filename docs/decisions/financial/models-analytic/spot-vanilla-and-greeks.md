@@ -8,6 +8,20 @@
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
+> **Amended 2026-12-21 (owner: "Move the delta-hedge ledger into rust").**
+> `closed_form::delta_hedge` keeps the dated accounting of a delta-hedged
+> option over this record's price and Greeks. The option trades at its model
+> value on the opening date; `−quantity × delta` units of the underlying and
+> the premium are financed in one cash account at the option's own rate, by
+> simple ACT/365F accrual on the previous balance; dividends accrue on the
+> shares held over the interval at the new close; the hedge is rebalanced at
+> each close without cost; volatility, rate and dividend yield stay at their
+> opening values. The gamma-theta estimate uses the previous date's Greeks. A
+> close on the expiry date values the option at its payoff and closes the
+> hedge. Dates must increase and may not pass expiry. The result is a
+> bookkeeping study of a hedge at a constant volatility, not a mark of a held
+> position: marking each day at a new volatility is a different calculation.
+
 ## Observed scope and input domain
 
 European calls and puts with constant continuous carry. The observed checked price requires positive finite spot/strike, finite rates and nonnegative expiry/volatility; its Greek API rejects zero expiry/volatility. The accepted contract below instead admits valid zero-boundary Greek queries and returns None for the unavailable complete bundle.

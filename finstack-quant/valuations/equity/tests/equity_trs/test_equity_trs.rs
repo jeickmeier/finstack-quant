@@ -241,7 +241,9 @@ fn test_equity_trs_cashflow_provider_emits_financing_flows() {
 /// Independent USD cashflows and PV for the USD 10m trade at 50 bp.
 /// QuantLib 1.43 log-linear projection and discount factors, ACT/360
 /// financing. The first term rate runs Jan 6 to Apr 7 on the short
-/// front stub. Overnight accrual runs Jan 6 to Apr 2.
+/// front stub. Overnight accrual runs Jan 6 to Apr 2. The start is a Saturday,
+/// so the first return period opens at Monday's level: its return is
+/// `DF(Jan 6) / DF(Apr 2) - 1`.
 #[test]
 fn test_equity_trs_cashflow_schedule_and_pv() {
     use finstack_quant_cashflows::builder::FloatingLegCompounding::{CompoundedInArrears, Simple};
@@ -252,9 +254,9 @@ fn test_equity_trs_cashflow_schedule_and_pv() {
         (
             PayReceive::Receive,
             Simple,
-            -65192.6954744482,
+            -66291.1537424600,
             [
-                -13417.769323026,
+                -14521.6716798221,
                 -15986.5402287822,
                 -17690.3548186609,
                 -18966.9496894658,
@@ -263,9 +265,9 @@ fn test_equity_trs_cashflow_schedule_and_pv() {
         (
             PayReceive::Receive,
             CompoundedInArrears { lookback_days: 0 },
-            -63706.7148781576,
+            -64805.1731461694,
             [
-                -11924.424031568,
+                -13028.3263883641,
                 -15986.5402287822,
                 -17690.3548186609,
                 -18966.9496894658,
@@ -274,9 +276,9 @@ fn test_equity_trs_cashflow_schedule_and_pv() {
         (
             PayReceive::Pay,
             Simple,
-            65192.6954744482,
+            66291.1537424600,
             [
-                13417.769323026,
+                14521.6716798221,
                 15986.5402287822,
                 17690.3548186609,
                 18966.9496894658,
@@ -285,9 +287,9 @@ fn test_equity_trs_cashflow_schedule_and_pv() {
         (
             PayReceive::Pay,
             CompoundedInArrears { lookback_days: 0 },
-            63706.7148781576,
+            64805.1731461694,
             [
-                11924.424031568,
+                13028.3263883641,
                 15986.5402287822,
                 17690.3548186609,
                 18966.9496894658,
@@ -338,7 +340,7 @@ fn test_equity_trs_npv_equals_legs_difference() {
     assert_eq!(fin_pv.currency(), USD);
     approx_eq(
         tr_pv.amount(),
-        198901.421044414,
+        197802.962776402,
         TOLERANCE_CENTS,
         "total return",
     );
@@ -348,7 +350,7 @@ fn test_equity_trs_npv_equals_legs_difference() {
         TOLERANCE_CENTS,
         "financing",
     );
-    approx_eq(npv.amount(), -40300.6061125603, TOLERANCE_CENTS, "net PV");
+    approx_eq(npv.amount(), -41399.0643805721, TOLERANCE_CENTS, "net PV");
 }
 
 #[test]
@@ -400,11 +402,12 @@ fn test_equity_trs_sensitivity_to_spot_price() {
     // The first period is struck at 5000 and paid at its end, so its PV is
     // N * (S * exp(-q * t_start) / K - DF_end): linear in spot with slope
     // N * exp(-q * t_start) / K. Later periods are spot-neutral. A 50-point
-    // move with N = USD 10m, K = 5000, q = 1.5% and t_start = 2/360 is
-    // 100,000 * exp(-0.015 * 2 / 360) = USD 99,991.66701387925.
+    // move with N = USD 10m, K = 5000, q = 1.5% and t_start = 4/360
+    // (Saturday Jan 4 resets on Monday Jan 6) is
+    // 100,000 * exp(-0.015 * 4 / 360) = USD 99,983.33472214507.
     approx_eq(
         npv_bumped.amount() - npv_base.amount(),
-        99_991.667_013_879_25,
+        99_983.334_722_145_07,
         TOLERANCE_CENTS,
         "struck forward start moves with spot",
     );
@@ -433,13 +436,13 @@ fn test_equity_trs_sensitivity_to_dividend_yield() {
     // At zero withholding the change in dividends offsets price carry.
     approx_eq(
         npv_base.amount(),
-        -40300.6061125603,
+        -41399.0643805721,
         TOLERANCE_CENTS,
         "base PV",
     );
     approx_eq(
         npv_bumped.amount(),
-        -40300.6061125603,
+        -41399.0643805721,
         TOLERANCE_CENTS,
         "higher yield",
     );
@@ -562,15 +565,16 @@ fn test_equity_trs_initial_level_vs_spot() {
     let npv_default = trs_default.value(&market, as_of).unwrap();
     let npv_custom = trs_custom.value(&market, as_of).unwrap();
 
-    // Assert - the trade starts in two days. Unstruck, its first period
+    // Assert - the trade starts on Saturday Jan 4 and first resets on
+    // Monday Jan 6, four days after the valuation date. Unstruck, its first period
     // (paid at its end) is worth N * (DF_start - DF_end); struck at spot K it
     // is worth N * (exp(-q * t_start) - DF_end), so the two differ by
     // N * (exp(-q * t_start) - DF_start). With N = USD 10m, q = 1.5%,
-    // t_start = 2/360 (schedule ACT/360) and DF_start = 0.995^((2/365)/0.25)
-    // (log-linear curve on ACT/365F), that is USD 265.2803435099216.
+    // t_start = 4/360 (schedule ACT/360) and DF_start = 0.995^((4/365)/0.25)
+    // (log-linear curve on ACT/365F), that is USD 530.5094381036213.
     approx_eq(
         npv_custom.amount() - npv_default.amount(),
-        265.280_343_509_921_6,
+        530.509_438_103_621_3,
         1e-6,
         "struck forward start carries the dividend-adjusted spot from today",
     );
@@ -685,13 +689,13 @@ fn test_equity_trs_notional_scaling() {
 
     approx_eq(
         npv_1m.amount(),
-        -4030.06061125603,
+        -4139.90643805721,
         TOLERANCE_CENTS,
         "USD 1m",
     );
     approx_eq(
         npv_10m.amount(),
-        -40300.6061125603,
+        -41399.0643805721,
         TOLERANCE_CENTS,
         "USD 10m",
     );
@@ -773,4 +777,105 @@ fn delta_matches_pv_when_starting_today_without_an_initial_level() {
         .expect("struck delta")
         .measures["delta"];
     assert!(struck_delta > 0.0, "struck delta {struck_delta}");
+}
+
+/// Receive USD 100,000 of the return struck at 90, with resets scheduled on
+/// the 15th and unadjusted financing accruals. Saturday 2025-02-15 is followed
+/// by Presidents' Day, so NYSE next trades on Tuesday 2025-02-18. The final
+/// boundary, Saturday 2025-11-15, resets on Monday 2025-11-17.
+fn weekend_reset_trs() -> finstack_quant_valuations_equity::equity_trs::EquityTotalReturnSwap {
+    let mut trs = TestEquityTrsBuilder::new()
+        .notional(Money::new(100_000.0, USD).expect("notional"))
+        .div_yield_id(None)
+        .initial_level(90.0)
+        .build();
+    let mut params = ScheduleParams::quarterly_act360();
+    params.calendar_id = "nyse".into();
+    trs.schedule = TrsScheduleSpec::from_params(d(2024, 11, 15), d(2025, 11, 15), params);
+    trs
+}
+
+/// Zero discount rates, so a period is worth its notional times its return.
+fn zero_rate_market(as_of: finstack_quant_core::dates::Date, spot: f64) -> MarketContext {
+    MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("curve"))
+        .expect("market")
+        .insert_price("SPX-SPOT", MarketScalar::unitless(spot).expect("spot"))
+}
+
+#[test]
+fn weekend_reset_reads_the_next_trading_day() {
+    use finstack_quant_valuations_core::instruments::Instrument;
+
+    let mut trs = weekend_reset_trs();
+    let leg =
+        |trs: &finstack_quant_valuations_equity::equity_trs::EquityTotalReturnSwap, as_of, spot| {
+            trs.pv_total_return_leg(&zero_rate_market(as_of, spot), as_of)
+                .map(|pv| pv.amount())
+        };
+
+    // On Sunday 16 February the scheduled boundary has passed but the reset
+    // has not: the first period is still live, 99 / 90 - 1 = 10%.
+    approx_eq(
+        leg(&trs, d(2025, 2, 16), 99.0).expect("open first period"),
+        10_000.0,
+        1e-6,
+        "first period stays live to the moved reset",
+    );
+
+    // Afterwards the level is owed on the moved date, and the error names it.
+    let missing = leg(&trs, d(2025, 3, 3), 102.0).expect_err("reset level is required");
+    assert!(missing.to_string().contains("2025-02-18"), "{missing}");
+    trs.past_fixings = vec![(d(2025, 2, 15), 100.0)];
+    assert!(leg(&trs, d(2025, 3, 3), 102.0).is_err());
+    // The second period runs from the 100 observed on the 18th: 102 / 100 - 1.
+    trs.past_fixings = vec![(d(2025, 2, 18), 100.0)];
+    approx_eq(
+        leg(&trs, d(2025, 3, 3), 102.0).expect("second period"),
+        2_000.0,
+        1e-6,
+        "second period opens at the moved reset level",
+    );
+
+    // Recorded levels may run to the moved final reset and no further.
+    trs.past_fixings = vec![(d(2025, 11, 17), 110.0)];
+    trs.validate().expect("final reset date");
+    assert_eq!(trs.expiry(), Some(d(2025, 11, 17)));
+    trs.past_fixings = vec![(d(2025, 11, 18), 110.0)];
+    assert!(trs.validate().is_err());
+}
+
+/// With a two-day payment lag the period that reset on Tuesday the 18th pays
+/// on Thursday the 20th at the level observed on the 18th.
+#[test]
+fn lagged_payment_counts_from_the_moved_reset() {
+    let mut trs = weekend_reset_trs();
+    trs.schedule.params.payment_lag_days = 2;
+    trs.past_fixings = vec![(d(2025, 2, 18), 99.0)];
+    let leg = |as_of| {
+        trs.pv_total_return_leg(&zero_rate_market(as_of, 99.0), as_of)
+            .expect("return leg")
+            .amount()
+    };
+    // Fixed 99 / 90 - 1 = 10%, still unpaid; the second period opened at spot.
+    approx_eq(leg(d(2025, 2, 19)), 10_000.0, 1e-6, "fixed but unpaid");
+    approx_eq(leg(d(2025, 2, 20)), 0.0, 1e-9, "paid");
+}
+
+/// A daily schedule over a weekend maps Saturday, Sunday and Monday to one
+/// reset. The return from Friday's 100 to Monday's 101 is paid once.
+#[test]
+fn boundaries_sharing_a_reset_date_pay_one_return() {
+    let mut trs = weekend_reset_trs();
+    trs.schedule.start = d(2025, 1, 10);
+    trs.schedule.end = d(2025, 1, 13);
+    trs.schedule.params.frequency = finstack_quant_core::dates::Tenor::daily();
+    trs.schedule.params.payment_lag_days = 1;
+    trs.initial_level = Some(100.0);
+    trs.past_fixings = vec![(d(2025, 1, 13), 101.0)];
+    let as_of = d(2025, 1, 13);
+    let pv = trs
+        .pv_total_return_leg(&zero_rate_market(as_of, 101.0), as_of)
+        .expect("one return");
+    approx_eq(pv.amount(), 1_000.0, 1e-6, "one weekend return");
 }

@@ -8,7 +8,7 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, M
 /// Full settlement dirty value in currency: the configured quote driver
 /// normalized at the quote date, otherwise the model NPV forward-valued from
 /// `as_of` after removing any detached cashflows.
-fn settlement_dirty(context: &MetricContext) -> finstack_quant_core::Result<f64> {
+pub(crate) fn settlement_dirty(context: &MetricContext) -> finstack_quant_core::Result<f64> {
     let bond: &Bond = context.instrument_as()?;
     let pricing_dispatch = context.clone_pricer_dispatch();
     if let Some(dirty) = settlement_dirty_from_quote_overrides(

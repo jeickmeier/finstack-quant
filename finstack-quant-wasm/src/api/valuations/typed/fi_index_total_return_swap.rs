@@ -51,7 +51,7 @@ getters!(JsFiIndexTotalReturnSwap, "FiIndexTotalReturnSwap", |i| {
     /// @returns Financing leg specification (curves, spread, day count).
     financing_leg as financingLeg: "generated.valuations.FiIndexTotalReturnSwap['financing_leg']" => json(i.financing_leg),
     /// Read the contract's schedule.
-    /// @returns Schedule specification (payment dates and frequency).
+    /// @returns Schedule specification (reset and payment dates, and frequency). A reset on a weekend or holiday of the schedule's calendar moves to the next business day, even when `adjust_accrual_dates` is false.
     schedule as schedule: "generated.valuations.FiIndexTotalReturnSwap['schedule']" => json(i.schedule),
     /// Read the contract's side.
     /// @returns Trade side: receive receives the total-return leg and pays financing; pay pays the total return and receives financing.
@@ -60,7 +60,7 @@ getters!(JsFiIndexTotalReturnSwap, "FiIndexTotalReturnSwap", |i| {
     /// @returns Index level at the first contractual reset, in the index's own units. Used only at inception when no fixing series is supplied; the realized return to date is index_level / initial_level. Subsequent resets require fixing_series_id. Must be positive and finite when set.
     initial_level as initialLevel: "number | null" => json(i.initial_level),
     /// Read the contract's fixing series id.
-    /// @returns Market time-series identifier containing positive total-return index levels on contractual reset dates, including the final accrual boundary. Historical endpoints require exact observations; no yield-based history is inferred.
+    /// @returns Market time-series identifier containing positive total-return index levels on contractual reset dates, including the final one. A reset on a non-business day of the schedule's calendar is read on the next business day. Historical endpoints require exact observations; no yield-based history is inferred.
     fixing_series_id as fixingSeriesId: "string | null" => opt_text(i.fixing_series_id),
     /// Read the contract's margin spec.
     /// @returns Optional OTC margin specification for VM/IM. Fixed income index TRS use duration-based margin calculations.
@@ -113,7 +113,7 @@ setters!(JsFiIndexTotalReturnSwapBuilder, "FiIndexTotalReturnSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     financing_leg as financingLeg: "generated.valuations.FiIndexTotalReturnSwap['financing_leg']" => js_wire,
     /// Set the contract's schedule.
-    /// @param value - Schedule specification (payment dates and frequency).
+    /// @param value - Schedule specification (reset and payment dates, and frequency). A reset on a weekend or holiday of the schedule's calendar moves to the next business day, even when `adjust_accrual_dates` is false.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     schedule as schedule: "generated.valuations.FiIndexTotalReturnSwap['schedule']" => js_wire,
@@ -128,7 +128,7 @@ setters!(JsFiIndexTotalReturnSwapBuilder, "FiIndexTotalReturnSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     initial_level as initialLevel: "number | null" => opt_f64 via initial_level_opt,
     /// Set the contract's fixing series id.
-    /// @param value - Market time-series identifier containing positive total-return index levels on contractual reset dates, including the final accrual boundary. Historical endpoints require exact observations; no yield-based history is inferred.
+    /// @param value - Market time-series identifier containing positive total-return index levels on contractual reset dates, including the final one. A reset on a non-business day of the schedule's calendar is read on the next business day. Historical endpoints require exact observations; no yield-based history is inferred.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     fixing_series_id as fixingSeriesId: "string | null" => optional_id via fixing_series_id_opt,

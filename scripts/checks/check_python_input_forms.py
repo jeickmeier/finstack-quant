@@ -167,7 +167,6 @@ HAND_WRITTEN_TYPED_DICTS: dict[tuple[str, str], str] = {
         "narrower than the generated `BreakevenConfig`, as the runtime is: the bond ladder takes three of the five "
         "`target` labels; it is also the shape `config` returns"
     ),
-    (f"{_INSTRUMENTS}/_bond_future.pyi", "BondFutureSpecs"): _RETURNED_TOO,
     (f"{_INSTRUMENTS}/_bond_future.pyi", "DeliverableBond"): _RETURNED_TOO,
     (f"{_INSTRUMENTS}/_listed.pyi", "FutureOptionFields"): _RETURNED,
 }

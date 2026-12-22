@@ -13,9 +13,9 @@
 > option's `recovery_rate` and `N` the new optional field `num_constituents`;
 > the option is repriced in that state with the base exercise cash and
 > volatility, as Recovery01 holds them. An index option without
-> `num_constituents` is an error. Unlike the CDS and CDS-index metrics (a
-> contractual settlement amount, no mark subtracted), this one is the economic
-> jump: an option's default payment is part of its own value. Code:
+> `num_constituents` is an error. This is the definition every family uses, the
+> CDS, CDS index and CDS tranche included ([record 13](13-cds-and-index-risk.md#amendment-2026-12-21-jump-to-default-default-payout-and-default-exposure),
+> [record 19](19-tranche-risk.md#amendment-2026-12-21-single-name-defaults-on-a-tranche)). Code:
 > `finstack-quant/valuations/credit/src/cds_option/metrics/jump_to_default.rs`.
 >
 > **Amended 2026-12-11 (owner).** `recovery01` has one definition: hold the

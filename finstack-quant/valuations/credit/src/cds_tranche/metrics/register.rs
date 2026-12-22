@@ -5,6 +5,7 @@ use finstack_quant_core::Result;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::metrics::MetricRegistry;
 
 /// Register all CDS Tranche metrics with the registry
@@ -25,6 +26,7 @@ pub(crate) fn register_cds_tranche_metrics(
             (ParSpread, ParSpreadCalculator),
             (ExpectedLoss, ExpectedLossCalculator, PositionOnly),
             (JumpToDefault, JumpToDefaultCalculator),
+            (DefaultPayout, DefaultPayoutCalculator),
             (Dv01, super::dv01::CdsTrancheDv01Calculator(false)),
             (BucketedDv01, super::dv01::CdsTrancheDv01Calculator(true)),
         ]
@@ -67,19 +69,38 @@ impl MetricCalculator for ExpectedLossCalculator {
 
 /// Jump-to-default calculator for CDS Tranche
 ///
-/// Computes the instantaneous tranche loss if an average constituent defaults.
+/// The change in tranche value when one name defaults: the average over the
+/// surviving names, and `jump_to_default::<issuer>` for each issuer of a pool
+/// with issuer curves.
 pub(crate) struct JumpToDefaultCalculator;
 
 impl MetricCalculator for JumpToDefaultCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche: &CdsTranche = context.instrument_as()?;
-        // Propagate error when credit index data is missing rather than silently
-        // returning zero, which would mask missing market data in risk reports.
-        CdsTranchePricer::for_tranche(tranche, &context.curves)?.calculate_jump_to_default(
+        let jumps = CdsTranchePricer::for_tranche(tranche, &context.curves)?.jumps_to_default(
             tranche,
             &context.curves,
             context.as_of,
-        )
+        )?;
+        Ok(jumps.publish(context, &MetricId::JumpToDefault))
+    }
+}
+
+/// Default payout calculator for CDS Tranche
+///
+/// The gross protection payment when one name defaults, after subordination,
+/// with the same scalar and issuer keys as `jump_to_default`.
+pub(crate) struct DefaultPayoutCalculator;
+
+impl MetricCalculator for DefaultPayoutCalculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let tranche: &CdsTranche = context.instrument_as()?;
+        let payouts = CdsTranchePricer::for_tranche(tranche, &context.curves)?.default_payouts(
+            tranche,
+            &context.curves,
+            context.as_of,
+        )?;
+        Ok(payouts.publish(context, &MetricId::DefaultPayout))
     }
 }
 

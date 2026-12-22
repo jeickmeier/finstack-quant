@@ -27,8 +27,8 @@ pub(crate) struct MonteCarloDefaults {
 
 /// Defaults used by Rust Monte Carlo APIs and read at runtime.
 ///
-/// The `rust.european_pricer`, `rust.path_dependent_pricer` and `rust.hw1f`
-/// sections of the same JSON file are not read here: they are compiled into
+/// The `rust.european_pricer`, `rust.path_dependent_pricer`, `rust.hw1f` and
+/// `rust.lsmc` sections of the same JSON file are not read here: they are compiled into
 /// the constants of `generated_defaults.rs`, and
 /// `scripts/codegen/generate_embedded_defaults.py` validates their keys and ranges.
 #[derive(Debug, Clone, Deserialize)]
@@ -103,6 +103,28 @@ pub(crate) struct Hw1fRuntimeDefaults {
     pub min_steps_between_events: usize,
     /// Polynomial basis degree for the LSMC continuation regression.
     pub basis_degree: usize,
+}
+
+/// American-option LSMC numerical defaults
+/// ([`crate::monte_carlo::pricer::lsmc::LsmcSettings`]).
+#[derive(Debug, Clone)]
+pub(crate) struct LsmcRuntimeDefaults {
+    /// Independent groups that fit the exercise policy.
+    pub training_paths: usize,
+    /// Independent groups that price the frozen policy.
+    pub num_paths: usize,
+    /// Root RNG seed.
+    pub seed: u64,
+    /// Whether antithetic variance reduction is enabled by default.
+    pub antithetic: bool,
+    /// Whether native targets generate paths in parallel by default.
+    pub use_parallel: bool,
+    /// Highest power of the regression polynomial.
+    pub basis_degree: usize,
+    /// Strict lower bound on the scaled singular-value ratio.
+    pub rank_tolerance: f64,
+    /// Iteration budget of the singular value decomposition.
+    pub max_iterations: usize,
 }
 
 /// Pricer defaults shared by the explicit-grid convenience routes.

@@ -544,14 +544,6 @@ impl JsPathDependentPricer {
 /// const pricer = new models.monteCarlo.LsmcPricer({
 ///     time_grid: {type: 'uniform', expiry: 1.0, num_steps: 20},
 ///     exercise_at_start: true,
-///     training_paths: 2000,
-///     num_paths: 2000,
-///     seed: '42',
-///     antithetic: true,
-///     use_parallel: false,
-///     basis_degree: 2,
-///     rank_tolerance: 1e-10,
-///     max_iterations: 100,
 ///     currency: 'USD',
 /// });
 /// const put = pricer.priceAmerican(
@@ -583,7 +575,7 @@ wasm_getters!(JsLsmcPricer, LsmcPricer |s| {
 #[wasm_bindgen(js_class = LsmcPricer)]
 impl JsLsmcPricer {
     /// Exercise is allowed at every positive grid time and optionally at inception.
-    /// @param settings - Required LsmcSettings object or JSON text. Specify a grid in years, inception eligibility, ISO currency, decimal seed string, antithetic pairing, use_parallel false and 2 to 10 million groups per stage. Choose degree 0 through 4, a strict singular-value ratio threshold in (0, 1) and a positive SVD iteration budget.
+    /// @param settings - LsmcSettings object or JSON text. Required: `time_grid` in model years, `exercise_at_start` and the ISO `currency`. Optional with Rust defaults: `training_paths` and `num_paths` (2 to 10 million groups per stage, default 20000), `seed` (decimal string, default "42"), `antithetic` (default true), `use_parallel` (default false on WASM, which rejects true), `basis_degree` (0 through 4, default 3), `rank_tolerance` (strict singular-value ratio threshold in (0, 1), default 1e-10) and `max_iterations` (positive SVD budget, default 100).
     /// @throws A validation error for malformed settings, invalid numerical controls, more than 100000 steps, more than 64 million spot values per stage or a workspace above 512 million bytes.
     #[wasm_bindgen(constructor)]
     pub fn new(

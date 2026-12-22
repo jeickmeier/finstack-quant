@@ -10,6 +10,11 @@
 > `recovery01::<curve>` is one issuer curve's part. The index curve is not
 > read and needs no quotes there. See
 > [credit sensitivities](../valuations-framework/credit-sensitivities.md).
+>
+> **Amended 2026-12-21 (owner: "tranches should lose the notional\*(1-R) of the
+> issuer that defaulted and any change in PV not accounted for by that").**
+> Decision 8 is implemented with these changes. See
+> [the amendment](#amendment-2026-12-21-single-name-defaults-on-a-tranche).
 
 - Decision status: **Accepted — complete checked tranche risk and default scenarios package, 2026-11-13**.
 - Implementation status: Accepted target. The observed behavior appears below.
@@ -368,3 +373,45 @@ experiments, accepted separately above.
 
 Adoption questions and implementation or validation work are tracked in the
 [credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).
+
+## Amendment 2026-12-21: single-name defaults on a tranche
+
+Owner decision of 2026-12-21: "tranches should lose the notional\*(1-R) of the
+issuer that defaulted and any change in PV not accounted for by that".
+`jump_to_default = V_stress - V_base` in the holder's sign, as decision 8
+defines it. One name's loss `w (1 - R)` passes through the remaining
+subordination and is paid once. The tranche that is left is repriced: less
+subordination or width below, principal `w R` retired from the top, one name
+fewer, and the same curves, copula and original-strike correlations. A
+mezzanine or senior tranche with subordination left pays nothing now and still
+jumps. `default_payout` is the signed payment alone.
+
+- *Named pools* report `jump_to_default::<issuer>` and
+  `default_payout::<issuer>` for every surviving issuer with positive weight.
+  The scalar is their average, each issuer counted once.
+- *Equal pools without issuer curves.* The owner's definition overrides
+  decision 8's "named economic JTD requires a roster". All names are the same
+  under that model, so the scalar is exact for each of them.
+- *Recovery.* The scenario recovery is the pool's own recovery for the name.
+  There is no separate `R*` input.
+- *Timing.* The default is recognized at the valuation close, the convention of
+  a dated tranche credit event. The payment has a discount factor of one and
+  the lost principal earns premium through that close. Decision 8 kept the
+  opening balance accruing for one more day and paid on its settlement date.
+- *Coverage.* The pricer protects from the valuation close, so a default does
+  too, including on a tranche whose first coupon period has not started.
+- A matured or exhausted tranche has a zero jump. The last name of a pool ends
+  the tranche and leaves its earned premium and booked cash.
+
+**Cost.** A named pool takes one tranche repricing per distinct combination of
+curve, weight and recovery. A five-year tranche on 125 distinct curves takes
+about four seconds.
+
+**Evidence.** An independent one-factor integration of 125 equal names (flat 2%
+hazard, 40% recovery, five years, no coupon or rates, correlation 25% at 3% and
+30% at 7%) gives a 10 million buyer 614,576.68 on 0-3% (1,600,000 paid less a
+985,423.32 fall in value) and 347,599.31 on 3-7% (nothing paid). A three-issuer
+5-15% case with correlated defaults gives 296,427.23, 124,213.90 and
+9,933,888.74. The seasoned example of +44,463.492 above uses daily loss timing
+and an independence copula that the production pricer does not have, so it is not
+a production test.

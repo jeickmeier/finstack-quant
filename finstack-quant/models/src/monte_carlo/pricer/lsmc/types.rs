@@ -1,38 +1,122 @@
 use crate::monte_carlo::engine::MAX_NUM_PATHS;
+use crate::monte_carlo::generated_defaults::LSMC_DEFAULTS;
 use crate::monte_carlo::results::{MoneyEstimate, Sampling};
 use crate::monte_carlo::simulate::{MAX_STORED_VALUES, TimeGridSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::{Error, Result};
 
-/// Explicit numerical controls for a held-out GBM exercise policy.
+/// Contract grid and numerical controls for a held-out GBM exercise policy.
+///
+/// `time_grid`, `exercise_at_start` and `currency` describe the contract and
+/// are required. The other fields are numerical settings with the defaults
+/// stated on each: [`LsmcSettings::new`] fills them, and deserialization fills
+/// any that are omitted. They come from the `rust.lsmc` block of the embedded
+/// Monte Carlo defaults.
+///
+/// # Examples
+///
+/// ```
+/// use finstack_quant_core::currency::Currency;
+/// use finstack_quant_models::monte_carlo::pricer::lsmc::LsmcSettings;
+/// use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
+///
+/// let grid = TimeGridSpec::Uniform { expiry: 1.0, num_steps: 50 };
+/// let settings = LsmcSettings {
+///     num_paths: 100_000,
+///     ..LsmcSettings::new(grid, true, Currency::USD)
+/// };
+/// assert_eq!(settings.training_paths, 20_000);
+/// ```
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(transform = omit_target_dependent_default)]
 pub struct LsmcSettings {
     /// Exact model-year grid beginning at zero and ending at the market expiry.
     pub time_grid: TimeGridSpec,
-    /// Whether the holder may exercise at the opening spot.
+    /// Whether the holder may exercise at the opening spot. A contract term
+    /// that changes the price, so it has no default.
     pub exercise_at_start: bool,
     /// Independent Philox groups reserved for training, 2 through 10 million.
+    /// Defaults to 20,000.
+    #[serde(default = "default_training_paths")]
     pub training_paths: usize,
     /// Independent Philox groups reserved for pricing, 2 through 10 million.
+    /// Defaults to 20,000.
+    #[serde(default = "default_num_paths")]
     pub num_paths: usize,
     /// Root seed shared by disjoint training and pricing stream ranges.
-    #[serde(with = "finstack_quant_core::wire::seed")]
+    /// Defaults to 42.
+    #[serde(default = "default_seed", with = "finstack_quant_core::wire::seed")]
     #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Pair each trajectory with the trajectory driven by the reflected normals.
+    /// Defaults to true.
+    #[serde(default = "default_antithetic")]
     pub antithetic: bool,
-    /// Generate path rows in parallel on native targets. WASM requires false.
+    /// Generate path rows in parallel. Results are identical either way.
+    /// Defaults to true on native targets and to false on WASM, which rejects
+    /// true.
+    #[serde(default = "default_use_parallel")]
     pub use_parallel: bool,
     /// Highest power of (spot minus strike) divided by strike, from 0 to 4.
+    /// Defaults to 3.
+    #[serde(default = "default_basis_degree")]
     pub basis_degree: usize,
     /// Strict lower bound on the scaled singular-value ratio, in (0, 1).
+    /// Defaults to 1e-10.
+    #[serde(default = "default_rank_tolerance")]
     pub rank_tolerance: f64,
     /// Positive iteration budget for the singular value decomposition.
+    /// Defaults to 100.
+    #[serde(default = "default_max_iterations")]
     pub max_iterations: usize,
     /// Currency of spot, strike and discounted unit payoff.
     pub currency: Currency,
+}
+
+fn default_training_paths() -> usize {
+    LSMC_DEFAULTS.training_paths
+}
+
+fn default_num_paths() -> usize {
+    LSMC_DEFAULTS.num_paths
+}
+
+fn default_seed() -> u64 {
+    LSMC_DEFAULTS.seed
+}
+
+fn default_antithetic() -> bool {
+    LSMC_DEFAULTS.antithetic
+}
+
+fn default_use_parallel() -> bool {
+    LSMC_DEFAULTS.use_parallel && !cfg!(target_arch = "wasm32")
+}
+
+fn default_basis_degree() -> usize {
+    LSMC_DEFAULTS.basis_degree
+}
+
+fn default_rank_tolerance() -> f64 {
+    LSMC_DEFAULTS.rank_tolerance
+}
+
+fn default_max_iterations() -> usize {
+    LSMC_DEFAULTS.max_iterations
+}
+
+/// One schema serves both hosts, so it cannot state the `use_parallel` value
+/// that each target fills in. The field stays optional and its description
+/// gives both values.
+fn omit_target_dependent_default(schema: &mut schemars::Schema) {
+    if let Some(field) = schema
+        .pointer_mut("/properties/use_parallel")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        field.remove("default");
+    }
 }
 
 finstack_quant_core::wire_fields! {
@@ -368,6 +452,32 @@ pub(super) fn reserve<T>(len: usize) -> Result<Vec<T>> {
 }
 
 impl LsmcSettings {
+    /// Settings for a contract with every numerical control at its default.
+    ///
+    /// # Arguments
+    ///
+    /// * `time_grid` - Exercise dates as model years from zero to the option's
+    ///   expiry. Exercise is allowed at every positive grid time.
+    /// * `exercise_at_start` - Whether the holder may exercise immediately at
+    ///   the opening spot.
+    /// * `currency` - Currency of spot, strike and the reported price.
+    #[must_use]
+    pub fn new(time_grid: TimeGridSpec, exercise_at_start: bool, currency: Currency) -> Self {
+        Self {
+            time_grid,
+            exercise_at_start,
+            training_paths: default_training_paths(),
+            num_paths: default_num_paths(),
+            seed: default_seed(),
+            antithetic: default_antithetic(),
+            use_parallel: default_use_parallel(),
+            basis_degree: default_basis_degree(),
+            rank_tolerance: default_rank_tolerance(),
+            max_iterations: default_max_iterations(),
+            currency,
+        }
+    }
+
     pub(super) fn legs(&self) -> usize {
         if self.antithetic { 2 } else { 1 }
     }

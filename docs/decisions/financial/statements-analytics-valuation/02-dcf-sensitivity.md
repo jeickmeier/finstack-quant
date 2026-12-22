@@ -17,6 +17,8 @@ For example, the Gordon baseline in the corporate DCF record has enterprise valu
 
 The current `dcf_sensitivity_on_results` API prices parameter shocks from a verified statement run and returns a `DcfShockReport`. Dated grid sensitivities use `dcf_sensitivity_grid`. The audited algorithm below records the earlier implementation. [Statements DCF sensitivity APIs](../../../../finstack-quant/statements-analytics/src/analysis/valuation/corporate/sensitivity.rs)
 
+**Amendment (2026-12-21, owner decision).** `dcf_goal_seek` solves one of these inputs for a target value. It uses the same parameter names, the same domain check and the same terminal-parameter change as the sensitivity endpoints. [Goal seek](07-goal-seek.md).
+
 ## Audited choice and input domain
 
 At the audit revision, `dcf_sensitivity` reused one evaluated statement result for all parameter shocks. It accepted the DCF monetary and terminal-value requirements documented in [01](01-corporate-dcf.md) and used the DCF date default for the baseline and shocks.

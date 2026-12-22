@@ -360,7 +360,7 @@ class FiIndexTotalReturnSwap(_FactoryOnly):
         Returns
         -------
         dict[str, object] | str
-            Schedule specification (payment dates and frequency).
+            Schedule specification (reset and payment dates, and frequency). A reset on a weekend or holiday of the schedule's calendar moves to the next business day, even when adjust_accrual_dates is false.
 
         Notes
         -----
@@ -405,7 +405,7 @@ class FiIndexTotalReturnSwap(_FactoryOnly):
         Returns
         -------
         str | None
-            Market time-series identifier containing positive total-return index levels on contractual reset dates, including the final accrual boundary. Historical endpoints require exact observations; no yield-based history is inferred.
+            Market time-series identifier containing positive total-return index levels on contractual reset dates, including the final one. A reset on a non-business day of the schedule's calendar is read on the next business day. Historical endpoints require exact observations; no yield-based history is inferred.
 
         Notes
         -----
@@ -548,7 +548,7 @@ class FiIndexTotalReturnSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : TrsScheduleSpec
-            Schedule specification (payment dates and frequency).
+            Schedule specification (reset and payment dates, and frequency). A reset on a weekend or holiday of the schedule's calendar moves to the next business day, even when adjust_accrual_dates is false.
 
         Returns
         -------
@@ -608,7 +608,7 @@ class FiIndexTotalReturnSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : str | None
-            Market time-series identifier containing positive total-return index levels on contractual reset dates, including the final accrual boundary. Historical endpoints require exact observations; no yield-based history is inferred.
+            Market time-series identifier containing positive total-return index levels on contractual reset dates, including the final one. A reset on a non-business day of the schedule's calendar is read on the next business day. Historical endpoints require exact observations; no yield-based history is inferred.
 
         Returns
         -------

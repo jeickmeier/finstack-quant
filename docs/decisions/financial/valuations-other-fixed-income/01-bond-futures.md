@@ -1,6 +1,6 @@
 # VALUATIONS-OTHER-FIXED-INCOME-01: Bond-futures conversion factors, delivery carry and listed marks
 
-- **Decision status:** Accepted 2026-11-14 — full checked bond-futures package, including the fixed-deliverable proxy and separate physical invoice.
+- **Decision status:** Accepted 2026-11-14 — full checked bond-futures package, including the fixed-deliverable proxy and separate physical invoice. Amended 2026-12-21: the future [finds its cheapest-to-deliver bond](#amendment-2026-12-21-cheapest-to-deliver-and-implied-repo), which replaces the fixed deliverable of items 2 and 7.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Implementation status:** Reconciliation pending. The observed entry points and kernels are described below.
 - **Validation status:** Source, primary venue references and independent arithmetic reviewed. Contract, delivery, runtime, market and host qualification pending.
@@ -206,7 +206,63 @@
    [Metric result basis](../valuations-framework/metric-orchestration.md)
    and [interest-rate futures](../valuations-rates/10-rate-futures.md).
 
+## Amendment 2026-12-21: cheapest to deliver and implied repo
+
+The owner decided: "We should build in the CTD and implied repo." This
+replaces the fixed-deliverable rule of item 2 (an expressly selected
+security, no basket optimization, no CTD switching) and of item 7 (the
+deliverable held fixed under a curve shock). The other items stand.
+
+1. **The basket holds its bonds.** Each deliverable is a bond definition
+   with its conversion factor. The selected-bond fields `ctd_bond_id`
+   and `ctd_bond` are removed. A one-bond basket prices the future as
+   if that bond were delivered, so no override is needed.
+2. **Selection is made at every valuation.** Without an observed mark
+   the model price is the lowest forward clean price over conversion
+   factor in the basket. A rate shock reprices the whole basket, so
+   price, DV01 and key-rate DV01 follow the bond that is cheapest on
+   the shocked curve. An observed or official mark still needs no
+   deliverable input and has no curve response.
+3. **Implied repo.** `bond_future_basis` measures every deliverable at
+   the futures mark, or at the model price without one. The implied
+   repo rate `r` is the simple money-market rate at which buying the
+   bond and delivering it breaks even:
+   `dirty × (1 + r·t) = invoice + Σ coupon_j × (1 + r·t_j)`, with `t`
+   from the bond's own settlement date to delivery and `t_j` from
+   coupon `j` to delivery, on the contract's `repo_day_count` (ACT/360
+   for USD and EUR, ACT/365F for GBP, always stated). Coupons received
+   before delivery are thus reinvested at `r`. The cheapest bond has
+   the highest `r`. This is the convention of Burghardt, Belton, Lane
+   and Papa, *The Treasury Bond Basis*, and the default of MathWorks
+   [`bndfutimprepo`](https://www.mathworks.com/help/fininst/bndfutimprepo.html),
+   whose published example (clean 129, futures 98, factor 1.3136,
+   8.75% of August 2020, 21 September to 29 December 2000: 0.0584) is
+   reproduced, as are the two of
+   [`tfutimprepo`](https://www.mathworks.com/help/fininst/tfutimprepo.html).
+   When delivery is not after settlement there is no rate, and the
+   lowest net basis selects the bond.
+4. **Basis.** Gross basis is clean price less futures price times
+   factor. Carry is clean price less forward clean price on the
+   financing curve. Net basis is gross basis less carry, on the
+   delivery date, and is zero for the cheapest bond at the model
+   price. All are points per 100 face. `gross_basis`, `net_basis`,
+   `implied_repo` and `conversion_factor` report the cheapest bond.
+5. **Conversion factors.** `ust_conversion_factor` implements item 3
+   by product code, with the coupon rounded to an eighth. It is
+   called explicitly and never fills or overrides a stored factor.
+   The generic contract specification (standard coupon, standard
+   maturity) is removed; the earliest-call rule is replaced by a
+   rejection of callable bonds.
+
+The model still gives no value to the seller's quality option (a later
+switch), delivery timing or the wild card. The delivery date remains
+the first delivery date, or the valuation date inside the window, also
+when positive carry would favour late delivery.
+
 ## Observed behavior
+
+The section below describes the code of the audit revision, before the
+amendment of 2026-12-21.
 
 ### Choice and rationale
 

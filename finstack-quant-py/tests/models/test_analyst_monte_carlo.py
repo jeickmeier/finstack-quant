@@ -401,3 +401,17 @@ def test_lsmc_holdout_stream_is_independent_and_replayable() -> None:
     assert deterministic.estimate.mean.amount == 20
     restored = type(deterministic).from_json(deterministic.to_json())
     assert restored.deterministic_step == 20
+
+
+def test_lsmc_settings_need_only_the_contract_terms() -> None:
+    contract = {
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 50},
+        "exercise_at_start": True,
+        "currency": "USD",
+    }
+    pricer = LsmcPricer(contract)
+    assert (pricer.training_paths, pricer.num_paths, pricer.seed) == (20_000, 20_000, 42)
+    assert (pricer.antithetic, pricer.use_parallel, pricer.basis_degree) == (True, True, 3)
+    for term in contract:
+        with pytest.raises(ValueError, match=term):
+            LsmcPricer({key: value for key, value in contract.items() if key != term})

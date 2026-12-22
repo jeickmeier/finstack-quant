@@ -68,6 +68,24 @@ pub(super) fn bs_greeks() -> Result<Vec<Value>> {
     example(&greeks)
 }
 
+fn hedge() -> Result<closed_form::DeltaHedgeLedger> {
+    use time::macros::date;
+    closed_form::delta_hedge(
+        &market(),
+        -1.0,
+        date!(2025 - 01 - 15),
+        &[(date!(2025 - 01 - 16), 100.5)],
+    )
+}
+
+pub(super) fn delta_hedge_ledger() -> Result<Vec<Value>> {
+    example(&hedge()?)
+}
+
+pub(super) fn delta_hedge_row() -> Result<Vec<Value>> {
+    example(&hedge()?.rows[1])
+}
+
 pub(super) fn forward_greeks() -> Result<Vec<Value>> {
     let m = market();
     let greeks = closed_form::black76_greeks(

@@ -393,6 +393,15 @@
       ],
       "reason": "Builds lagged volume convolution, skips tiny absolute coefficients and substitutes zero missing history/empty curves.",
       "sha256": "5c40336c8ed0edaaf2c80f90732741de60f1273d7538fd2e0405bc90986f7fc1"
+    },
+    {
+      "path": "finstack-quant/statements-analytics/src/analysis/valuation/corporate/goal_seek.rs",
+      "classification": "algorithm",
+      "records": [
+        "STATEMENTS-ANALYTICS-VALUATION-07",
+        "STATEMENTS-ANALYTICS-VALUATION-02"
+      ],
+      "reason": "Default driver ranges, domain checks, Brent solve and fresh verification of a DCF input for a target value."
     }
   ]
 }

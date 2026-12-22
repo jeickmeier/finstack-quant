@@ -2274,7 +2274,7 @@
         },
         {
           "const": "bond_future_clean_price_proxy",
-          "description": "Bond future clean-price proxy model.\n\nUsed for: bond futures when only the current CTD clean-price proxy is\navailable. This is intentionally separate from [`Discounting`](Self::Discounting)\nbecause it does not model delivery carry, invoice economics, or delivery\noptionality.",
+          "description": "Bond future clean-price proxy model.\n\nUsed for: bond futures priced as the lowest carry-adjusted forward clean\nprice over conversion factor in the deliverable basket. This is\nintentionally separate from [`Discounting`](Self::Discounting) because it\ngives no value to the seller's delivery options.",
           "type": "string"
         },
         {

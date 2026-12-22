@@ -107,7 +107,12 @@ pub struct FiIndexTotalReturnSwap {
     pub underlying: IndexUnderlyingParams,
     /// Financing leg specification (curves, spread, day count).
     pub financing_leg: FinancingLegSpec,
-    /// Schedule specification (payment dates and frequency).
+    /// Schedule specification (reset and payment dates, and frequency).
+    ///
+    /// A reset on a weekend or holiday of the schedule's calendar moves to the
+    /// next business day, even when the financing accruals are unadjusted
+    /// (`adjust_accrual_dates` false), so index levels are read on dates the
+    /// index publishes.
     pub schedule: TrsScheduleSpec,
     /// Trade side: `receive` receives the total-return leg and pays financing;
     /// `pay` pays the total return and receives financing.
@@ -119,7 +124,8 @@ pub struct FiIndexTotalReturnSwap {
     /// realized return to date is `index_level / initial_level`. Subsequent resets require `fixing_series_id`. Must be positive and finite when set.
     pub initial_level: Option<f64>,
     /// Market time-series identifier containing positive total-return index levels
-    /// on contractual reset dates, including the final accrual boundary. Historical
+    /// on contractual reset dates, including the final one. A reset on a non-business
+    /// day of the schedule's calendar is read on the next business day. Historical
     /// endpoints require exact observations; no yield-based history is inferred.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -385,7 +391,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
     }
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {
-        Some(self.schedule.end)
+        // Index exposure ends at the final reset, after its move to a business day.
+        self.schedule.reset_date_for(self.schedule.end).ok()
     }
 
     fn theta_observed_state(
@@ -399,20 +406,19 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
             .fixing_series_id
             .as_deref()
             .and_then(|id| market.get_series(id).ok());
-        let missing: Vec<Date> = self
-            .schedule
-            .period_schedule()?
-            .get_dates()
-            .iter()
-            .copied()
+        let resets = self.schedule.reset_dates()?;
+        let first_reset = resets.first().copied();
+        let mut missing: Vec<Date> = resets
+            .into_iter()
             .filter(|&date| {
                 date >= as_of
                     && date <= rolled_date
-                    && !(date == self.schedule.start && self.initial_level.is_some())
+                    && !(Some(date) == first_reset && self.initial_level.is_some())
                     && !self.theta_fixings.iter().any(|&(d, _)| d == date)
                     && series.is_none_or(|s| s.get_value_exact(date).is_err())
             })
             .collect();
+        missing.dedup();
         if missing.is_empty() {
             return Ok(None);
         }

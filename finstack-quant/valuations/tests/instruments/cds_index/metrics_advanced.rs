@@ -1,67 +1,19 @@
 //! CDS Index advanced metrics tests.
 //!
 //! Tests cover:
-//! - Jump-to-Default (JTD)
+//! - Jump to default and default payout
 //! - Expected Loss
 //! - Theta (time decay)
 //! - Bucketed DV01 (term structure sensitivity)
 
 use super::test_utils::*;
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::PayReceive;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
-use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations_test_support::assertions::assert_positive;
 use time::macros::date;
 
 #[test]
-fn test_jump_to_default_negative_for_protection_seller() {
-    // Test: JTD is negative for protection seller (loss on default)
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = CdsIndex::from_preset(
-        &standard_cdx_params(),
-        finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
-            id: finstack_quant_core::types::InstrumentId::new("CDX-JTD-SELL"),
-            notional: Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-            side: PayReceive::Receive,
-            include_valuation_date_cashflows: false,
-            start,
-            end,
-            recovery_rate: STANDARD_RECOVERY_SENIOR,
-            discount_curve_id: finstack_quant_core::types::CurveId::new("USD-OIS"),
-            credit_curve_id: finstack_quant_core::types::CurveId::new("HZ-INDEX"),
-        },
-    )
-    .expect("valid test parameters");
-
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::JumpToDefault],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let jtd = *result.measures.get("jump_to_default").unwrap();
-
-    assert!(
-        jtd < 0.0,
-        "JTD should be negative for protection seller, got {}",
-        jtd
-    );
-}
-
-#[test]
-fn test_jump_to_default_scales_with_notional() {
-    // Test: JTD scales linearly with notional
+fn test_default_payout_scales_with_notional() {
+    // Test: The payment on one default scales linearly with notional
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
@@ -74,7 +26,7 @@ fn test_jump_to_default_scales_with_notional() {
         .price_with_metrics(
             &ctx,
             as_of,
-            &[MetricId::JumpToDefault],
+            &[MetricId::DefaultPayout],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
@@ -82,17 +34,17 @@ fn test_jump_to_default_scales_with_notional() {
         .price_with_metrics(
             &ctx,
             as_of,
-            &[MetricId::JumpToDefault],
+            &[MetricId::DefaultPayout],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
 
-    let jtd_10mm = *result_10mm.measures.get("jump_to_default").unwrap();
-    let jtd_20mm = *result_20mm.measures.get("jump_to_default").unwrap();
+    let payout_10mm = *result_10mm.measures.get("default_payout").unwrap();
+    let payout_20mm = *result_20mm.measures.get("default_payout").unwrap();
 
     // CDX NA IG original 125-name pool, 40% recovery, gross USD per name.
-    assert!((jtd_10mm - 48_000.0).abs() < 1e-6);
-    assert!((jtd_20mm - 96_000.0).abs() < 1e-6);
+    assert!((payout_10mm - 48_000.0).abs() < 1e-6);
+    assert!((payout_20mm - 96_000.0).abs() < 1e-6);
 }
 
 #[test]
@@ -320,49 +272,6 @@ fn test_expected_loss_reasonable_magnitude() {
 }
 
 #[test]
-fn test_jump_to_default_constituents_vs_single() {
-    // Test: JTD consistency across modes
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-    let ctx = multi_constituent_market_context(as_of, 5);
-
-    let idx_single = standard_single_curve_index("CDX-SINGLE", start, end, 10_000_000.0);
-    let idx_const = standard_constituents_index("CDX-CONST", start, end, 10_000_000.0, 5);
-
-    let result_single = idx_single
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::JumpToDefault],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let result_const = idx_const
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::JumpToDefault],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let jtd_single = *result_single.measures.get("jump_to_default").unwrap();
-    let jtd_const = *result_const.measures.get("jump_to_default").unwrap();
-
-    // JTD methodologies differ significantly:
-    // - Single curve: simplified calculation assuming 125 equal-weight names
-    // - Constituents: actual weight-based calculation
-    // Both should be positive and reasonable, but values may differ substantially
-    assert_positive(jtd_single, "JTD single-curve");
-    assert_positive(jtd_const, "JTD constituents");
-
-    // Verify both are in reasonable ranges for $10MM notional
-    in_range(jtd_single, 1_000.0, 200_000.0, "JTD single-curve range");
-    in_range(jtd_const, 1_000.0, 10_000_000.0, "JTD constituents range");
-}
-
-#[test]
 fn test_expected_loss_constituents_vs_single() {
     // Test: Expected loss consistency across modes
     let start = date!(2025 - 01 - 01);
@@ -430,49 +339,8 @@ fn test_advanced_metrics_finite() {
 }
 
 #[test]
-fn test_jtd_per_name_basis() {
-    // Test: JTD on per-name basis matches analytical formula exactly
-    // For 125-name index, JTD per name = (1/125) × Notional × LGD
-    //
-    // The implementation uses:
-    //   - num_constituents = 125 (CDX IG standard)
-    //   - recovery_rate = STANDARD_RECOVERY_SENIOR = 0.40
-    //   - LGD = 1 - 0.40 = 0.60
-    //   - JTD = (1/125) × $10MM × 0.60 = $48,000
-    let start = date!(2025 - 01 - 01);
-    let end = date!(2030 - 01 - 01);
-    let as_of = start;
-
-    let idx = standard_single_curve_index("CDX-JTD", start, end, 10_000_000.0);
-    let ctx = standard_market_context(as_of);
-
-    let result = idx
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::JumpToDefault],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let jtd = *result.measures.get("jump_to_default").unwrap();
-
-    // Exact formula: (1/125) × Notional × (1 - Recovery)
-    // = (1/125) × $10MM × 0.60 = $48,000
-    let per_name_estimate = 48_000.0;
-
-    // JTD should match the analytical formula exactly (within machine epsilon)
-    // Both use identical calculations: JTD = (1/125) × Notional × LGD
-    relative_eq(jtd, per_name_estimate, 1e-10, "JTD per-name basis");
-}
-
-#[test]
-fn test_jtd_uses_explicit_constituent_count_over_name_inference() {
-    // Regression (W-19): an index whose name maps to a hardcoded pool size
-    // by substring inference but whose actual series has a different
-    // membership must use the explicitly supplied `num_constituents`.
-    //
-    // "CDX.NA.HY" infers 100 names; this off-series index has only 97.
-    // JTD per name must be (1/97) × Notional × LGD, NOT (1/100) × ...
+fn test_default_payout_uses_the_constituent_count_of_the_series() {
+    // The series has 97 names, not the 125 of its preset.
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
@@ -485,77 +353,46 @@ fn test_jtd_uses_explicit_constituent_count_over_name_inference() {
         .price_with_metrics(
             &ctx,
             as_of,
-            &[MetricId::JumpToDefault],
+            &[MetricId::DefaultPayout],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let jtd = *result.measures.get("jump_to_default").unwrap();
+    let payout = *result.measures.get("default_payout").unwrap();
 
-    // Expected with the supplied count of 97.
+    // 10,000,000 / 97 at 40% recovery.
     let expected_97 = 61_855.670_103_092_79;
-    relative_eq(jtd, expected_97, 1e-10, "JTD uses explicit count of 97");
-
-    // And it must NOT equal the count the name (or preset default) would imply.
-    let with_default_125 = 48_000.0;
-    assert!(
-        (jtd - with_default_125).abs() > 1.0,
-        "JTD must not fall back to the preset/inferred pool size: jtd={jtd}, \
-         default-125={with_default_125}"
-    );
+    relative_eq(payout, expected_97, 1e-10, "payout of one of 97 names");
 }
 
 #[test]
-fn test_jtd_per_name_independent_of_index_factor() {
-    // Regression (2026-07 credit-derivatives audit F1): per-name JTD on a
-    // seasoned (factored) index must be independent of `index_factor`.
-    //
+fn test_default_of_one_name_is_independent_of_index_factor() {
     // Markit index mechanics: a trade of `Notional` (original-notional
     // quotation) on a series with factor f has current notional f·Notional
     // spread over f·N_orig surviving names, so each surviving name carries
-    // its original per-name notional Notional/N_orig and
-    //
-    //     JTD_per_name = LGD × Notional / N_orig     (no factor term).
-    //
-    // The old SingleCurve branch multiplied by `index_factor` while dividing
-    // by the ORIGINAL pool size, understating JTD by exactly `f` (e.g. -8%
-    // at f = 0.92) and disagreeing with the Constituents branch.
+    // its original notional Notional/N_orig, whatever the factor.
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
 
-    let jtd_at_factor = |factor: f64| -> f64 {
+    let measures_at_factor = |factor: f64| -> [f64; 2] {
         let idx = standard_single_curve_index("CDX-JTD-FACTOR", start, end, 10_000_000.0)
             .with_index_factor(factor);
         let ctx = standard_market_context(as_of);
-        *idx.price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::JumpToDefault],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("jump_to_default")
-        .unwrap()
+        let result = idx
+            .price_with_metrics(
+                &ctx,
+                as_of,
+                &[MetricId::DefaultPayout, MetricId::JumpToDefault],
+                finstack_quant_valuations::instruments::PricingOptions::default(),
+            )
+            .unwrap();
+        ["default_payout", "jump_to_default"].map(|key| result.measures[key])
     };
 
-    // Analytical value: LGD × Notional / N_orig = 0.60 × $10MM / 125 = $48,000.
-    let expected = 48_000.0;
-
-    let jtd_seasoned = jtd_at_factor(0.92);
-    relative_eq(
-        jtd_seasoned,
-        expected,
-        1e-10,
-        "seasoned-index (factor 0.92) per-name JTD",
-    );
-
-    // Factor must not change the per-name number at all.
-    let jtd_fresh = jtd_at_factor(1.0);
-    relative_eq(
-        jtd_seasoned,
-        jtd_fresh,
-        1e-12,
-        "per-name JTD must be independent of index_factor",
-    );
+    let [payout_seasoned, jump_seasoned] = measures_at_factor(0.92);
+    let [payout_fresh, jump_fresh] = measures_at_factor(1.0);
+    // 0.60 × 10,000,000 / 125.
+    relative_eq(payout_seasoned, 48_000.0, 1e-10, "seasoned payout");
+    relative_eq(payout_fresh, 48_000.0, 1e-10, "fresh payout");
+    relative_eq(jump_seasoned, jump_fresh, 1e-10, "jump at either factor");
 }

@@ -155,7 +155,6 @@ def _instruments(calls: _Calls) -> None:
         "quoted_spot": 1.10,
         "upfront": ("2025-01-16", usd),
         "exercise_dates": ["2026-01-15"],
-        "ctd_bond": ins.Bond.example(),
         "liquidation_price_pct": 95.0,
         "strike_index_factor": 1.0,
         "num_constituents": 125,

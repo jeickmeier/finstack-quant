@@ -295,6 +295,24 @@ pub(super) fn bond_workout_ladder() -> Result<Vec<Value>> {
     )?)
 }
 
+/// The basis of the example Treasury future on a flat curve.
+pub(super) fn bond_future_basis() -> Result<Vec<Value>> {
+    use crate::instruments::fixed_income::bond_future::{BondFuture, bond_future_basis};
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+
+    let as_of = date(2025, time::Month::July, 15)?;
+    let curve = DiscountCurve::builder("USD-TREASURY")
+        .base_date(as_of)
+        .knots([(0.0, 1.0), (10.0, 0.67)])
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()?;
+    let market = MarketContext::new().insert(curve)?;
+    example(&bond_future_basis(&BondFuture::example()?, &market, as_of)?)
+}
+
 /// The quote set of the example bond at 98.5 clean on a sloping curve.
 pub(super) fn bond_quote_set() -> Result<Vec<Value>> {
     use crate::instruments::PricingOptions;

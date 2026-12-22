@@ -494,10 +494,10 @@ pub enum ModelKey {
     StructuredCreditStochastic = 34,
     /// Bond future clean-price proxy model.
     ///
-    /// Used for: bond futures when only the current CTD clean-price proxy is
-    /// available. This is intentionally separate from [`Discounting`](Self::Discounting)
-    /// because it does not model delivery carry, invoice economics, or delivery
-    /// optionality.
+    /// Used for: bond futures priced as the lowest carry-adjusted forward clean
+    /// price over conversion factor in the deliverable basket. This is
+    /// intentionally separate from [`Discounting`](Self::Discounting) because it
+    /// gives no value to the seller's delivery options.
     BondFutureCleanPriceProxy = 35,
     /// Monte Carlo with rough Bergomi (rBergomi) stochastic volatility.
     ///

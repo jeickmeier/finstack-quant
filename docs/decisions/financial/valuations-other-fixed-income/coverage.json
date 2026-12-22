@@ -91,8 +91,8 @@
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-01"
       ],
-      "reason": "Selects model-versus-market futures marks and supplied conversion-factor metrics; installs shared parallel and bucketed rate repricing.",
-      "sha256": "479e64eed5c24653d7e53f2770ed546d879e47e4aba2dc70f9d5e72c0021b68e"
+      "reason": "Selects model-versus-market futures marks, reads the cheapest deliverable's factor, basis and implied repo, and installs shared parallel and bucketed rate repricing.",
+      "sha256": "f4e73d3c28e9db929c21f46eba6c1f3ef9a72e0735ff3b07421b8433ad17c546"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond_future/mod.rs",
@@ -107,8 +107,8 @@
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-01"
       ],
-      "reason": "Registers the selected-CTD clean-price proxy and delegates to the instrument fair-price and listed-lifecycle computations.",
-      "sha256": "70bc2f427011a317ad77ee9b7e907e2aa79ecdd967670c4cd578bf2597f76d59"
+      "reason": "Repo carry-adjusted forward clean price of one deliverable; registers the clean-price proxy and delegates to the instrument's fair price and listed lifecycle.",
+      "sha256": "3d391b5db00abef3d47490bdcd7b31a73ac70facd7d6f6a406fdc0f84c0068f3"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond_future/types.rs",
@@ -116,8 +116,8 @@
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-01"
       ],
-      "reason": "Validates basket/CTD and settlement contract; computes CME-style rounded factors, repo carry-adjusted forward clean value, marks and listed payoff; production implementations after inline tests were inspected.",
-      "sha256": "541fcfadf7e01a4245d9452d8820a332a4d2201535ff5171a46f7d4d8ed7ddec"
+      "reason": "Validates the basket, repo day count and settlement contract; selects the lowest forward clean price over factor, marks and listed payoff.",
+      "sha256": "c43c72bcb35369fa9846ea7b4fa13f41486e8b0218b4f8c5ab3fcc3dfb1b4182"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/market_inputs.rs",
@@ -879,6 +879,30 @@
       ],
       "reason": "Validates contract and dated features, selects native model/settlement, reconstructs outstanding and holder flows, and applies quote-pinned risk rebuilding.",
       "sha256": "14ed0f48e0013078c38aa224496a86b1a9ef47a5faa59e8adbd4c339cbc00eec"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond_future/basis.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-01"
+      ],
+      "reason": "Invoice price, gross and net basis, carry and implied repo of each deliverable, with cheapest-to-deliver ranking."
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond_future/conversion_factor.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-01"
+      ],
+      "reason": "CME conversion factor by product code, with coupon and maturity rounding and eligibility checks."
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/bond_future/repo_day_count.rs",
+      "classification": "support",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-01"
+      ],
+      "reason": "Wire form that limits the implied-repo day count to ACT/360 and ACT/365F."
     }
   ]
 }

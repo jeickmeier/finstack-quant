@@ -14,54 +14,47 @@
             "quantlib"
           ]
         },
-        "contract_specs": {
-          "repo_day_count": "act_360",
-          "standard_coupon": 0.06,
-          "standard_maturity_years": 10.0
-        },
-        "ctd_bond": {
-          "attributes": {
-            "meta": {},
-            "tags": [
-              "golden",
-              "quantlib"
-            ]
-          },
-          "call_put": null,
-          "cashflow_spec": {
-            "fixed": {
-              "adjust_accrual_dates": true,
-              "business_day_convention": "following",
-              "calendar_id": "weekends_only",
-              "coupon_type": "cash",
-              "day_count": "30_360",
-              "frequency": {
-                "count": 6,
-                "unit": "months"
-              },
-              "rate": "0.0425",
-              "stub": "short_front"
-            }
-          },
-          "credit_curve_id": null,
-          "discount_curve_id": "USD-TREASURY",
-          "ex_coupon_days": 0,
-          "id": "US-CTD-10Y-QL",
-          "issue_date": "2024-05-15",
-          "maturity": "2034-05-15",
-          "notional": {
-            "amount": "100000",
-            "currency": "USD"
-          },
-          "quote_compounding": {
-            "periodic": 2
-          },
-          "settlement_days": 0
-        },
-        "ctd_bond_id": "US-CTD-10Y-QL",
         "deliverable_basket": [
           {
-            "bond_id": "US-CTD-10Y-QL",
+            "bond": {
+              "attributes": {
+                "meta": {},
+                "tags": [
+                  "golden",
+                  "quantlib"
+                ]
+              },
+              "call_put": null,
+              "cashflow_spec": {
+                "fixed": {
+                  "adjust_accrual_dates": true,
+                  "business_day_convention": "following",
+                  "calendar_id": "weekends_only",
+                  "coupon_type": "cash",
+                  "day_count": "30_360",
+                  "frequency": {
+                    "count": 6,
+                    "unit": "months"
+                  },
+                  "rate": "0.0425",
+                  "stub": "short_front"
+                }
+              },
+              "credit_curve_id": null,
+              "discount_curve_id": "USD-TREASURY",
+              "ex_coupon_days": 0,
+              "id": "US-CTD-10Y-QL",
+              "issue_date": "2024-05-15",
+              "maturity": "2034-05-15",
+              "notional": {
+                "amount": "100000",
+                "currency": "USD"
+              },
+              "quote_compounding": {
+                "periodic": 2
+              },
+              "settlement_days": 0
+            },
             "conversion_factor": 0.8548
           }
         ],
@@ -69,6 +62,7 @@
         "discount_curve_id": "USD-TREASURY",
         "id": "UST-10Y-BOND-FUTURE-QUANTLIB",
         "repo_curve_id": "USD-REPO",
+        "repo_day_count": "act_360",
         "terms": {
           "contracts": 10.0,
           "currency": "USD",
@@ -146,7 +140,7 @@
   "metadata": {
     "captured_by": "finstack-quant",
     "captured_on": "2026-12-18",
-    "description": "QuantLib native BondForward benchmark for a 10Y bond future with embedded CTD and repo curve.",
+    "description": "QuantLib native BondForward benchmark for a 10Y bond future on a one-bond basket with a repo curve.",
     "domain": "fixed_income.bond_future",
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-12-18",

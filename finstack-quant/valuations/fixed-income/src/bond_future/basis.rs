@@ -1,0 +1,303 @@
+//! Basis, implied repo and cheapest-to-deliver ranking of a futures basket.
+
+use super::BondFuture;
+use crate::bond::Bond;
+use crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides;
+use crate::bond::pricing::settlement::{QuoteDateContext, model_dirty_at_quote_date};
+use finstack_quant_cashflows::accrual::accrued_interest_amount;
+use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::{Error, Result};
+use finstack_quant_valuations_core::instruments::Instrument;
+use serde::{Deserialize, Serialize};
+
+/// Delivery economics of one deliverable bond: a row of a [`BondFutureBasis`].
+///
+/// Every price is in points per 100 face of the bond.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BondFutureBasisRow {
+    /// Identifier of the deliverable bond.
+    pub bond_id: String,
+    /// Clean price on the bond's settlement date: its quote, or the model price
+    /// without one.
+    pub clean_price: f64,
+    /// `clean_price` plus accrued interest on the settlement date.
+    pub dirty_price: f64,
+    /// Conversion factor of the bond for the contract.
+    pub conversion_factor: f64,
+    /// Cash the seller receives for delivering the bond: futures price times
+    /// `conversion_factor`, plus accrued interest on the delivery date.
+    pub invoice_price: f64,
+    /// `clean_price` less futures price times `conversion_factor`.
+    pub gross_basis: f64,
+    /// Coupon income less financing cost of holding the bond to delivery, on
+    /// the future's financing curve: `clean_price` less the forward clean price.
+    pub carry: f64,
+    /// `gross_basis` less `carry`, valued on the delivery date: what delivering
+    /// this bond costs after financing. Zero for the cheapest bond at the
+    /// model futures price.
+    pub net_basis: f64,
+    /// Implied repo rate: the simple annual rate, as a decimal on the
+    /// contract's repo day count, at which buying the bond at `dirty_price` and
+    /// delivering it for `invoice_price` breaks even. `None` when delivery is
+    /// not after the bond's settlement date.
+    pub implied_repo: Option<f64>,
+    /// Whether this is the cheapest bond to deliver.
+    pub is_ctd: bool,
+}
+
+/// Every deliverable of a bond future at one futures price, with the cheapest
+/// marked; the return value of [`bond_future_basis`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BondFutureBasis {
+    /// Identifier of the future.
+    pub instrument_id: String,
+    /// Valuation date.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub as_of: Date,
+    /// Delivery date every row is carried to: the first delivery date, or
+    /// `as_of` once the delivery window is open.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub delivery_date: Date,
+    /// Futures price the rows are measured at, in points per 100 face: the
+    /// quoted or official settlement price, or the model price without one.
+    pub futures_price: f64,
+    /// Identifier of the cheapest bond to deliver.
+    pub ctd_bond_id: String,
+    /// One row per deliverable, in basket order.
+    pub rows: Vec<BondFutureBasisRow>,
+}
+
+impl BondFutureBasis {
+    /// Export one row per deliverable, in basket order, as a [`TableEnvelope`].
+    ///
+    /// Columns: `bond_id` (string), `clean_price`, `dirty_price`,
+    /// `conversion_factor`, `invoice_price`, `gross_basis`, `carry` and
+    /// `net_basis` (float), `implied_repo` (nullable float, decimal) and
+    /// `is_ctd` (bool).
+    #[must_use]
+    pub fn to_table(&self) -> TableEnvelope {
+        let rows = &self.rows;
+        let float = |name: &str, value: fn(&BondFutureBasisRow) -> f64| {
+            TableColumn::new(
+                name,
+                TableColumnData::Float64(rows.iter().map(value).collect()),
+            )
+        };
+        TableEnvelope {
+            row_count: rows.len(),
+            columns: vec![
+                TableColumn::new(
+                    "bond_id",
+                    TableColumnData::String(rows.iter().map(|r| r.bond_id.clone()).collect()),
+                ),
+                float("clean_price", |r| r.clean_price),
+                float("dirty_price", |r| r.dirty_price),
+                float("conversion_factor", |r| r.conversion_factor),
+                float("invoice_price", |r| r.invoice_price),
+                float("gross_basis", |r| r.gross_basis),
+                float("carry", |r| r.carry),
+                float("net_basis", |r| r.net_basis),
+                TableColumn::new(
+                    "implied_repo",
+                    TableColumnData::NullableFloat64(rows.iter().map(|r| r.implied_repo).collect()),
+                ),
+                TableColumn::new(
+                    "is_ctd",
+                    TableColumnData::Boolean(rows.iter().map(|r| r.is_ctd).collect()),
+                ),
+            ],
+            metadata: Default::default(),
+        }
+    }
+}
+
+/// Basis, carry and implied repo of every deliverable, with the cheapest marked.
+///
+/// The cheapest bond to deliver has the highest implied repo rate `r`, the
+/// market convention (Burghardt, Belton, Lane and Papa, *The Treasury Bond
+/// Basis*):
+///
+/// ```text
+/// dirty × (1 + r·t) = invoice + Σ coupon_j × (1 + r·t_j)
+/// ```
+///
+/// `t` is the time from the bond's settlement date to delivery and `t_j` the
+/// time from coupon `j` to delivery, on [`BondFuture::repo_day_count`]. A coupon
+/// received before delivery is therefore reinvested at the implied repo rate
+/// itself. When delivery is not after settlement there is no rate, and the
+/// cheapest bond has the lowest net basis per unit of its dirty price.
+///
+/// # Arguments
+///
+/// * `future` - Bond future whose basket is ranked. Its quoted or official
+///   price is used when it has one, otherwise the model price.
+/// * `market` - Market context with the inputs of every deliverable bond and
+///   the financing curve (`repo_curve_id`, else `discount_curve_id`).
+/// * `as_of` - Valuation date. Each bond settles on its own convention.
+///
+/// # Returns
+///
+/// A [`BondFutureBasis`] with one row per deliverable in basket order.
+///
+/// # Errors
+///
+/// Returns an error when a bond cannot be priced, a curve is missing, or the
+/// contract has stopped trading and has no settlement price.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::dates::DayCount;
+/// use finstack_quant_core::market_data::context::MarketContext;
+/// use finstack_quant_core::market_data::term_structures::DiscountCurve;
+/// use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+/// use finstack_quant_valuations_fixed_income::bond_future::{BondFuture, bond_future_basis};
+/// use time::macros::date;
+///
+/// let as_of = date!(2025 - 07 - 15);
+/// let curve = DiscountCurve::builder("USD-TREASURY")
+///     .base_date(as_of)
+///     .day_count(DayCount::Act365F)
+///     .knots([(0.0, 1.0), (10.0, 0.67)])
+///     .interp(InterpStyle::LogLinear)
+///     .extrapolation(ExtrapolationPolicy::Extend)
+///     .build()?;
+/// let market = MarketContext::new().insert(curve)?;
+///
+/// let basis = bond_future_basis(&BondFuture::example()?, &market, as_of)?;
+/// assert_eq!(basis.rows.iter().filter(|row| row.is_ctd).count(), 1);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+pub fn bond_future_basis(
+    future: &BondFuture,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<BondFutureBasis> {
+    let delivery_date = future.model_delivery_date(as_of);
+    let forwards = future.forward_clean_prices(market, as_of)?;
+    let futures_price = future.terms.resolve_mark(future.id.as_str(), as_of, || {
+        Ok(future.lowest_converted_price(&forwards))
+    })?;
+
+    let mut rows = Vec::with_capacity(forwards.len());
+    for (deliverable, forward_clean) in future.deliverable_basket.iter().zip(&forwards) {
+        let held = HeldBond::new(&deliverable.bond, market, as_of, delivery_date)?;
+        let converted = futures_price * deliverable.conversion_factor;
+        let invoice_price = converted + held.accrued_at_delivery;
+        let gross_basis = held.clean - converted;
+        let carry = held.clean - forward_clean;
+        rows.push(BondFutureBasisRow {
+            bond_id: deliverable.bond.id.to_string(),
+            clean_price: held.clean,
+            dirty_price: held.dirty,
+            conversion_factor: deliverable.conversion_factor,
+            invoice_price,
+            gross_basis,
+            carry,
+            net_basis: gross_basis - carry,
+            implied_repo: held.implied_repo(invoice_price, delivery_date, future.repo_day_count)?,
+            is_ctd: false,
+        });
+    }
+
+    let ranked_by_repo = rows.iter().all(|row| row.implied_repo.is_some());
+    let score = |row: &BondFutureBasisRow| match row.implied_repo {
+        Some(rate) if ranked_by_repo => rate,
+        _ => -row.net_basis / row.dirty_price,
+    };
+    let mut cheapest = 0;
+    for index in 1..rows.len() {
+        if score(&rows[index]) > score(&rows[cheapest]) {
+            cheapest = index;
+        }
+    }
+    let ctd = rows.get_mut(cheapest).ok_or_else(|| {
+        Error::Validation(format!(
+            "BondFuture '{}': deliverable_basket cannot be empty",
+            future.id
+        ))
+    })?;
+    ctd.is_ctd = true;
+    let ctd_bond_id = ctd.bond_id.clone();
+
+    Ok(BondFutureBasis {
+        instrument_id: future.id.to_string(),
+        as_of,
+        delivery_date,
+        futures_price,
+        ctd_bond_id,
+        rows,
+    })
+}
+
+/// A deliverable bought for regular settlement and held to delivery, in points
+/// per 100 face.
+struct HeldBond {
+    settlement: Date,
+    clean: f64,
+    dirty: f64,
+    accrued_at_delivery: f64,
+    /// Cash the buyer receives after settlement and up to delivery.
+    receipts: Vec<(Date, f64)>,
+}
+
+impl HeldBond {
+    fn new(bond: &Bond, market: &MarketContext, as_of: Date, delivery: Date) -> Result<Self> {
+        let per_100 = 100.0 / bond.notional.amount();
+        let (quote, flows) = QuoteDateContext::new_with_entitled_flows(bond, market, as_of)?;
+        let settlement = quote.quote_date;
+        let dirty = match settlement_dirty_from_quote_overrides(
+            bond,
+            market,
+            as_of,
+            bond.default_model(),
+            None,
+        )? {
+            Some(dirty) => dirty,
+            None => model_dirty_at_quote_date(
+                bond,
+                market,
+                as_of,
+                settlement,
+                bond.value(market, as_of)?.amount(),
+            )?,
+        };
+        let schedule = bond.full_cashflow_schedule(market, as_of)?;
+        let accrued_at_delivery =
+            accrued_interest_amount(&schedule, delivery, &bond.accrual_config())?.amount();
+        Ok(Self {
+            settlement,
+            clean: (dirty - quote.accrued_at_quote_date) * per_100,
+            dirty: dirty * per_100,
+            accrued_at_delivery: accrued_at_delivery * per_100,
+            receipts: flows
+                .iter()
+                .filter(|(date, _)| *date > settlement && *date <= delivery)
+                .map(|(date, amount)| (*date, amount.amount() * per_100))
+                .collect(),
+        })
+    }
+
+    fn implied_repo(
+        &self,
+        invoice: f64,
+        delivery: Date,
+        day_count: DayCount,
+    ) -> Result<Option<f64>> {
+        if delivery <= self.settlement {
+            return Ok(None);
+        }
+        let years = |start| day_count.year_fraction(start, delivery, DayCountContext::default());
+        let mut gain = invoice - self.dirty;
+        let mut financed = self.dirty * years(self.settlement)?;
+        for (date, amount) in &self.receipts {
+            gain += amount;
+            financed -= amount * years(*date)?;
+        }
+        Ok(Some(gain / financed))
+    }
+}

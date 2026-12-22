@@ -23,6 +23,7 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
     extract_f64_vec, extract_real_f64, is_pandas_series, is_polars_series,
 };
+use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::{
     deserialize_json_with_context, extract_typed_or_serde, py_to_serde,
 };
@@ -33,11 +34,12 @@ use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::closed_form::{
     AsianPriceParams, BsGreeks, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR,
-    ForwardGreeks, IvControls, OptionCalculation, OptionCalculationResult, OptionGreeks,
-    OptionModel, asian_option_price, bachelier_greeks, bachelier_price, barrier_option_price,
-    black_shifted_greeks, black_shifted_price, black76_greeks, black76_price, bs_greeks, bs_price,
-    heston_price, implied_vol, lookback_option_price, option_calculation, quanto_option_price,
-    vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
+    DeltaHedgeLedger, DeltaHedgeRow, ForwardGreeks, IvControls, OptionCalculation,
+    OptionCalculationResult, OptionGreeks, OptionModel, asian_option_price, bachelier_greeks,
+    bachelier_price, barrier_option_price, black_shifted_greeks, black_shifted_price,
+    black76_greeks, black76_price, bs_greeks, bs_price, heston_price, implied_vol,
+    lookback_option_price, option_calculation, quanto_option_price, vanilla_expiry_payoff,
+    vanilla_expiry_payoff_curve,
 };
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
 use finstack_quant_models::volatility::heston::HestonParams;
@@ -268,6 +270,124 @@ impl PyBsGreeks {
             self.inner.get_rho_q(),
         ]
     }
+}
+
+// DeltaHedgeLedger
+
+#[doc = pydoc!("finstack_quant.models._closed_form", "DeltaHedgeRow")]
+#[pyclass(
+    name = "DeltaHedgeRow",
+    module = "finstack_quant.models",
+    frozen,
+    eq,
+    from_py_object
+)]
+#[derive(Clone, PartialEq)]
+pub struct PyDeltaHedgeRow {
+    pub(crate) inner: DeltaHedgeRow,
+}
+
+#[pymethods]
+impl PyDeltaHedgeRow {
+    #[doc = pydoc!("finstack_quant.models._closed_form", "DeltaHedgeRow.date")]
+    #[getter]
+    fn date<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        date_to_py(py, self.inner.date)
+    }
+}
+
+serde_repr!(PyDeltaHedgeRow, "DeltaHedgeRow");
+wire_methods!(
+    PyDeltaHedgeRow,
+    DeltaHedgeRow,
+    "DeltaHedgeRow",
+    module = "finstack_quant.models._closed_form"
+);
+
+py_getters!(PyDeltaHedgeRow("DeltaHedgeRow", module = "finstack_quant.models._closed_form") |s| {
+    spot -> f64 = s.inner.spot;
+    option_value -> f64 = s.inner.option_value;
+    delta -> f64 = s.inner.delta;
+    shares -> f64 = s.inner.shares;
+    cash -> f64 = s.inner.cash;
+    interest -> f64 = s.inner.interest;
+    dividends -> f64 = s.inner.dividends;
+    pnl -> f64 = s.inner.pnl;
+    gamma_theta_pnl -> f64 = s.inner.gamma_theta_pnl;
+    cumulative_pnl -> f64 = s.inner.cumulative_pnl;
+});
+
+#[doc = pydoc!("finstack_quant.models._closed_form", "DeltaHedgeLedger")]
+#[pyclass(
+    name = "DeltaHedgeLedger",
+    module = "finstack_quant.models",
+    frozen,
+    eq,
+    from_py_object
+)]
+#[derive(Clone, PartialEq)]
+pub struct PyDeltaHedgeLedger {
+    pub(crate) inner: DeltaHedgeLedger,
+}
+
+#[pymethods]
+impl PyDeltaHedgeLedger {
+    fn __repr__(&self) -> String {
+        format!(
+            "DeltaHedgeLedger(quantity={}, rows={})",
+            self.inner.quantity,
+            self.inner.rows.len()
+        )
+    }
+}
+
+impl PyDeltaHedgeLedger {
+    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
+    }
+}
+
+wire_methods!(
+    PyDeltaHedgeLedger,
+    DeltaHedgeLedger,
+    "DeltaHedgeLedger",
+    module = "finstack_quant.models._closed_form"
+);
+tabular_methods!(
+    PyDeltaHedgeLedger,
+    "DeltaHedgeLedger",
+    module = "finstack_quant.models._closed_form"
+);
+
+py_getters!(PyDeltaHedgeLedger("DeltaHedgeLedger", module = "finstack_quant.models._closed_form") |s| {
+    quantity -> f64 = s.inner.quantity;
+    rows -> Vec<PyDeltaHedgeRow> = s
+        .inner
+        .rows
+        .iter()
+        .map(|inner| PyDeltaHedgeRow { inner: inner.clone() })
+        .collect();
+});
+
+#[doc = pydoc!("finstack_quant.models._closed_form", "delta_hedge")]
+#[pyfunction]
+#[pyo3(text_signature = "(market, quantity, as_of, closes)")]
+fn delta_hedge(
+    py: Python<'_>,
+    market: &Bound<'_, PyAny>,
+    quantity: f64,
+    as_of: &Bound<'_, PyAny>,
+    closes: Vec<(Bound<'_, PyAny>, f64)>,
+) -> PyResult<PyDeltaHedgeLedger> {
+    let market = option_market(market)?;
+    let as_of = py_to_date(as_of)?;
+    let closes = closes
+        .iter()
+        .map(|(date, level)| Ok((py_to_date(date)?, *level)))
+        .collect::<PyResult<Vec<_>>>()?;
+    py.detach(|| finstack_quant_models::closed_form::delta_hedge(&market, quantity, as_of, &closes))
+        .map(|inner| PyDeltaHedgeLedger { inner })
+        .map_err(core_to_py)
 }
 
 // ForwardGreeks
@@ -759,12 +879,15 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyOptionMarketParams>()?;
     m.add_class::<PyOptionContractParams>()?;
     m.add_class::<PyHestonParams>()?;
+    m.add_class::<PyDeltaHedgeLedger>()?;
+    m.add_class::<PyDeltaHedgeRow>()?;
     m.add_class::<PyForwardGreeks>()?;
     m.add_class::<PyOptionCalculationResult>()?;
     m.add_function(wrap_pyfunction!(option_calculation_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bs_price_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bs_price_many, m)?)?;
     m.add_function(wrap_pyfunction!(bs_greeks_many, m)?)?;
+    m.add_function(wrap_pyfunction!(delta_hedge, m)?)?;
     m.add_function(wrap_pyfunction!(vanilla_expiry_payoff_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(vanilla_expiry_payoff_curve_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(bs_greeks_wrapper, m)?)?;

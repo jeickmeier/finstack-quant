@@ -145,67 +145,60 @@
           "settlement_date": "2026-06-30"
         },
         "delivery_start": "2026-06-22",
-        "contract_specs": {
-          "standard_coupon": 0.06,
-          "standard_maturity_years": 10.0,
-          "repo_day_count": "act_360"
-        },
         "deliverable_basket": [
           {
-            "bond_id": "US91282CJL54",
+            "bond": {
+              "id": "US91282CJL54",
+              "notional": {
+                "amount": "100000",
+                "currency": "USD"
+              },
+              "issue_date": "2024-05-15",
+              "maturity": "2034-05-15",
+              "cashflow_spec": {
+                "fixed": {
+                  "rate": "0.0425",
+                  "frequency": {
+                    "count": 6,
+                    "unit": "months"
+                  },
+                  "day_count": "30_360",
+                  "calendar_id": "nyse",
+                  "stub": "none",
+                  "business_day_convention": "modified_following"
+                }
+              },
+              "quote_compounding": {
+                "periodic": 2
+              },
+              "discount_curve_id": "USD-TREASURY",
+              "credit_curve_id": null,
+              "instrument_pricing_overrides": {
+                "market_quotes": {
+                  "quoted_clean_price_pct": 98.5
+                }
+              },
+              "call_put": null,
+              "attributes": {
+                "tags": [
+                  "golden"
+                ],
+                "meta": {}
+              },
+              "settlement_days": 1,
+              "ex_coupon_days": 0
+            },
             "conversion_factor": 0.8234
           }
         ],
-        "ctd_bond_id": "US91282CJL54",
-        "ctd_bond": {
-          "id": "US91282CJL54",
-          "notional": {
-            "amount": "100000",
-            "currency": "USD"
-          },
-          "issue_date": "2024-05-15",
-          "maturity": "2034-05-15",
-          "cashflow_spec": {
-            "fixed": {
-              "rate": "0.0425",
-              "frequency": {
-                "count": 6,
-                "unit": "months"
-              },
-              "day_count": "30_360",
-              "calendar_id": "nyse",
-              "stub": "none",
-              "business_day_convention": "modified_following"
-            }
-          },
-          "quote_compounding": {
-            "periodic": 2
-          },
-          "discount_curve_id": "USD-TREASURY",
-          "credit_curve_id": null,
-          "instrument_pricing_overrides": {
-            "market_quotes": {
-              "quoted_clean_price_pct": 98.5
-            }
-          },
-          "call_put": null,
-
-          "attributes": {
-            "tags": [
-              "golden"
-            ],
-            "meta": {}
-          },
-          "settlement_days": 1,
-          "ex_coupon_days": 0
-        },
         "discount_curve_id": "USD-TREASURY",
         "attributes": {
           "tags": [
             "golden"
           ],
           "meta": {}
-        }
+        },
+        "repo_day_count": "act_360"
       }
     }
   },

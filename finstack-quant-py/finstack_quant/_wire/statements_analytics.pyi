@@ -29,6 +29,8 @@ from finstack_quant.statements_analytics import CreditMeasureRow as _host_Credit
 from finstack_quant.statements_analytics import CreditPolicy as _host_CreditPolicy
 from finstack_quant.statements_analytics import CreditScoringModel as _host_CreditScoringModel
 from finstack_quant.statements_analytics import DcfDistributionResult as _host_DcfDistributionResult
+from finstack_quant.statements_analytics import DcfGoalSeekResult as _host_DcfGoalSeekResult
+from finstack_quant.statements_analytics import DcfGoalSeekSpec as _host_DcfGoalSeekSpec
 from finstack_quant.statements_analytics import DcfInputs as _host_DcfInputs
 from finstack_quant.statements_analytics import DcfOptions as _host_DcfOptions
 from finstack_quant.statements_analytics import DcfProjection as _host_DcfProjection
@@ -777,6 +779,11 @@ CreditScoringModel: TypeAlias = (
 Elected statistical credit model and any matching market-equity observation.
 """
 
+DcfDriver: TypeAlias = Literal["wacc", "terminal_growth", "exit_multiple"]
+"""
+DCF input that a sensitivity moves or [`dcf_goal_seek`] solves.
+"""
+
 class DcfInputsDict(TypedDict):
     """
     Headline DCF assumptions of [`evaluate_dcf`](crate::analysis::evaluate_dcf): discount rate, terminal value,
@@ -1060,6 +1067,11 @@ class DcfShockReportDict(TypedDict):
     Complete pairs ranked by absolute swing, then identifier.
     Pairs with an unavailable endpoint follow complete pairs.
     """
+
+DcfTarget: TypeAlias = Literal["enterprise_value", "equity_value", "equity_value_per_share"]
+"""
+DCF output matched by [`dcf_goal_seek`].
+"""
 
 class DcfTerminalShocksStableGrowth(TypedDict):
     """
@@ -4300,6 +4312,97 @@ class DcfDistributionResultDict(TypedDict):
     Derived valuation quantiles in the simulation's requested probability order.
     """
 
+class DcfGoalSeekResultDict(TypedDict):
+    """
+    Solved DCF input with the achieved output and the full valuation at that input.
+    """
+
+    achieved_value: AmountOrScalar
+    """
+    Output of `valuation`, the fresh valuation at `solved_value`.
+    """
+    driver: DcfDriver
+    """
+    Input that was solved.
+    """
+    driver_tolerance: float
+    """
+    Root tolerance in driver units.
+    """
+    evaluations: int
+    """
+    Number of DCF valuations, including the final fresh one.
+    """
+    residual: AmountOrScalar
+    """
+    Achieved less requested output.
+    """
+    search: GoalSeekSearch
+    """
+    Range searched: the requested one, or the default used in its place.
+    """
+    solved_value: float
+    """
+    Solved input: a decimal rate, or turns for an exit multiple.
+    """
+    target: DcfTarget
+    """
+    Output that was matched.
+    """
+    target_tolerance: AmountOrScalar
+    """
+    Elected absolute tolerance in target units.
+    """
+    target_value: AmountOrScalar
+    """
+    Requested output.
+    """
+    valuation: CorporateValuationResult
+    """
+    Full valuation at the solved input.
+    """
+
+class DcfGoalSeekSpecDict(TypedDict):
+    """
+    DCF input to solve, target output, tolerances and optional search range of a `dcf_goal_seek` solve.
+    """
+
+    driver: DcfDriver
+    """
+    Input to solve. It must be one the request's terminal method uses.
+    """
+    driver_tolerance: float
+    """
+    Finite positive root tolerance in the driver's units (decimal rate or
+    turns).
+    """
+    max_iterations: int
+    """
+    Budget for the Brent iterations following the bracket check or search.
+    """
+    search: NotRequired[GoalSeekSearch | None]
+    """
+    Range of driver values to search. Omit for the default range:
+
+    - `terminal_growth`: −10% up to the lowest of WACC less 10 bp, the
+      request's stable-growth ceiling and the H-model high growth;
+    - `wacc`: 10 bp above the larger of zero and stable growth, up to 50%;
+    - `exit_multiple`: 0 to 100 turns.
+    """
+    target: DcfTarget
+    """
+    Output matched to `target_value`.
+    """
+    target_tolerance: AmountOrScalar
+    """
+    Absolute residual tolerance in the type and units of `target_value`.
+    """
+    target_value: AmountOrScalar
+    """
+    Desired output: an amount in the valuation currency, or a plain number
+    for a per-share target.
+    """
+
 class DcfProjectionDict(TypedDict):
     """
     Authored terminal horizon and optional normalized annual FCFF election.
@@ -6483,6 +6586,10 @@ CreditPolicy: TypeAlias = _host_CreditPolicy | CreditPolicyDict
 
 DcfDistributionResult: TypeAlias = _host_DcfDistributionResult | DcfDistributionResultDict
 
+DcfGoalSeekResult: TypeAlias = _host_DcfGoalSeekResult | DcfGoalSeekResultDict
+
+DcfGoalSeekSpec: TypeAlias = _host_DcfGoalSeekSpec | DcfGoalSeekSpecDict
+
 DcfInputs: TypeAlias = _host_DcfInputs | DcfInputsDict
 
 DcfOptions: TypeAlias = _host_DcfOptions | DcfOptionsDict
@@ -6712,6 +6819,9 @@ __all__ = [
     "DatedOpening",
     "DayCount",
     "DcfDistributionResult",
+    "DcfDriver",
+    "DcfGoalSeekResult",
+    "DcfGoalSeekSpec",
     "DcfInputs",
     "DcfMultipleShocks",
     "DcfOptions",
@@ -6727,6 +6837,7 @@ __all__ = [
     "DcfSensitivityPair",
     "DcfSensitivityShocks",
     "DcfShockReport",
+    "DcfTarget",
     "DcfTerminalShocks",
     "DebtInstrumentKind",
     "DebtRateKind",

@@ -511,8 +511,8 @@ fn test_expected_loss_formula_validation() {
 }
 
 #[test]
-fn test_jump_to_default_equals_lgd_times_notional() {
-    // JTD = Notional × (1 - Recovery) for protection buyer
+fn test_default_payout_equals_lgd_times_notional() {
+    // The buyer receives Notional × (1 - Recovery).
 
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
@@ -545,22 +545,14 @@ fn test_jump_to_default_equals_lgd_times_notional() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::JumpToDefault],
+            &[MetricId::DefaultPayout],
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
 
-    let jtd = *result.measures.get("jump_to_default").unwrap();
+    let payout = *result.measures.get("default_payout").unwrap();
 
-    let expected_jtd = 6_000_000.0; // USD 10m original face, 40% recovery.
-
-    // Should match closely
-    assert!(
-        (jtd - expected_jtd).abs() < 100_000.0,
-        "JTD={:.0} should equal Notional × LGD={:.0}",
-        jtd,
-        expected_jtd
-    );
+    assert_eq!(payout, 6_000_000.0);
 }
 
 #[test]

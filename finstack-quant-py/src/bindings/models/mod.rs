@@ -36,6 +36,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         py,
         [
             "BsGreeks",
+            "DeltaHedgeLedger",
+            "DeltaHedgeRow",
             "ForwardGreeks",
             "OptionCalculationResult",
             "OptionContractParams",
@@ -58,6 +60,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "capture",
             "correlation",
             "credit",
+            "delta_hedge",
             "factor",
             "heston_price",
             "liquidity",

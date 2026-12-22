@@ -177,11 +177,6 @@ export function pricingReport(): string {
     training_paths: 1024,
     num_paths: 1024,
     seed: '17',
-    antithetic: true,
-    use_parallel: false,
-    basis_degree: 3,
-    rank_tolerance: 1e-10,
-    max_iterations: 100,
     currency: 'USD',
   });
   const held = policy.priceAmerican(

@@ -12,8 +12,9 @@
 //! - Protection leg PV
 //! - Premium leg PV
 //! - Expected loss
-//! - Jump to default (includes accrued premium)
-//! - Jump to default LGD only (excludes accrued premium)
+//! - Jump to default (default settlement less the dirty PV it ends)
+//! - Default payout (gross protection payment, no PV or accrued premium)
+//! - Default exposure (gross payment less the reported PV)
 
 pub(crate) mod dv01;
 mod jump_to_default;

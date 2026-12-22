@@ -13,6 +13,7 @@ pub(crate) mod bermudan_swaption;
 pub(crate) mod bond;
 mod bond_breakeven;
 pub(crate) mod bond_future;
+mod bond_future_basis;
 mod bond_quotes;
 mod bond_workout;
 pub(crate) mod callable_range_accrual;
@@ -108,6 +109,7 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     bond_quotes::register(&m)?;
     bond_breakeven::register(&m)?;
     bond_workout::register(&m)?;
+    bond_future_basis::register(&m)?;
     legs::register(py, &m)?;
     listed::register(&m)?;
 
@@ -124,6 +126,7 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     exports.extend_from_slice(bond_quotes::EXPORTS);
     exports.extend_from_slice(bond_breakeven::EXPORTS);
     exports.extend_from_slice(bond_workout::EXPORTS);
+    exports.extend_from_slice(bond_future_basis::EXPORTS);
     exports.extend_from_slice(legs::EXPORTS);
     exports.extend_from_slice(listed::EXPORTS);
     exports.extend_from_slice(credit::EXPORTS);

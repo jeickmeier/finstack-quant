@@ -261,7 +261,8 @@ fn test_jump_to_default_metric_via_price_with_metrics() {
         .measures
         .get("jump_to_default")
         .expect("jump_to_default should be in measures");
-    assert_finite_non_negative(jtd, "Jump-to-default");
+    // The 3-7% protection seller loses subordination on a default.
+    assert!(jtd < 0.0, "Jump-to-default: {jtd}");
 }
 
 #[test]
@@ -715,9 +716,8 @@ fn test_metrics_scale_with_notional() {
     let market = standard_market_context();
     let as_of = base_date();
 
-    // Use equity tranches because mezzanine (3-7%) has zero JTD with standard setup:
-    // For 125 names, individual default loss = 1/125 × 0.6 = 0.48%, which doesn't
-    // reach the 3% attachment point. Equity tranches (0-3%) always have non-zero JTD.
+    // One default of 125 names is a 0.48% loss: it reaches the 0-3% equity
+    // tranche and not the 3-7% one.
     let mut tranche_10mm = equity_tranche();
     tranche_10mm.notional = finstack_quant_core::money::Money::new(
         10_000_000.0,
@@ -732,7 +732,7 @@ fn test_metrics_scale_with_notional() {
     )
     .expect("valid money fixture");
 
-    let metrics = vec![MetricId::ExpectedLoss, MetricId::JumpToDefault];
+    let metrics = vec![MetricId::ExpectedLoss, MetricId::DefaultPayout];
 
     // Act
     let result_10 = tranche_10mm
@@ -759,11 +759,11 @@ fn test_metrics_scale_with_notional() {
     approx_eq(el_10, 6_987_417.174_82, 0.01, "USD 10m el");
     approx_eq(el_20, 13_974_834.349_639, 0.01, "USD 20m el");
 
-    let jtd_10 = *result_10.measures.get("jump_to_default").unwrap();
-    let jtd_20 = *result_20.measures.get("jump_to_default").unwrap();
-    // Single 48 bp pool loss in the 0-3% equity tranche.
-    approx_eq(jtd_10, 1_600_000.0, 1e-8, "USD 10m jtd");
-    approx_eq(jtd_20, 3_200_000.0, 1e-8, "USD 20m jtd");
+    let payout_10 = *result_10.measures.get("default_payout").unwrap();
+    let payout_20 = *result_20.measures.get("default_payout").unwrap();
+    // Single 48 bp pool loss in the 0-3% equity tranche, paid by the seller.
+    approx_eq(payout_10, -1_600_000.0, 1e-8, "USD 10m payout");
+    approx_eq(payout_20, -3_200_000.0, 1e-8, "USD 20m payout");
 }
 
 /// `Recovery01` (PV sensitivity to a +1% recovery-rate bump) is registered for

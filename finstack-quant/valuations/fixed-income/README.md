@@ -31,7 +31,7 @@ worked examples. This file links to them and does not repeat them.
 | Directory | Prices | Market convention / model | Own README |
 |-----------|--------|---------------------------|------------|
 | `bond/` | Fixed, floating, step-up, amortizing, callable/putable and PIK bonds | ISDA/ICMA accrual and clean-vs-dirty quoting; discounting, hazard-rate, tree/OAS and Merton-MC paths | [yes](bond/README.md) |
-| `bond_future/` | Deliverable-basket bond futures | Marks the caller-supplied CTD only — refresh the selection when the basket can switch; `value()` will not search. Clean price per 100 face divided by the exchange conversion factor, marked against `terms.entry_price` with no further discounting because futures settle by daily variation margin. Carry uses `repo_curve_id` when present, else `discount_curve_id` | [yes](bond_future/README.md) |
+| `bond_future/` | Deliverable-basket bond futures | Finds the cheapest deliverable in the basket at every valuation: the lowest forward clean price per 100 face over conversion factor, marked against `terms.entry_price` with no further discounting because futures settle by daily variation margin. Carry uses `repo_curve_id` when present, else `discount_curve_id`. `bond_future_basis` ranks the basket by implied repo rate | [yes](bond_future/README.md) |
 | `convertible/` | Convertible bonds with soft call, put and make-whole | Credit-adjusted tree (Tsiveriotis–Fernandes 1998; Ayache–Forsyth–Vetzal 2003); anti-dilution policies for splits and dividends | no |
 | `dollar_roll/` | MBS dollar rolls (sell front month, buy back month) | Drop converted to an implied ACT/360 financing rate for comparison against repo ("specialness"); carry inputs come from the MBS cashflow engine, not stylized amortization | no |
 | `fi_trs/` | Fixed-income index total-return swaps | Deterministic carry analytic: the return leg earns a supplied continuously compounded index yield against a curve-driven financing leg. Not a full index mark-to-market model | no |
@@ -57,8 +57,8 @@ umbrella). Every leaf directory is `pub mod`; the crate root exports only the
 `finstack_quant_valuations::instruments`:
 
 `Bond`, `BondSettlementConvention`, `BondFuture`, `BondFutureBuilder`,
-`BondFutureSpecs`, `DeliverableBond`, `AgencyCmo`, `CmoTranche`,
-`CmoTrancheType`, `CmoWaterfall`, `ConvertibleBond`, `DollarRoll`,
+`DeliverableBond`, `AgencyCmo`, `CmoTranche`, `CmoTrancheType`,
+`CmoWaterfall`, `ConvertibleBond`, `DollarRoll`,
 `FiIndexTotalReturnSwap`, `InflationLinkedBond`, `AgencyMbsPassthrough`,
 `AgencyProgram`, `PoolType`, `RevolvingCredit`, `StructuredCredit`,
 `AgencyTba`, `TbaTerm`, `TermLoan`.

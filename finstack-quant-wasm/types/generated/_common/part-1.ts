@@ -1376,8 +1376,8 @@ export interface CdsIndex {
    * Number of reference entities in the index pool.
    *
    * Required for portfolio-level analytics (e.g. jump-to-default) when
-   * `constituents` is empty (`SingleCurve` mode), since the per-name
-   * risk number is `notional / N · LGD`. Index pool sizes drift with
+   * `constituents` is empty (`SingleCurve` mode), since each name is
+   * `notional / N` of the original pool. Index pool sizes drift with
    * series — iTraxx Crossover has been 75 names only since Series 9,
    * and CDX.NA.HY membership varies — so this is supplied explicitly
    * rather than inferred from `index_name`. Standard presets populate
@@ -5257,12 +5257,15 @@ export interface EquityTotalReturnSwap {
    */
   notional: Money;
   /**
-   * Observed underlying levels at contractual reset boundaries.
+   * Observed underlying levels at contractual reset dates.
    *
-   * Provide `(reset_date, level)` for each boundary on or before the
+   * Each entry carries the date after the move to the next trading day
+   * (Tuesday 18 February 2025 for a boundary on Saturday the 15th before
+   * Presidents' Day), and dates must lie between the first and last reset.
+   * Provide `(reset_date, level)` for each reset on or before the
    * valuation date that is needed by an unpaid return period. This includes
-   * the final period end when payment lag leaves its cashflow outstanding.
-   * The first boundary may use `initial_level`; a boundary equal to `as_of`
+   * the final reset when payment lag leaves its cashflow outstanding.
+   * The first reset may use `initial_level`; a reset equal to `as_of`
    * may use live spot. Pricing errors when any other required fixing is
    * unavailable.
    */
@@ -5272,7 +5275,12 @@ export interface EquityTotalReturnSwap {
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
   /**
-   * Schedule specification (payment dates and frequency).
+   * Schedule specification (reset and payment dates, and frequency).
+   *
+   * A reset on a weekend or holiday of the schedule's calendar moves to the
+   * next trading day, even when the financing accruals are unadjusted
+   * (`adjust_accrual_dates` false). Name the underlying's exchange calendar,
+   * for example `nyse` or `nyse+usny`.
    */
   schedule: TrsScheduleSpec;
   /**
@@ -5321,6 +5329,17 @@ export interface FinancingLegSpec {
  *
  * Defines the payment schedule and frequency for both legs of the TRS.
  * This is shared between equity and fixed income TRS instruments.
+ *
+ * # Reset dates
+ *
+ * The underlying is observed on *reset dates*: each accrual boundary moved to
+ * the next business day of `params.calendar_id` when it falls on a weekend or
+ * holiday, whether or not `params.adjust_accrual_dates` moves the financing
+ * accruals. Both legs of a period pay `params.payment_lag_days` business days
+ * after its closing reset. The schedule calendar is therefore the
+ * underlying's trading calendar. It is a required field and has no fallback:
+ * name the exchange (`"nyse"`), or join it to the payment calendar
+ * (`"nyse+usny"`) when resets must be good days in both.
  */
 export interface TrsScheduleSpec {
   /**
@@ -5329,6 +5348,12 @@ export interface TrsScheduleSpec {
   end: DateWire;
   /**
    * Schedule parameters (frequency, day count, business_day_convention, calendar, stub).
+   *
+   * `calendar_id` is also the underlying's trading calendar: a reset on a
+   * non-business day moves to the next business day, even when
+   * `adjust_accrual_dates` is false. `business_day_convention` moves the
+   * accrual boundaries when `adjust_accrual_dates` is true, and term
+   * financing resets.
    */
   params: ScheduleParams;
   /**
@@ -5482,7 +5507,8 @@ export interface FiIndexTotalReturnSwap {
   financing_leg: FinancingLegSpec;
   /**
    * Market time-series identifier containing positive total-return index levels
-   * on contractual reset dates, including the final accrual boundary. Historical
+   * on contractual reset dates, including the final one. A reset on a non-business
+   * day of the schedule's calendar is read on the next business day. Historical
    * endpoints require exact observations; no yield-based history is inferred.
    */
   fixing_series_id?: string | null;
@@ -5521,7 +5547,12 @@ export interface FiIndexTotalReturnSwap {
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
   /**
-   * Schedule specification (payment dates and frequency).
+   * Schedule specification (reset and payment dates, and frequency).
+   *
+   * A reset on a weekend or holiday of the schedule's calendar moves to the
+   * next business day, even when the financing accruals are unadjusted
+   * (`adjust_accrual_dates` false), so index levels are read on dates the
+   * index publishes.
    */
   schedule: TrsScheduleSpec;
   /**
@@ -6161,43 +6192,17 @@ export interface RangeAccrualTerms {
  * Bond future instrument.
  *
  * A standardized contract with a basket of eligible deliverables. The short
- * chooses the bond to deliver, commonly the cheapest-to-deliver (CTD) bond.
+ * delivers the cheapest-to-deliver (CTD) bond, which valuation finds from the
+ * basket each time. A change in yields can switch it.
  *
- * # Contract Mechanics
- *
- * - **Conversion factors**: Supplied per deliverable, preferably from the exchange.
- * - **CTD resolution**: Explicit `ctd_bond_id`, then embedded `ctd_bond.id`,
- *   then the sole basket member. A larger basket requires an explicit or embedded CTD.
- * - **CTD analysis**: [`finstack_quant_valuations_core::instruments::Instrument::value`] marks the
- *   caller-supplied CTD only; it does not rank the basket. Refresh the CTD
- *   selection daily when the basket can switch.
+ * Give the future a one-bond basket to price it as if that bond were
+ * delivered.
  */
 export interface BondFuture {
   /**
    * Attributes for scenario selection and tagging
    */
   attributes: Attributes;
-  /**
-   * Contract specifications (standard coupon, standard maturity, repo day count)
-   */
-  contract_specs: BondFutureSpecs;
-  /**
-   * Optional embedded CTD bond definition.
-   *
-   * Model-price and NPV paths require this definition because
-   * `MarketContext` contains market data, not an instrument registry.
-   * Identifier-only CTD analysis and conversion-factor lookup do not require it.
-   */
-  ctd_bond?: Bond | null;
-  /**
-   * Selected cheapest-to-deliver (CTD) bond identifier.
-   *
-   * Resolution is deterministic: this explicit identifier takes precedence,
-   * followed by `ctd_bond.id`, then the sole basket member. A larger basket
-   * with neither form of selection fails validation. The resolved identifier
-   * must be in `deliverable_basket`; an embedded bond must have the same ID.
-   */
-  ctd_bond_id?: Id | null;
   /**
    * Basket of deliverable bonds with conversion factors
    *
@@ -6211,7 +6216,7 @@ export interface BondFuture {
   /**
    * Financing/discount curve identifier.
    *
-   * Used to carry the CTD bond forward to the delivery date (the cost of
+   * Used to carry the deliverable bonds forward to the delivery date (the cost of
    * financing the position) whenever no explicit [`repo_curve_id`](Self::repo_curve_id)
    * is set. Must be provisionable as a discount curve in the market context.
    */
@@ -6240,6 +6245,11 @@ export interface BondFuture {
    */
   repo_curve_id?: Id | null;
   /**
+   * Money-market day count of the implied repo rate: `act_360` for USD and
+   * EUR contracts, `act_365f` for GBP contracts.
+   */
+  repo_day_count: RepoDayCountWire;
+  /**
    * Scenario-only pricing adjustments.
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
@@ -6252,46 +6262,18 @@ export interface BondFuture {
   terms: ListedFutureTerms;
 }
 /**
- * Contract specifications for bond futures.
+ * An eligible deliverable: the bond and its conversion factor.
  *
- * Defines the notional bond parameters used for conversion factor
- * calculations and the implied-repo day count. Contract size lives on the
- * future's `terms`: `terms.multiplier` is the currency value of one full
- * price point, i.e. one hundredth of the per-contract face (1,000 for a
- * $100,000 UST 10Y contract).
- *
- * Delivery timing is carried by the future's explicit `delivery_start` /
- * `terms.settlement_date`, so the spec holds no settlement lag or holiday
- * calendar.
- */
-export interface BondFutureSpecs {
-  /**
-   * Day-count convention for implied repo rate annualization (`act_360` or `act_365f`).
-   */
-  repo_day_count?: RepoDayCountWire;
-  /**
-   * Standard coupon rate for conversion factor calculation (e.g., 0.06 for 6%).
-   */
-  standard_coupon: number;
-  /**
-   * Standard maturity in years for conversion factor calculation.
-   */
-  standard_maturity_years: number;
-}
-/**
- * An eligible deliverable and the conversion factor used by pricing.
- *
- * Pricing and CTD helpers consume the supplied positive factor; they do not
- * recalculate it. Prefer the exchange-published value for the security and
- * delivery month. For CME/CBOT contracts, callers can use
- * [`super::BondFuturePricer::calculate_conversion_factor`] to calculate a
- * factor and store the result here.
+ * Pricing consumes the supplied factor and does not recalculate it. Use the
+ * factor the exchange publishes for the security and delivery month.
+ * [`super::ust_conversion_factor`] reproduces the CME calculation.
  */
 export interface DeliverableBond {
   /**
-   * Identifier of the deliverable bond
+   * Definition of the deliverable bond. A quoted clean price on the bond is
+   * used as its market price; without one the bond is priced on its curve.
    */
-  bond_id: Id;
+  bond: Bond;
   /**
    * Positive conversion factor consumed by the model-price calculation.
    */
@@ -10534,6 +10516,7 @@ export interface DrcPosition {
   /**
    * Signed JTD *notional* (positive = long, negative = short). Does
    * **not** include the LGD multiplier — `FrtbSbaEngine` applies LGD.
+   * It is not the pricing metric `jump_to_default`, a P&L after recovery.
    */
   jtd_amount: number;
   /**

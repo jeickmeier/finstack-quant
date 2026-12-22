@@ -717,7 +717,9 @@ fn return_floor_bond_instrument_json(return_floor: serde_json::Value) -> String 
         "attributes": {},
         // The rates tree needs explicit HW1F inputs; sigma = 0 selects
         // deterministic rates for this smoke test.
+        // The par quote makes XIRR the return of a purchase at par.
         "instrument_pricing_overrides": {
+            "market_quotes": { "quoted_clean_price_pct": 100.0 },
             "model_config": { "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.0 }
         },
         "return_floor": return_floor

@@ -9,7 +9,7 @@ import pytest
 
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import (
@@ -374,6 +374,39 @@ class TestCdsIndexTyped:
         index = builder.build()
         payload = json.loads(index.to_json())
         assert payload["instrument"]["spec"]["pricing"] == value
+
+    def test_defaults_are_keyed_by_constituent(self) -> None:
+        # No rates and no hazard: a default pays (1 - R) of its slice and saves
+        # the 100 bp premium of the 217 days left after 15 August 2025, up to
+        # and including 20 March 2026 (ACT/360).
+        as_of = datetime.date(2025, 8, 15)
+        market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.0, "act_365f"))
+        for curve_id, recovery in (("ACME-HZD", 0.4), ("BETA-HZD", 0.7)):
+            knots = [(1.0, 0.0), (10.0, 0.0)]
+            market = market.insert(HazardCurve(curve_id, as_of, knots, day_count="act_365f", recovery_rate=recovery))
+        spec = json.loads(CdsIndex.example().to_json())
+        terms = spec["instrument"]["spec"]
+        terms["premium_leg"].update({"start": "2025-03-20", "end": "2026-03-20", "coupon_bp": "100"})
+        terms["pricing"] = "constituents"
+        terms["constituents"] = [
+            {
+                "credit": {"reference_entity": name, "recovery_rate": recovery, "credit_curve_id": f"{name}-HZD"},
+                "weight": weight,
+            }
+            for name, recovery, weight in (("ACME", 0.4, 0.25), ("BETA", 0.7, 0.75))
+        ]
+        index = CdsIndex.from_json(json.dumps(spec))
+        measures = price_instrument(index, market, as_of, metrics=["default_payout", "jump_to_default"]).metrics
+        expected = {
+            "default_payout::ACME": 1_500_000.0,
+            "default_payout::BETA": 2_250_000.0,
+            "default_payout": 1_875_000.0,
+            "jump_to_default::ACME": 1_515_069.4444444445,
+            "jump_to_default::BETA": 2_295_208.3333333335,
+            "jump_to_default": 1_905_138.888888889,
+        }
+        for key, value in expected.items():
+            assert measures[key] == pytest.approx(value, abs=1e-6), key
 
     def test_invalid_pricing_raises(self) -> None:
         with pytest.raises(ValueError, match="invalid pricing"):

@@ -9,6 +9,7 @@ import pytest
 
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
     AgencyCmo,
     AgencyMbsPassthrough,
@@ -75,6 +76,38 @@ def test_h28_bond_breakeven_ladder_wire_and_config() -> None:
     assert "BondBreakevenRow(" in repr(row)
 
 
+def test_quoted_bond_breakeven_holds_its_implied_spread() -> None:
+    """USD 1m 5% of January 2035 at 98.1 on a flat 4% curve, over one and twelve months.
+
+    Reference: QuantLib payment dates and a bisection solve
+    (.plans/notebook-analyst-remediation/o4-references/quoted_bond_breakeven.py).
+    """
+    as_of = datetime.date(2025, 1, 15)
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+    bond = (
+        Bond
+        .fixed(
+            "NOTE-2035",
+            Money(1_000_000, "USD"),
+            0.05,
+            as_of,
+            datetime.date(2035, 1, 15),
+            stub="none",
+            discount_curve_id="USD-OIS",
+        )
+        .to_builder()
+        .instrument_pricing_overrides({"market_quotes": {"quoted_clean_price_pct": 98.1}})
+        .build()
+    )
+    for mode, expected in (
+        ("linear", [5.75765397663714, 67.54937305142519]),
+        ("iterative", [5.689619497137761, 73.92766849592167]),
+    ):
+        ladder = bond_breakeven_ladder(bond, market, as_of, ["1M", "12M"], {"target": "z_spread", "mode": mode})
+        assert [row.breakeven_bp for row in ladder.rows] == pytest.approx(expected, abs=1e-5)
+        assert [row.carry for row in ladder.rows] == pytest.approx([4384.894934968031, 51444.02650026208], abs=1e-3)
+
+
 def test_h29_term_loan_builder_currency_accepts_currency_and_str() -> None:
     loan_from_ccy = TermLoan.example().to_builder().currency(Currency("USD")).build()
     loan_from_str = TermLoan.example().to_builder().currency("USD").build()
@@ -85,10 +118,9 @@ def test_h29_term_loan_builder_currency_accepts_currency_and_str() -> None:
 def test_h30_futures_expose_full_contract_getters() -> None:
     bf = BondFuture.example()
     assert isinstance(bf.delivery_start, datetime.date)
-    assert isinstance(bf.contract_specs, dict)
-    assert len(bf.deliverable_basket) > 0
-    assert bf.ctd_bond_id is None or isinstance(bf.ctd_bond_id, str)
-    assert bf.ctd_bond is None or isinstance(bf.ctd_bond, Bond)
+    assert bf.repo_day_count == "act_360"
+    assert [entry["bond"].id for entry in bf.deliverable_basket] == ["91282CHT1", "91282CJJ1"]
+    assert bf.to_builder().deliverable_basket(bf.deliverable_basket).build().to_json() == bf.to_json()
     assert isinstance(bf.discount_curve_id, str)
     assert bf.repo_curve_id is None or isinstance(bf.repo_curve_id, str)
 

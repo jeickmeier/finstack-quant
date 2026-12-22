@@ -299,7 +299,7 @@ pub struct PyGoalSeekResult {
 
 serde_repr!(PyGoalSeekResult, "GoalSeekResult");
 
-fn goal_value_to_py<'py>(
+pub(in crate::bindings::statements_analytics) fn goal_value_to_py<'py>(
     py: Python<'py>,
     value: finstack_quant_statements::types::AmountOrScalar,
 ) -> PyResult<Bound<'py, PyAny>> {

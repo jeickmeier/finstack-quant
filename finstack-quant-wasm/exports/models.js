@@ -66,6 +66,8 @@ export const models = {
   vanillaExpiryPayoffCurve: wasm.vanillaExpiryPayoffCurve,
   bsGreeks: wasm.bsGreeks,
   bsGreeksMany: wasm.bsGreeksMany,
+  deltaHedge: wasm.deltaHedge,
+  deltaHedgeTable: wasm.deltaHedgeTable,
   bsGreeksIsValid: wasm.bsGreeksIsValid,
   impliedVol: wasm.impliedVol,
   black76Price: wasm.black76Price,

@@ -1,16 +1,47 @@
-//! CME conversion factors, position values and pricer dispatch.
+//! Model futures prices, position values and pricer dispatch.
 
-use super::fixtures::{
-    cme_specs, create_test_bond, create_test_bond_future, create_test_market, npv_with_ctd,
-};
+use super::fixtures::{create_test_bond, create_test_bond_future, create_test_market};
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, InstrumentId};
-use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::types::CurveId;
+use finstack_quant_valuations_core::instruments::{Instrument, Position};
 use finstack_quant_valuations_fixed_income::bond::Bond;
-use finstack_quant_valuations_fixed_income::bond_future::BondFuturePricer;
+use finstack_quant_valuations_fixed_income::bond_future::{
+    BondFuture, BondFuturePricer, DeliverableBond,
+};
+use time::Date;
 use time::macros::date;
+
+const AS_OF: Date = date!(2025 - 01 - 15);
+
+/// USD 100,000 from January 2020 to January 2030, 30/360 semiannual.
+fn note(coupon: f64) -> Bond {
+    create_test_bond(
+        100_000.0,
+        coupon,
+        date!(2020 - 01 - 15),
+        date!(2030 - 01 - 15),
+    )
+}
+
+fn single(bond: Bond, conversion_factor: f64, entry_price: f64) -> BondFuture {
+    create_test_bond_future(
+        10.0,
+        entry_price,
+        Position::Long,
+        vec![DeliverableBond {
+            bond,
+            conversion_factor,
+        }],
+    )
+}
+
+fn delivered_on(mut future: BondFuture, delivery: Date) -> BondFuture {
+    future.delivery_start = delivery;
+    future.terms.settlement_date = delivery;
+    future
+}
 
 #[test]
 fn test_bond_cashflows_include_today_and_redeem_at_maturity() {
@@ -57,413 +88,104 @@ fn test_bond_cashflows_include_today_and_redeem_at_maturity() {
     assert_eq!(redemption.1.amount(), face);
 }
 
-// ========== Conversion Factor Tests (CME standard formula) ==========
-//
-// The five reference values below are the published CME conversion
-// factors from CME Group, "Calculating U.S. Treasury Futures Conversion
-// Factors" (IR232) — the worked examples in that brochure. Each is a
-// real, identified U.S. Treasury issue with a specific delivery month.
+// The worksheets below are in points per 100, computed outside the test with
+// QuantLib 1.43 US banking dates, 30/360 coupons and discount factors linear
+// between the ACT/365F knots at 1, 5 and 10 years.
 
-/// CME IR232 Example #1 — 2-Year U.S. Treasury Note futures.
-/// CUSIP 912828JP6, the 1-1/2s of October 31, 2010, December 2008 expiry.
-/// Published CME conversion factor: 0.9229.
 #[test]
-fn test_conversion_factor_cme_2y_example() {
-    let bond = create_test_bond(
-        100_000.0,
-        0.015,
-        date!(2008 - 10 - 31),
-        date!(2010 - 10 - 31),
-    );
-    // standard_maturity_years = 2.0 -> monthly z rounding, v = z - 6.
-    let cf = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(2.0),
-        date!(2008 - 12 - 01),
-    )
-    .expect("CME 2Y conversion factor should compute");
-    assert!(
-        (cf - 0.9229).abs() <= 1e-4,
-        "CME-published CF for 912828JP6 (Dec-2008) is 0.9229, got {cf}"
-    );
+fn model_price_without_an_interim_coupon() {
+    // Curve: knots 1, 1.025^-2, 1.025^-10 and 1.025^-20 at 0, 1, 5 and 10
+    // years. Bond: 5% on the unadjusted 15 January / 15 July dates, so every
+    // coupon is 2.5 and the last flow is 102.5. Payments are Modified
+    // Following: 2025-07-15, 2026-01-15, 2026-07-15, 2027-01-15, 2027-07-15,
+    // 2028-01-18, 2028-07-17, 2029-01-16, 2029-07-16 and 2030-01-15. The
+    // coupon dated the valuation date is already paid.
+    //   spot dirty             = sum(flow x DF)       = 100.045728563906883
+    //   DF(2025-04-15, 90 days)                       = 0.988118618239306349
+    //   forward dirty          = spot dirty / DF      = 101.248703057710654
+    //   accrued at delivery    = 5 x 90 / 360         = 1.25
+    //   forward clean                                 = 99.998703057710654
+    //   model = forward clean / 0.9573                = 104.459106923337151
+    let future = delivered_on(single(note(0.05), 0.9573, 104.0), date!(2025 - 04 - 15));
+    let price = future
+        .fair_price(&create_test_market(0.05), AS_OF)
+        .expect("model price");
+    assert!((price - 104.459_106_923_337_15).abs() < 1e-9, "{price}");
 }
 
-/// CME IR232 Example #2 — 3-Year U.S. Treasury Note futures.
-/// CUSIP 912828KB5, the 1-1/8s of January 15, 2012, March 2009 expiry.
-/// Published CME conversion factor: 0.8747.
+/// The July coupon belongs to the bond holder through delivery.
 #[test]
-fn test_conversion_factor_cme_3y_example() {
-    let bond = create_test_bond(
-        100_000.0,
-        0.01125,
-        date!(2009 - 01 - 15),
-        date!(2012 - 01 - 15),
-    );
-    let cf = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(3.0),
-        date!(2009 - 03 - 01),
-    )
-    .expect("CME 3Y conversion factor should compute");
-    assert!(
-        (cf - 0.8747).abs() <= 1e-4,
-        "CME-published CF for 912828KB5 (Mar-2009) is 0.8747, got {cf}"
-    );
+fn model_price_is_carry_adjusted_forward() {
+    let future = delivered_on(single(note(0.04), 0.8234, 110.0), date!(2025 - 07 - 15));
+    let price = future
+        .fair_price(&create_test_market(0.06), AS_OF)
+        .expect("model price");
+    assert!((price - 111.977_798_558_677_97).abs() < 1e-9, "{price}");
 }
 
-/// CME IR232 Example #3 — 5-Year U.S. Treasury Note futures.
-/// CUSIP 912828JQ4, the 2-3/4s of October 31, 2013, December 2008 expiry.
-/// Published CME conversion factor: 0.8653.
+/// 5% bond financed to March 21 at 2% continuous on the special repo curve.
 #[test]
-fn test_conversion_factor_cme_5y_example() {
-    let bond = create_test_bond(
-        100_000.0,
-        0.0275,
-        date!(2008 - 10 - 31),
-        date!(2013 - 10 - 31),
-    );
-    let cf = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(5.0),
-        date!(2008 - 12 - 01),
-    )
-    .expect("CME 5Y conversion factor should compute");
-    assert!(
-        (cf - 0.8653).abs() <= 1e-4,
-        "CME-published CF for 912828JQ4 5Y (Dec-2008) is 0.8653, got {cf}"
-    );
-}
-
-/// CME IR232 Example #4 — 10-Year U.S. Treasury Note futures.
-/// CUSIP 912828JR2, the 3-3/4s of November 15, 2018, December 2008 expiry.
-/// Published CME conversion factor: 0.8357.
-#[test]
-fn test_conversion_factor_cme_10y_example() {
-    let bond = create_test_bond(
-        100_000.0,
-        0.0375,
-        date!(2008 - 11 - 15),
-        date!(2018 - 11 - 15),
-    );
-    // standard_maturity_years = 10.0 -> quarterly z rounding, v = 3 when z >= 7.
-    let cf = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(10.0),
-        date!(2008 - 12 - 01),
-    )
-    .expect("CME 10Y conversion factor should compute");
-    assert!(
-        (cf - 0.8357).abs() <= 1e-4,
-        "CME-published CF for 912828JR2 (Dec-2008) is 0.8357, got {cf}"
-    );
-
-    // Only the delivery month enters the conversion factor.
-    let cf_mid = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(10.0),
-        date!(2008 - 12 - 19),
-    )
-    .expect("mid-month conversion factor");
-    assert!(
-        (cf - cf_mid).abs() <= 1e-12,
-        "December conversion factor changed from {cf} to {cf_mid}"
-    );
-}
-
-/// CME IR232 Example #5 — 30-Year U.S. Treasury Bond futures.
-/// CUSIP 912810PX0, the 4-1/2s of May 15, 2038, December 2008 expiry.
-/// Published CME conversion factor: 0.7943.
-#[test]
-fn test_conversion_factor_cme_30y_example() {
-    let bond = create_test_bond(
-        1_000_000.0,
-        0.045,
-        date!(2008 - 05 - 15),
-        date!(2038 - 05 - 15),
-    );
-    let cf = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(30.0),
-        date!(2008 - 12 - 01),
-    )
-    .expect("CME 30Y conversion factor should compute");
-    assert!(
-        (cf - 0.7943).abs() <= 1e-4,
-        "CME-published CF for 912810PX0 (Dec-2008) is 0.7943, got {cf}"
-    );
-}
-
-/// A 6%-coupon note with a whole number of years to delivery prices at
-/// exactly par under the 6% notional yield, so its CF must be 1.0000.
-#[test]
-fn test_conversion_factor_par_bond_is_one() {
-    let bond = create_test_bond(
-        100_000.0,
-        0.06,
-        date!(2020 - 12 - 15),
-        date!(2030 - 12 - 15),
-    );
-    let cf = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(10.0),
-        date!(2025 - 12 - 01),
-    )
-    .expect("par-bond conversion factor should compute");
-    assert!(
-        (cf - 1.0).abs() <= 1e-4,
-        "6% coupon bond with whole-year maturity should have CF 1.0000, got {cf}"
-    );
-}
-
-/// Discount (low-coupon) bonds have CF < 1, premium bonds CF > 1.
-#[test]
-fn test_conversion_factor_discount_vs_premium() {
-    let discount = create_test_bond(
-        100_000.0,
-        0.03,
-        date!(2020 - 06 - 15),
-        date!(2032 - 06 - 15),
-    );
-    let premium = create_test_bond(
-        100_000.0,
-        0.09,
-        date!(2020 - 06 - 15),
-        date!(2032 - 06 - 15),
-    );
-    let cf_discount = BondFuturePricer::calculate_conversion_factor(
-        &discount,
-        &cme_specs(10.0),
-        date!(2025 - 06 - 01),
-    )
-    .expect("conversion factor should compute");
-    let cf_premium = BondFuturePricer::calculate_conversion_factor(
-        &premium,
-        &cme_specs(10.0),
-        date!(2025 - 06 - 01),
-    )
-    .expect("conversion factor should compute");
-    assert!(
-        cf_discount < 1.0,
-        "discount-bond CF should be < 1, got {cf_discount}"
-    );
-    assert!(
-        cf_premium > 1.0,
-        "premium-bond CF should be > 1, got {cf_premium}"
-    );
-}
-
-/// Floating-rate deliverables have no fixed coupon; the CME factor is
-/// undefined and must surface a validation error rather than a number.
-#[test]
-fn test_conversion_factor_rejects_floating_bond() {
-    use finstack_quant_core::dates::{DayCount, Tenor};
-    use finstack_quant_valuations_fixed_income::bond::CashflowSpec;
-
-    let mut bond = create_test_bond(
-        100_000.0,
-        0.05,
-        date!(2020 - 06 - 15),
-        date!(2032 - 06 - 15),
-    );
-    bond.cashflow_spec = CashflowSpec::floating(
-        CurveId::new("USD-SOFR-3M"),
-        50.0,
-        Tenor::quarterly(),
-        DayCount::Act360,
-        None,
-    )
-    .expect("finite test rate");
-    bond.quote_compounding = finstack_quant_core::math::Compounding::QUARTERLY;
-
-    let result = BondFuturePricer::calculate_conversion_factor(
-        &bond,
-        &cme_specs(10.0),
-        date!(2025 - 06 - 01),
-    );
-    assert!(
-        result.is_err(),
-        "conversion factor must reject a floating-rate deliverable"
-    );
-}
-
-#[test]
-fn test_npv_short_position() {
-    // Setup: Short position (opposite sign to long)
-    let entry_price = 125.50;
-    let notional = 1_000_000.0; // 10 contracts × $100k
-    let expiry = date!(2025 - 03 - 20);
-
-    let future = create_test_bond_future(10.0, entry_price, Position::Short, expiry);
-
-    let ctd_bond = create_test_bond(
-        100_000.0,
-        0.05,
-        date!(2020 - 01 - 15),
-        date!(2030 - 01 - 15),
-    );
-    let market = create_test_market(0.06);
-    let as_of = date!(2025 - 01 - 15);
-
-    let cf = BondFuturePricer::calculate_conversion_factor(&ctd_bond, &cme_specs(10.0), as_of)
-        .expect("Failed to calculate conversion factor");
-
-    let npv_short = npv_with_ctd(&future, &ctd_bond, cf, &market, as_of)
-        .expect("Failed to calculate NPV for short position");
-
-    // For comparison, calculate NPV for equivalent long position
-    let future_long = create_test_bond_future(10.0, entry_price, Position::Long, expiry);
-
-    let npv_long = npv_with_ctd(&future_long, &ctd_bond, cf, &market, as_of)
-        .expect("Failed to calculate NPV for long position");
-
-    assert_eq!(npv_long.currency(), future_long.terms.currency);
-    assert!(
-        npv_long.amount().abs() < notional,
-        "Long NPV should be smaller than the notional, got {}",
-        npv_long.amount()
-    );
-
-    // Verify that short NPV = -1 × long NPV (within floating point precision)
-    let expected_short = -npv_long.amount();
-    assert!(
-        (npv_short.amount() - expected_short).abs() < 1.0,
-        "Short NPV should be negative of long NPV. Short: {:.2}, Expected: {:.2}",
-        npv_short.amount(),
-        expected_short
-    );
-}
-
-// ========== Pricer Registration Tests ==========
-
-#[test]
-fn test_pricer_registration() {
-    // Test that BondFuturePricer is registered in the standard registry
-    let registry = finstack_quant_valuations_fixed_income::FIXED_INCOME.pricers();
-    let key = finstack_quant_valuations_core::pricer::PricerKey::new(
-        finstack_quant_valuations_core::pricer::InstrumentType::BondFuture,
-        finstack_quant_valuations_core::pricer::ModelKey::BondFutureCleanPriceProxy,
-    );
-
-    // Should be able to retrieve the pricer
-    assert!(
-        registry.get_pricer(key).is_some(),
-        "BondFuturePricer should be registered in standard registry"
-    );
-}
-
-#[test]
-fn test_pricer_key() {
-    // Test that BondFuturePricer returns the correct key
-    use finstack_quant_valuations_core::pricer::Pricer;
-
-    let pricer = BondFuturePricer;
-    let key = pricer.key();
-
-    assert_eq!(
-        key.instrument,
-        finstack_quant_valuations_core::pricer::InstrumentType::BondFuture,
-        "Pricer should have BondFuture instrument type"
-    );
-    assert_eq!(
-        key.model,
-        finstack_quant_valuations_core::pricer::ModelKey::BondFutureCleanPriceProxy,
-        "Pricer should use explicit clean-price proxy model"
-    );
-}
-
-#[test]
-fn test_pricer_price_dyn_uses_ctd_bond() {
-    use finstack_quant_valuations_core::pricer::Pricer;
-    use finstack_quant_valuations_fixed_income::bond_future::{
-        BondFuture, BondFutureSpecs, DeliverableBond,
-    };
-
-    let as_of = date!(2025 - 01 - 15);
-    let expiry = date!(2025 - 03 - 20);
-    let delivery_start = date!(2025 - 03 - 21);
-    let last_delivery_date = date!(2025 - 03 - 31);
-
-    let bond_a = Bond::fixed(
-        "BOND-A",
-        Money::from((100_000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.04).expect("valid rate fixture"),
-        date!(2020 - 01 - 15),
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-TREASURY",
-    )
-    .expect("Bond::fixed should succeed with valid parameters");
-    let bond_b = Bond::fixed(
-        "BOND-B",
-        Money::from((100_000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.06).expect("valid rate fixture"),
-        date!(2020 - 01 - 15),
-        date!(2030 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-TREASURY",
-    )
-    .expect("Bond::fixed should succeed with valid parameters");
-
-    let market = create_test_market(0.05);
-
-    let cf_a =
-        BondFuturePricer::calculate_conversion_factor(&bond_a, &cme_specs(10.0), delivery_start)
-            .expect("Failed to calculate conversion factor for bond A");
-    let cf_b =
-        BondFuturePricer::calculate_conversion_factor(&bond_b, &cme_specs(10.0), delivery_start)
-            .expect("Failed to calculate conversion factor for bond B");
-
-    let future = BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                10.0,
-                1_000.0,
-                Currency::USD,
-                125.50,
-                expiry,
-                last_delivery_date,
-                Position::Long,
-            )
-            .expect("terms"),
+fn model_price_and_npv_use_the_special_repo_curve() {
+    let mut future = single(note(0.05), 0.8234, 120.0);
+    future.repo_curve_id = Some(CurveId::new("USD-SPECIAL-REPO"));
+    let market = create_test_market(0.06)
+        .insert(
+            DiscountCurve::builder("USD-SPECIAL-REPO")
+                .base_date(AS_OF)
+                .knots(vec![(0.0, 1.0), (1.0, 0.980_198_673_306_755_3)])
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("repo curve"),
         )
-        .delivery_start(delivery_start)
-        .contract_specs(BondFutureSpecs::default())
-        .deliverable_basket(vec![
-            DeliverableBond {
-                bond_id: InstrumentId::new("BOND-A"),
-                conversion_factor: cf_a,
-            },
-            DeliverableBond {
-                bond_id: InstrumentId::new("BOND-B"),
-                conversion_factor: cf_b,
-            },
-        ])
-        .ctd_bond_id(InstrumentId::new("BOND-B"))
-        .ctd_bond(bond_b.clone())
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(finstack_quant_core::types::Attributes::new())
-        .build()
-        .expect("Valid bond future");
-
-    let pricer = BondFuturePricer;
-    let result = pricer
-        .price_dyn(&future, &market, as_of)
-        .expect("price_dyn should succeed for bond futures");
-
-    let expected = npv_with_ctd(&future, &bond_b, cf_b, &market, as_of)
-        .expect("Failed to calculate expected NPV for CTD bond");
-    let alt = npv_with_ctd(&future, &bond_a, cf_a, &market, as_of)
-        .expect("Failed to calculate alternate NPV for non-CTD bond");
-
-    let diff = (result.value.amount() - expected.amount()).abs();
+        .expect("insert market curve");
+    let price = future.fair_price(&market, AS_OF).expect("model price");
+    assert!((price - 115.650_454_960_861_03).abs() < 1e-10, "{price}");
+    // Ten contracts at USD 1,000 per point.
+    let npv = future.value(&market, AS_OF).expect("npv");
     assert!(
-        diff < 1e-8,
-        "Pricer NPV should match CTD bond NPV, diff={}",
-        diff
+        (npv.amount() + 43_495.450_391_389_735).abs() < 1e-6,
+        "npv={npv:?}"
     );
+}
+
+#[test]
+fn npv_marks_contracts_from_the_entry_price_in_either_direction() {
+    let market = create_test_market(0.06);
+    let mut future = single(note(0.06), 1.0, 125.0);
+    let price = future.fair_price(&market, AS_OF).expect("model price");
+    assert!((price - 100.015_596_266_166_24).abs() < 1e-9, "{price}");
+    // (100.015596266166 - 125) x 10 x USD 1,000 per point.
+    let long = future.value(&market, AS_OF).expect("long");
+    assert_eq!(long.currency(), Currency::USD);
+    assert!((long.amount() + 249_844.037_338_337_6).abs() < 1e-5);
+    future.terms.position = Position::Short;
+    let short = future.value(&market, AS_OF).expect("short");
+    assert!((short.amount() - 249_844.037_338_337_6).abs() < 1e-5);
+}
+
+#[test]
+fn pricer_is_registered_for_the_clean_price_proxy() {
+    use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, Pricer, PricerKey};
+
+    let key = PricerKey::new(
+        InstrumentType::BondFuture,
+        ModelKey::BondFutureCleanPriceProxy,
+    );
+    assert_eq!(BondFuturePricer.key(), key);
     assert!(
-        (expected.amount() - alt.amount()).abs() > 1e-6,
-        "CTD and non-CTD NPVs should differ"
+        finstack_quant_valuations_fixed_income::FIXED_INCOME
+            .pricers()
+            .get_pricer(key)
+            .is_some()
     );
+    let result = BondFuturePricer
+        .price_dyn(
+            &single(note(0.06), 1.0, 125.0),
+            &create_test_market(0.06),
+            AS_OF,
+        )
+        .expect("registry price");
+    assert!((result.value.amount() + 249_844.037_338_337_6).abs() < 1e-5);
 }

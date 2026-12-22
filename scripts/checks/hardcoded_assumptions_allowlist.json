@@ -1790,12 +1790,6 @@
       "reason": "Financial formula or unit conversion, not an external default to configure."
     },
     {
-      "path": "finstack-quant/valuations/credit/src/cds/metrics/jump_to_default.rs",
-      "category": "credit_assumption",
-      "contains": "let lgd = 1.0 - cds.protection.recovery_rate;",
-      "reason": "Financial formula or unit conversion, not an external default to configure."
-    },
-    {
       "path": "finstack-quant/valuations/credit/src/cds/pricing/engine.rs",
       "category": "credit_assumption",
       "contains": "let lgd = 1.0 - recovery;",
@@ -1821,18 +1815,6 @@
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/metrics/expected_loss.rs",
-      "category": "credit_assumption",
-      "contains": "let lgd = 1.0 - index.protection.recovery_rate;",
-      "reason": "Financial formula or unit conversion, not an external default to configure."
-    },
-    {
-      "path": "finstack-quant/valuations/credit/src/cds_index/metrics/jump_to_default.rs",
-      "category": "credit_assumption",
-      "contains": "let lgd = 1.0 - constituent.credit.recovery_rate;",
-      "reason": "Financial formula or unit conversion, not an external default to configure."
-    },
-    {
-      "path": "finstack-quant/valuations/credit/src/cds_index/metrics/jump_to_default.rs",
       "category": "credit_assumption",
       "contains": "let lgd = 1.0 - index.protection.recovery_rate;",
       "reason": "Financial formula or unit conversion, not an external default to configure."
@@ -2046,18 +2028,6 @@
       "category": "market_convention",
       "contains": "DiscountCurve::builder(\"USD-OIS\")",
       "reason": "Test fixture or test utility value; not a production mutable assumption."
-    },
-    {
-      "path": "finstack-quant/valuations/fixed-income/src/bond_future/pricer.rs",
-      "category": "contract_spec",
-      "contains": "\"Standard coupon rate {} yields half_rate {} <= -1.0, cannot compute conversion factor\",",
-      "reason": "Validation or diagnostic text; underlying defaults are supplied by typed inputs or registries."
-    },
-    {
-      "path": "finstack-quant/valuations/fixed-income/src/bond_future/pricer.rs",
-      "category": "contract_spec",
-      "contains": "let half_rate = standard_coupon / 2.0;",
-      "reason": "Contract-spec formula, unit multiplier, or API label; exchange/product specs live in contract-spec registries."
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/cmo/pricer.rs",

@@ -657,7 +657,9 @@ fn xirr_to_worst_is_not_bounded_by_floor_target_maturity_path_dominates() {
     use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
     use std::sync::Arc;
 
-    let bond = fixed_5y_10pct().min_xirr(Rate::from_percent(12.0).expect("valid rate fixture"));
+    // Bought at par on the issue date, so the purchase and issue bases agree.
+    let mut bond = fixed_5y_10pct().min_xirr(Rate::from_percent(12.0).expect("valid rate fixture"));
+    bond.settlement_convention = None;
     let as_of = date!(2024 - 01 - 15);
 
     // Use a 5% flat discount environment — the XIRR to worst should be ~10%

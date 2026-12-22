@@ -1,6 +1,6 @@
 # VALUATIONS-BONDS-20: Issue-cost MOIC/XIRR and worst-exit lifetime returns
 
-**Decision status:** Accepted — complete checked issue-to-exit return package, including signed-net MOIC and the complete issuer-call minimum, 2026-11-14.
+**Decision status:** Accepted — complete checked issue-to-exit return package, including signed-net MOIC and the complete issuer-call minimum, 2026-11-14. Amended 2026-12-21: `xirr` and `xirr_to_worst` measure [a purchase at the settlement date](#amendment-2026-12-21-xirr-from-settlement); the issue basis stays for MOIC.
 **Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
 **Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, contractual path, historical coverage and host qualification pending.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
@@ -185,7 +185,41 @@
    [Metric identity and result basis](../valuations-framework/metric-orchestration.md)
    and [public metric meanings](../valuations-framework/0010-metric-identifiers.md).
 
+## Amendment 2026-12-21: XIRR from settlement
+
+The owner decided, on the bond `xirr` metric: "Go with bloomberg market
+convention." This replaces the issue-date basis of items 1, 2, 4 and 5
+for `xirr` and `xirr_to_worst`. `moic`, `moic_to_worst` and the
+contractual return floors keep it.
+
+- **Purchase.** The investment is the invoice price on the bond's
+  settlement date: the quoted price plus accrued interest at
+  settlement, or the model price carried to settlement without a
+  quote. It is the `dirty_price` metric.
+- **Receipts.** The cash a buyer settling then receives. Cash on or
+  before the settlement date belongs to the seller, and so does a
+  coupon the settlement is ex-dividend for, whose accrued interest is
+  negative. These are the flows of `ytm`.
+- **Rate.** Core XIRR, an effective annual rate on ACT/365F. The
+  street-convention yield remains `ytm`.
+- **To worst.** The minimum over the exits `ytw` walks (calls, puts,
+  return floor lowered into calls, maturity) at the same price. A bond
+  with exercise rights and no quote uses its model price, where `ytw`
+  requires a quote. An exit on the settlement date has no holding
+  period: it is ignored when it repays the price, and otherwise gives
+  the limit of −100%. An exit whose XIRR fails now fails the metric,
+  as item 7 requires; it is no longer skipped.
+- **Return floors.** A floor's target is measured from the issue date
+  at the issue price (BONDS-05). The XIRR metrics therefore no longer
+  verify it. The dated redemption tests of the floor lowering do.
+
+Voluntary puts stay in the minimum, as in `ytw`; the issuer-only
+stress of item 5 is not implemented.
+
 ## Observed behavior
+
+The section below describes the code of the audit revision, before the
+amendment of 2026-12-21.
 
 ### Choice and input basis
 

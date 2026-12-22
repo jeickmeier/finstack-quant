@@ -1352,6 +1352,7 @@ The checked bond issue-to-exit package, including signed-net MOIC and the comple
 Contractual path, historical coverage, runtime and host qualification remain pending.
 [Bond valuation record 20](financial/valuations-bonds/20-lifetime-returns.md#accepted-decision-for-checked-bond-issue-to-exit-returns).
 The fixed-deliverable bond-futures proxy and separate physical invoice were accepted on 2026-11-14.
+On 2026-12-21 the cheapest bond of the basket replaced the fixed deliverable.
 Venue, market, runtime and host qualification remain pending.
 [Other fixed-income record 01](financial/valuations-other-fixed-income/01-bond-futures.md#accepted-decision-for-checked-bond-futures-carry-factors-and-listed-marks).
 The checked convertible lattice, exercise and settlement package was accepted on 2026-11-14.

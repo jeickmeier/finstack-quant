@@ -789,115 +789,6 @@ fn test_expected_loss_conditions_on_as_of() {
     );
 }
 
-#[test]
-fn test_jump_to_default_negative_for_seller() {
-    let as_of = date!(2024 - 01 - 01);
-    let maturity = date!(2029 - 01 - 01);
-
-    let cds = crate::instruments::test_support::credit::cds_sell_protection(
-        "JTD_SELLER",
-        Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        100.0,
-        as_of,
-        maturity,
-        "USD_OIS",
-        "CORP",
-    )
-    .expect("CDS construction should succeed");
-
-    let market = create_test_market(as_of);
-
-    let result = cds
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::JumpToDefault],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-
-    let jtd = *result.measures.get("jump_to_default").unwrap();
-
-    // Protection seller loses on default
-    assert!(jtd < 0.0, "JTD should be negative for protection seller");
-}
-
-#[test]
-fn test_jump_to_default_magnitude() {
-    let as_of = date!(2024 - 01 - 01);
-    let maturity = date!(2029 - 01 - 01);
-
-    let cds = create_test_cds(as_of, maturity);
-    assert_eq!(cds.protection_leg.recovery_rate, 0.40);
-
-    let market = create_test_market(as_of);
-
-    let result = cds
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::JumpToDefault],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-
-    let jtd = *result.measures.get("jump_to_default").unwrap();
-
-    // The protection buyer gains roughly notional × LGD = $10MM × 0.6 = $6MM.
-    assert!(
-        jtd > 5_500_000.0 && jtd < 6_500_000.0,
-        "Protection buyer JTD={:.0} should be approximately $6MM",
-        jtd
-    );
-}
-
-#[test]
-fn test_jump_to_default_uses_adjusted_coupon_schedule_for_accrued() {
-    // Pick a quarter IMM date that falls on a weekend (2027-03-20 is Saturday),
-    // so the schedule should adjust to the next business day under Modified Following.
-    let as_of = date!(2027 - 04 - 01);
-    let maturity = date!(2031 - 12 - 20);
-
-    let notional = Money::new(10_000_000.0, Currency::USD).expect("valid money fixture");
-    let mut cds = crate::instruments::test_support::credit::cds_buy_protection(
-        "JTD_SCHEDULE_ADJ",
-        notional,
-        100.0,
-        date!(2026 - 12 - 20),
-        maturity,
-        "USD_OIS",
-        "CORP",
-    )
-    .expect("CDS construction should succeed");
-    cds.protection_leg.recovery_rate = 0.40;
-
-    // Market is required to compute base_value for the valuation result, even though JTD itself
-    // is curve-independent.
-    let market = create_test_market(as_of);
-    let result = cds
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::JumpToDefault],
-            crate::instruments::test_support::credit::pricing_options(),
-        )
-        .unwrap();
-    let jtd = *result.measures.get("jump_to_default").unwrap();
-
-    // March 20 rolls to March 22. Ten ACT/360 days of premium at 100 bp
-    // reduce the USD 6m gross default payment by USD 2,777.77777778.
-    let expected: f64 = 5_997_222.222_222_222;
-    let tol = 1e-6_f64.max(1e-6 * expected.abs());
-    assert!(
-        (jtd - expected).abs() <= tol,
-        "JTD should use adjusted coupon schedule for accrued premium: got {}, expected {}, diff {}, tol {}",
-        jtd,
-        expected,
-        (jtd - expected).abs(),
-        tol
-    );
-}
-
 // Note: DefaultProbability metric is not currently implemented for CDS
 // The probability can be derived from the hazard curve directly if needed
 
@@ -1312,7 +1203,7 @@ fn test_metrics_scale_with_notional() {
     let metrics = vec![
         MetricId::RiskyPv01,
         MetricId::ExpectedLoss,
-        MetricId::JumpToDefault,
+        MetricId::DefaultPayout,
     ];
 
     let result_small = cds_small
@@ -1337,7 +1228,7 @@ fn test_metrics_scale_with_notional() {
     for (metric, small, large) in [
         ("risky_pv01", 429.742_776_814, 4_297.427_768_144),
         ("expected_loss", 43_399.658_056_284, 433_996.580_562_839),
-        ("jump_to_default", 600_000.0, 6_000_000.0),
+        ("default_payout", 600_000.0, 6_000_000.0),
     ] {
         assert!(
             (result_small.measures[metric] - small).abs() < 1e-6,

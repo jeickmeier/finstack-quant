@@ -30,6 +30,8 @@ from finstack_quant.models import rates as rates
 from finstack_quant.models import volatility as volatility
 from finstack_quant.models._closed_form import (
     BsGreeks as BsGreeks,
+    DeltaHedgeLedger as DeltaHedgeLedger,
+    DeltaHedgeRow as DeltaHedgeRow,
     ForwardGreeks as ForwardGreeks,
     OptionCalculationResult as OptionCalculationResult,
     OptionContractParams as OptionContractParams,
@@ -48,6 +50,7 @@ from finstack_quant.models._closed_form import (
     bs_price as bs_price,
     bs_price_many as bs_price_many,
     bs_greeks_many as bs_greeks_many,
+    delta_hedge as delta_hedge,
     heston_price as heston_price,
     lookback_option_price as lookback_option_price,
     option_calculation as option_calculation,
@@ -63,6 +66,8 @@ from finstack_quant.models._fourier import (
 
 __all__ = [
     "BsGreeks",
+    "DeltaHedgeLedger",
+    "DeltaHedgeRow",
     "ForwardGreeks",
     "OptionCalculationResult",
     "OptionContractParams",
@@ -85,6 +90,7 @@ __all__ = [
     "capture",
     "correlation",
     "credit",
+    "delta_hedge",
     "factor",
     "heston_price",
     "liquidity",

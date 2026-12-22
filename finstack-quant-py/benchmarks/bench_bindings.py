@@ -915,12 +915,7 @@ class TestMonteCarloBenchmarks:
             "exercise_at_start": False,
             "training_paths": 5000,
             "num_paths": 5000,
-            "seed": "42",
-            "antithetic": True,
             "use_parallel": False,
-            "basis_degree": 3,
-            "rank_tolerance": 1e-10,
-            "max_iterations": 100,
             "currency": "USD",
         })
         assert pricer.num_paths == 5_000

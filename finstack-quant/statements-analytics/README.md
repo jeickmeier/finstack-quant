@@ -143,7 +143,7 @@ a submodule.
 | Checks | `three_statement_checks`, `credit_underwriting_checks`, `lbo_model_checks`, `ThreeStatementPolicy`, `CreditPolicy`, `STANDARD_ITEMS`, `FormulaCheckSpec`, `render_check_report_text`, plus reconciliation / consistency / credit check types |
 | ECL | `EclConfig`, `CeclEngine`, `CeclConfig`, `classify_stage`, `compute_ecl`, `compute_ecl_weighted`, `compute_cecl`, `compute_ecl_from_curve`, `StagingConfig`, `PdTermStructure` |
 | Comps | `PeerSet`, `PeerFilter`, `PeerStats`, `compute_multiple`, `regression_fair_value`, `score_relative_value`, `percentile_rank`, `z_score`, `relative_value_report`, `RelativeValueReport`, `RelativeValueReportConfig`, `RelativeValueCompany`, `RelativeValueMultiple`, `RelativeValueDimension`, `RelativeValuePoint`, `DimensionExclusion`, `CompositeExclusion` |
-| Goal seek | `goal_seek` |
+| Goal seek | `goal_seek`; `dcf_goal_seek` solves the terminal growth, WACC or exit multiple of a DCF |
 | Backtesting | `backtest_forecast`, `ForecastMetrics` |
 | Introspection | `DependencyTracer`, `DependencyTree`, `explain_formula`, `Explanation`, `render_tree_ascii`, `render_tree_detailed` |
 | Reports | `PLSummaryReport`, `CreditAssessment`, `CreditAssessment::to_text` |
@@ -296,7 +296,7 @@ are in [INVARIANTS.md](../../INVARIANTS.md).
 - **WASM** — `statements_analytics` namespace in
   `finstack-quant-wasm/exports/statements_analytics.js`: `runSensitivity`,
   `runVariance`, `evaluateScenarioSet`, `backtestForecast`,
-  `generateTornadoEntries`, `goalSeek`, `evaluateDcf`, `dcfSensitivityOnResults`,
+  `generateTornadoEntries`, `goalSeek`, `evaluateDcf`, `dcfGoalSeek`, `dcfSensitivityOnResults`,
   `evaluateLbo`, `runCorporateAnalysis`, `wacc`, `scenarioDiff`,
   `varianceBridge`, `explainFormula`, the `DependencyTracer`,
   `CorkscrewExtension` and `CreditScorecardExtension` classes, the ECL entry

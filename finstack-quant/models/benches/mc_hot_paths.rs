@@ -108,20 +108,18 @@ fn bench_lsmc_pricer(c: &mut Criterion) {
         &num_estimators,
         |b, &n| {
             let pricer = LsmcPricer::new(LsmcSettings {
-                time_grid: TimeGridSpec::Uniform {
-                    expiry: 1.0,
-                    num_steps: 12,
-                },
-                exercise_at_start: false,
                 training_paths: n,
                 num_paths: n,
-                seed: 42,
-                antithetic: true,
                 use_parallel: false,
                 basis_degree: 2,
-                rank_tolerance: 1e-10,
-                max_iterations: 100,
-                currency: Currency::USD,
+                ..LsmcSettings::new(
+                    TimeGridSpec::Uniform {
+                        expiry: 1.0,
+                        num_steps: 12,
+                    },
+                    false,
+                    Currency::USD,
+                )
             })
             .expect("monthly Bermudan grid");
             let market = finstack_quant_models::types::OptionMarketParams {

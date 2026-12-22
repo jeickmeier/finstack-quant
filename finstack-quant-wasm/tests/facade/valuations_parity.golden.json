@@ -9133,7 +9133,6 @@
         "BinOp",
         "Bond",
         "BondFuture",
-        "BondFutureSpecs",
         "BondQuoteInput",
         "BorrowingBaseRules",
         "BoundsType",
@@ -9676,6 +9675,98 @@
         "ValuationProvenance",
         "VolatilityDependency"
       ]
+    }
+  },
+  "bond_future_basis": {
+    "cases": [
+      {
+        "future": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond_future\",\"spec\":{\"id\":\"TYU5\",\"terms\":{\"contracts\":10.0,\"multiplier\":1000.0,\"currency\":\"USD\",\"entry_price\":112.25,\"settlement_price\":111.0,\"last_trading_date\":\"2025-09-19\",\"settlement_date\":\"2025-09-30\",\"position\":\"long\",\"settlement\":{\"type\":\"cash\"}},\"delivery_start\":\"2025-09-22\",\"repo_day_count\":\"act_360\",\"deliverable_basket\":[{\"bond\":{\"id\":\"91282CHT1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-08-15\",\"maturity\":\"2033-08-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.03875\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.8698},{\"bond\":{\"id\":\"91282CJJ1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-11-15\",\"maturity\":\"2033-11-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.045\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.9058}],\"discount_curve_id\":\"USD-TREASURY\",\"attributes\":{}}}}",
+        "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2025-07-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
+        "as_of": "2025-07-15",
+        "basis": {
+          "instrument_id": "TYU5",
+          "as_of": "2025-07-15",
+          "delivery_date": "2025-09-22",
+          "futures_price": 113.66928723717044,
+          "ctd_bond_id": "91282CHT1",
+          "rows": [
+            {
+              "bond_id": "91282CHT1",
+              "clean_price": 98.84744153610926,
+              "dirty_price": 100.46380893942417,
+              "conversion_factor": 0.8698,
+              "invoice_price": 99.26968190845606,
+              "gross_basis": -0.0221045027815876,
+              "carry": -0.0221045027815876,
+              "net_basis": 0.0,
+              "implied_repo": 0.03960012935047708,
+              "is_ctd": true
+            },
+            {
+              "bond_id": "91282CJJ1",
+              "clean_price": 103.19015364891996,
+              "dirty_price": 103.948305822833,
+              "conversion_factor": 0.9058,
+              "invoice_price": 104.55131429247247,
+              "gross_basis": 0.22851326949097484,
+              "carry": 0.05399979846988856,
+              "net_basis": 0.17451347102108627,
+              "implied_repo": 0.030711397893153344,
+              "is_ctd": false
+            }
+          ]
+        }
+      },
+      {
+        "future": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond_future\",\"spec\":{\"id\":\"TYU5\",\"terms\":{\"contracts\":10.0,\"multiplier\":1000.0,\"currency\":\"USD\",\"entry_price\":112.25,\"settlement_price\":111.0,\"last_trading_date\":\"2025-09-19\",\"settlement_date\":\"2025-09-30\",\"position\":\"long\",\"settlement\":{\"type\":\"cash\"}},\"delivery_start\":\"2025-09-22\",\"repo_day_count\":\"act_360\",\"deliverable_basket\":[{\"bond\":{\"id\":\"91282CHT1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-08-15\",\"maturity\":\"2033-08-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.03875\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.8698},{\"bond\":{\"id\":\"91282CJJ1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-11-15\",\"maturity\":\"2033-11-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.045\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.9058}],\"discount_curve_id\":\"USD-TREASURY\",\"attributes\":{}}}}",
+        "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2025-09-22\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
+        "as_of": "2025-09-22",
+        "basis": {
+          "instrument_id": "TYU5",
+          "as_of": "2025-09-22",
+          "delivery_date": "2025-09-22",
+          "futures_price": 111.0,
+          "ctd_bond_id": "91282CHT1",
+          "rows": [
+            {
+              "bond_id": "91282CHT1",
+              "clean_price": 98.86989561296092,
+              "dirty_price": 99.28056137383048,
+              "conversion_factor": 0.8698,
+              "invoice_price": 96.94793586956521,
+              "gross_basis": 2.322095612960922,
+              "carry": 0.000349574070099834,
+              "net_basis": 2.321746038890822,
+              "implied_repo": null,
+              "is_ctd": true
+            },
+            {
+              "bond_id": "91282CJJ1",
+              "clean_price": 103.13540302151198,
+              "dirty_price": 104.73730519542501,
+              "conversion_factor": 0.9058,
+              "invoice_price": 102.13347391304349,
+              "gross_basis": 2.591603021511972,
+              "carry": -0.0007508289380950828,
+              "net_basis": 2.592353850450067,
+              "implied_repo": null,
+              "is_ctd": false
+            }
+          ]
+        }
+      }
+    ],
+    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"91282CJJ1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-11-15\",\"maturity\":\"2033-11-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.045\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "delivery_month": "2025-09-01",
+    "conversion_factors": {
+      "ZT": 0.9042,
+      "Z3N": 0.9042,
+      "ZF": 0.9042,
+      "ZN": 0.9058,
+      "TN": 0.9058,
+      "TWE": 0.9058,
+      "ZB": 0.9058,
+      "UB": 0.9058
     }
   }
 }

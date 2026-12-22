@@ -462,7 +462,8 @@ remaining variance-level sensitivity from active native volatility risk.
 [Accepted equity variance swap pricing and risk](docs/decisions/financial/valuations-equity-and-composition/15-variance-swap.md#accepted-decision-for-checked-equity-variance-swap-pricing-and-risk).
 
 Equity total-return swaps preserve qualified reset levels and distinct
-price, dividend and financing cash. Bind equity carry and actual payment
+price, dividend and financing cash. A reset on a non-business day moves to
+the next trading day. Bind equity carry and actual payment
 roles explicitly. Preserve earned income and use qualified spot repricing
 and the authorized agreement mark for applicable margin requests.
 [Accepted dated equity total-return swaps](docs/decisions/financial/valuations-equity-and-composition/16-equity-trs.md#accepted-decision-for-checked-dated-equity-total-return-swaps).
@@ -1881,14 +1882,16 @@ elected. Bond WAL weights actual repayment cash dates by exact retired
 par using ACT/365F, with absent repayment distinct from eligible day zero.
 [Accepted bond carry and repayment life](docs/decisions/financial/valuations-bonds/19-carry-and-life.md#accepted-decision-for-checked-bond-carry-and-repayment-life).
 
-Bond issue returns use one explicit original investment and a covered
-signed cash ledger. MOIC uses net receipts and XIRR uses the canonical
-ACT/365F law. Worst returns require the complete eligible issuer-call
-scenario set, with separately resolved paths and failures per measure.
+Bond MOIC uses one explicit original investment and net receipts from a
+covered signed cash ledger. Bond XIRR measures a purchase at the invoice
+price on the settlement date under the canonical ACT/365F law. Worst
+returns require the complete exit set, with separately resolved paths and
+failures per measure.
 [Accepted bond issue-to-exit returns](docs/decisions/financial/valuations-bonds/20-lifetime-returns.md#accepted-decision-for-checked-bond-issue-to-exit-returns).
 
-Bond-futures model points require one explicitly selected deliverable,
-authoritative factor and dated funding. Listed variation uses the applicable
+Bond-futures model points use the cheapest bond of the deliverable basket,
+found again at every valuation, with authoritative factors and dated funding.
+Implied repo ranks the basket. Listed variation uses the applicable
 mark and clearing reference once. Actual delivery uses the official assigned
 security and invoice as a separate exchange.
 [Accepted bond-futures package](docs/decisions/financial/valuations-other-fixed-income/01-bond-futures.md#accepted-decision-for-checked-bond-futures-carry-factors-and-listed-marks).

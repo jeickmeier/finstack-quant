@@ -1,6 +1,7 @@
 //! Premium schedules, coupon accruals, par spread, risky annuity and PV01, and
 //! full NPV for single-name CDS pricing.
 
+use super::conventions::settlement_date;
 use super::engine::{
     AodInputs, CouponPeriod, act360_inclusive_year_fraction, add_premium_period, calendar_for,
     clean_accrued_amount, pv_protection_leg_raw, signed_npv, spread_decimal, upfront_pv,
@@ -58,13 +59,6 @@ fn premium_schedule(cds: &CreditDefaultSwap) -> Result<Schedule> {
         schedule.get_payment_dates().to_vec(),
         schedule.get_fixing_dates().to_vec(),
     )
-}
-
-pub(crate) fn generate_isda_schedule(cds: &CreditDefaultSwap) -> Result<Vec<Date>> {
-    let schedule = premium_schedule(cds)?;
-    let mut dates = vec![cds.premium_leg.start];
-    dates.extend(schedule.get_payment_dates());
-    Ok(dates)
 }
 
 pub(crate) fn coupon_periods(cds: &CreditDefaultSwap) -> Result<Vec<CouponPeriod>> {
@@ -133,23 +127,6 @@ pub(crate) fn premium_cashflow_accruals(cds: &CreditDefaultSwap) -> Result<Vec<(
         .into_iter()
         .map(|period| Ok((period.payment_date, coupon_accrual(cds, &period)?)))
         .collect()
-}
-
-/// Premium accrued up to the default date, using the jump-to-default
-/// convention's exclusive cutoff and rolled payment dates.
-pub(crate) fn default_accrued_fraction(cds: &CreditDefaultSwap, as_of: Date) -> Result<f64> {
-    if as_of <= cds.premium_leg.start || as_of >= cds.premium_leg.end {
-        return Ok(0.0);
-    }
-    let schedule = generate_isda_schedule(cds)?;
-    let last_coupon = schedule
-        .into_iter()
-        .take_while(|&coupon_date| coupon_date <= as_of)
-        .last()
-        .unwrap_or(cds.premium_leg.start);
-    cds.premium_leg
-        .day_count
-        .year_fraction(last_coupon, as_of, DayCountContext::default())
 }
 
 /// Accrual through the close before step-in. At an intermediate roll the
@@ -347,7 +324,27 @@ pub(crate) fn premium_leg_annuity(
         };
         return Ok(spread * (annuity + legs.earned_annuity));
     }
-    let periods = coupon_periods(cds)?;
+    grid_annuity(
+        cds,
+        disc,
+        surv,
+        as_of,
+        spread,
+        include_aod,
+        &coupon_periods(cds)?,
+    )
+}
+
+/// Premium PV per unit notional of the unsettled coupons in `periods`.
+fn grid_annuity(
+    cds: &CreditDefaultSwap,
+    disc: &dyn Discounting,
+    surv: &HazardCurve,
+    as_of: Date,
+    spread: f64,
+    include_aod: bool,
+    periods: &[CouponPeriod],
+) -> Result<f64> {
     let calendar = if include_aod {
         calendar_for(cds)?
     } else {
@@ -363,7 +360,7 @@ pub(crate) fn premium_leg_annuity(
         ) {
             continue;
         }
-        let accrual = coupon_accrual(cds, &period)?;
+        let accrual = coupon_accrual(cds, period)?;
         let df = disc.df_between_dates(as_of, period.payment_date)?;
         add_premium_period(
             &mut annuity,
@@ -429,4 +426,64 @@ pub(crate) fn npv_full(
         upfront_pv,
         clean_accrued,
     ))
+}
+
+/// Signed gross protection payment on an immediate default, `(1 - R) × N`:
+/// received by the protection buyer, paid by the seller.
+///
+/// The default is covered from `protection_start()` (inclusive) until
+/// `premium_leg.end` (exclusive), as in the pricer; outside it the payment is
+/// zero.
+pub(crate) fn default_payout(cds: &CreditDefaultSwap, as_of: Date) -> f64 {
+    if as_of < cds.protection_start() || as_of >= cds.premium_leg.end {
+        return 0.0;
+    }
+    -cds.side.sign() * cds.notional.amount() * (1.0 - cds.protection_leg.recovery_rate)
+}
+
+/// Signed value of an immediate default less the dirty PV of the rights it ends.
+///
+/// The default happens at the close of `as_of`, before the next day opens.
+/// The holder settles the gross payment less (buyer) or plus (seller) the
+/// premium accrued through that close, discounted when the contract pays
+/// protection with a lag. The protection leg and every coupon not yet earned
+/// end. A booked upfront and a coupon earned but not yet paid survive the
+/// default and cancel. Zero from `premium_leg.end` on, when nothing is left
+/// to end.
+pub(crate) fn jump_to_default(
+    cds: &CreditDefaultSwap,
+    disc: &dyn Discounting,
+    surv: &HazardCurve,
+    as_of: Date,
+) -> Result<f64> {
+    if as_of >= cds.premium_leg.end {
+        return Ok(0.0);
+    }
+    let opening = as_of
+        .next_day()
+        .ok_or_else(|| Error::Validation("CDS default date is outside the date range".into()))?;
+    let spread = spread_decimal(cds)?;
+    let notional = cds.notional.amount();
+    let mut periods = coupon_periods(cds)?;
+
+    let accrued = notional * spread * step_in_accrual(cds, opening, &periods)?;
+    let settlement_df = match cds.protection_leg.settlement_delay {
+        0 => 1.0,
+        lag => disc.df_between_dates(as_of, settlement_date(opening, lag, calendar_for(cds)?)?)?,
+    };
+    let settlement = (default_payout(cds, as_of) + cds.side.sign() * accrued) * settlement_df;
+
+    let (protection, annuity) = match spot_legs(cds, disc, surv, as_of)? {
+        Some(legs) => (legs.protection * notional, legs.full_annuity),
+        None => {
+            // An intermediate coupon whose last accrual day is `as_of` is earned.
+            periods.retain(|period| period.is_final || period.accrual_end > opening);
+            (
+                pv_protection_leg_raw(cds, disc, surv, as_of)?,
+                grid_annuity(cds, disc, surv, as_of, 1.0, true, &periods)?,
+            )
+        }
+    };
+    let terminated = cds.side.sign() * (notional * spread * annuity - protection);
+    Ok(settlement - terminated)
 }

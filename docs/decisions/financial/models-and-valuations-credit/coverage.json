@@ -815,8 +815,8 @@
       "records": [
         "MODELS-AND-VALUATIONS-CREDIT-13"
       ],
-      "reason": "JTD payout/accrual, protection-window gating and default exposure after MTM.",
-      "sha256": "4a8e72b2b2d6a4ebd5180abff3a7d59452a105cec612ce9a9ca360e8a67f39f4"
+      "reason": "Registers the economic default jump, the gross default payout and Bloomberg default exposure of a single-name CDS over the pricing kernels.",
+      "sha256": "c92313603a753917e6c975709fbcb8ce985ee3627cf52961e0d7f88c0e9c1b68"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds/metrics/mod.rs",
@@ -939,8 +939,8 @@
       "records": [
         "MODELS-AND-VALUATIONS-CREDIT-13"
       ],
-      "reason": "One-name index JTD, constituent weighting and name-inferred index counts.",
-      "sha256": "cf525eeaca62ddd5f2bc0870f4f1c94f9e299ca499cfb56e63c4cccade35d910"
+      "reason": "Default jump and payout of one index name, on average and by reference entity; the pool size is required and never inferred.",
+      "sha256": "59996af4b28588112f6ba55751cb56a2c84aee3274bb740f6ca12b5bfa297617"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/metrics/mod.rs",
@@ -1270,6 +1270,15 @@
       "records": [],
       "reason": "Crate attributes, modules and public type reexports; no financial dispatch implementation.",
       "sha256": "568e4d08bc6cdd39e05d5cb7ac38450426a5751af48f56cb5a8513fda2c2a06a"
+    },
+    {
+      "path": "finstack-quant/valuations/credit/src/per_name.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-AND-VALUATIONS-CREDIT-13",
+        "MODELS-AND-VALUATIONS-CREDIT-19"
+      ],
+      "reason": "Equal-count average and per-name publication of index and tranche default measures."
     }
   ]
 }

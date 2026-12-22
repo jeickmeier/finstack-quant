@@ -1208,21 +1208,6 @@ fn test_correlation_delta_calculation() {
 }
 
 #[test]
-fn test_jump_to_default_calculation() {
-    let model = CdsTranchePricer::new();
-    let tranche = sample_tranche();
-    let market_ctx = sample_market_context();
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-
-    let jtd = model.calculate_jump_to_default(&tranche, &market_ctx, as_of);
-    assert!(jtd.is_ok());
-
-    let impact = jtd.expect("Jump to default calculation should succeed in test");
-    assert!(impact >= 0.0); // Impact should be non-negative
-    assert!(impact.is_finite());
-}
-
-#[test]
 fn test_pv_decomposition_consistency() {
     let model = CdsTranchePricer::new();
     let tranche = sample_tranche();
@@ -1508,13 +1493,14 @@ fn subpercent_contracts_use_percentage_points_without_a_minimum_width() {
     let market = sample_market_context();
     let pricer = CdsTranchePricer::new();
     let as_of = time::macros::date!(2025 - 01 - 01);
-    // One of 125 names at 60% LGD loses 0.48 percentage points.
+    // One of 125 names at 60% LGD loses 0.48 percentage points, paid by the
+    // protection seller.
     for (detach, expected) in [(0.5, 9_600_000.0), (1.0, 4_800_000.0)] {
         let tranche = super_senior_tranche(0.0, detach);
-        let jump = pricer
-            .calculate_jump_to_default(&tranche, &market, as_of)
-            .expect("jump");
-        assert!((jump - expected).abs() < 1e-5);
+        let payout = pricer
+            .calculate_default_payout(&tranche, &market, as_of)
+            .expect("payout");
+        assert!((payout + expected).abs() < 1e-5);
     }
 
     // All three bands exhaust on exactly the first default. Even the raised
@@ -1535,10 +1521,10 @@ fn subpercent_contracts_use_percentage_points_without_a_minimum_width() {
             .calculate_expected_loss(&tranche, &market)
             .expect("thin loss");
         assert!((loss - expected).abs() < 1.0, "{loss}");
-        let jump = pricer
-            .calculate_jump_to_default(&tranche, &market, as_of)
-            .expect("thin jump");
-        assert!((jump - 10_000_000.0).abs() < 1e-5);
+        let payout = pricer
+            .calculate_default_payout(&tranche, &market, as_of)
+            .expect("thin payout");
+        assert!((payout + 10_000_000.0).abs() < 1e-5);
     }
 }
 
@@ -1580,7 +1566,7 @@ fn recovery_does_not_hit_a_lower_band_when_complementary_strikes_round_together(
 }
 
 #[test]
-fn ulp_wide_band_uses_the_same_quoted_width_for_loss_and_jump() {
+fn ulp_wide_band_uses_the_same_quoted_width_for_loss_and_payout() {
     let recovery = 0.5_f64.next_down().next_down();
     let market = recovery_market_context(recovery, BASE_HAZARDS);
     let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
@@ -1598,11 +1584,12 @@ fn ulp_wide_band_uses_the_same_quoted_width_for_loss_and_jump() {
     let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
     // 2^-53 of the pool against 2^-46 percentage points of face. Over
     // 1,826 ACT/365F days the integrated hazard is 0.08006849315068493.
-    // USD jump and loss/writedown fractions were evaluated analytically.
-    let jump = pricer
-        .calculate_jump_to_default(&tranche, &market, as_of)
-        .expect("jump");
-    assert!((jump - 7_812_500.0).abs() < 1e-5);
+    // USD payout (by the seller) and loss/writedown fractions were evaluated
+    // analytically.
+    let payout = pricer
+        .calculate_default_payout(&tranche, &market, as_of)
+        .expect("payout");
+    assert!((payout + 7_812_500.0).abs() < 1e-5);
     let projected = pricer
         .build_el_wd_curve(&tranche, &index, &[tranche.maturity])
         .expect("projection")[0];
@@ -3520,4 +3507,234 @@ fn named_pool_removes_recognized_exits_and_reconciles_their_original_weights() {
         ..event
     };
     assert!(super::pool::PreparedPool::new(&pricer, &index, maturity, &[invalid], 0.1).is_err());
+}
+
+mod single_name_defaults {
+    use super::*;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::results::ValuationResult;
+    use time::macros::date;
+
+    const AS_OF: Date = date!(2025 - 01 - 01);
+
+    fn hazard(id: &str, rate: f64, recovery: f64) -> Arc<HazardCurve> {
+        Arc::new(
+            HazardCurve::builder(id)
+                .base_date(AS_OF)
+                .day_count(DayCount::Act365F)
+                .knots([(10.0, rate)])
+                .recovery_rate(recovery)
+                .build()
+                .expect("hazard curve"),
+        )
+    }
+
+    fn correlation(knots: [(f64, f64); 2]) -> Arc<BaseCorrelationCurve> {
+        Arc::new(
+            BaseCorrelationCurve::builder("CORR")
+                .knots(knots)
+                .build()
+                .expect("correlation"),
+        )
+    }
+
+    /// The index and its curves, with no discounting.
+    fn market(index: CreditIndexData) -> MarketContext {
+        let mut market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat("USD-OIS", AS_OF, 0.0, DayCount::Act365F).expect("discount"),
+            )
+            .and_then(|m| m.insert(Arc::clone(index.index_credit_curve())))
+            .and_then(|m| m.insert(Arc::clone(index.base_correlation_curve())))
+            .expect("market curves");
+        for curve in index
+            .issuer_credit_curves()
+            .into_iter()
+            .flat_map(|c| c.values())
+        {
+            market = market.insert(Arc::clone(curve)).expect("issuer curve");
+        }
+        market
+            .insert_credit_index("CDX.NA.IG.42", index)
+            .expect("credit index")
+    }
+
+    /// 125 equal names at 40% recovery on one curve, anonymous or named.
+    fn equal_pool(rate: f64, named: bool) -> MarketContext {
+        let curve = hazard("POOL", rate, 0.4);
+        let mut index = CreditIndexData::builder()
+            .num_constituents(125)
+            .recovery_rate(0.4)
+            .index_credit_curve(Arc::clone(&curve))
+            .base_correlation_curve(correlation([(3.0, 0.25), (7.0, 0.30)]));
+        if named {
+            index =
+                index.issuer_curves((0..125).map(|i| (format!("NAME-{i:03}"), Arc::clone(&curve))));
+        }
+        market(index.build().expect("index"))
+    }
+
+    /// USD 10m of `[attach, detach]` to 1 January 2030, accruing from today.
+    fn tranche(attach: f64, detach: f64, coupon_bp: f64, side: PayReceive) -> CdsTranche {
+        let mut tranche = super_senior_tranche(attach, detach);
+        tranche.start_date = Some(AS_OF);
+        tranche.coupon_bp = coupon_bp;
+        tranche.side = side;
+        tranche
+    }
+
+    fn metrics(tranche: &CdsTranche, market: &MarketContext) -> ValuationResult {
+        tranche
+            .price_with_metrics(
+                market,
+                AS_OF,
+                &[MetricId::JumpToDefault, MetricId::DefaultPayout],
+                Default::default(),
+            )
+            .expect("default metrics")
+    }
+
+    fn assert_measure(result: &ValuationResult, key: &str, expected: f64, tolerance: f64) {
+        let actual = result.measures[key];
+        assert!((actual - expected).abs() < tolerance, "{key}: {actual}");
+    }
+
+    // Independent one-factor Gaussian integration of the binomial pool loss:
+    // 125 names with 25%/30% correlation at the 3%/7% strikes before, 124
+    // names with 0.48% less subordination at the same correlations after.
+    #[test]
+    fn jump_is_the_payout_plus_the_change_in_value_of_what_remains() {
+        for named in [false, true] {
+            let market = equal_pool(0.02, named);
+            for (attach, detach, payout, jump) in [
+                // The first loss takes 0.48 of 3 points. Most of it was
+                // already expected, so the mark falls by 985,423.
+                (0.0, 3.0, 1_600_000.0, 614_576.681_145),
+                // Subordination absorbs the loss, but 0.48 points less of it
+                // is left.
+                (3.0, 7.0, 0.0, 347_599.311_207),
+            ] {
+                let buyer = tranche(attach, detach, 0.0, PayReceive::Pay);
+                let result = metrics(&buyer, &market);
+                assert_measure(&result, "default_payout", payout, 1e-6);
+                assert_measure(&result, "jump_to_default", jump, 0.01);
+                if named {
+                    assert_measure(&result, "jump_to_default::NAME-007", jump, 0.01);
+                    assert_measure(&result, "default_payout::NAME-007", payout, 1e-6);
+                }
+                let seller = tranche(attach, detach, 0.0, PayReceive::Receive);
+                let result = metrics(&seller, &market);
+                assert_measure(&result, "default_payout", -payout, 1e-6);
+                assert_measure(&result, "jump_to_default", -jump, 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn each_issuer_has_its_own_jump_and_the_scalar_is_their_average() {
+        // ALPHA can lose 3% of the pool, BETA 4% and CORE 43%, all at 50%
+        // recovery. ALPHA or BETA alone stays below the 5% attachment, both
+        // together cost 2 of the 10 points, and CORE alone exhausts the
+        // tranche. One year at 10%, 20% and no hazard, 30% correlation: with
+        // P(ALPHA and BETA) = 0.033055629541873 the base value is 66,111.26.
+        let names = [
+            ("ALPHA", 0.10, 0.06),
+            ("BETA", 0.20, 0.08),
+            ("CORE", 0.0, 0.86),
+        ];
+        let market = market(
+            CreditIndexData::builder()
+                .num_constituents(3)
+                .recovery_rate(0.5)
+                .index_credit_curve(hazard("POOL", 0.02, 0.5))
+                .base_correlation_curve(correlation([(3.0, 0.30), (100.0, 0.30)]))
+                .issuer_curves(names.map(|(id, rate, _)| (id.to_owned(), hazard(id, rate, 0.5))))
+                .issuer_weights(names.map(|(id, _, weight)| (id.to_owned(), weight)))
+                .issuer_recovery_rates(names.map(|(id, _, _)| (id.to_owned(), 0.5)))
+                .build()
+                .expect("index"),
+        );
+        let mut buyer = tranche(5.0, 15.0, 0.0, PayReceive::Pay);
+        buyer.maturity = date!(2026 - 01 - 01);
+        let result = metrics(&buyer, &market);
+        // Once ALPHA is gone only BETA's own default probability matters.
+        assert_measure(&result, "jump_to_default::ALPHA", 296_427.234_760, 0.01);
+        assert_measure(&result, "jump_to_default::BETA", 124_213.904_844, 0.01);
+        assert_measure(&result, "jump_to_default::CORE", 9_933_888.740_916, 0.01);
+        assert_measure(&result, "jump_to_default", 3_451_509.960_174, 0.01);
+        assert_measure(&result, "default_payout::ALPHA", 0.0, 1e-6);
+        assert_measure(&result, "default_payout::BETA", 0.0, 1e-6);
+        assert_measure(&result, "default_payout::CORE", 10_000_000.0, 1e-6);
+        assert_measure(&result, "default_payout", 3_333_333.333_333_333, 1e-6);
+
+        // ALPHA's default already recognized today: it leaves the pool, and
+        // BETA's default now costs the full two points.
+        buyer
+            .credit_events
+            .push(crate::cds_tranche::TrancheCreditEvent {
+                date: AS_OF,
+                exited_issuers: vec!["ALPHA".into()],
+                loss: 0.03,
+                recovered: 0.03,
+            });
+        let result = metrics(&buyer, &market);
+        assert!(!result.measures.contains_key("jump_to_default::ALPHA"));
+        assert_measure(&result, "default_payout::BETA", 2_000_000.0, 1e-6);
+        // 2,000,000 less the 362,538.49 already expected from BETA.
+        assert_measure(&result, "jump_to_default::BETA", 1_637_461.506_156, 0.01);
+    }
+
+    #[test]
+    fn premium_stops_on_the_lost_and_the_recovered_principal() {
+        // No hazard and no rates: the only value is the 100 bp premium. One
+        // default at the close of 1 January 2025 leaves 1,825 ACT/360 days, so
+        // each unit of principal taken away saves 5.0694...% of itself.
+        let market = equal_pool(0.0, false);
+        let saved = |principal: f64| principal * 0.050_694_444_444_444_44;
+        for (attach, detach, payout, principal) in [
+            // The loss retires 0.48 of 3 points.
+            (0.0, 3.0, 1_600_000.0, 1_600_000.0),
+            // The 0.32 points recovered retire the top of 70 points.
+            (30.0, 100.0, 0.0, 45_714.285_714_285_71),
+        ] {
+            let buyer = tranche(attach, detach, 100.0, PayReceive::Pay);
+            let result = metrics(&buyer, &market);
+            assert_measure(&result, "default_payout", payout, 1e-6);
+            assert_measure(&result, "jump_to_default", payout + saved(principal), 1e-6);
+        }
+    }
+
+    #[test]
+    fn nothing_jumps_without_a_live_tranche_and_the_last_name_ends_it() {
+        let market = equal_pool(0.02, false);
+        let mut wiped = tranche(0.0, 3.0, 100.0, PayReceive::Pay);
+        wiped
+            .credit_events
+            .push(crate::cds_tranche::TrancheCreditEvent {
+                date: AS_OF,
+                exited_issuers: vec![],
+                loss: 0.048,
+                recovered: 0.032,
+            });
+        let result = metrics(&wiped, &market);
+        assert_eq!(result.measures["jump_to_default"], 0.0);
+        assert_eq!(result.measures["default_payout"], 0.0);
+
+        // 124 of 125 names lost 0.372 of the pool in full recovery; the 100%
+        // tranche has one name left. Its default pays 48,000 and, with no
+        // hazard, ends 1,825 days of premium on its 80,000.
+        let mut last = tranche(0.0, 100.0, 100.0, PayReceive::Pay);
+        last.credit_events
+            .push(crate::cds_tranche::TrancheCreditEvent {
+                date: AS_OF,
+                exited_issuers: vec![],
+                loss: 0.0,
+                recovered: 0.992,
+            });
+        let result = metrics(&last, &equal_pool(0.0, false));
+        assert_measure(&result, "default_payout", 48_000.0, 1e-6);
+        assert_measure(&result, "jump_to_default", 52_055.555_555_555_555, 1e-6);
+    }
 }

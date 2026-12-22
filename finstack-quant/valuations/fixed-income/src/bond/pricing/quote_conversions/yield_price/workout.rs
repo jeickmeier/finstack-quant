@@ -280,7 +280,7 @@ pub(crate) struct WorkoutCandidatePath {
 
 /// Build every exercise and rolled-maturity cashflow path from one quote-date
 /// entitlement set.
-pub(super) fn workout_cashflow_paths(
+pub(crate) fn workout_cashflow_paths(
     bond: &Bond,
     curves: &MarketContext,
     flows: &[(Date, Money)],

@@ -863,9 +863,12 @@ fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
             |(cs01, values)| {
                 validate_tranche_cs01(cs01);
                 // The central correlation move is one absolute point. One
-                // name costs 0.48% of pool, below the 3% attachment.
+                // name costs 0.48% of pool, below the 3% attachment, so its
+                // default pays nothing. The same offline integration with 124
+                // names and 0.48 points less subordination gives a mark of
+                // -1,130,207.27, a jump of -320,229.24.
                 assert!((values[0] - 19630.670130).abs() < 0.25, "correlation delta {}", values[0]);
-                assert_eq!(values[1], 0.0);
+                assert!((values[1] + 320_229.241830).abs() < 0.25, "jump to default {}", values[1]);
                 assert!((values[2] - 703.294676).abs() < 0.001, "par spread {}", values[2]);
                 capture_tranche_case(
                     "cds_tranche_all_metrics/all_metrics",

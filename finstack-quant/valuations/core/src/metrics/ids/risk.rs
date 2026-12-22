@@ -20,6 +20,9 @@ impl MetricId {
     pub const ThetaRollDown: Self = Self(Cow::Borrowed("theta_roll_down"));
 
     /// Total carry decomposition (coupon_income + pull_to_par + roll_down - funding_cost).
+    ///
+    /// A bond or term loan with a quoted price holds the spread the quote
+    /// implies over the horizon, not the quoted price.
     pub const CarryTotal: Self = Self(Cow::Borrowed("carry_total"));
 
     /// Coupon/interest income received during the carry horizon.

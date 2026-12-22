@@ -18,5 +18,5 @@ pub(crate) use conventions::{
 pub(crate) use discounting::price_from_ytm_timed;
 pub(crate) use workout::{
     RedemptionBasis, enumerate_exit_paths, exercise_redemption_amount, price_from_i_spread,
-    solve_workout_exits, solve_ytw_from_flows,
+    solve_workout_exits, solve_ytw_from_flows, workout_cashflow_paths,
 };

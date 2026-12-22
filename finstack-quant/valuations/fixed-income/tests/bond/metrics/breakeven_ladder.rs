@@ -356,3 +356,104 @@ fn linear_oas_ladder_prices_option_bearing_bonds() {
     assert_eq!(result.rows.len(), 3);
     check_scalar_routing(&bond, &result, MetricId::Cs01);
 }
+
+/// 5% of January 2035 on a flat 4% continuous curve, T+1, with an optional
+/// clean quote. References: standalone QuantLib-date script
+/// `.plans/notebook-analyst-remediation/o4-references/quoted_bond_breakeven.py`.
+fn note_2035(clean_price_pct: Option<f64>) -> Bond {
+    let mut bond = Bond::fixed(
+        "NOTE-2035",
+        Money::from((1_000_000_i64, Currency::USD)),
+        Rate::from_decimal(0.05).expect("rate"),
+        AS_OF,
+        date!(2035 - 01 - 15),
+        finstack_quant_core::dates::StubKind::None,
+        "USD-OIS",
+    )
+    .expect("bond");
+    if let Some(price) = clean_price_pct {
+        bond.instrument_pricing_overrides =
+            InstrumentPricingOverrides::default().with_quoted_clean_price_pct(price);
+    }
+    bond
+}
+
+fn note_rows(
+    clean_price_pct: Option<f64>,
+    target: BreakevenTarget,
+    mode: BreakevenMode,
+) -> Vec<BondBreakevenRow> {
+    let curve = DiscountCurve::flat(
+        "USD-OIS",
+        AS_OF,
+        0.04,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("curve");
+    bond_breakeven_ladder(
+        &note_2035(clean_price_pct),
+        &MarketContext::new().insert(curve).expect("market"),
+        AS_OF,
+        &[
+            Tenor::monthly(),
+            Tenor::new(12, TenorUnit::Months).expect("12M"),
+        ],
+        config(target, mode),
+        PricingOptions::default(),
+    )
+    .expect("ladder")
+    .rows
+}
+
+/// A quote of 98.1 implies a Z-spread of 120.24 bp. Carry and both solves hold
+/// it: the bond accretes and rolls instead of staying at 98.1. The carry budget
+/// of USD 0.001 covers the tolerance of the implied-spread solve on USD 1m.
+#[test]
+fn quoted_bond_breakeven_holds_the_spread_the_quote_implies() {
+    // carry, breakeven in bp at 1M and 12M
+    let linear = [
+        (4_384.894_934_968_031, 5.757_653_976_637_14),
+        (51_444.026_500_262_08, 67.549_373_051_425_19),
+    ];
+    let iterative = [
+        (4_384.894_934_968_031, 5.689_619_497_137_761),
+        (51_444.026_500_262_08, 73.927_668_495_921_67),
+    ];
+    for (mode, expected) in [
+        (BreakevenMode::Linear, linear),
+        (BreakevenMode::Iterative, iterative),
+    ] {
+        let rows = note_rows(Some(98.1), BreakevenTarget::ZSpread, mode);
+        for (row, (carry, breakeven)) in rows.iter().zip(expected) {
+            assert!((row.carry - carry).abs() < 1e-3, "{mode:?} {row:?}");
+            assert!(
+                (row.breakeven_bp - breakeven).abs() < 1e-5,
+                "{mode:?} {row:?}"
+            );
+        }
+    }
+}
+
+/// A quote at the bond's own curve price implies a zero spread, so quoting it
+/// changes nothing. The 107.803 price comes from the same script.
+#[test]
+fn bond_quoted_at_its_curve_price_has_the_unquoted_breakeven() {
+    for target in [BreakevenTarget::ZSpread, BreakevenTarget::Ytm] {
+        let quoted = note_rows(
+            Some(107.803_250_388_877_9),
+            target,
+            BreakevenMode::Iterative,
+        );
+        let unquoted = note_rows(None, target, BreakevenMode::Iterative);
+        for (quoted, unquoted) in quoted.iter().zip(&unquoted) {
+            assert!((quoted.carry - unquoted.carry).abs() < 1e-4, "{quoted:?}");
+            assert!(
+                (quoted.breakeven_bp - unquoted.breakeven_bp).abs() < 1e-5,
+                "{quoted:?} {unquoted:?}"
+            );
+        }
+    }
+    let unquoted = note_rows(None, BreakevenTarget::ZSpread, BreakevenMode::Iterative);
+    assert!((unquoted[0].breakeven_bp - 4.248_684_168_185_86).abs() < 1e-5);
+    assert!((unquoted[1].breakeven_bp - 55.917_785_282_333_2).abs() < 1e-5);
+}

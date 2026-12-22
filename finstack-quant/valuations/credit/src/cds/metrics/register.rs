@@ -84,16 +84,13 @@ pub(crate) fn register_cds_metrics(
             (PremiumLegPv, PremiumLegPvCalculator),
             (ExpectedLoss, ExpectedLossCalculator, PositionOnly),
             (JumpToDefault, super::jump_to_default::JumpToDefaultCalculator),
+            (DefaultPayout, super::jump_to_default::DefaultPayoutCalculator),
             (DefaultExposure, super::jump_to_default::DefaultExposureCalculator),
             (Dv01, super::dv01::CdsDv01Calculator(false)),
             (BucketedDv01, super::dv01::CdsDv01Calculator(true)),
             (RiskyPv01, RiskyPv01Calculator),
             // Recovery01 (custom metric - recovery rate sensitivity)
             (Recovery01, super::recovery01::Recovery01Calculator),
-        ],
-        custom: [
-            // JumpToDefaultLgdOnly (custom metric - LGD only, excludes accrued)
-            ("jump_to_default_lgd_only", super::jump_to_default::JumpToDefaultLgdOnlyCalculator),
         ]
     }
     Ok(())

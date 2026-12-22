@@ -60,8 +60,9 @@ use crate::{
     analysis::CorporateAnalysis, analysis::CorporateAnalysisOptions, analysis::CorporateDcfRequest,
     analysis::CovenantCushionBinding, analysis::CovenantCushionRow, analysis::CreditAssessment,
     analysis::CreditContextReport, analysis::CreditContextSpec, analysis::CreditScoringModel,
-    analysis::DcfDistributionResult, analysis::DcfInputs, analysis::DcfOptions,
-    analysis::DcfProjection, analysis::DcfScenarioResults, analysis::DcfSensitivityGridResult,
+    analysis::DcfDistributionResult, analysis::DcfGoalSeekResult, analysis::DcfGoalSeekSpec,
+    analysis::DcfInputs, analysis::DcfOptions, analysis::DcfProjection,
+    analysis::DcfScenarioResults, analysis::DcfSensitivityGridResult,
     analysis::DcfSensitivityGridSpec, analysis::DcfSensitivityShocks, analysis::DcfShockReport,
     analysis::DependencyTree, analysis::EclConfig, analysis::EclScenario,
     analysis::EclScenarioOutcome, analysis::Explanation, analysis::Exposure,
@@ -305,6 +306,24 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_schema)
     .with_examples(super::valuation::dcf_distribution_result_examples),
+    finstack_quant_core::schema_artifact!(
+        DcfGoalSeekSpec,
+        "statements_analytics",
+        "dcf_goal_seek_spec",
+        Input,
+        "DCF input to solve, target output, tolerances and optional search range of a `dcf_goal_seek` solve."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_goal_seek_spec_examples),
+    finstack_quant_core::schema_artifact!(
+        DcfGoalSeekResult,
+        "statements_analytics",
+        "dcf_goal_seek_result",
+        Output,
+        "Solved DCF input with the achieved output and the full valuation at that input."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::valuation::dcf_goal_seek_result_examples),
     finstack_quant_core::schema_artifact!(
         DcfScenarioResults,
         "statements_analytics",

@@ -3206,37 +3206,11 @@
     },
     "BondFuture": {
       "additionalProperties": false,
-      "description": "Bond future instrument.\n\nA standardized contract with a basket of eligible deliverables. The short\nchooses the bond to deliver, commonly the cheapest-to-deliver (CTD) bond.\n\n# Contract Mechanics\n\n- **Conversion factors**: Supplied per deliverable, preferably from the exchange.\n- **CTD resolution**: Explicit `ctd_bond_id`, then embedded `ctd_bond.id`,\n  then the sole basket member. A larger basket requires an explicit or embedded CTD.\n- **CTD analysis**: [`finstack_quant_valuations_core::instruments::Instrument::value`] marks the\n  caller-supplied CTD only; it does not rank the basket. Refresh the CTD\n  selection daily when the basket can switch.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse finstack_quant_valuations_fixed_income::bond_future::{BondFuture, BondFutureSpecs, DeliverableBond};\nuse finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};\nuse finstack_quant_core::types::Attributes;\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\n// 10 UST 10Y contracts ($100,000 face each, $1,000 per price point).\nlet future = BondFuture::builder()\n    .id(InstrumentId::new(\"TYH5\"))\n    .terms(ListedFutureTerms::new(\n        10.0,\n        1_000.0,\n        Currency::USD,\n        125.50,\n        date!(2025 - 03 - 20),\n        date!(2025 - 03 - 31),\n        Position::Long,\n    )?)\n    .delivery_start(date!(2025 - 03 - 21))\n    .contract_specs(BondFutureSpecs::ust_10y())\n    .deliverable_basket(vec![DeliverableBond {\n        bond_id: InstrumentId::new(\"US912828XG33\"),\n        conversion_factor: 0.8234,\n    }])\n    .discount_curve_id(CurveId::new(\"USD-TREASURY\"))\n    .attributes(Attributes::new())\n    .build()?;\nassert_eq!(future.deliverable_basket.len(), 1);\n# Ok(())\n# }\n```",
+      "description": "Bond future instrument.\n\nA standardized contract with a basket of eligible deliverables. The short\ndelivers the cheapest-to-deliver (CTD) bond, which valuation finds from the\nbasket each time. A change in yields can switch it.\n\nGive the future a one-bond basket to price it as if that bond were\ndelivered.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::DayCount;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::types::{CurveId, InstrumentId, Rate};\nuse finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};\nuse finstack_quant_valuations_fixed_income::BondConvention;\nuse finstack_quant_valuations_fixed_income::bond::Bond;\nuse finstack_quant_valuations_fixed_income::bond_future::{BondFuture, DeliverableBond};\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet note = Bond::with_convention(\n    \"91282CJJ1\",\n    Money::from((100_000_i64, Currency::USD)),\n    Rate::from_percent(4.5)?,\n    date!(2023 - 11 - 15),\n    date!(2033 - 11 - 15),\n    BondConvention::UsTreasury,\n    \"USD-TREASURY\",\n)?;\n// 10 UST 10Y contracts ($100,000 face each, $1,000 per price point).\nlet future = BondFuture::builder()\n    .id(InstrumentId::new(\"TYH5\"))\n    .terms(ListedFutureTerms::new(\n        10.0,\n        1_000.0,\n        Currency::USD,\n        110.50,\n        date!(2025 - 03 - 20),\n        date!(2025 - 03 - 31),\n        Position::Long,\n    )?)\n    .delivery_start(date!(2025 - 03 - 21))\n    .repo_day_count(DayCount::Act360)\n    .deliverable_basket(vec![DeliverableBond {\n        bond: note,\n        conversion_factor: 0.9013,\n    }])\n    .discount_curve_id(CurveId::new(\"USD-TREASURY\"))\n    .build()?;\nassert_eq!(future.deliverable_basket.len(), 1);\n# Ok(())\n# }\n```",
       "properties": {
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
           "description": "Attributes for scenario selection and tagging"
-        },
-        "contract_specs": {
-          "$ref": "#/$defs/BondFutureSpecs",
-          "description": "Contract specifications (standard coupon, standard maturity, repo day count)"
-        },
-        "ctd_bond": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Bond"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional embedded CTD bond definition.\n\nModel-price and NPV paths require this definition because\n`MarketContext` contains market data, not an instrument registry.\nIdentifier-only CTD analysis and conversion-factor lookup do not require it."
-        },
-        "ctd_bond_id": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Selected cheapest-to-deliver (CTD) bond identifier.\n\nResolution is deterministic: this explicit identifier takes precedence,\nfollowed by `ctd_bond.id`, then the sole basket member. A larger basket\nwith neither form of selection fails validation. The resolved identifier\nmust be in `deliverable_basket`; an embedded bond must have the same ID."
         },
         "deliverable_basket": {
           "description": "Basket of deliverable bonds with conversion factors",
@@ -3252,7 +3226,7 @@
         },
         "discount_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-          "description": "Financing/discount curve identifier.\n\nUsed to carry the CTD bond forward to the delivery date (the cost of\nfinancing the position) whenever no explicit [`repo_curve_id`](Self::repo_curve_id)\nis set. Must be provisionable as a discount curve in the market context."
+          "description": "Financing/discount curve identifier.\n\nUsed to carry the deliverable bonds forward to the delivery date (the cost of\nfinancing the position) whenever no explicit [`repo_curve_id`](Self::repo_curve_id)\nis set. Must be provisionable as a discount curve in the market context."
         },
         "id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -3277,6 +3251,10 @@
           ],
           "description": "Optional repo/financing curve identifier.\n\nWhen set, this curve is used for financing/carry calculations instead\nof `discount_curve_id`. This allows capturing repo specials, where\nspecific collateral (e.g., on-the-run Treasuries) trades at rates\ndifferent from the general funding curve.\n\nIf `None`, the `discount_curve_id` is used for financing calculations."
         },
+        "repo_day_count": {
+          "$ref": "#/$defs/RepoDayCountWire",
+          "description": "Money-market day count of the implied repo rate: `act_360` for USD and\nEUR contracts, `act_365f` for GBP contracts."
+        },
         "scenario_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",
           "description": "Scenario-only pricing adjustments."
@@ -3290,36 +3268,10 @@
         "id",
         "terms",
         "delivery_start",
-        "contract_specs",
+        "repo_day_count",
         "deliverable_basket",
         "discount_curve_id",
         "attributes"
-      ],
-      "type": "object"
-    },
-    "BondFutureSpecs": {
-      "additionalProperties": false,
-      "description": "Contract specifications for bond futures.\n\nDefines the notional bond parameters used for conversion factor\ncalculations and the implied-repo day count. Contract size lives on the\nfuture's `terms`: `terms.multiplier` is the currency value of one full\nprice point, i.e. one hundredth of the per-contract face (1,000 for a\n$100,000 UST 10Y contract).\n\nDelivery timing is carried by the future's explicit `delivery_start` /\n`terms.settlement_date`, so the spec holds no settlement lag or holiday\ncalendar.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond_future::BondFutureSpecs;\n\nlet specs = BondFutureSpecs::default();\nassert_eq!(specs.standard_coupon, 0.06);\n```",
-      "properties": {
-        "repo_day_count": {
-          "$ref": "#/$defs/RepoDayCountWire",
-          "default": "act_360",
-          "description": "Day-count convention for implied repo rate annualization (`act_360` or `act_365f`)."
-        },
-        "standard_coupon": {
-          "description": "Standard coupon rate for conversion factor calculation (e.g., 0.06 for 6%).",
-          "format": "double",
-          "type": "number"
-        },
-        "standard_maturity_years": {
-          "description": "Standard maturity in years for conversion factor calculation.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "standard_coupon",
-        "standard_maturity_years"
       ],
       "type": "object"
     },
@@ -4709,7 +4661,7 @@
         },
         "num_constituents": {
           "default": null,
-          "description": "Number of reference entities in the index pool.\n\nRequired for portfolio-level analytics (e.g. jump-to-default) when\n`constituents` is empty (`SingleCurve` mode), since the per-name\nrisk number is `notional / N · LGD`. Index pool sizes drift with\nseries — iTraxx Crossover has been 75 names only since Series 9,\nand CDX.NA.HY membership varies — so this is supplied explicitly\nrather than inferred from `index_name`. Standard presets populate\nit via `CdsIndex::from_preset`; set it directly with\n`with_num_constituents` for custom indices.",
+          "description": "Number of reference entities in the index pool.\n\nRequired for portfolio-level analytics (e.g. jump-to-default) when\n`constituents` is empty (`SingleCurve` mode), since each name is\n`notional / N` of the original pool. Index pool sizes drift with\nseries — iTraxx Crossover has been 75 names only since Series 9,\nand CDX.NA.HY membership varies — so this is supplied explicitly\nrather than inferred from `index_name`. Standard presets populate\nit via `CdsIndex::from_preset`; set it directly with\n`with_num_constituents` for custom indices.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -9260,11 +9212,11 @@
     },
     "DeliverableBond": {
       "additionalProperties": false,
-      "description": "An eligible deliverable and the conversion factor used by pricing.\n\nPricing and CTD helpers consume the supplied positive factor; they do not\nrecalculate it. Prefer the exchange-published value for the security and\ndelivery month. For CME/CBOT contracts, callers can use\n[`super::BondFuturePricer::calculate_conversion_factor`] to calculate a\nfactor and store the result here.",
+      "description": "An eligible deliverable: the bond and its conversion factor.\n\nPricing consumes the supplied factor and does not recalculate it. Use the\nfactor the exchange publishes for the security and delivery month.\n[`super::ust_conversion_factor`] reproduces the CME calculation.",
       "properties": {
-        "bond_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-          "description": "Identifier of the deliverable bond"
+        "bond": {
+          "$ref": "#/$defs/Bond",
+          "description": "Definition of the deliverable bond. A quoted clean price on the bond is\nused as its market price; without one the bond is priced on its curve."
         },
         "conversion_factor": {
           "$ref": "#/$defs/PositiveF64Wire",
@@ -9272,7 +9224,7 @@
         }
       },
       "required": [
-        "bond_id",
+        "bond",
         "conversion_factor"
       ],
       "type": "object"
@@ -10732,7 +10684,7 @@
           "description": "Notional amount for the swap."
         },
         "past_fixings": {
-          "description": "Observed underlying levels at contractual reset boundaries.\n\nProvide `(reset_date, level)` for each boundary on or before the\nvaluation date that is needed by an unpaid return period. This includes\nthe final period end when payment lag leaves its cashflow outstanding.\nThe first boundary may use `initial_level`; a boundary equal to `as_of`\nmay use live spot. Pricing errors when any other required fixing is\nunavailable.",
+          "description": "Observed underlying levels at contractual reset dates.\n\nEach entry carries the date after the move to the next trading day\n(Tuesday 18 February 2025 for a boundary on Saturday the 15th before\nPresidents' Day), and dates must lie between the first and last reset.\nProvide `(reset_date, level)` for each reset on or before the\nvaluation date that is needed by an unpaid return period. This includes\nthe final reset when payment lag leaves its cashflow outstanding.\nThe first reset may use `initial_level`; a reset equal to `as_of`\nmay use live spot. Pricing errors when any other required fixing is\nunavailable.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -10755,7 +10707,7 @@
         },
         "schedule": {
           "$ref": "#/$defs/TrsScheduleSpec",
-          "description": "Schedule specification (payment dates and frequency)."
+          "description": "Schedule specification (reset and payment dates, and frequency).\n\nA reset on a weekend or holiday of the schedule's calendar moves to the\nnext trading day, even when the financing accruals are unadjusted\n(`adjust_accrual_dates` false). Name the underlying's exchange calendar,\nfor example `nyse` or `nyse+usny`."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -11126,7 +11078,7 @@
           "description": "Financing leg specification (curves, spread, day count)."
         },
         "fixing_series_id": {
-          "description": "Market time-series identifier containing positive total-return index levels\non contractual reset dates, including the final accrual boundary. Historical\nendpoints require exact observations; no yield-based history is inferred.",
+          "description": "Market time-series identifier containing positive total-return index levels\non contractual reset dates, including the final one. A reset on a non-business\nday of the schedule's calendar is read on the next business day. Historical\nendpoints require exact observations; no yield-based history is inferred.",
           "type": [
             "string",
             "null"
@@ -11173,7 +11125,7 @@
         },
         "schedule": {
           "$ref": "#/$defs/TrsScheduleSpec",
-          "description": "Schedule specification (payment dates and frequency)."
+          "description": "Schedule specification (reset and payment dates, and frequency).\n\nA reset on a weekend or holiday of the schedule's calendar moves to the\nnext business day, even when the financing accruals are unadjusted\n(`adjust_accrual_dates` false), so index levels are read on dates the\nindex publishes."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -21515,7 +21467,7 @@
     },
     "ReturnFloorSpec": {
       "additionalProperties": false,
-      "description": "Guaranteed minimum-return call protection on a bond or loan.\n\nAttaching this spec declares that on any early issuer-called or prepaid\nredemption within the protection window, the redemption price will be\nfloored so the investor's realized return meets the target. This is the\nstandard private-credit loan model (often called a \"prepayment premium\" or\n\"call protection\" in credit agreements). The floor is anchored at the issue\ndate and issue price `V0`. The spec is lowered into a concrete call schedule\ndeterministically or evaluated path by path by the rates-credit LSMC engine.\n\n**Call-protection only**: the floor applies to EARLY issuer redemptions\nwithin the [`ProtectionWindow`] and never at maturity. The held-to-maturity\npath is unfloored. Use [`finstack_quant_valuations_core::metrics::MetricId::MoicToWorst`] /\n[`finstack_quant_valuations_core::metrics::MetricId::XirrToWorst`] to see the honest worst-case\nreturn across all paths including the unfloored maturity path.\n\n# Mathematical Foundation\n\nLet:\n- `V0` = invested capital (issue price).\n- `t` = early-redemption date.\n- `cash_through(t)` = sum of positive cashflows received by the holder in\n  the half-open interval `(issue, t]` (coupons and amortization; excludes\n  the redemption itself).\n- `yf(a, b)` = year fraction from date `a` to date `b` under `Act/365F`.\n\n**MOIC floor** — minimum money-on-invested-capital multiple `m`:\n\n```text\ndirty_required(t) = m · V0 − cash_through(t)\n```\n\nThe clean redemption amount is `dirty_required(t) − accrued(t)`, floored by\nthe contractual clean call amount and par. The exercise engine adds\n`accrued(t)` exactly once, so the holder's total cash meets the target when\nthe return floor binds.\n\n**XIRR floor** — minimum annualized IRR `r`:\n\n```text\ndirty_required(t) = (1 + r)^yf(issue, t)\n                    · (V0 − Σ_{q ≤ t} coupon_q / (1 + r)^yf(issue, q))\n```\n\nThe day-count convention for `yf` defaults to `Act/365F`, matching\n[`finstack_quant_core::cashflow::xirr`] so the verification metrics\nreproduce the floor target exactly.\n\nFor both floors, accrued interest is subtracted before the clean redemption\nis clamped at par and divided by outstanding notional. Accrued is added once\nto the exercise proceeds by the pricing kernel.\n\n# Pricing behavior\n\n- Deterministic pricing produces a daily concrete call schedule.\n- Stochastic factors use pathwise cash and PIK state in the bond LSMC engine,\n  including term-reset and overnight floating coupons.\n- Contractual make-whole calls compose with the floor: every issuer exercise\n  amount is the greater of the return floor and that call's effective amount.\n- **`min_moic` / `min_xirr` shortcuts** set\n  [`ProtectionWindow::Full`] (prepayable across the bond's entire life).\n  Narrow the window via [`ReturnFloorSpec::window`] if a no-call period\n  applies.\n\n# Invariants\n\n- MOIC multiple must be positive (`> 0`).\n- XIRR rate must be finite and greater than `-1` (i.e., `-100%`).\n- A [`ProtectionWindow::Between`] window must have `start < end`.\n\n# References\n\n- **MOIC**: Standard private-equity and private-credit return metric.\n  MOIC = total distributions / invested capital. See e.g. Rosenbaum, J. &\n  Pearl, J. (2013). *Investment Banking: Valuation, Leveraged Buyouts, and\n  Mergers & Acquisitions* (2nd ed.). Wiley Finance. `docs/REFERENCES.md#rosenbaum-pearl-2020`\n- **XIRR / IRR**: Internal rate of return. See Brealey, R. A., Myers, S.\n  C. & Allen, F. (2023). *Principles of Corporate Finance* (14th ed.).\n  McGraw-Hill. Chapter 5 (\"Net Present Value and Other Investment Criteria\").\n- **Call-protection / prepayment premiums**: Standard private-credit\n  agreement term. LSTA (Loan Syndications and Trading Association).\n  *The Handbook of Loan Syndications and Trading* (2nd ed.). Chapter on\n  loan documentation and call protection.\n- **Act/365F day count**: ISDA 2006 Definitions, Section 4.16(f). `docs/REFERENCES.md#isda-2006-definitions`\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    ReturnFloorSpec, IssuePrice,\n};\nuse finstack_quant_core::types::Rate;\n\n// 1.20× MOIC floor at par, full protection window\nlet spec = ReturnFloorSpec::moic(1.20);\nassert!(spec.validate().is_ok());\n\n// 10% XIRR floor with 98 OID, validated\nlet spec = ReturnFloorSpec::xirr(Rate::from_percent(10.0).expect(\"valid rate fixture\"))\n    .issue_price(IssuePrice::PctOfPar(98.0));\nassert!(spec.validate().is_ok());\n```\n\nAttach to a bond using the fluent builder:\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    Bond, ReturnFloorSpec, ProtectionWindow,\n};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::types::Rate;\nuse time::macros::date;\n\n// 5-year loan with 1.25× MOIC floor active after a 2-year no-call period.\nlet loan = Bond::fixed(\n    \"LOAN-001\",\n    Money::from((1_000_000_i64, Currency::USD)),\n    Rate::from_percent(10.0).expect(\"valid rate fixture\"),\n    date!(2025 - 01 - 01),\n    date!(2030 - 01 - 01),\n    finstack_quant_core::dates::StubKind::None,\n    \"USD-OIS\",\n)?\n.with_return_floor(\n    ReturnFloorSpec::moic(1.25)\n        .window(ProtectionWindow::From(date!(2027 - 01 - 01))),\n);\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "description": "Guaranteed minimum-return call protection on a bond or loan.\n\nAttaching this spec declares that on any early issuer-called or prepaid\nredemption within the protection window, the redemption price will be\nfloored so the investor's realized return meets the target. This is the\nstandard private-credit loan model (often called a \"prepayment premium\" or\n\"call protection\" in credit agreements). The floor is anchored at the issue\ndate and issue price `V0`. The spec is lowered into a concrete call schedule\ndeterministically or evaluated path by path by the rates-credit LSMC engine.\n\n**Call-protection only**: the floor applies to EARLY issuer redemptions\nwithin the [`ProtectionWindow`] and never at maturity. The held-to-maturity\npath is unfloored. [`finstack_quant_valuations_core::metrics::MetricId::MoicToWorst`] is the\nworst multiple of the issue price across all paths, the unfloored maturity path included.\nThe `xirr` metrics start from today's price, not from the issue price, so they do not\nmeasure this floor.\n\n# Mathematical Foundation\n\nLet:\n- `V0` = invested capital (issue price).\n- `t` = early-redemption date.\n- `cash_through(t)` = sum of positive cashflows received by the holder in\n  the half-open interval `(issue, t]` (coupons and amortization; excludes\n  the redemption itself).\n- `yf(a, b)` = year fraction from date `a` to date `b` under `Act/365F`.\n\n**MOIC floor** — minimum money-on-invested-capital multiple `m`:\n\n```text\ndirty_required(t) = m · V0 − cash_through(t)\n```\n\nThe clean redemption amount is `dirty_required(t) − accrued(t)`, floored by\nthe contractual clean call amount and par. The exercise engine adds\n`accrued(t)` exactly once, so the holder's total cash meets the target when\nthe return floor binds.\n\n**XIRR floor** — minimum annualized IRR `r`:\n\n```text\ndirty_required(t) = (1 + r)^yf(issue, t)\n                    · (V0 − Σ_{q ≤ t} coupon_q / (1 + r)^yf(issue, q))\n```\n\nThe day-count convention for `yf` defaults to `Act/365F`, matching\n[`finstack_quant_core::cashflow::xirr`] so the verification metrics\nreproduce the floor target exactly.\n\nFor both floors, accrued interest is subtracted before the clean redemption\nis clamped at par and divided by outstanding notional. Accrued is added once\nto the exercise proceeds by the pricing kernel.\n\n# Pricing behavior\n\n- Deterministic pricing produces a daily concrete call schedule.\n- Stochastic factors use pathwise cash and PIK state in the bond LSMC engine,\n  including term-reset and overnight floating coupons.\n- Contractual make-whole calls compose with the floor: every issuer exercise\n  amount is the greater of the return floor and that call's effective amount.\n- **`min_moic` / `min_xirr` shortcuts** set\n  [`ProtectionWindow::Full`] (prepayable across the bond's entire life).\n  Narrow the window via [`ReturnFloorSpec::window`] if a no-call period\n  applies.\n\n# Invariants\n\n- MOIC multiple must be positive (`> 0`).\n- XIRR rate must be finite and greater than `-1` (i.e., `-100%`).\n- A [`ProtectionWindow::Between`] window must have `start < end`.\n\n# References\n\n- **MOIC**: Standard private-equity and private-credit return metric.\n  MOIC = total distributions / invested capital. See e.g. Rosenbaum, J. &\n  Pearl, J. (2013). *Investment Banking: Valuation, Leveraged Buyouts, and\n  Mergers & Acquisitions* (2nd ed.). Wiley Finance. `docs/REFERENCES.md#rosenbaum-pearl-2020`\n- **XIRR / IRR**: Internal rate of return. See Brealey, R. A., Myers, S.\n  C. & Allen, F. (2023). *Principles of Corporate Finance* (14th ed.).\n  McGraw-Hill. Chapter 5 (\"Net Present Value and Other Investment Criteria\").\n- **Call-protection / prepayment premiums**: Standard private-credit\n  agreement term. LSTA (Loan Syndications and Trading Association).\n  *The Handbook of Loan Syndications and Trading* (2nd ed.). Chapter on\n  loan documentation and call protection.\n- **Act/365F day count**: ISDA 2006 Definitions, Section 4.16(f). `docs/REFERENCES.md#isda-2006-definitions`\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    ReturnFloorSpec, IssuePrice,\n};\nuse finstack_quant_core::types::Rate;\n\n// 1.20× MOIC floor at par, full protection window\nlet spec = ReturnFloorSpec::moic(1.20);\nassert!(spec.validate().is_ok());\n\n// 10% XIRR floor with 98 OID, validated\nlet spec = ReturnFloorSpec::xirr(Rate::from_percent(10.0).expect(\"valid rate fixture\"))\n    .issue_price(IssuePrice::PctOfPar(98.0));\nassert!(spec.validate().is_ok());\n```\n\nAttach to a bond using the fluent builder:\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    Bond, ReturnFloorSpec, ProtectionWindow,\n};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::types::Rate;\nuse time::macros::date;\n\n// 5-year loan with 1.25× MOIC floor active after a 2-year no-call period.\nlet loan = Bond::fixed(\n    \"LOAN-001\",\n    Money::from((1_000_000_i64, Currency::USD)),\n    Rate::from_percent(10.0).expect(\"valid rate fixture\"),\n    date!(2025 - 01 - 01),\n    date!(2030 - 01 - 01),\n    finstack_quant_core::dates::StubKind::None,\n    \"USD-OIS\",\n)?\n.with_return_floor(\n    ReturnFloorSpec::moic(1.25)\n        .window(ProtectionWindow::From(date!(2027 - 01 - 01))),\n);\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
       "properties": {
         "issue_price": {
           "$ref": "#/$defs/IssuePrice",
@@ -24487,7 +24439,7 @@
     },
     "TrsScheduleSpec": {
       "additionalProperties": false,
-      "description": "Schedule specification for TRS payment periods.\n\nDefines the payment schedule and frequency for both legs of the TRS.\nThis is shared between equity and fixed income TRS instruments.\n\n# Examples\n\n```\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse finstack_quant_cashflows::builder::ScheduleParams;\nuse finstack_quant_core::dates::{Date, Tenor, DayCount, BusinessDayConvention, StubKind};\n\nlet schedule = TrsScheduleSpec::from_params(\n    Date::from_calendar_date(2024, time::Month::January, 1).unwrap(),\n    Date::from_calendar_date(2025, time::Month::January, 1).unwrap(),\n    ScheduleParams {\n        frequency: Tenor::quarterly(),\n        day_count: DayCount::Act360,\n        business_day_convention: BusinessDayConvention::Following,\n        calendar_id: \"weekends_only\".into(),\n        stub: StubKind::None,\n        end_of_month: false,\n        payment_lag_days: 0,\n        adjust_accrual_dates: false,\n        roll_rule: finstack_quant_cashflows::builder::RollRule::None,\n    },\n);\n```",
+      "description": "Schedule specification for TRS payment periods.\n\nDefines the payment schedule and frequency for both legs of the TRS.\nThis is shared between equity and fixed income TRS instruments.\n\n# Reset dates\n\nThe underlying is observed on *reset dates*: each accrual boundary moved to\nthe next business day of `params.calendar_id` when it falls on a weekend or\nholiday, whether or not `params.adjust_accrual_dates` moves the financing\naccruals. Both legs of a period pay `params.payment_lag_days` business days\nafter its closing reset. The schedule calendar is therefore the\nunderlying's trading calendar. It is a required field and has no fallback:\nname the exchange (`\"nyse\"`), or join it to the payment calendar\n(`\"nyse+usny\"`) when resets must be good days in both.\n\n# Examples\n\n```\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse finstack_quant_cashflows::builder::ScheduleParams;\nuse finstack_quant_core::dates::{Date, Tenor, DayCount, BusinessDayConvention, StubKind};\n\nlet schedule = TrsScheduleSpec::from_params(\n    Date::from_calendar_date(2024, time::Month::January, 1).unwrap(),\n    Date::from_calendar_date(2025, time::Month::January, 1).unwrap(),\n    ScheduleParams {\n        frequency: Tenor::quarterly(),\n        day_count: DayCount::Act360,\n        business_day_convention: BusinessDayConvention::Following,\n        calendar_id: \"weekends_only\".into(),\n        stub: StubKind::None,\n        end_of_month: false,\n        payment_lag_days: 0,\n        adjust_accrual_dates: false,\n        roll_rule: finstack_quant_cashflows::builder::RollRule::None,\n    },\n);\n```",
       "properties": {
         "end": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
@@ -24495,7 +24447,7 @@
         },
         "params": {
           "$ref": "https://finstack_quant.dev/schemas/cashflow/1/schedule_params.schema.json",
-          "description": "Schedule parameters (frequency, day count, business_day_convention, calendar, stub)."
+          "description": "Schedule parameters (frequency, day count, business_day_convention, calendar, stub).\n\n`calendar_id` is also the underlying's trading calendar: a reset on a\nnon-business day moves to the next business day, even when\n`adjust_accrual_dates` is false. `business_day_convention` moves the\naccrual boundaries when `adjust_accrual_dates` is true, and term\nfinancing resets."
         },
         "start": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",

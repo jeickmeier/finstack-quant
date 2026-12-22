@@ -734,3 +734,95 @@ fn test_breakeven_horizon_matches_carry_horizon() {
         assert!((result.measures[&MetricId::Breakeven] - expected_bp).abs() < 1e-8);
     }
 }
+
+/// An authored volatility and a quoted futures price set the value, so a
+/// surface or curve shift cannot reach it although vega and DV01 are nonzero.
+/// The iterative solve must say so instead of returning a huge shift.
+#[test]
+fn iterative_breakeven_rejects_a_target_that_cannot_move_the_price() {
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_valuations::instruments::PricingOptions;
+    use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
+    use finstack_quant_valuations::instruments::rates::ir_future::InterestRateFuture;
+
+    let config = |target| BreakevenConfig {
+        target,
+        mode: BreakevenMode::Iterative,
+    };
+
+    let mut option = EquityOption::example().expect("option");
+    option
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.20);
+    option.metric_pricing_overrides = option
+        .metric_pricing_overrides
+        .with_breakeven_config(config(BreakevenTarget::ImpliedVol));
+    let day = date!(2024 - 01 - 02);
+    let mut market = MarketContext::new()
+        .insert(flat_discount_curve("USD-OIS", 0.04, day))
+        .expect("curve")
+        .insert_price(
+            option.spot_id.as_str(),
+            MarketScalar::unitless(option.strike).expect("spot"),
+        )
+        .insert_surface(
+            VolSurface::flat(
+                option.vol_surface_id.as_str(),
+                0.20,
+                VolSurfaceAxis::Strike,
+                VolQuoteType::BlackLognormal,
+            )
+            .expect("surface"),
+        );
+    if let Some(id) = &option.div_yield_id {
+        market = market.insert_price(id.as_str(), MarketScalar::unitless(0.0).expect("yield"));
+    }
+    let error = option
+        .price_with_metrics(
+            &market,
+            day,
+            &[MetricId::Breakeven],
+            PricingOptions::default(),
+        )
+        .expect_err("authored volatility");
+    assert!(
+        error.to_string().contains("cannot move ImpliedVol"),
+        "{error}"
+    );
+
+    let mut future = InterestRateFuture::example().expect("future");
+    future.terms.quoted_price = Some(95.5);
+    future.metric_pricing_overrides = future
+        .metric_pricing_overrides
+        .with_breakeven_config(config(BreakevenTarget::Ytm));
+    let day = date!(2025 - 01 - 02);
+    let market = MarketContext::new()
+        .insert(flat_discount_curve(
+            future.discount_curve_id.as_str(),
+            0.04,
+            day,
+        ))
+        .expect("curve")
+        .insert(
+            ForwardCurve::flat(
+                future.forward_curve_id.as_str(),
+                day,
+                0.045,
+                DayCount::Act360,
+            )
+            .expect("forward"),
+        )
+        .expect("forward curve");
+    let error = future
+        .price_with_metrics(
+            &market,
+            day,
+            &[MetricId::Breakeven],
+            PricingOptions::default(),
+        )
+        .expect_err("quoted future");
+    assert!(error.to_string().contains("cannot move Ytm"), "{error}");
+}

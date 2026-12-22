@@ -44,6 +44,9 @@ history or override can produce a different set of results.
 **All 1,563 instrument–metric pairs in the reference run returned a finite
 value on a direct request.** The tables record that run, which predates
 FRA `gamma` and covered 79 instrument types with 217 distinct metric IDs.
+The `bond_future`, `cds_index` and `cds_tranche` rows were counted again
+after basis, implied repo and `default_payout` were added. The totals below
+keep the counts of the run.
 Each test requested a single key and checked
 the height of its plotted bar against the native result. A value emitted
 only as a by-product of another request would fail this check.
@@ -163,7 +166,7 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 | Instrument | Reference | With variants | Cashflows | Risk panels | Gamma ladder |
 |---|---:|---:|---|---|---|
 | `bond` | 40/48 | 48/48 | Priced · USD | CS01, DV01 | Rates · bp |
-| `bond_future` | 13/16 | 16/16 | Physical delivery | DV01 | Rates · bp |
+| `bond_future` | 16/19 | 19/19 | Physical delivery | DV01 | Rates · bp |
 | `convertible_bond` | 29/34 | 34/34 | Net · USD | CS01 + tenors, DV01 | Rates · bp¹ |
 | `term_loan` | 23/30 | 30/30 | Priced · USD | CS01 + tenors, DV01 | Rates · bp |
 | `revolving_credit` | 23/33 | 33/33 | Priced · USD | CS01 + tenors, DV01 | Rates · bp |
@@ -175,9 +178,9 @@ exact IDs and the [chart index](README.md#chart-index) for examples.
 | Instrument | Reference | With variants | Cashflows | Risk panels | Gamma ladder |
 |---|---:|---:|---|---|---|
 | `credit_default_swap` | 24/27 | 27/27 | Net · USD | CS01 + tenors, DV01 | Par CDS · bp |
-| `cds_index` | 20/23 | 23/23 | Net · USD | CS01 + tenors, DV01 | Par CDS · bp |
+| `cds_index` | 21/24 | 24/24 | Net · USD | CS01 + tenors, DV01 | Par CDS · bp |
 | `cds_option` | 18/22 | 22/22 | No events | CS01 + tenors, DV01 | Par CDS · bp |
-| `cds_tranche` | 14/22 | 22/22 | Net · USD | CS01 + tenors, DV01 | Par CDS · bp |
+| `cds_tranche` | 20/23 | 23/23 | Net · USD | CS01 + tenors, DV01 | Par CDS · bp |
 
 ## Mortgages and structured credit
 

@@ -97,6 +97,12 @@ from finstack_quant.valuations.instruments._bond_future import (
     BondFuture as BondFuture,
     BondFutureBuilder as BondFutureBuilder,
 )
+from finstack_quant.valuations.instruments._bond_future_basis import (
+    BondFutureBasis as BondFutureBasis,
+    BondFutureBasisRow as BondFutureBasisRow,
+    bond_future_basis as bond_future_basis,
+    ust_conversion_factor as ust_conversion_factor,
+)
 from finstack_quant.valuations.instruments._listed import (
     FutureOptionTerms as FutureOptionTerms,
     ListedFutureTerms as ListedFutureTerms,
@@ -526,6 +532,8 @@ __all__ = [
     "BondBreakevenRow",
     "BondWorkoutLadder",
     "BondWorkoutRow",
+    "BondFutureBasis",
+    "BondFutureBasisRow",
     "CallAssumption",
     "CallPutSchedule",
     "CapFloor",
@@ -695,6 +703,7 @@ __all__ = [
     "bond_quote_set_field_units",
     "bond_breakeven_ladder",
     "bond_workout_ladder",
+    "bond_future_basis",
     "calculate_pool_stats",
     "compute_quotes",
     "convertible_spot_ladder",
@@ -723,5 +732,6 @@ __all__ = [
     "tranche_oas",
     "tranche_scenario_table",
     "tranche_solve_field_units",
+    "ust_conversion_factor",
     "validate_instrument_json",
 ]

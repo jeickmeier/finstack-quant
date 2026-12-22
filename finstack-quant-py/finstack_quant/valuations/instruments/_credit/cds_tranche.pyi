@@ -24,8 +24,8 @@ class CdsTranche(_FactoryOnly):
     Construct via :meth:`CdsTranche.standard` (standard quarterly ACT/360
     schedule), :meth:`CdsTranche.builder`, :meth:`CdsTranche.example` or
     :meth:`CdsTranche.from_json`. Every public Rust field is readable as a
-    property; ``expected_loss`` / ``jump_to_default`` mirror the Rust
-    accessors. Price it with :func:`price_instrument`.
+    property. Price it and compute metrics such as ``expected_loss`` and
+    ``jump_to_default`` with :func:`price_instrument`.
 
     Examples
     --------

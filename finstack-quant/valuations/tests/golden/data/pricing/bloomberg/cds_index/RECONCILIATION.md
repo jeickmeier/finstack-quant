@@ -47,7 +47,10 @@ For face `N`, let `P = N × (1 − price / 100)` and
 CDSW shows principal `P`, accrued `A` and December 21 cash `P + A`, rounded
 separately to whole dollars. Use the full price precision before rounding.
 Whole-index default exposure is `N × (1 − recovery) − P`. Finstack's
-`jump_to_default` measures a single name, so it has a different unit.
+`jump_to_default` measures one name. With `D` below, the manual cases give
+`[N × (1 − recovery) + A − D × (P + A)] / names`: 49,237.066675 for one
+of 125 IG names and 71,998.135055 for one of 100 HY names (`A` is negative
+for the buyer).
 
 The first deposit runs December 18 to January 18. The five-day discount
 factor is `D = (1 + 0.04194 × 31 / 360)^(−5/31)`. Both the invoice and

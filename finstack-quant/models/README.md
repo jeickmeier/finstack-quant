@@ -232,17 +232,14 @@ use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 
 let pricer = LsmcPricer::new(LsmcSettings {
-    time_grid: TimeGridSpec::Uniform { expiry: 1.0, num_steps: 12 },
-    exercise_at_start: true,
     training_paths: 2_048,
     num_paths: 2_048,
-    seed: 42,
-    antithetic: true,
-    use_parallel: false,
     basis_degree: 2,
-    rank_tolerance: 1e-10,
-    max_iterations: 100,
-    currency: Currency::USD,
+    ..LsmcSettings::new(
+        TimeGridSpec::Uniform { expiry: 1.0, num_steps: 12 },
+        true,
+        Currency::USD,
+    )
 }).expect("valid controls");
 let market = OptionMarketParams {
     spot: 100.0, strike: 100.0, rate: 0.05, dividend_yield: 0.0,

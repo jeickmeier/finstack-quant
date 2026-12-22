@@ -217,6 +217,23 @@
     [Metric basis and aggregation](metric-orchestration.md#accepted-decision-for-checked-metric-orchestration-and-reporting),
     [attribution carry ownership](../attribution/03-total-return-carry.md).
 
+## Amendment 2026-12-21: quoted prices in carry and breakeven
+
+Implements the shared holder experiment of items 2 and 9 for quoted
+bonds and term loans.
+
+- `carry_total`, its components and both breakeven modes price a quoted
+  bond or term loan on the view its DV01 and CS01 use: the quote is
+  converted to the Z-spread or OAS it implies, and that spread is held.
+  Before, the horizon and shifted prices were pinned by the quote, so
+  carry held the quoted clean price and the iterative solve returned
+  shifts of thousands of basis points.
+- The iterative mode first checks that a one-unit shift moves the
+  price at the valuation date by at least a tenth of the sensitivity
+  metric, with the same sign. A futures mark, an authored volatility
+  or another fixed input fails this check with an error.
+- `theta` is unchanged: a quoted price is held over the roll.
+
 ## Observed behavior
 
 ### Choice and conventions

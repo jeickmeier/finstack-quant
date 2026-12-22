@@ -413,7 +413,8 @@ def bond_breakeven_ladder(
     Parameters
     ----------
     bond : Bond
-        Typed bond whose native pricing conventions and cashflows are used.
+        Typed bond whose native pricing conventions and cashflows are used. A bond
+        with a quoted price keeps the spread that quote implies.
     market : MarketContext
         Market snapshot containing the pricing curves and risk inputs.
     as_of : date or str

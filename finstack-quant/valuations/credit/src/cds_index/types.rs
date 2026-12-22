@@ -121,8 +121,8 @@ pub struct CdsIndex {
     /// Number of reference entities in the index pool.
     ///
     /// Required for portfolio-level analytics (e.g. jump-to-default) when
-    /// `constituents` is empty (`SingleCurve` mode), since the per-name
-    /// risk number is `notional / N · LGD`. Index pool sizes drift with
+    /// `constituents` is empty (`SingleCurve` mode), since each name is
+    /// `notional / N` of the original pool. Index pool sizes drift with
     /// series — iTraxx Crossover has been 75 names only since Series 9,
     /// and CDX.NA.HY membership varies — so this is supplied explicitly
     /// rather than inferred from `index_name`. Standard presets populate

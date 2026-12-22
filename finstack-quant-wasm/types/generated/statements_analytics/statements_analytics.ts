@@ -248,6 +248,52 @@ export type CreditScoringModel =
       price_level_index: number;
     };
 /**
+ * DCF input that a sensitivity moves or [`dcf_goal_seek`] solves.
+ */
+export type DcfDriver = "wacc" | "terminal_growth" | "exit_multiple";
+/**
+ * Caller-elected policy for finding the root bracket in driver units.
+ */
+export type GoalSeekSearch =
+  | {
+      kind: "bracket";
+      /**
+       * Lower end of the driver range.
+       */
+      lower: number;
+      /**
+       * Upper end of the driver range.
+       */
+      upper: number;
+    }
+  | {
+      /**
+       * Initial positive bracket half-width in driver units.
+       */
+      initial_half_width: number;
+      kind: "bounded";
+      /**
+       * Lowest driver value the solver may evaluate.
+       */
+      lower: number;
+      /**
+       * Maximum number of bracket expansions.
+       */
+      max_expansions: number;
+      /**
+       * Starting driver value in the admitted domain.
+       */
+      start: number;
+      /**
+       * Highest driver value the solver may evaluate.
+       */
+      upper: number;
+    };
+/**
+ * DCF output matched by [`dcf_goal_seek`].
+ */
+export type DcfTarget = "enterprise_value" | "equity_value" | "equity_value_per_share";
+/**
  * Explicit low and high directions for an enterprise exit multiple.
  */
 export type DcfMultipleShocks =
@@ -464,44 +510,6 @@ export type PathShockMode = "absolute" | "additive" | "multiplicative_pct";
  * Interest-rate curve family targeted by a parallel rate shock.
  */
 export type RateShockCurveKind = "forward" | "discount";
-/**
- * Caller-elected policy for finding the root bracket in driver units.
- */
-export type GoalSeekSearch =
-  | {
-      kind: "bracket";
-      /**
-       * Lower end of the driver range.
-       */
-      lower: number;
-      /**
-       * Upper end of the driver range.
-       */
-      upper: number;
-    }
-  | {
-      /**
-       * Initial positive bracket half-width in driver units.
-       */
-      initial_half_width: number;
-      kind: "bounded";
-      /**
-       * Lowest driver value the solver may evaluate.
-       */
-      lower: number;
-      /**
-       * Maximum number of bracket expansions.
-       */
-      max_expansions: number;
-      /**
-       * Starting driver value in the admitted domain.
-       */
-      start: number;
-      /**
-       * Highest driver value the solver may evaluate.
-       */
-      upper: number;
-    };
 /**
  * Target metric matched by [`goal_seek`].
  */
@@ -2618,6 +2626,95 @@ export interface DcfPathQuantile {
    * Requested probability as a fraction between zero and one.
    */
   probability: number;
+}
+/**
+ * Solved DCF input with the achieved output and the full valuation at that input.
+ */
+export interface DcfGoalSeekResult {
+  /**
+   * Output of `valuation`, the fresh valuation at `solved_value`.
+   */
+  achieved_value: _common.AmountOrScalar;
+  /**
+   * Input that was solved.
+   */
+  driver: DcfDriver;
+  /**
+   * Root tolerance in driver units.
+   */
+  driver_tolerance: number;
+  /**
+   * Number of DCF valuations, including the final fresh one.
+   */
+  evaluations: number;
+  /**
+   * Achieved less requested output.
+   */
+  residual: _common.AmountOrScalar;
+  /**
+   * Range searched: the requested one, or the default used in its place.
+   */
+  search: GoalSeekSearch;
+  /**
+   * Solved input: a decimal rate, or turns for an exit multiple.
+   */
+  solved_value: number;
+  /**
+   * Output that was matched.
+   */
+  target: DcfTarget;
+  /**
+   * Elected absolute tolerance in target units.
+   */
+  target_tolerance: _common.AmountOrScalar;
+  /**
+   * Requested output.
+   */
+  target_value: _common.AmountOrScalar;
+  /**
+   * Full valuation at the solved input.
+   */
+  valuation: CorporateValuationResult;
+}
+/**
+ * DCF input to solve, target output, tolerances and optional search range of a `dcf_goal_seek` solve.
+ */
+export interface DcfGoalSeekSpec {
+  /**
+   * Input to solve. It must be one the request's terminal method uses.
+   */
+  driver: DcfDriver;
+  /**
+   * Finite positive root tolerance in the driver's units (decimal rate or
+   * turns).
+   */
+  driver_tolerance: number;
+  /**
+   * Budget for the Brent iterations following the bracket check or search.
+   */
+  max_iterations: number;
+  /**
+   * Range of driver values to search. Omit for the default range:
+   *
+   * - `terminal_growth`: −10% up to the lowest of WACC less 10 bp, the
+   *   request's stable-growth ceiling and the H-model high growth;
+   * - `wacc`: 10 bp above the larger of zero and stable growth, up to 50%;
+   * - `exit_multiple`: 0 to 100 turns.
+   */
+  search?: GoalSeekSearch | null;
+  /**
+   * Output matched to `target_value`.
+   */
+  target: DcfTarget;
+  /**
+   * Absolute residual tolerance in the type and units of `target_value`.
+   */
+  target_tolerance: _common.AmountOrScalar;
+  /**
+   * Desired output: an amount in the valuation currency, or a plain number
+   * for a per-share target.
+   */
+  target_value: _common.AmountOrScalar;
 }
 /**
  * Decimal-rate distances in the low and high directions from an admitted rate.

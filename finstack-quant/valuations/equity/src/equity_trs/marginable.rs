@@ -32,11 +32,7 @@ impl Marginable for EquityTotalReturnSwap {
         let currency = self.notional.currency();
         let mut sens = SimmSensitivities::new(currency);
 
-        let last_payment = self
-            .schedule
-            .payment_date_for(self.schedule.end)
-            .unwrap_or(self.schedule.end);
-        if as_of >= last_payment {
+        if as_of >= self.schedule.payment_date_for(self.schedule.end)? {
             return Ok(sens);
         }
 
@@ -49,7 +45,7 @@ impl Marginable for EquityTotalReturnSwap {
             &[MetricId::Delta, MetricId::BucketedDv01],
             PricingOptions::default(),
         )?;
-        if as_of < self.schedule.end
+        if as_of < self.schedule.reset_date_for(self.schedule.end)?
             && let Some(&spot_delta) = result.measures.get(&MetricId::Delta)
         {
             let scalar = market.get_price(&self.underlying.spot_id)?;

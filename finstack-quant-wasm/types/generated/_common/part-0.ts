@@ -10435,9 +10435,10 @@ export interface EquityComparison {
  *
  * **Call-protection only**: the floor applies to EARLY issuer redemptions
  * within the [`ProtectionWindow`] and never at maturity. The held-to-maturity
- * path is unfloored. Use [`finstack_quant_valuations_core::metrics::MetricId::MoicToWorst`] /
- * [`finstack_quant_valuations_core::metrics::MetricId::XirrToWorst`] to see the honest worst-case
- * return across all paths including the unfloored maturity path.
+ * path is unfloored. [`finstack_quant_valuations_core::metrics::MetricId::MoicToWorst`] is the
+ * worst multiple of the issue price across all paths, the unfloored maturity path included.
+ * The `xirr` metrics start from today's price, not from the issue price, so they do not
+ * measure this floor.
  *
  * # Mathematical Foundation
  *

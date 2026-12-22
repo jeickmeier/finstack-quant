@@ -791,7 +791,8 @@ fn fi_trs_market(as_of: Date) -> MarketContext {
             .unwrap();
     let fixings = ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
-        vec![(as_of, 0.04)],
+        // The first deposit starts on 1 January and fixes two business days before.
+        vec![(time::macros::date!(2024 - 12 - 30), 0.04)],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,

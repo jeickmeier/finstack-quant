@@ -16,9 +16,7 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::PricingError;
 use finstack_quant_valuations_core::results::ValuationResult;
 use finstack_quant_valuations_fixed_income::bond::{Bond, FloatingBondParams};
-use finstack_quant_valuations_fixed_income::bond_future::{
-    BondFuture, BondFutureSpecs, DeliverableBond,
-};
+use finstack_quant_valuations_fixed_income::bond_future::{BondFuture, DeliverableBond};
 use time::macros::date;
 
 fn future(position: Position) -> BondFuture {
@@ -47,12 +45,11 @@ fn future(position: Position) -> BondFuture {
             .expect("future terms"),
         )
         .delivery_start(date!(2025 - 03 - 21))
-        .contract_specs(BondFutureSpecs::ust_10y())
+        .repo_day_count(DayCount::Act360)
         .deliverable_basket(vec![DeliverableBond {
-            bond_id: ctd.id.clone(),
+            bond: ctd,
             conversion_factor: 0.8234,
         }])
-        .ctd_bond(ctd)
         .discount_curve_id("USD-TREASURY".into())
         .repo_curve_id("USD-REPO".into())
         .build()
@@ -87,21 +84,19 @@ fn floating_ctd_future() -> BondFuture {
     let mut future = future(Position::Long);
     // A caller may supply a contractual conversion factor for a floating CTD;
     // only the optional standard conversion-factor calculation requires fixed coupons.
-    future.ctd_bond = Some(
-        Bond::floating(FloatingBondParams {
-            id: "CTD".into(),
-            notional: Money::from((100_000_i64, Currency::USD)),
-            forward_curve_id: "USD-SOFR-3M".into(),
-            spread_bp: 100.into(),
-            issue_date: date!(2024 - 01 - 15),
-            maturity: date!(2034 - 01 - 15),
-            frequency: Tenor::quarterly(),
-            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-            day_count: DayCount::Act360,
-            discount_curve_id: "USD-TREASURY".into(),
-        })
-        .expect("floating CTD"),
-    );
+    future.deliverable_basket[0].bond = Bond::floating(FloatingBondParams {
+        id: "CTD".into(),
+        notional: Money::from((100_000_i64, Currency::USD)),
+        forward_curve_id: "USD-SOFR-3M".into(),
+        spread_bp: 100.into(),
+        issue_date: date!(2024 - 01 - 15),
+        maturity: date!(2034 - 01 - 15),
+        frequency: Tenor::quarterly(),
+        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+        day_count: DayCount::Act360,
+        discount_curve_id: "USD-TREASURY".into(),
+    })
+    .expect("floating CTD");
     future
 }
 
@@ -137,10 +132,8 @@ fn theta_matches_held_market_repricing_across_ctd_coupon() {
     let rolled_market = market.condition(rolled_date).expect("conditioned market");
     let mut long = future(Position::Long);
     long.metric_pricing_overrides.theta_period = Some(Tenor::parse("2D").expect("tenor"));
-    let ctd_schedule = long
-        .ctd_bond
-        .as_ref()
-        .expect("embedded CTD")
+    let ctd_schedule = long.deliverable_basket[0]
+        .bond
         .cashflow_schedule(&market, as_of)
         .expect("CTD schedule");
     assert!(ctd_schedule.get_flows().iter().any(|flow| {
@@ -193,21 +186,17 @@ fn theta_holds_a_live_exchange_quote_fixed() {
 }
 
 #[test]
-fn observed_quote_values_and_rolls_without_an_embedded_ctd() {
+fn observed_quote_values_and_rolls_without_pricing_the_deliverables() {
     let as_of = date!(2025 - 01 - 14);
     let market = MarketContext::new();
     let mut future = future(Position::Long);
-    future.ctd_bond = None;
     future.terms.quoted_price = Some(126.0);
-    let result = theta_result(&future, &market, as_of).expect("quoted future without CTD");
+    let result = theta_result(&future, &market, as_of).expect("quoted future without curves");
     assert_eq!(result.value.amount(), 5_000.0);
     assert_eq!(result.measures["theta"], 0.0);
 
     future.terms.quoted_price = None;
-    let error = future
-        .value(&market, as_of)
-        .expect_err("unquoted future needs CTD");
-    assert!(error.to_string().contains("CTD"));
+    assert!(future.value(&market, as_of).is_err());
 }
 
 #[test]
@@ -217,10 +206,8 @@ fn quoted_theta_does_not_require_irrelevant_ctd_projection_inputs() {
     let mut future = floating_ctd_future();
     future.terms.quoted_price = Some(126.0);
     assert!(
-        future
-            .ctd_bond
-            .as_ref()
-            .expect("CTD")
+        future.deliverable_basket[0]
+            .bond
             .cashflow_schedule(&market, as_of)
             .is_err(),
         "the fixture deliberately lacks CTD projection inputs"

@@ -105,8 +105,10 @@ def _breakeven(args: tuple[dict, MarketContext, str, str], target: str) -> Valua
         # month 1. Parallel 1bp shocks include the PSA half-life of 100bp on the
         # refinancing rate (.plans/notebook-analyst-remediation/psa-references/t_tba_catalogue.py).
         ("agency_tba", "ytm", "dv01", "basis_points", -6790.466062347405, 74.46277423202991, 0.010965782546932984),
-        # QuantLib US Government Bond dates, forward at 22 Sep 2025, conversion factor 0.8234.
-        ("bond_future", "ytm", "dv01", "basis_points", -946.9096668377751, 0, 0),
+        # QuantLib US Government Bond dates, forward at 22 Sep 2025, cheapest of the example's two
+        # notes: the 3-7/8s of August 2033 at a conversion factor of 0.8698
+        # (.plans/notebook-analyst-remediation/o4-references/bond_future_catalogue_case.py).
+        ("bond_future", "ytm", "dv01", "basis_points", -842.0758055618904, 0, 0),
         # Contract sizes and relative quote shocks, in the reported units.
         ("equity", "price", "delta", "price_points", 100, 0, 0),
         ("commodity_future", "price", "delta", "price_points", 1000, 0, 0),

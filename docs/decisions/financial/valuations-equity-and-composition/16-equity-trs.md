@@ -6,6 +6,37 @@
 - **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
 - **Validation status:** Independent equity carry, dividend-payment, financing, par-spread and spot-risk checks completed. Production pricing, risk, agreement, margin and host qualification remain pending.
 
+> **Amended 2026-12-21 (owner: "Yes, move to next trading day").** A reset on
+> a non-business day moves to the next trading day, whether or not
+> `adjust_accrual_dates` moves the financing accruals. This closes the open
+> note on reset dates.
+>
+> - **Rule.** The reset date of an accrual boundary is that boundary rolled
+>   Following on the schedule's calendar. With `adjust_accrual_dates` the
+>   boundary is first moved under the schedule's business-day convention, as
+>   the financing accrual is; it is then a business day and the reset does not
+>   move again. The first reset (the strike date), every period reset and the
+>   final reset follow the rule.
+> - **Trading calendar.** The equity underlying carries no calendar, so
+>   `schedule.params.calendar_id` is the trading calendar. The field is
+>   required and an unknown identifier is an error: nothing is inferred from
+>   the currency or ticker. Name the exchange (`nyse`) or a union with the
+>   payment calendar (`nyse+usny`).
+> - **One date everywhere.** Recorded fixings, `initial_level`, price return,
+>   carry, dividend entitlement, `delta`, SIMM, expiry, theta and simulated
+>   exposure all read the moved date. A fixing recorded on the unmoved weekend
+>   date is not used. Both legs pay on the closing reset plus the payment lag
+>   in business days, so a period is never paid before its level is known; the
+>   schedule's convention no longer moves an unadjusted month-end payment
+>   backwards (Sunday 30 June 2024 under Modified Following pays on Monday
+>   1 July, after that day's reset, where it paid on Friday 28 June).
+> - **Financing unchanged.** Financing accruals, their day counts and their
+>   index fixings keep the schedule's own accrual dates.
+> - **Daily schedules.** Boundaries that share one reset date pay one return.
+>
+> The fixed-income index TRS uses the same schedule and
+> [follows the same rule](../valuations-other-fixed-income/16-fi-index-trs.md).
+
 ## Accepted decision for checked dated equity total-return swaps
 
 1. **Use one prepared dated ledger for both legs.** Require fixed
@@ -126,7 +157,7 @@ PV is receive/pay sign times return-leg PV minus financing-leg PV. Exported net 
 
 ### Selection, controls and conventions
 
-The financing discount curve also projects the equity carry. Nonempty cash-dividend schedules suppress continuous carry/yield income. Reset dates are the schedule's accrual endpoints (noted 2026-12-21): with `adjust_accrual_dates` false a reset that falls on a non-business day keeps that date, a recorded fixing must carry that exact date, and a simulated exposure profile whose grid lacks it reads the last simulated level before it. Set `adjust_accrual_dates` for resets on business days, as equity-swap confirmations normally move a valuation date to the next scheduled trading day; making that adjustment independent of the financing accrual election is an open convention decision. Seasoned discrete-dividend trades require initial level explicitly. Default dividend settlement is set by the contract type; the supplied variant governs payment treatment.
+The financing discount curve also projects the equity carry. Nonempty cash-dividend schedules suppress continuous carry/yield income. Resets fall on business days (see the 2026-12-21 amendment above). Seasoned discrete-dividend trades require initial level explicitly. Default dividend settlement is set by the contract type; the supplied variant governs payment treatment.
 
 ### Limitations, failures and alternatives
 

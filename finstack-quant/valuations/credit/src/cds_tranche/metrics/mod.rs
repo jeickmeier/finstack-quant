@@ -7,7 +7,8 @@
 //! Exposed metrics:
 //! - Risky PV01 (annuity coefficient per 1bp of running coupon)
 //! - Expected loss (currency units)
-//! - Jump-to-default (currency units)
+//! - Jump-to-default and default payout (currency units), for the average name
+//!   and by issuer
 //! - CS01 (parallel par-spread rebootstrap)
 //! - Correlation01 (per 1% correlation change)
 //! - Recovery01 (per 1% recovery change)

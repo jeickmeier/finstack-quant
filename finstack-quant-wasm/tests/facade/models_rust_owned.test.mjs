@@ -455,3 +455,60 @@ test('optionCalculation prices, inverts and returns the model Greeks in one call
     (error) => error.kind === 'validation' && /unknown field/.test(error.message)
   );
 });
+
+test('a delta hedge of a short call keeps one dated ledger', () => {
+  const call = {
+    spot: 100,
+    strike: 100,
+    rate: 0.05,
+    dividend_yield: 0.02,
+    volatility: 0.2,
+    time_to_expiry: 1,
+    option_type: 'call',
+  };
+  const ledger = models.deltaHedge(call, -1, '2025-01-15', [['2025-01-22', 103]]);
+  assert.equal(ledger.quantity, -1);
+  assert.deepEqual(
+    ledger.rows.map((row) => row.date),
+    ['2025-01-15', '2025-01-22']
+  );
+  // Textbook Black-Scholes at 40 digits (mpmath), as in the Rust test.
+  const expected = {
+    option_value: 10.97161868915168,
+    shares: 0.641542014671016,
+    cash: -55.11550950882918,
+    interest: -0.0474255840735968,
+    dividends: 0.0231846398007214,
+    pnl: -0.00830068686621392,
+    gamma_theta_pnl: -0.0119151722375699,
+  };
+  for (const [name, value] of Object.entries(expected)) {
+    assert.ok(Math.abs(ledger.rows[1][name] - value) < 1e-11, name);
+  }
+  const table = models.deltaHedgeTable(ledger);
+  assert.equal(table.columns[0].name, 'date');
+  assert.equal(table.columns.length, 11);
+  for (const closes of [[], [['2025-01-15', 100]], [['2026-01-16', 100]]]) {
+    assert.throws(() => models.deltaHedge(call, -1, '2025-01-15', closes), kind('validation'));
+  }
+});
+
+test('LSMC settings need only the contract terms and default to serial paths', () => {
+  const contract = {
+    time_grid: { type: 'uniform', expiry: 1, num_steps: 50 },
+    exercise_at_start: true,
+    currency: 'USD',
+  };
+  const pricer = new models.monteCarlo.LsmcPricer(contract);
+  assert.deepEqual(
+    [pricer.trainingPaths, pricer.numPaths, pricer.seed, pricer.antithetic],
+    [20000, 20000, '42', true]
+  );
+  assert.deepEqual([pricer.useParallel, pricer.basisDegree], [false, 3]);
+  pricer.free();
+  for (const term of Object.keys(contract)) {
+    const incomplete = { ...contract };
+    delete incomplete[term];
+    assert.throws(() => new models.monteCarlo.LsmcPricer(incomplete), kind('validation'));
+  }
+});

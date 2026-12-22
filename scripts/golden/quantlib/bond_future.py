@@ -1,7 +1,7 @@
 """Native QuantLib bond future golden builder.
 
-Finstack's ``BondFuture`` values a single pre-selected embedded CTD bond by
-carrying its spot dirty price forward to ``delivery_start`` on the financing
+Finstack's ``BondFuture`` values the cheapest bond of its deliverable basket, here
+a single bond, by carrying its spot dirty price forward to ``delivery_start`` on the financing
 curve (``repo_curve_id``), subtracting the carried interim coupons received in
 ``(as_of, delivery_start]``, removing accrued interest at delivery, and
 dividing the forward clean price (per 100 face) by the stored conversion
@@ -110,7 +110,7 @@ def build_bond_future() -> dict[str, Any]:
     meta = metadata(
         name="ust_10y_bond_future_quantlib",
         domain="fixed_income.bond_future",
-        description="QuantLib native BondForward benchmark for a 10Y bond future with embedded CTD and repo curve.",
+        description="QuantLib native BondForward benchmark for a 10Y bond future on a one-bond basket with a repo curve.",
         product="bond_future",
         source_detail=(
             f"QuantLib {ql.__version__} BondForward over FixedRateBond (4.25% semi-annual, 30/360 "
@@ -146,43 +146,37 @@ def build_bond_future() -> dict[str, Any]:
                         "settlement_date": SETTLEMENT_DATE,
                     },
                     "delivery_start": DELIVERY_START,
-                    "contract_specs": {
-                        "standard_coupon": 0.06,
-                        "standard_maturity_years": 10.0,
-                        "repo_day_count": "act_360",
-                    },
+                    "repo_day_count": "act_360",
                     "deliverable_basket": [
                         {
-                            "bond_id": "US-CTD-10Y-QL",
+                            "bond": {
+                                "id": "US-CTD-10Y-QL",
+                                "notional": {"amount": "100000", "currency": "USD"},
+                                "issue_date": ISSUE_DATE,
+                                "maturity": MATURITY_DATE,
+                                "cashflow_spec": {
+                                    "fixed": {
+                                        "coupon_type": "cash",
+                                        "rate": str(COUPON_RATE),
+                                        "frequency": {"count": 6, "unit": "months"},
+                                        "day_count": "30_360",
+                                        "business_day_convention": "following",
+                                        "calendar_id": "weekends_only",
+                                        "stub": "short_front",
+                                        "adjust_accrual_dates": True,
+                                    }
+                                },
+                                "quote_compounding": {"periodic": 2},
+                                "discount_curve_id": "USD-TREASURY",
+                                "credit_curve_id": None,
+                                "call_put": None,
+                                "settlement_days": 0,
+                                "ex_coupon_days": 0,
+                                "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
+                            },
                             "conversion_factor": CONVERSION_FACTOR,
                         }
                     ],
-                    "ctd_bond_id": "US-CTD-10Y-QL",
-                    "ctd_bond": {
-                        "id": "US-CTD-10Y-QL",
-                        "notional": {"amount": "100000", "currency": "USD"},
-                        "issue_date": ISSUE_DATE,
-                        "maturity": MATURITY_DATE,
-                        "cashflow_spec": {
-                            "fixed": {
-                                "coupon_type": "cash",
-                                "rate": str(COUPON_RATE),
-                                "frequency": {"count": 6, "unit": "months"},
-                                "day_count": "30_360",
-                                "business_day_convention": "following",
-                                "calendar_id": "weekends_only",
-                                "stub": "short_front",
-                                "adjust_accrual_dates": True,
-                            }
-                        },
-                        "quote_compounding": {"periodic": 2},
-                        "discount_curve_id": "USD-TREASURY",
-                        "credit_curve_id": None,
-                        "call_put": None,
-                        "settlement_days": 0,
-                        "ex_coupon_days": 0,
-                        "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
-                    },
                     "discount_curve_id": "USD-TREASURY",
                     "repo_curve_id": "USD-REPO",
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},

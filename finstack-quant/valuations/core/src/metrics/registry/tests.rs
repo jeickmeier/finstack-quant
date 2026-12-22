@@ -50,7 +50,7 @@ fn money_declarations_carry_a_currency_unit() {
     }
     // Every name in the basis table is a standard key; a misspelt one would
     // match nothing and drop out of this count.
-    assert_eq!(declared, 47);
+    assert_eq!(declared, 50);
     for key in [
         MetricId::VarianceVega,
         MetricId::EmbeddedOptionVega,

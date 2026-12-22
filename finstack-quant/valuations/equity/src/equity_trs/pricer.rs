@@ -55,18 +55,29 @@ fn extract_underlying_data(
 /// - **Dividend return**: Continuous dividend yield approximation, net of withholding tax
 struct EquityReturnModel<'a> {
     trs: &'a EquityTotalReturnSwap,
+    /// Reset date of the schedule start, on which `initial_level` applies.
+    first_reset: Date,
     spot: f64,
     div_yield: f64,
 }
 
-impl EquityReturnModel<'_> {
+impl<'a> EquityReturnModel<'a> {
+    fn new(trs: &'a EquityTotalReturnSwap, spot: f64, div_yield: f64) -> Result<Self> {
+        Ok(Self {
+            trs,
+            first_reset: trs.schedule.reset_date_for(trs.schedule.start)?,
+            spot,
+            div_yield,
+        })
+    }
+
     /// Observed underlying level at the start of a period, if recorded.
     ///
     /// Resolution order: `past_fixings` entry for `period_start`, then
     /// `initial_level` when the period is the first one.
     fn observed_period_start_level(&self, period_start: Date) -> Option<f64> {
         crate::past_fixings::fixing_on(&self.trs.past_fixings, period_start).or_else(|| {
-            (period_start <= self.trs.schedule.start)
+            (period_start == self.first_reset)
                 .then_some(self.trs.initial_level)
                 .flatten()
         })
@@ -285,7 +296,7 @@ impl TrsReturnModel for EquityReturnModel<'_> {
 /// Returns an error if:
 /// - The spot price cannot be fetched from market data
 /// - The dividend yield ID is set but lookup fails (prevents silent configuration errors)
-/// - The trade is seasoned (`as_of` after the schedule start) with discrete
+/// - The trade is seasoned (`as_of` after the first reset) with discrete
 ///   dividends and `initial_level` is absent (the live spot would silently
 ///   reset accrued performance)
 /// - The initial level is non-positive or non-finite
@@ -327,24 +338,25 @@ fn total_return_leg<'a>(
     as_of: Date,
 ) -> Result<(TotalReturnLegParams<'a>, EquityReturnModel<'a>)> {
     let (spot, div_yield) = extract_underlying_data(trs, context)?;
-    // For an unseasoned trade (as_of on or before the schedule start) today's
+    // For an unseasoned trade (as_of on or before the first reset) today's
     // spot IS the inception level. With continuous dividend yield the level
     // cancels out of every future-period forward ratio, so a seasoned trade
     // whose period-start fixing comes from `past_fixings` prices correctly
     // without `initial_level`. With DISCRETE dividends the level enters the
     // forward additively and no longer cancels: substituting spot would
     // silently reset accrued performance to zero, so require it.
+    let model = EquityReturnModel::new(trs, spot, div_yield)?;
     let initial = match trs.initial_level {
         Some(level) => level,
-        None if as_of > trs.schedule.start && !trs.discrete_dividends.is_empty() => {
+        None if as_of > model.first_reset && !trs.discrete_dividends.is_empty() => {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "EquityTRS '{}': as_of {} is after the schedule start {} and the \
+                "EquityTRS '{}': as_of {} is after the first reset {} and the \
                  trade carries discrete dividends, so initial_level is required; \
                  substituting the live spot would silently reset accrued \
                  performance to zero",
                 trs.id.as_str(),
                 as_of,
-                trs.schedule.start
+                model.first_reset
             )));
         }
         None => spot,
@@ -362,11 +374,6 @@ fn total_return_leg<'a>(
         discount_curve_id: trs.financing_leg.discount_curve_id.as_str(),
     };
 
-    let model = EquityReturnModel {
-        trs,
-        spot,
-        div_yield,
-    };
     Ok((params, model))
 }
 
@@ -404,22 +411,19 @@ mod tests {
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
         trs.discrete_dividends = vec![(date(2025, 2, 15), 5.0)];
         trs.dividend_tax_rate = 0.3;
-        let actual = EquityReturnModel {
-            trs: &trs,
-            spot: 120.0,
-            div_yield: 0.0,
-        }
-        .period_return(
-            &super::PeriodReturnInputs {
-                as_of,
-                period_start,
-                period_end,
-                t_start: 31.0 / 365.0,
-                t_end: 59.0 / 365.0,
-            },
-            &market,
-        )
-        .expect("return");
+        let actual = EquityReturnModel::new(&trs, 120.0, 0.0)
+            .expect("model")
+            .period_return(
+                &super::PeriodReturnInputs {
+                    as_of,
+                    period_start,
+                    period_end,
+                    t_start: 31.0 / 365.0,
+                    t_end: 59.0 / 365.0,
+                },
+                &market,
+            )
+            .expect("return");
         assert!((actual + 0.0125).abs() < 1e-12, "{actual}");
     }
 
@@ -450,11 +454,7 @@ mod tests {
             (date(2025, 1, 12), 1.0),
         ];
 
-        let model = EquityReturnModel {
-            trs: &trs,
-            spot: 100.0,
-            div_yield: 0.0,
-        };
+        let model = EquityReturnModel::new(&trs, 100.0, 0.0).expect("model");
 
         let period_return = model
             .period_return(
@@ -515,20 +515,14 @@ mod tests {
             t_start: 0.0,
             t_end: 0.5,
         };
-        let ret_with = EquityReturnModel {
-            trs: &with_div,
-            spot: 100.0,
-            div_yield: 0.0,
-        }
-        .period_return(&inputs, &context)
-        .expect("period return with dividend");
-        let ret_without = EquityReturnModel {
-            trs: &no_div,
-            spot: 100.0,
-            div_yield: 0.0,
-        }
-        .period_return(&inputs, &context)
-        .expect("period return without dividend");
+        let ret_with = EquityReturnModel::new(&with_div, 100.0, 0.0)
+            .expect("model")
+            .period_return(&inputs, &context)
+            .expect("period return with dividend");
+        let ret_without = EquityReturnModel::new(&no_div, 100.0, 0.0)
+            .expect("model")
+            .period_return(&inputs, &context)
+            .expect("period return without dividend");
 
         // Offline ACT/365F returns at continuous 5% for 181 days.
         // The USD 5 dividend settles 91 days after the forward drops.
@@ -537,13 +531,10 @@ mod tests {
 
         let mut on_dividend_date = with_div;
         on_dividend_date.dividend_settlement = TrsDividendSettlement::OnDividendDate;
-        let ret_on_dividend_date = EquityReturnModel {
-            trs: &on_dividend_date,
-            spot: 100.0,
-            div_yield: 0.0,
-        }
-        .period_return(&inputs, &context)
-        .expect("dividend-date settlement return");
+        let ret_on_dividend_date = EquityReturnModel::new(&on_dividend_date, 100.0, 0.0)
+            .expect("model")
+            .period_return(&inputs, &context)
+            .expect("dividend-date settlement return");
         assert!(
             (ret_on_dividend_date - ret_without).abs() < 1e-12,
             "dividend-date settlement must exactly offset the ex-dividend price drop"
@@ -726,13 +717,10 @@ mod tests {
             t_start: 0.0,
             t_end: 1.0,
         };
-        let total_return = EquityReturnModel {
-            trs: &trs,
-            spot: 100.0,
-            div_yield: q,
-        }
-        .period_return(&inputs, &context)
-        .expect("period return");
+        let total_return = EquityReturnModel::new(&trs, 100.0, q)
+            .expect("model")
+            .period_return(&inputs, &context)
+            .expect("period return");
 
         let expected = 0.040_810_774_192_388_2; // One year at continuous 4%.
         assert!(
@@ -769,13 +757,10 @@ mod tests {
             t_start: -92.0 / 365.0,
             t_end: -2.0 / 365.0,
         };
-        let ret = EquityReturnModel {
-            trs: &trs,
-            spot: 103.0,
-            div_yield: 0.04,
-        }
-        .period_return(&inputs, &context)
-        .expect("period return");
+        let ret = EquityReturnModel::new(&trs, 103.0, 0.04)
+            .expect("model")
+            .period_return(&inputs, &context)
+            .expect("period return");
         assert!(
             (ret - 0.02).abs() < 1e-12,
             "OnDividendDate completed period should only realize price return 0.02, got {ret}"
@@ -803,22 +788,19 @@ mod tests {
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
         trs.discrete_dividends = vec![(date(2025, 1, 15), 200.0)];
 
-        let err = EquityReturnModel {
-            trs: &trs,
-            spot: 100.0,
-            div_yield: 0.0,
-        }
-        .period_return(
-            &super::PeriodReturnInputs {
-                as_of,
-                period_start,
-                period_end,
-                t_start: 31.0 / 365.0,
-                t_end: 59.0 / 365.0,
-            },
-            &context,
-        )
-        .expect_err("negative fwd_start must fail");
+        let err = EquityReturnModel::new(&trs, 100.0, 0.0)
+            .expect("model")
+            .period_return(
+                &super::PeriodReturnInputs {
+                    as_of,
+                    period_start,
+                    period_end,
+                    t_start: 31.0 / 365.0,
+                    t_end: 59.0 / 365.0,
+                },
+                &context,
+            )
+            .expect_err("negative fwd_start must fail");
         assert!(err.to_string().contains("finite and positive"), "{err}");
     }
 }

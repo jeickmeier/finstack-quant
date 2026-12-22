@@ -5,6 +5,7 @@
 //! from forecast models.
 
 pub(crate) mod dcf;
+pub(crate) mod goal_seek;
 pub(crate) mod path;
 pub(crate) mod sensitivity;
 #[cfg(test)]

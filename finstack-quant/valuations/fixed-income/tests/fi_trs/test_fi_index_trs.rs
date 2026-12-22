@@ -76,10 +76,12 @@ fn test_fi_index_trs_with_duration_only() {
 
 // Independent USD benchmarks from QuantLib 1.43 SOFR dates and log-linear
 // ACT/365F curves. Default position is USD 10m at 5.5% index carry against
-// SOFR + 100bp. ACT/360 accruals are 88, 91, 92 and 92 days. The first
-// three-month deposit runs Jan 6 to Apr 7, 2025.
-const RECEIVE_PV: f64 = 237_562.49;
-const INDEX_PV: f64 = 551_440.79;
+// SOFR + 100bp. ACT/360 financing accruals are 88, 91, 92 and 92 days. The
+// first three-month deposit runs Jan 6 to Apr 7, 2025. The trade starts on
+// Saturday Jan 4, so the index is first observed on Monday Jan 6 and its first
+// return period is 86 days.
+const RECEIVE_PV: f64 = 234_481.32;
+const INDEX_PV: f64 = 548_359.62;
 const FINANCING_PV: f64 = 313_878.30;
 
 // NPV and Pricing Tests
@@ -99,7 +101,7 @@ fn test_fi_index_trs_npv_pay_side() {
 
     // Assert
     assert_eq!(npv.currency(), USD);
-    approx_eq(npv.amount(), -237_562.49, TOLERANCE_CENTS, "pay-side PV");
+    approx_eq(npv.amount(), -234_481.32, TOLERANCE_CENTS, "pay-side PV");
 }
 
 #[test]
@@ -124,13 +126,13 @@ fn test_fi_index_trs_npv_pay_vs_receive_symmetry() {
 
     approx_eq(
         npv_receive.amount(),
-        262_454.58,
+        259_373.41,
         TOLERANCE_CENTS,
         "receive PV at 75bp",
     );
     approx_eq(
         npv_pay.amount(),
-        -262_454.58,
+        -259_373.41,
         TOLERANCE_CENTS,
         "pay PV at 75bp",
     );
@@ -152,13 +154,13 @@ fn test_fi_index_trs_pricing_with_different_spreads() {
 
     approx_eq(
         npv_low.amount(),
-        287_346.67,
+        284_265.50,
         TOLERANCE_CENTS,
         "receive PV at 50bp",
     );
     approx_eq(
         npv_high.amount(),
-        137_994.13,
+        134_912.96,
         TOLERANCE_CENTS,
         "receive PV at 200bp",
     );
@@ -268,7 +270,7 @@ fn test_fi_index_trs_sensitivity_to_yield() {
     let npv_high = trs.value(&market_high_yield, as_of).unwrap();
 
     approx_eq(npv_base.amount(), RECEIVE_PV, TOLERANCE_CENTS, "5.5% yield");
-    approx_eq(npv_high.amount(), 338_648.66, TOLERANCE_CENTS, "6.5% yield");
+    approx_eq(npv_high.amount(), 334_998.47, TOLERANCE_CENTS, "6.5% yield");
 }
 
 #[test]
@@ -381,7 +383,7 @@ fn test_fi_index_trs_sensitivity_to_interest_rates() {
     approx_eq(npv_base.amount(), RECEIVE_PV, TOLERANCE_CENTS, "base rates");
     approx_eq(
         npv_shifted.amount(),
-        137_838.59,
+        134_765.06,
         TOLERANCE_CENTS,
         "shifted rates",
     );
@@ -404,9 +406,9 @@ fn test_fi_index_trs_cashflow_schedule_generation() {
     assert_eq!(flows.len(), 4, "Should have 4 quarterly cashflows");
 
     let payments = [
-        (d(2025, 3, 28), 57_725.86),
-        (d(2025, 6, 30), 61_800.33),
-        (d(2025, 9, 29), 59_810.38),
+        (d(2025, 3, 28), 54_631.78),
+        (d(2025, 6, 30), 64_899.61),
+        (d(2025, 9, 29), 58_261.10),
         (d(2025, 12, 29), 57_893.12),
     ];
     for ((date, amount), (expected_date, expected_usd)) in flows.iter().zip(payments) {
@@ -448,7 +450,7 @@ fn test_fi_index_trs_short_tenor_6_months() {
     let npv = trs.value(&market, as_of).unwrap();
 
     // Assert
-    approx_eq(npv.amount(), 120_689.43, TOLERANCE_CENTS, "6M receive PV");
+    approx_eq(npv.amount(), 117_608.56, TOLERANCE_CENTS, "6M receive PV");
 }
 
 #[test]
@@ -462,7 +464,7 @@ fn test_fi_index_trs_medium_tenor_3_years() {
     let npv = trs.value(&market, as_of).unwrap();
 
     // Assert
-    approx_eq(npv.amount(), 652_447.45, TOLERANCE_CENTS, "3Y receive PV");
+    approx_eq(npv.amount(), 652_300.69, TOLERANCE_CENTS, "3Y receive PV");
 }
 
 #[test]
@@ -476,7 +478,7 @@ fn test_fi_index_trs_long_tenor_5_years() {
     let npv = trs.value(&market, as_of).unwrap();
 
     // Assert
-    approx_eq(npv.amount(), 1_037_912.12, TOLERANCE_CENTS, "5Y receive PV");
+    approx_eq(npv.amount(), 1_034_901.14, TOLERANCE_CENTS, "5Y receive PV");
 }
 
 // Notional Size Tests
@@ -487,7 +489,7 @@ fn test_fi_index_trs_notional_scaling() {
     let market = create_market_context();
     let as_of = as_of_date();
 
-    for (notional, expected_usd) in [(5_000_000.0, 118_781.25), (25_000_000.0, 593_906.23)] {
+    for (notional, expected_usd) in [(5_000_000.0, 117_240.66), (25_000_000.0, 586_203.31)] {
         let trs = TestFIIndexTrsBuilder::new()
             .notional(Money::new(notional, USD).expect("valid money fixture"))
             .build();
@@ -524,7 +526,7 @@ fn test_fi_index_trs_hy_vs_ig() {
     let tr_pv_ig = trs_ig.pv_total_return_leg(&market, as_of).unwrap();
 
     approx_eq(tr_pv_hy.amount(), INDEX_PV, TOLERANCE_CENTS, "HY carry");
-    approx_eq(tr_pv_ig.amount(), 350_031.50, TOLERANCE_CENTS, "IG carry");
+    approx_eq(tr_pv_ig.amount(), 348_080.21, TOLERANCE_CENTS, "IG carry");
 }
 
 #[test]
@@ -538,7 +540,7 @@ fn credit_index_cs01_uses_signed_spread_duration_independently_of_rate_duration(
     );
     for (side, expected_pv, cs01, dv01) in [
         (PayReceive::Receive, RECEIVE_PV, -3_250.0, -4_500.0),
-        (PayReceive::Pay, -237_562.49, 3_250.0, 4_500.0),
+        (PayReceive::Pay, -234_481.32, 3_250.0, 4_500.0),
     ] {
         let mut trs = TestFIIndexTrsBuilder::new().side(side).build();
         let pv = trs.value(&market, as_of_date()).expect("carry PV");
@@ -674,10 +676,11 @@ fn test_fi_index_trs_analytical_flat_rate_flat_yield() {
     let npv = trs.value(&market, as_of).unwrap();
 
     // Offline USD benchmark for 10M notional using QuantLib 1.43 dates.
-    // ACT/360 accruals of 83, 92, 92 and 91 days, payments on Mar 28,
-    // Jun 30, Sep 29 and Dec 29. Three-month deposits span 91, 94, 92
+    // ACT/360 financing accruals of 83, 92, 92 and 91 days, payments on Mar 28,
+    // Jun 30, Sep 29 and Dec 29. The index resets on Jan 6 and on those payment
+    // dates, so its return periods are 81, 94, 91 and 91 days. Three-month deposits span 91, 94, 92
     // and 91 days. Compare both legs and the net to one USD cent.
-    let analytical_tr_pv = 543_818.646_388_716_1;
+    let analytical_tr_pv = 542_281.540_151_403;
     let analytical_fin_pv = 295_104.636_923_186_36;
     let tolerance = 0.01;
 
@@ -698,7 +701,7 @@ fn test_fi_index_trs_analytical_flat_rate_flat_yield() {
     // NPV = TR - Financing (for receive side)
     approx_eq(
         npv.amount(),
-        248_714.009_465_529_7,
+        247_176.903_228_218_8,
         tolerance,
         "NPV should equal analytical TR - Financing",
     );
@@ -1057,6 +1060,47 @@ fn fi_trs_keeps_completed_unpaid_period_in_pv() {
     );
     trs.fixing_series_id = None;
     assert!(trs.pv_total_return_leg(&market, d(2025, 4, 3)).is_err());
+}
+
+/// Saturday 2025-02-15 before Presidents' Day resets on Tuesday the 18th, the
+/// first date with a published level. At zero carry the second period returns
+/// the live 106.08 over the 104 published on the 18th: 2% of USD 10m.
+#[test]
+fn fi_trs_weekend_reset_reads_the_next_business_day() {
+    use finstack_quant_cashflows::builder::ScheduleParams;
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_valuations_core::instruments::TrsScheduleSpec;
+
+    let (mut trs, market) = seasoned_fi_trs(None);
+    let mut params = ScheduleParams::quarterly_act360();
+    params.calendar_id = "nyse".into();
+    trs.schedule = TrsScheduleSpec::from_params(d(2024, 11, 15), d(2025, 5, 15), params);
+    trs.fixing_series_id = Some("HY-HISTORY".into());
+    let market = market
+        .insert_series(
+            ScalarTimeSeries::new(
+                "HY-HISTORY",
+                vec![(d(2024, 11, 15), 100.0), (d(2025, 2, 18), 104.0)],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .expect("levels"),
+        )
+        .insert_price(
+            "HY-INDEX-YIELD",
+            MarketScalar::unitless(0.0).expect("valid scalar"),
+        )
+        .insert_price(
+            "HY-INDEX",
+            MarketScalar::unitless(106.08).expect("valid scalar"),
+        );
+    let pv = trs
+        .pv_total_return_leg(&market, d(2025, 3, 3))
+        .expect("moved reset level");
+    approx_eq(pv.amount(), 200_000.0, 1e-6, "second period return");
 }
 
 /// Theta across the first financing reset holds the crossed fixings at their

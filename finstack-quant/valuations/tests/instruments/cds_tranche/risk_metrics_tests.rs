@@ -193,24 +193,7 @@ fn test_correlation_delta_equity_vs_senior() {
 }
 
 #[test]
-fn test_jump_to_default_is_non_negative() {
-    // Arrange
-    let pricer = CdsTranchePricer::new();
-    let tranche = mezzanine_tranche();
-    let market = standard_market_context();
-    let as_of = base_date();
-
-    // Act
-    let jtd = pricer
-        .calculate_jump_to_default(&tranche, &market, as_of)
-        .unwrap();
-
-    // Assert
-    assert_finite_non_negative(jtd, "Jump-to-default");
-}
-
-#[test]
-fn test_jump_to_default_equity_greater_than_senior() {
+fn test_default_payout_falls_on_equity_before_senior() {
     // Arrange
     let pricer = CdsTranchePricer::new();
     let market = standard_market_context();
@@ -220,23 +203,21 @@ fn test_jump_to_default_equity_greater_than_senior() {
     let senior = senior_tranche();
 
     // Act
-    let jtd_equity = pricer
-        .calculate_jump_to_default(&equity, &market, as_of)
+    let payout_equity = pricer
+        .calculate_default_payout(&equity, &market, as_of)
         .unwrap();
-    let jtd_senior = pricer
-        .calculate_jump_to_default(&senior, &market, as_of)
+    let payout_senior = pricer
+        .calculate_default_payout(&senior, &market, as_of)
         .unwrap();
 
     // Assert
-    // Equity tranche takes first loss, so JTD should be higher
-    assert!(
-        jtd_equity >= jtd_senior,
-        "Equity JTD should be >= senior JTD (first loss position)"
-    );
+    // The equity seller pays the first loss; the senior seller pays nothing.
+    assert!(payout_equity < payout_senior, "{payout_equity}");
+    assert_eq!(payout_senior, 0.0);
 }
 
 #[test]
-fn test_jump_to_default_senior_can_be_zero() {
+fn test_default_payout_is_zero_inside_subordination_and_the_jump_is_not() {
     // Arrange
     let pricer = CdsTranchePricer::new();
     let market = standard_market_context();
@@ -246,28 +227,27 @@ fn test_jump_to_default_senior_can_be_zero() {
     let senior = custom_tranche(15.0, 30.0, 50.0, PayReceive::Receive);
 
     // Act
-    let jtd = pricer
+    let jump = pricer
         .calculate_jump_to_default(&senior, &market, as_of)
+        .unwrap();
+    let payout = pricer
+        .calculate_default_payout(&senior, &market, as_of)
         .unwrap();
 
     // Assert
-    // For 125 names, 1 default = 0.8% loss, which won't reach 15% attachment
-    assert_eq!(
-        jtd, 0.0,
-        "Single name default shouldn't reach deep senior tranche"
-    );
+    // One default of 125 names is a 0.48% loss, far below the 15% attachment.
+    // Selling protection above less subordination is still worth less.
+    assert_eq!(payout, 0.0);
+    assert!(jump < 0.0, "{jump}");
 }
 
 #[test]
-fn test_jump_to_default_scales_with_notional() {
+fn test_default_payout_scales_with_notional() {
     // Arrange
     let pricer = CdsTranchePricer::new();
     let market = standard_market_context();
     let as_of = base_date();
 
-    // Use equity tranches because mezzanine (3-7%) has zero JTD with standard setup:
-    // For 125 names, individual default loss = 1/125 × 0.6 = 0.48%, which doesn't
-    // reach the 3% attachment point. Equity tranches (0-3%) always have non-zero JTD.
     let mut tranche_10mm = equity_tranche();
     tranche_10mm.notional = finstack_quant_core::money::Money::new(
         10_000_000.0,
@@ -283,17 +263,17 @@ fn test_jump_to_default_scales_with_notional() {
     .expect("valid money fixture");
 
     // Act
-    let jtd_10 = pricer
-        .calculate_jump_to_default(&tranche_10mm, &market, as_of)
+    let payout_10 = pricer
+        .calculate_default_payout(&tranche_10mm, &market, as_of)
         .unwrap();
-    let jtd_20 = pricer
-        .calculate_jump_to_default(&tranche_20mm, &market, as_of)
+    let payout_20 = pricer
+        .calculate_default_payout(&tranche_20mm, &market, as_of)
         .unwrap();
 
     // Assert
-    // Single 48 bp pool loss in the 0-3% equity tranche.
-    approx_eq(jtd_10, 1_600_000.0, 1e-8, "USD 10m jtd");
-    approx_eq(jtd_20, 3_200_000.0, 1e-8, "USD 20m jtd");
+    // Single 48 bp pool loss in the 0-3% equity tranche, paid by the seller.
+    approx_eq(payout_10, -1_600_000.0, 1e-8, "USD 10m payout");
+    approx_eq(payout_20, -3_200_000.0, 1e-8, "USD 20m payout");
 }
 
 // ==================== Spread DV01 Tests ====================

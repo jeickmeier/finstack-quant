@@ -23,6 +23,51 @@ fn settings() -> LsmcSettings {
     }
 }
 
+/// Omitted numerical settings read the documented defaults, `new` gives the
+/// same settings, and only the contract terms are required.
+#[test]
+fn omitted_numerical_settings_take_the_documented_defaults() {
+    let contract = serde_json::json!({
+        "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 50},
+        "exercise_at_start": true,
+        "currency": "USD",
+    });
+    let settings: LsmcSettings = serde_json::from_value(contract.clone()).unwrap();
+    let wire = serde_json::to_value(&settings).unwrap();
+    assert_eq!(
+        wire,
+        serde_json::json!({
+            "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 50},
+            "exercise_at_start": true,
+            "training_paths": 20_000,
+            "num_paths": 20_000,
+            "seed": "42",
+            "antithetic": true,
+            "use_parallel": cfg!(not(target_arch = "wasm32")),
+            "basis_degree": 3,
+            "rank_tolerance": 1e-10,
+            "max_iterations": 100,
+            "currency": "USD",
+        })
+    );
+    let built = LsmcSettings::new(
+        TimeGridSpec::Uniform {
+            expiry: 1.0,
+            num_steps: 50,
+        },
+        true,
+        Currency::USD,
+    );
+    assert_eq!(serde_json::to_value(built).unwrap(), wire);
+    LsmcPricer::new(settings).unwrap();
+    for term in ["time_grid", "exercise_at_start", "currency"] {
+        let mut incomplete = contract.clone();
+        incomplete.as_object_mut().unwrap().remove(term);
+        let error = serde_json::from_value::<LsmcSettings>(incomplete).unwrap_err();
+        assert!(error.to_string().contains(term), "{error}");
+    }
+}
+
 fn put() -> OptionMarketParams {
     OptionMarketParams {
         spot: 100.0,

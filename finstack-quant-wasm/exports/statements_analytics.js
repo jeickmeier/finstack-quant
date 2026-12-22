@@ -90,6 +90,8 @@ export const statements_analytics = {
   validateRenewalSpecJson: wasm.validateRenewalSpecJson,
   dcfInputs: wasm.dcfInputs,
   dcfOptions: wasm.dcfOptions,
+  dcfGoalSeek: wasm.dcfGoalSeek,
+  dcfGoalSeekSpec: wasm.dcfGoalSeekSpec,
   dcfSensitivityGridSpec: wasm.dcfSensitivityGridSpec,
   dcfSensitivityOnResults: wasm.dcfSensitivityOnResults,
   dcfShockReportToTable: wasm.dcfShockReportToTable,

@@ -82,6 +82,14 @@
    [Accepted finite differences](../valuations-framework/finite-difference-rates.md),
    [accepted cashflow export](../valuations-framework/cashflow-export.md).
 
+## Amendment (2026-12-21, owner decision)
+
+The inverse question, which WACC, stable growth or exit multiple
+gives a target enterprise value, equity value or value per share,
+is answered by `dcf_goal_seek` in statements analytics. It reprices
+the full DCF and adds no pricing formula here.
+[Statements goal seek](../statements-analytics-valuation/07-goal-seek.md).
+
 ## Observed behavior
 
 ### Choice and rationale

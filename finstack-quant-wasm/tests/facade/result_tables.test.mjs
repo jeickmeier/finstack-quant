@@ -162,6 +162,31 @@ test('riskLadder preserves exceptions and rejects invalid callbacks and host inp
   assert.throws(() => riskLadder(fail, 200, [-99], 1), { kind: 'validation' });
 });
 
+test('bondFutureBasisTable has one row per deliverable', () => {
+  const { basis } = golden.bond_future_basis.cases[0];
+  const cells = columns(instruments.bondFutureBasisTable(basis));
+  assert.deepEqual(Object.keys(cells), [
+    'bond_id',
+    'clean_price',
+    'dirty_price',
+    'conversion_factor',
+    'invoice_price',
+    'gross_basis',
+    'carry',
+    'net_basis',
+    'implied_repo',
+    'is_ctd',
+  ]);
+  assert.deepEqual(
+    cells.bond_id,
+    basis.rows.map((row) => row.bond_id)
+  );
+  assert.deepEqual(
+    cells.is_ctd,
+    basis.rows.map((row) => row.is_ctd)
+  );
+});
+
 test('bondWorkoutLadderTable has one row per exit', () => {
   const { ladder } = golden.bond_workout_ladder.cases[0];
   const table = instruments.bondWorkoutLadderTable(ladder);
@@ -256,6 +281,7 @@ test('poolReportTable stacks obligor, industry and rating rows', () => {
 
 test('a table export rejects an object that is not its result', () => {
   for (const table of [
+    instruments.bondFutureBasisTable,
     instruments.bondWorkoutLadderTable,
     instruments.bondQuoteSetTable,
     instruments.convertibleSpotLadderTable,

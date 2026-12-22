@@ -23,6 +23,7 @@ pub use results::{
     PyBridgeChart, PyBridgeStep, PyScenarioDiff, PyScenarioResults, PySensitivityResult,
     PyTornadoEntry, PyVarianceReport, PyVarianceRow,
 };
+pub(in crate::bindings::statements_analytics) use runners::goal_value_to_py;
 pub use runners::{PyForecastMetrics, PyGoalSeekResult};
 use runners::{
     PyGoalSeekSpec, backtest_forecast, evaluate_scenario_set, generate_tornado_entries, goal_seek,

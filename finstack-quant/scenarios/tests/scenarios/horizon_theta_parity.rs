@@ -37,7 +37,7 @@ use finstack_quant_valuations::instruments::equity::vol_index_future::Volatility
 use finstack_quant_valuations::instruments::exotics::range_accrual::RangeAccrual;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fixed_income::bond_future::{
-    BondFuture, BondFutureSpecs, DeliverableBond,
+    BondFuture, DeliverableBond,
 };
 use finstack_quant_valuations::instruments::fixed_income::fi_trs::FiIndexTotalReturnSwap;
 use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
@@ -601,12 +601,11 @@ fn portfolio_time_roll_handles_scheduleless_instruments_per_instrument() {
             .expect("terms"),
         )
         .delivery_start(date!(2025 - 06 - 02))
-        .contract_specs(BondFutureSpecs::ust_10y())
+        .repo_day_count(finstack_quant_core::dates::DayCount::Act360)
         .deliverable_basket(vec![DeliverableBond {
-            bond_id: ctd.id.clone(),
+            bond: ctd.clone(),
             conversion_factor: 0.85,
         }])
-        .ctd_bond(ctd.clone())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
         .build()
@@ -627,12 +626,11 @@ fn portfolio_time_roll_handles_scheduleless_instruments_per_instrument() {
             .expect("terms"),
         )
         .delivery_start(date!(2025 - 03 - 14))
-        .contract_specs(BondFutureSpecs::ust_10y())
+        .repo_day_count(finstack_quant_core::dates::DayCount::Act360)
         .deliverable_basket(vec![DeliverableBond {
-            bond_id: ctd.id.clone(),
+            bond: ctd,
             conversion_factor: 0.85,
         }])
-        .ctd_bond(ctd)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
         .build()

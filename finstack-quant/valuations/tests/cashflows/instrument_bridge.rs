@@ -1,7 +1,6 @@
 //! Smoke tests for direct `CashflowProvider` coverage.
 
 use finstack_quant_cashflows::CashflowProvider;
-use finstack_quant_valuations::instruments::Position;
 use finstack_quant_valuations::instruments::commodity::commodity_forward::CommodityForward;
 use finstack_quant_valuations::instruments::commodity::commodity_swap::CommoditySwap;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
@@ -78,39 +77,7 @@ fn dollar_roll_exposes_cashflow_provider_bridge() {
 
 #[test]
 fn bond_future_exposes_cashflow_provider_bridge() {
-    use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::Date;
-    use finstack_quant_core::types::{CurveId, InstrumentId};
-    use finstack_quant_valuations::instruments::ListedFutureTerms;
-    use finstack_quant_valuations::instruments::fixed_income::bond_future::{
-        BondFutureSpecs, DeliverableBond,
-    };
-    use time::Month;
-
-    let future = BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                10.0,
-                1_000.0,
-                Currency::USD,
-                125.50,
-                Date::from_calendar_date(2025, Month::March, 20).expect("valid date"),
-                Date::from_calendar_date(2025, Month::March, 31).expect("valid date"),
-                Position::Long,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(Date::from_calendar_date(2025, Month::March, 21).expect("valid date"))
-        .contract_specs(BondFutureSpecs::default())
-        .deliverable_basket(vec![DeliverableBond {
-            bond_id: InstrumentId::new("US912828XG33"),
-            conversion_factor: 0.8234,
-        }])
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(Default::default())
-        .build()
-        .expect("bond future fixture");
+    let future = BondFuture::example().expect("bond future example");
 
     assert_provider(&future);
 }

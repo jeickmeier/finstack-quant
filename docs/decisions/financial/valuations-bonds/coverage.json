@@ -351,8 +351,8 @@
       "records": [
         "VALUATIONS-BONDS-20"
       ],
-      "reason": "Floor-selected annualization, signed lifetime/exit paths and silent skip of failed early-exit XIRRs.",
-      "sha256": "b58c93732c693aee491d3b581585b71965e3c082067461581e837c31005cb1cf"
+      "reason": "XIRR of a purchase at the settlement invoice price, to maturity and to the worst workout exit, with failed exits reported.",
+      "sha256": "99076129daab44e1b9ef5afb3b1db1c25fe945b0ea19993b107be3a720e5c9e9"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/metrics/risk_view.rs",

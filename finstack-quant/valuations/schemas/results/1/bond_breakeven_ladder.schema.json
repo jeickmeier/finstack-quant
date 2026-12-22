@@ -61,7 +61,7 @@
         },
         {
           "const": "iterative",
-          "description": "Brent root-find with a full reprice at the horizon date.\n\nCaptures convexity *and* the horizon change in sensitivity. Not\nsupported for targets documented as linear only, or for credit-curve\ninstruments under `ZSpread`/`Oas`.",
+          "description": "Brent root-find with a full reprice at the horizon date.\n\nCaptures convexity *and* the horizon change in sensitivity. Not\nsupported for targets documented as linear only, or for credit-curve\ninstruments under `ZSpread`/`Oas`. Fails when the shift does not move\nthe price, for example a quoted futures price or an authored volatility.",
           "type": "string"
         }
       ]

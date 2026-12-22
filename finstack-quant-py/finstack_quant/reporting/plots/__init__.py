@@ -47,7 +47,7 @@ from ._curves import (
     yield_forecast,
 )
 from ._dcf import dcf_cashflows, dcf_distribution, dcf_grid, equity_bridge
-from ._derivatives import fx_forward_curve, option_profile, price_profile, vega_heatmap
+from ._derivatives import fx_forward_curve, hedge_pnl, option_profile, price_profile, vega_heatmap
 from ._dynamics import path_events, path_payoffs, state_distribution, state_phase
 from ._econometrics import (
     forecast_errors,
@@ -270,6 +270,7 @@ __all__ = [
     "fx_forward_curve",
     "gamma_ladder",
     "hazard_rates",
+    "hedge_pnl",
     "holdings",
     "horizon_returns",
     "horizon_sweep",

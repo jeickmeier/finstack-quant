@@ -896,11 +896,13 @@
   ],
   "properties": {
     "antithetic": {
-      "description": "Pair each trajectory with the trajectory driven by the reflected normals.",
+      "default": true,
+      "description": "Pair each trajectory with the trajectory driven by the reflected normals.\nDefaults to true.",
       "type": "boolean"
     },
     "basis_degree": {
-      "description": "Highest power of (spot minus strike) divided by strike, from 0 to 4.",
+      "default": 3,
+      "description": "Highest power of (spot minus strike) divided by strike, from 0 to 4.\nDefaults to 3.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -910,56 +912,53 @@
       "description": "Currency of spot, strike and discounted unit payoff."
     },
     "exercise_at_start": {
-      "description": "Whether the holder may exercise at the opening spot.",
+      "description": "Whether the holder may exercise at the opening spot. A contract term\nthat changes the price, so it has no default.",
       "type": "boolean"
     },
     "max_iterations": {
-      "description": "Positive iteration budget for the singular value decomposition.",
+      "default": 100,
+      "description": "Positive iteration budget for the singular value decomposition.\nDefaults to 100.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "num_paths": {
-      "description": "Independent Philox groups reserved for pricing, 2 through 10 million.",
+      "default": 20000,
+      "description": "Independent Philox groups reserved for pricing, 2 through 10 million.\nDefaults to 20,000.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "rank_tolerance": {
-      "description": "Strict lower bound on the scaled singular-value ratio, in (0, 1).",
+      "default": 1e-10,
+      "description": "Strict lower bound on the scaled singular-value ratio, in (0, 1).\nDefaults to 1e-10.",
       "format": "double",
       "type": "number"
     },
     "seed": {
       "$ref": "#/$defs/SeedWire",
-      "description": "Root seed shared by disjoint training and pricing stream ranges."
+      "default": "42",
+      "description": "Root seed shared by disjoint training and pricing stream ranges.\nDefaults to 42."
     },
     "time_grid": {
       "$ref": "#/$defs/TimeGridSpec",
       "description": "Exact model-year grid beginning at zero and ending at the market expiry."
     },
     "training_paths": {
-      "description": "Independent Philox groups reserved for training, 2 through 10 million.",
+      "default": 20000,
+      "description": "Independent Philox groups reserved for training, 2 through 10 million.\nDefaults to 20,000.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "use_parallel": {
-      "description": "Generate path rows in parallel on native targets. WASM requires false.",
+      "description": "Generate path rows in parallel. Results are identical either way.\nDefaults to true on native targets and to false on WASM, which rejects\ntrue.",
       "type": "boolean"
     }
   },
   "required": [
     "time_grid",
     "exercise_at_start",
-    "training_paths",
-    "num_paths",
-    "seed",
-    "antithetic",
-    "use_parallel",
-    "basis_degree",
-    "rank_tolerance",
-    "max_iterations",
     "currency"
   ],
   "title": "LsmcSettings",

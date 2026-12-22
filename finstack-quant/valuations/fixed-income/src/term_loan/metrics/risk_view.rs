@@ -1,8 +1,9 @@
 //! Shared pricing view for term-loan risk metrics.
 //!
-//! DV01, bucketed DV01, CS01, and bucketed CS01 all reprice through the
-//! caller-selected model. Quoted callable loans convert the clean price to
-//! OAS once so every bump holds that OAS fixed.
+//! DV01, bucketed DV01, CS01, bucketed CS01, carry and breakeven all reprice
+//! through the caller-selected model. A quoted loan converts its price to a
+//! spread (OAS on the tree, Z-spread on discounting) that every bump and
+//! horizon reprice holds fixed.
 
 use super::oas::oas_decimal_from_quote_overrides;
 use crate::cs01_z_spread::{ZSpreadBucketedCs01, ZSpreadParallelCs01, quoted_z_spread};
@@ -14,8 +15,9 @@ use finstack_quant_valuations_core::metrics::sensitivities::cs01::{
 use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
     Dv01CalculatorConfig, UnifiedDv01Calculator,
 };
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_valuations_core::pricer::ModelKey;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 fn tree_pinned_loan(
@@ -102,6 +104,26 @@ pub(super) fn with_term_loan_risk_view<R>(
     }
 }
 
+/// A shared calculator run on the quote-reproducing view of a loan.
+///
+/// Carry and breakeven reprice the loan at a later date or on a shifted curve,
+/// which a quoted price would pin.
+pub(crate) struct InLoanRiskView<C>(pub(crate) C);
+
+impl<C: MetricCalculator> MetricCalculator for InLoanRiskView<C> {
+    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        with_term_loan_risk_view(context, |ctx| self.0.calculate(ctx))
+    }
+
+    fn dependencies(&self) -> &[MetricId] {
+        self.0.dependencies()
+    }
+
+    fn dynamic_dependencies<'a>(&'a self, context: &MetricContext) -> Cow<'a, [MetricId]> {
+        self.0.dynamic_dependencies(context)
+    }
+}
+
 pub(super) fn uses_credit_tree(context: &MetricContext, loan: &TermLoan) -> bool {
     loan.credit_curve_id.is_some()
         && matches!(
@@ -174,13 +196,9 @@ impl MetricCalculator for TermLoanCs01Calculator {
                     ctx.reprice_instrument_raw(&bumped, ctx.curves.as_ref(), ctx.as_of)?;
                 Ok(bumped_pv - base_pv)
             })?;
-            context.computed.insert(
-                finstack_quant_valuations_core::metrics::MetricId::composite(
-                    &finstack_quant_valuations_core::metrics::MetricId::Cs01,
-                    &[&inst_id],
-                ),
-                cs01,
-            );
+            context
+                .computed
+                .insert(MetricId::composite(&MetricId::Cs01, &[&inst_id]), cs01);
             return Ok(cs01);
         }
         with_term_loan_risk_view(context, |ctx| {

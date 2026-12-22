@@ -4,7 +4,7 @@
 //! and error handling using realistic UST 10-year contract parameters.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
@@ -13,9 +13,8 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::instruments::fixed_income::bond_future::BondFuturePricer;
 use finstack_quant_valuations::instruments::fixed_income::bond_future::{
-    BondFuture, BondFutureSpecs, DeliverableBond,
+    BondFuture, DeliverableBond, UstContract, ust_conversion_factor,
 };
 use finstack_quant_valuations::instruments::{ListedFutureTerms, Position};
 use finstack_quant_valuations::pricer::STANDARD;
@@ -86,83 +85,92 @@ fn create_ust_bond(
     .expect("Test bond creation should succeed")
 }
 
-/// Create a realistic deliverable basket for UST 10-year futures.
+/// Deliverable basket for the March 2025 UST 10-year future, with conversion
+/// factors prepared offline per CME IR232.
 ///
-/// Returns a vector of bonds and their conversion factors.
-/// In practice, conversion factors are published by the exchange (CBOT).
-fn create_deliverable_basket() -> (Vec<Bond>, Vec<DeliverableBond>) {
-    // Create 5 realistic deliverable bonds with varying coupons and maturities
-    // All bonds must have at least 6.5 years remaining maturity to be deliverable
-    // into the 10-year contract
-
-    let bonds = vec![
-        // Bond 1: 3.75% coupon, 9.5 years to maturity
-        create_ust_bond(
-            "US912828XG33",
-            100_000.0,
-            0.0375,
-            date!(2023 - 07 - 15),
-            date!(2034 - 07 - 15),
-        ),
-        // Bond 2: 4.00% coupon, 10 years to maturity
-        create_ust_bond(
-            "US912828XH15",
-            100_000.0,
-            0.04,
-            date!(2023 - 01 - 15),
-            date!(2035 - 01 - 15),
-        ),
-        // Bond 3: 4.25% coupon, 8 years to maturity
-        create_ust_bond(
-            "US912828XJ71",
-            100_000.0,
-            0.0425,
-            date!(2024 - 01 - 15),
-            date!(2033 - 01 - 15),
-        ),
-        // Bond 4: 3.50% coupon, 9 years to maturity
-        create_ust_bond(
-            "US912828XK54",
-            100_000.0,
-            0.035,
-            date!(2023 - 10 - 15),
-            date!(2034 - 10 - 15),
-        ),
-        // Bond 5: 4.50% coupon, 7.5 years to maturity
-        create_ust_bond(
-            "US912828XL38",
-            100_000.0,
-            0.045,
-            date!(2024 - 07 - 15),
-            date!(2032 - 07 - 15),
-        ),
-    ];
-
-    // March 2025 conversion factors prepared offline per CME IR232.
-    let deliverable_bonds = vec![
+/// Forward clean price over factor at 21 March on the realistic market, from
+/// `.plans/notebook-analyst-remediation/o4-references/bond_future_five_bond_basket.py`:
+/// 116.41964348, 117.05031970, 113.80792417, 116.95212493 and 112.96324549.
+/// The last bond is the cheapest to deliver.
+fn create_deliverable_basket() -> Vec<DeliverableBond> {
+    vec![
         DeliverableBond {
-            bond_id: InstrumentId::new("US912828XG33"),
+            bond: create_ust_bond(
+                "US912828XG33",
+                100_000.0,
+                0.0375,
+                date!(2023 - 07 - 15),
+                date!(2034 - 07 - 15),
+            ),
             conversion_factor: 0.8420,
         },
         DeliverableBond {
-            bond_id: InstrumentId::new("US912828XH15"),
+            bond: create_ust_bond(
+                "US912828XH15",
+                100_000.0,
+                0.04,
+                date!(2023 - 01 - 15),
+                date!(2035 - 01 - 15),
+            ),
             conversion_factor: 0.8539,
         },
         DeliverableBond {
-            bond_id: InstrumentId::new("US912828XJ71"),
+            bond: create_ust_bond(
+                "US912828XJ71",
+                100_000.0,
+                0.0425,
+                date!(2024 - 01 - 15),
+                date!(2033 - 01 - 15),
+            ),
             conversion_factor: 0.8927,
         },
         DeliverableBond {
-            bond_id: InstrumentId::new("US912828XK54"),
+            bond: create_ust_bond(
+                "US912828XK54",
+                100_000.0,
+                0.035,
+                date!(2023 - 10 - 15),
+                date!(2034 - 10 - 15),
+            ),
             conversion_factor: 0.8210,
         },
         DeliverableBond {
-            bond_id: InstrumentId::new("US912828XL38"),
+            bond: create_ust_bond(
+                "US912828XL38",
+                100_000.0,
+                0.045,
+                date!(2024 - 07 - 15),
+                date!(2032 - 07 - 15),
+            ),
             conversion_factor: 0.9128,
         },
-    ];
+    ]
+}
 
-    (bonds, deliverable_bonds)
+/// The 3.75% bond of the basket alone.
+fn create_single_bond_basket() -> Vec<DeliverableBond> {
+    let mut basket = create_deliverable_basket();
+    basket.truncate(1);
+    basket
+}
+
+/// 5% bond of March 2033 with its CME factor: sixteen semiannual 2.5% coupons
+/// at 6% nominal.
+fn create_five_percent_basket() -> Vec<DeliverableBond> {
+    let bond = create_ust_bond(
+        "US912828XG33",
+        100_000.0,
+        0.05,
+        date!(2017 - 03 - 15),
+        date!(2033 - 03 - 15),
+    );
+    let conversion_factor = ust_conversion_factor(UstContract::Zn, &bond, date!(2025 - 03 - 21))
+        .expect("conversion factor");
+    assert_eq!(conversion_factor, 0.9372);
+    vec![DeliverableBond {
+        bond,
+        conversion_factor,
+    }]
 }
 
 /// Helper to create a UST 10Y bond future using the builder pattern.
@@ -175,7 +183,6 @@ struct TestBondFutureConfig {
     entry_price: f64,
     position: Position,
     deliverable_basket: Vec<DeliverableBond>,
-    ctd_bond_id: &'static str,
     discount_curve_id: &'static str,
 }
 
@@ -195,36 +202,8 @@ fn create_ust_10y_future(config: TestBondFutureConfig) -> BondFuture {
             .expect("terms"),
         )
         .delivery_start(config.delivery_start)
-        .contract_specs(BondFutureSpecs::ust_10y())
+        .repo_day_count(DayCount::Act360)
         .deliverable_basket(config.deliverable_basket)
-        .ctd_bond_id(InstrumentId::new(config.ctd_bond_id))
-        .discount_curve_id(CurveId::new(config.discount_curve_id))
-        .attributes(Attributes::new())
-        .build()
-        .expect("Future construction should succeed")
-}
-
-/// Helper to create a UST 10Y bond future with embedded CTD bond.
-fn create_ust_10y_future_with_ctd(config: TestBondFutureConfig, ctd_bond: Bond) -> BondFuture {
-    BondFuture::builder()
-        .id(InstrumentId::new(config.id))
-        .terms(
-            ListedFutureTerms::new(
-                config.contracts,
-                1_000.0,
-                Currency::USD,
-                config.entry_price,
-                config.last_trading_date,
-                config.settlement_date,
-                config.position,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(config.delivery_start)
-        .contract_specs(BondFutureSpecs::ust_10y())
-        .deliverable_basket(config.deliverable_basket)
-        .ctd_bond_id(InstrumentId::new(config.ctd_bond_id))
-        .ctd_bond(ctd_bond)
         .discount_curve_id(CurveId::new(config.discount_curve_id))
         .attributes(Attributes::new())
         .build()
@@ -247,9 +226,8 @@ fn try_create_ust_10y_future(
             config.position,
         )?)
         .delivery_start(config.delivery_start)
-        .contract_specs(BondFutureSpecs::ust_10y())
+        .repo_day_count(DayCount::Act360)
         .deliverable_basket(config.deliverable_basket)
-        .ctd_bond_id(InstrumentId::new(config.ctd_bond_id))
         .discount_curve_id(CurveId::new(config.discount_curve_id))
         .attributes(Attributes::new())
         .build()
@@ -259,46 +237,36 @@ fn try_create_ust_10y_future(
 
 #[test]
 fn test_realistic_ust_10y_future_full_workflow() {
-    // Setup: Create market context and deliverable basket
     let market = create_realistic_market();
-    let (bonds, deliverable_bonds) = create_deliverable_basket();
-
-    // CME IR232, 6% notional coupon, 10Y contract, quarterly maturity
-    // rounding. The anchor is the delivery month, even when priced in January.
-    let specs = BondFutureSpecs::ust_10y();
+    let basket = create_deliverable_basket();
     let as_of = date!(2025 - 01 - 15);
     let delivery = date!(2025 - 03 - 21);
-    assert_eq!(bonds.len(), deliverable_bonds.len());
-    for (bond, deliverable) in bonds.iter().zip(&deliverable_bonds) {
-        assert_eq!(bond.id, deliverable.bond_id);
-        let cf = BondFuturePricer::calculate_conversion_factor(bond, &specs, delivery)
+    for deliverable in &basket {
+        let factor = ust_conversion_factor(UstContract::Zn, &deliverable.bond, delivery)
             .expect("March conversion factor");
-        assert_eq!(cf, deliverable.conversion_factor, "{}", bond.id);
+        assert_eq!(
+            factor, deliverable.conversion_factor,
+            "{}",
+            deliverable.bond.id
+        );
     }
-
-    // The contract holder supplies the chosen deliverable.
-    let ctd_bond = &bonds[0];
 
     // Create UST 10Y futures contract (TYH5 = March 2025 expiry)
     // Contract specs:
     // - Notional: $1,000,000 (10 contracts × $100,000)
     // - Quoted price: 125.50 (representing 125-16/32 in fractional notation)
     // - Position: Long
-    let mut future = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TYH5",
-            contracts: 10.0,
-            last_trading_date: date!(2025 - 03 - 20),
-            delivery_start: delivery,
-            settlement_date: date!(2025 - 03 - 31),
-            entry_price: 125.50,
-            position: Position::Long,
-            deliverable_basket: deliverable_bonds,
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond.clone(),
-    );
+    let mut future = create_ust_10y_future(TestBondFutureConfig {
+        id: "TYH5",
+        contracts: 10.0,
+        last_trading_date: date!(2025 - 03 - 20),
+        delivery_start: delivery,
+        settlement_date: date!(2025 - 03 - 31),
+        entry_price: 125.50,
+        position: Position::Long,
+        deliverable_basket: basket,
+        discount_curve_id: "USD-TREASURY",
+    });
 
     let npv = future.value(&market, as_of).expect("live position NPV");
     assert_eq!(npv.currency(), Currency::USD);
@@ -306,9 +274,10 @@ fn test_realistic_ust_10y_future_full_workflow() {
     let model_price = future
         .fair_price(&market, as_of)
         .expect("live futures price");
-    // Same independent UST carry reference as test_multiple_contracts_scaling.
-    assert!((model_price - 116.419_643_483_38).abs() < 1e-9);
-    assert!((npv.amount() + 90_803.565_166_174).abs() < 1e-6);
+    // Cheapest of the five independent carry references, times USD 10,000 a
+    // point from the 125.50 entry.
+    assert!((model_price - 112.963_245_492_703_76).abs() < 1e-9);
+    assert!((npv.amount() + 125_367.545_072_962_4).abs() < 1e-6);
 
     // Once trading ends the official mark is mandatory. A physical delivery
     // cannot be represented by a cash-only invoice from the entry price.
@@ -338,45 +307,20 @@ fn test_bond_future_pricer_registry_ctd_npv() {
     let delivery_start = date!(2025 - 03 - 21);
     let last_delivery_date = date!(2025 - 03 - 31);
 
-    let ctd_bond = create_ust_bond(
-        "US912828XG33",
-        100_000.0,
-        0.05,
-        date!(2017 - 03 - 15),
-        date!(2033 - 03 - 15),
-    );
-
     let market = create_realistic_market();
+    let basket = create_five_percent_basket();
 
-    let conversion_factor = BondFuturePricer::calculate_conversion_factor(
-        &ctd_bond,
-        &BondFutureSpecs::ust_10y(),
+    let future = create_ust_10y_future(TestBondFutureConfig {
+        id: "TYH5",
+        contracts: 10.0,
+        last_trading_date: expiry,
         delivery_start,
-    )
-    .expect("Failed to calculate conversion factor");
-    // CME March contract, 16 semiannual 2.5% coupons at 6% nominal.
-    assert_eq!(conversion_factor, 0.9372);
-
-    let basket = vec![DeliverableBond {
-        bond_id: InstrumentId::new("US912828XG33"),
-        conversion_factor,
-    }];
-
-    let future = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TYH5",
-            contracts: 10.0,
-            last_trading_date: expiry,
-            delivery_start,
-            settlement_date: last_delivery_date,
-            entry_price: 125.50,
-            position: Position::Long,
-            deliverable_basket: basket,
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond,
-    );
+        settlement_date: last_delivery_date,
+        entry_price: 125.50,
+        position: Position::Long,
+        deliverable_basket: basket,
+        discount_curve_id: "USD-TREASURY",
+    });
 
     let registry = STANDARD.pricers();
     let result = registry
@@ -401,8 +345,6 @@ fn test_bond_future_pricer_registry_ctd_npv() {
 
 #[test]
 fn test_bond_future_default_model_uses_clean_price_proxy() {
-    let mut deliverable_bonds = create_deliverable_basket().1;
-    deliverable_bonds[0].conversion_factor = 0.8234;
     let future = create_ust_10y_future(TestBondFutureConfig {
         id: "TYH5",
         contracts: 10.0,
@@ -411,8 +353,7 @@ fn test_bond_future_default_model_uses_clean_price_proxy() {
         settlement_date: date!(2025 - 03 - 31),
         entry_price: 125.50,
         position: Position::Long,
-        deliverable_basket: vec![deliverable_bonds[0].clone()],
-        ctd_bond_id: "US912828XG33",
+        deliverable_basket: create_single_bond_basket(),
         discount_curve_id: "USD-TREASURY",
     });
 
@@ -423,43 +364,32 @@ fn test_bond_future_default_model_uses_clean_price_proxy() {
 fn test_short_position_npv() {
     // Test that short positions have opposite sign NPV
     let market = create_realistic_market();
-    let (bonds, deliverable_bonds) = create_deliverable_basket();
     let as_of = date!(2025 - 01 - 15);
 
-    let ctd_bond = &bonds[0];
-
     // Create two futures: one long, one short, otherwise identical
-    let long_future = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TYH5_LONG",
-            contracts: 1.0,
-            last_trading_date: date!(2025 - 03 - 20),
-            delivery_start: date!(2025 - 03 - 21),
-            settlement_date: date!(2025 - 03 - 31),
-            entry_price: 125.50,
-            position: Position::Long,
-            deliverable_basket: vec![deliverable_bonds[0].clone()],
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond.clone(),
-    );
+    let long_future = create_ust_10y_future(TestBondFutureConfig {
+        id: "TYH5_LONG",
+        contracts: 1.0,
+        last_trading_date: date!(2025 - 03 - 20),
+        delivery_start: date!(2025 - 03 - 21),
+        settlement_date: date!(2025 - 03 - 31),
+        entry_price: 125.50,
+        position: Position::Long,
+        deliverable_basket: create_single_bond_basket(),
+        discount_curve_id: "USD-TREASURY",
+    });
 
-    let short_future = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TYH5_SHORT",
-            contracts: 1.0,
-            last_trading_date: date!(2025 - 03 - 20),
-            delivery_start: date!(2025 - 03 - 21),
-            settlement_date: date!(2025 - 03 - 31),
-            entry_price: 125.50,
-            position: Position::Short,
-            deliverable_basket: vec![deliverable_bonds[0].clone()],
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond.clone(),
-    );
+    let short_future = create_ust_10y_future(TestBondFutureConfig {
+        id: "TYH5_SHORT",
+        contracts: 1.0,
+        last_trading_date: date!(2025 - 03 - 20),
+        delivery_start: date!(2025 - 03 - 21),
+        settlement_date: date!(2025 - 03 - 31),
+        entry_price: 125.50,
+        position: Position::Short,
+        deliverable_basket: create_single_bond_basket(),
+        discount_curve_id: "USD-TREASURY",
+    });
 
     let npv_long = long_future
         .value(&market, as_of)
@@ -478,7 +408,7 @@ fn test_short_position_npv() {
 #[test]
 fn test_error_handling_invalid_dates() {
     // Test validation: last_trading_date must not follow delivery end (settlement_date)
-    let (_, deliverable_bonds) = create_deliverable_basket();
+    let deliverable_bonds = create_deliverable_basket();
 
     let result = try_create_ust_10y_future(TestBondFutureConfig {
         id: "INVALID",
@@ -489,7 +419,6 @@ fn test_error_handling_invalid_dates() {
         entry_price: 125.50,
         position: Position::Long,
         deliverable_basket: deliverable_bonds,
-        ctd_bond_id: "US912828XG33",
         discount_curve_id: "USD-TREASURY",
     });
 
@@ -509,7 +438,7 @@ fn test_error_handling_invalid_dates() {
 #[test]
 fn test_error_handling_invalid_delivery_period() {
     // Test validation: delivery_start must not be after terms.settlement_date
-    let (_, deliverable_bonds) = create_deliverable_basket();
+    let deliverable_bonds = create_deliverable_basket();
 
     let result = try_create_ust_10y_future(TestBondFutureConfig {
         id: "INVALID",
@@ -520,7 +449,6 @@ fn test_error_handling_invalid_delivery_period() {
         entry_price: 125.50,
         position: Position::Long,
         deliverable_basket: deliverable_bonds,
-        ctd_bond_id: "US912828XG33",
         discount_curve_id: "USD-TREASURY",
     });
 
@@ -549,7 +477,6 @@ fn test_error_handling_empty_basket() {
         entry_price: 125.50,
         position: Position::Long,
         deliverable_basket: vec![], // Empty basket (invalid!)
-        ctd_bond_id: "US912828XG33",
         discount_curve_id: "USD-TREASURY",
     });
 
@@ -566,42 +493,9 @@ fn test_error_handling_empty_basket() {
 }
 
 #[test]
-fn test_error_handling_ctd_not_in_basket() {
-    // Test validation: ctd_bond_id must exist in deliverable_basket
-    let (_, mut deliverable_bonds) = create_deliverable_basket();
-
-    // Only include one bond in basket, but reference a different one as CTD
-    deliverable_bonds.truncate(1);
-
-    let result = try_create_ust_10y_future(TestBondFutureConfig {
-        id: "INVALID",
-        contracts: 1.0,
-        last_trading_date: date!(2025 - 03 - 20),
-        delivery_start: date!(2025 - 03 - 21),
-        settlement_date: date!(2025 - 03 - 31),
-        entry_price: 125.50,
-        position: Position::Long,
-        deliverable_basket: deliverable_bonds,
-        ctd_bond_id: "NONEXISTENT_BOND", // Not in basket!
-        discount_curve_id: "USD-TREASURY",
-    });
-
-    assert!(
-        result.is_err(),
-        "Should fail validation when CTD bond not in basket"
-    );
-    let err = result.unwrap_err();
-    assert!(
-        format!("{}", err).contains("ctd_bond_id"),
-        "Error message should mention CTD not found: {}",
-        err
-    );
-}
-
-#[test]
 fn test_error_handling_negative_conversion_factor() {
     // Test validation: conversion_factor must be positive
-    let (_, mut deliverable_bonds) = create_deliverable_basket();
+    let mut deliverable_bonds = create_deliverable_basket();
 
     // Set a negative conversion factor (invalid!)
     deliverable_bonds[0].conversion_factor = -0.5;
@@ -615,7 +509,6 @@ fn test_error_handling_negative_conversion_factor() {
         entry_price: 125.50,
         position: Position::Long,
         deliverable_basket: deliverable_bonds,
-        ctd_bond_id: "US912828XG33",
         discount_curve_id: "USD-TREASURY",
     });
 
@@ -635,58 +528,44 @@ fn test_error_handling_negative_conversion_factor() {
 fn test_multiple_contracts_scaling() {
     // Test that NPV scales correctly with number of contracts
     let market = create_realistic_market();
-    let (bonds, deliverable_bonds) = create_deliverable_basket();
     let as_of = date!(2025 - 01 - 15);
 
-    let ctd_bond = &bonds[0];
     // Create futures with 1, 5, and 10 contracts
-    let future_1_contract = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TY_1",
-            contracts: 1.0, // 1 contract
-            last_trading_date: date!(2025 - 03 - 20),
-            delivery_start: date!(2025 - 03 - 21),
-            settlement_date: date!(2025 - 03 - 31),
-            entry_price: 125.50,
-            position: Position::Long,
-            deliverable_basket: vec![deliverable_bonds[0].clone()],
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond.clone(),
-    );
+    let future_1_contract = create_ust_10y_future(TestBondFutureConfig {
+        id: "TY_1",
+        contracts: 1.0, // 1 contract
+        last_trading_date: date!(2025 - 03 - 20),
+        delivery_start: date!(2025 - 03 - 21),
+        settlement_date: date!(2025 - 03 - 31),
+        entry_price: 125.50,
+        position: Position::Long,
+        deliverable_basket: create_single_bond_basket(),
+        discount_curve_id: "USD-TREASURY",
+    });
 
-    let future_5_contracts = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TY_5",
-            contracts: 5.0, // 5 contracts
-            last_trading_date: date!(2025 - 03 - 20),
-            delivery_start: date!(2025 - 03 - 21),
-            settlement_date: date!(2025 - 03 - 31),
-            entry_price: 125.50,
-            position: Position::Long,
-            deliverable_basket: vec![deliverable_bonds[0].clone()],
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond.clone(),
-    );
+    let future_5_contracts = create_ust_10y_future(TestBondFutureConfig {
+        id: "TY_5",
+        contracts: 5.0, // 5 contracts
+        last_trading_date: date!(2025 - 03 - 20),
+        delivery_start: date!(2025 - 03 - 21),
+        settlement_date: date!(2025 - 03 - 31),
+        entry_price: 125.50,
+        position: Position::Long,
+        deliverable_basket: create_single_bond_basket(),
+        discount_curve_id: "USD-TREASURY",
+    });
 
-    let future_10_contracts = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TY_10",
-            contracts: 10.0, // 10 contracts
-            last_trading_date: date!(2025 - 03 - 20),
-            delivery_start: date!(2025 - 03 - 21),
-            settlement_date: date!(2025 - 03 - 31),
-            entry_price: 125.50,
-            position: Position::Long,
-            deliverable_basket: vec![deliverable_bonds[0].clone()],
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond.clone(),
-    );
+    let future_10_contracts = create_ust_10y_future(TestBondFutureConfig {
+        id: "TY_10",
+        contracts: 10.0, // 10 contracts
+        last_trading_date: date!(2025 - 03 - 20),
+        delivery_start: date!(2025 - 03 - 21),
+        settlement_date: date!(2025 - 03 - 31),
+        entry_price: 125.50,
+        position: Position::Long,
+        deliverable_basket: create_single_bond_basket(),
+        discount_curve_id: "USD-TREASURY",
+    });
 
     let npv_1 = future_1_contract
         .value(&market, as_of)
@@ -707,88 +586,6 @@ fn test_multiple_contracts_scaling() {
     assert!((npv_1.amount() + 9_080.356_516_617).abs() < 1e-6);
     assert!((npv_5.amount() + 45_401.782_583_087).abs() < 1e-6);
     assert!((npv_10.amount() + 90_803.565_166_174).abs() < 1e-6);
-}
-
-#[test]
-fn test_conversion_factor_calculation_accuracy() {
-    // Test that conversion factor calculation produces reasonable values
-    // for bonds with different coupons relative to the 6% standard
-    let as_of = date!(2025 - 01 - 15);
-
-    // Create three bonds: one below par (3%), one at par (6%), one above par (9%)
-    let bond_below_par = create_ust_bond(
-        "BELOW_PAR",
-        100_000.0,
-        0.03, // 3% coupon
-        date!(2023 - 01 - 15),
-        date!(2035 - 01 - 15),
-    );
-
-    let bond_at_par = create_ust_bond(
-        "AT_PAR",
-        100_000.0,
-        0.06, // 6% coupon (standard)
-        date!(2023 - 01 - 15),
-        date!(2035 - 01 - 15),
-    );
-
-    let bond_above_par = create_ust_bond(
-        "ABOVE_PAR",
-        100_000.0,
-        0.09, // 9% coupon
-        date!(2023 - 01 - 15),
-        date!(2035 - 01 - 15),
-    );
-
-    let cf_below = BondFuturePricer::calculate_conversion_factor(
-        &bond_below_par,
-        &BondFutureSpecs::ust_10y(),
-        as_of,
-    )
-    .expect("CF for 3% bond should succeed");
-
-    let cf_at = BondFuturePricer::calculate_conversion_factor(
-        &bond_at_par,
-        &BondFutureSpecs::ust_10y(),
-        as_of,
-    )
-    .expect("CF for 6% bond should succeed");
-
-    let cf_above = BondFuturePricer::calculate_conversion_factor(
-        &bond_above_par,
-        &BondFutureSpecs::ust_10y(),
-        as_of,
-    )
-    .expect("CF for 9% bond should succeed");
-
-    println!("3% coupon bond CF: {:.4}", cf_below);
-    println!("6% coupon bond CF: {:.4}", cf_at);
-    println!("9% coupon bond CF: {:.4}", cf_above);
-
-    // Bonds with coupons below the standard should have CF < 1.0
-    assert!(
-        cf_below < 1.0,
-        "3% bond should have CF < 1.0, got {}",
-        cf_below
-    );
-
-    // Bonds with coupons at the standard should have CF ≈ 1.0
-    assert!(
-        (cf_at - 1.0).abs() < 0.05,
-        "6% bond should have CF ≈ 1.0, got {}",
-        cf_at
-    );
-
-    // Bonds with coupons above the standard should have CF > 1.0
-    assert!(
-        cf_above > 1.0,
-        "9% bond should have CF > 1.0, got {}",
-        cf_above
-    );
-
-    // Ordering: CF should increase with coupon
-    assert!(cf_below < cf_at, "CF should increase with coupon rate");
-    assert!(cf_at < cf_above, "CF should increase with coupon rate");
 }
 
 // DV01 Calculation Tests
@@ -812,50 +609,21 @@ fn test_bond_future_dv01_calculation() {
     let delivery_start = date!(2025 - 03 - 21);
     let last_delivery_date = date!(2025 - 03 - 31);
 
-    // Create CTD bond (5% coupon, maturing in ~8 years)
-    let ctd_bond = create_ust_bond(
-        "US912828XG33",
-        100_000.0,
-        0.05,
-        date!(2017 - 03 - 15),
-        date!(2033 - 03 - 15),
-    );
-
-    // Create market context (CTD bond is embedded in the instrument itself)
     let market = create_realistic_market();
-
-    // Calculate conversion factor
-    let conversion_factor = BondFuturePricer::calculate_conversion_factor(
-        &ctd_bond,
-        &BondFutureSpecs::ust_10y(),
-        delivery_start,
-    )
-    .expect("Failed to calculate conversion factor");
-
-    println!("Conversion factor: {:.4}", conversion_factor);
-
-    // Create deliverable basket
-    let basket = vec![DeliverableBond {
-        bond_id: InstrumentId::new("US912828XG33"),
-        conversion_factor,
-    }];
+    let basket = create_five_percent_basket();
 
     // Create bond future (10 contracts = $1M notional)
-    let future = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TYH5",
-            contracts: 10.0,
-            last_trading_date: expiry,
-            delivery_start,
-            settlement_date: last_delivery_date,
-            entry_price: 125.50, // Quoted futures price
-            position: Position::Long,
-            deliverable_basket: basket,
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond,
-    );
+    let future = create_ust_10y_future(TestBondFutureConfig {
+        id: "TYH5",
+        contracts: 10.0,
+        last_trading_date: expiry,
+        delivery_start,
+        settlement_date: last_delivery_date,
+        entry_price: 125.50, // Quoted futures price
+        position: Position::Long,
+        deliverable_basket: basket,
+        discount_curve_id: "USD-TREASURY",
+    });
 
     // Calculate NPV
     let pv = future
@@ -929,65 +697,34 @@ fn test_bond_future_dv01_sign_convention() {
     let delivery_start = date!(2025 - 03 - 21);
     let last_delivery_date = date!(2025 - 03 - 31);
 
-    // Create CTD bond
-    let ctd_bond = create_ust_bond(
-        "US912828XG33",
-        100_000.0,
-        0.05,
-        date!(2017 - 03 - 15),
-        date!(2033 - 03 - 15),
-    );
-
-    // Create market context (CTD bond is embedded in the instrument itself)
     let market = create_realistic_market();
-
-    let conversion_factor = BondFuturePricer::calculate_conversion_factor(
-        &ctd_bond,
-        &BondFutureSpecs::ust_10y(),
-        delivery_start,
-    )
-    .expect("Failed to calculate conversion factor");
-    // CME March contract, 16 semiannual 2.5% coupons at 6% nominal.
-    assert_eq!(conversion_factor, 0.9372);
-
-    let basket = vec![DeliverableBond {
-        bond_id: InstrumentId::new("US912828XG33"),
-        conversion_factor,
-    }];
+    let basket = create_five_percent_basket();
 
     // Create long position
-    let future_long = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TYH5_LONG",
-            contracts: 10.0,
-            last_trading_date: expiry,
-            delivery_start,
-            settlement_date: last_delivery_date,
-            entry_price: 125.50,
-            position: Position::Long,
-            deliverable_basket: basket.clone(),
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond.clone(),
-    );
+    let future_long = create_ust_10y_future(TestBondFutureConfig {
+        id: "TYH5_LONG",
+        contracts: 10.0,
+        last_trading_date: expiry,
+        delivery_start,
+        settlement_date: last_delivery_date,
+        entry_price: 125.50,
+        position: Position::Long,
+        deliverable_basket: basket.clone(),
+        discount_curve_id: "USD-TREASURY",
+    });
 
     // Create short position
-    let future_short = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TYH5_SHORT",
-            contracts: 10.0,
-            last_trading_date: expiry,
-            delivery_start,
-            settlement_date: last_delivery_date,
-            entry_price: 125.50,
-            position: Position::Short,
-            deliverable_basket: basket,
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond,
-    );
+    let future_short = create_ust_10y_future(TestBondFutureConfig {
+        id: "TYH5_SHORT",
+        contracts: 10.0,
+        last_trading_date: expiry,
+        delivery_start,
+        settlement_date: last_delivery_date,
+        entry_price: 125.50,
+        position: Position::Short,
+        deliverable_basket: basket,
+        discount_curve_id: "USD-TREASURY",
+    });
 
     // Calculate DV01 for long position
     let pv_long = future_long.value(&market, as_of).unwrap();
@@ -1030,8 +767,6 @@ fn test_bucketed_dv01_registration() {
     // Verify that BucketedDv01 metric is correctly registered for BondFuture
     //
     // NOTE: This test only verifies metric registration, not end-to-end calculation.
-    // Full bucketed DV01 calculation requires BondFuture::value() to resolve the CTD
-    // bond from the MarketContext instrument registry.
 
     use finstack_quant_valuations::metrics::MetricId;
 
@@ -1064,8 +799,7 @@ fn test_bucketed_dv01_registration() {
 /// The registered `FuturesPrice` and `ConversionFactor` metrics dispatch through
 /// the registry but were previously only exercised via the direct pricer
 /// methods. These confirm the registry path returns exactly the direct-call
-/// values: `ConversionFactor` == the CTD's basket CF, and `FuturesPrice` ==
-/// `BondFuture::fair_price` for the embedded CTD.
+/// values for the bond the basket ranking selects.
 #[test]
 fn test_futures_price_and_conversion_factor_metrics_match_pricer() {
     use finstack_quant_valuations::instruments::Instrument;
@@ -1073,26 +807,20 @@ fn test_futures_price_and_conversion_factor_metrics_match_pricer() {
     use std::sync::Arc;
 
     let market = create_realistic_market();
-    let (bonds, deliverable_bonds) = create_deliverable_basket();
+    let basket = create_deliverable_basket();
     let as_of = date!(2025 - 01 - 15);
-    let ctd_bond = bonds[0].clone();
-    let ctd_cf = deliverable_bonds[0].conversion_factor;
 
-    let future = create_ust_10y_future_with_ctd(
-        TestBondFutureConfig {
-            id: "TY-METRICS",
-            contracts: 10.0,
-            last_trading_date: date!(2025 - 03 - 20),
-            delivery_start: date!(2025 - 03 - 21),
-            settlement_date: date!(2025 - 03 - 31),
-            entry_price: 125.50,
-            position: Position::Long,
-            deliverable_basket: deliverable_bonds,
-            ctd_bond_id: "US912828XG33",
-            discount_curve_id: "USD-TREASURY",
-        },
-        ctd_bond,
-    );
+    let future = create_ust_10y_future(TestBondFutureConfig {
+        id: "TY-METRICS",
+        contracts: 10.0,
+        last_trading_date: date!(2025 - 03 - 20),
+        delivery_start: date!(2025 - 03 - 21),
+        settlement_date: date!(2025 - 03 - 31),
+        entry_price: 125.50,
+        position: Position::Long,
+        deliverable_basket: basket,
+        discount_curve_id: "USD-TREASURY",
+    });
 
     let priced = future
         .price_with_metrics(
@@ -1113,7 +841,7 @@ fn test_futures_price_and_conversion_factor_metrics_match_pricer() {
         Some(finstack_quant_valuations::metrics::MetricDenominator::ContractFace)
     );
 
-    // Direct model price (same embedded CTD, market, valuation + delivery
+    // Direct model price (same basket, market, valuation + delivery
     // date the metric calculator uses) — computed before `future`/`market`
     // are moved.
     let direct = future
@@ -1138,15 +866,10 @@ fn test_futures_price_and_conversion_factor_metrics_match_pricer() {
     let metric_cf = *results.get(&MetricId::ConversionFactor).unwrap();
     let metric_price = *results.get(&MetricId::FuturesPrice).unwrap();
 
-    // Independent carry mark and CME factor from the 3.75% CTD case.
-    assert!((metric_price - 116.419_643_483_38).abs() < 1e-9);
-    assert!((direct - 116.419_643_483_38).abs() < 1e-9);
-    assert_eq!(metric_cf, 0.8420);
-    // ConversionFactor metric returns the CTD bond's basket conversion factor.
-    assert!(
-        (metric_cf - ctd_cf).abs() < 1e-12,
-        "ConversionFactor metric ({metric_cf}) should equal the CTD basket CF ({ctd_cf})"
-    );
+    // Independent carry mark and factor of the cheapest of the five bonds.
+    assert!((metric_price - 112.963_245_492_703_76).abs() < 1e-9);
+    assert!((direct - 112.963_245_492_703_76).abs() < 1e-9);
+    assert_eq!(metric_cf, 0.9128);
     // FuturesPrice metric must match the direct model-price calculation.
     assert!(
         (metric_price - direct).abs() < 1e-9,

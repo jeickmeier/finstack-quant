@@ -6,11 +6,12 @@ use super::fixtures::{
 };
 use crate::analysis::{
     CorporateAnalysis, CorporateAnalysisOptions, CorporateCreditRequest, CreditMeasure,
-    DcfDistributionResult, DcfOptions, DcfRateShocks, DcfSensitivityGridSpec, DcfSensitivityShocks,
-    DcfTerminalShocks, LboAcquisition, LboDebtFunding, LboEarnings, LboEarningsBasis, LboFunding,
-    LboRequest, LboResult, TerminalFcffBasis, WaccInputs, dcf_sensitivity_grid,
-    dcf_sensitivity_on_results, evaluate_dcf_from_results, evaluate_dcf_monte_carlo, evaluate_lbo,
-    run_corporate_analysis, wacc,
+    DcfDistributionResult, DcfDriver, DcfGoalSeekSpec, DcfOptions, DcfRateShocks,
+    DcfSensitivityGridSpec, DcfSensitivityShocks, DcfTarget, DcfTerminalShocks, LboAcquisition,
+    LboDebtFunding, LboEarnings, LboEarningsBasis, LboFunding, LboRequest, LboResult,
+    TerminalFcffBasis, WaccInputs, dcf_goal_seek, dcf_sensitivity_grid, dcf_sensitivity_on_results,
+    evaluate_dcf_from_results, evaluate_dcf_monte_carlo, evaluate_lbo, run_corporate_analysis,
+    wacc,
 };
 use crate::analysis::{ScenarioDefinition, ScenarioSet, evaluate_dcf_scenarios};
 use finstack_quant_core::Result;
@@ -26,7 +27,7 @@ use finstack_quant_statements::checks::{BuiltinCheckSpec, CheckSuiteSpec};
 use finstack_quant_statements::evaluator::{
     Evaluator, MonteCarloConfig, MonteCarloContext, ObservationCutoff,
 };
-use finstack_quant_statements::types::FinancialModelSpec;
+use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec};
 use rust_decimal::Decimal;
 use serde_json::Value;
 
@@ -127,6 +128,30 @@ pub(super) fn dcf_sensitivity_grid_result_examples() -> Result<Vec<Value>> {
     )?)
 }
 
+/// Solve stable growth for an equity value of 1,200 USD.
+fn goal_seek_spec() -> Result<DcfGoalSeekSpec> {
+    Ok(DcfGoalSeekSpec {
+        driver: DcfDriver::TerminalGrowth,
+        target: DcfTarget::EquityValue,
+        target_value: AmountOrScalar::Amount(usd(1_200.0)?),
+        target_tolerance: AmountOrScalar::Amount(usd(0.01)?),
+        driver_tolerance: 1e-10,
+        max_iterations: 100,
+        search: None,
+    })
+}
+
+/// Solve stable growth for an equity value of 1,200 USD.
+pub(super) fn dcf_goal_seek_spec_examples() -> Result<Vec<Value>> {
+    example(&goal_seek_spec()?)
+}
+
+/// The solved 2.0% growth rate and the valuation at that rate.
+pub(super) fn dcf_goal_seek_result_examples() -> Result<Vec<Value>> {
+    let (model, _, request) = dcf_run()?;
+    example(&dcf_goal_seek(&model, &request, &goal_seek_spec()?, None)?)
+}
+
 /// Three seeded statement paths repriced at the baseline DCF terms.
 pub(super) fn dcf_distribution_result_examples() -> Result<Vec<Value>> {
     let (model, results, request) = dcf_run()?;
@@ -157,10 +182,7 @@ pub(super) fn dcf_scenario_results_examples() -> Result<Vec<Value>> {
     let mut upside = ScenarioDefinition::default();
     upside.overrides.insert(
         "ufcf".to_owned(),
-        finstack_quant_statements::types::AmountOrScalar::Amount(Money::from((
-            120_i64,
-            Currency::USD,
-        ))),
+        AmountOrScalar::Amount(Money::from((120_i64, Currency::USD))),
     );
     let scenarios = ScenarioSet {
         scenarios: [

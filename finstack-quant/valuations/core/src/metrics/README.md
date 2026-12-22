@@ -97,6 +97,7 @@ exists. Replacing a calculator also replaces its declaration.
 | `embedded_option_vega` | Native currency change per absolute 0.01 of short-rate model sigma. |
 | `abs_delinquency`, `abs_charge_off`, `abs_excess_spread`, `abs_payment_rate` | Percent of pool balance. Annual excess spread and monthly payment rate keep their respective periods. A 5% charge-off reads 5.0. |
 | `abs_ce_level` | Percent of current collateral value supporting senior notes. |
+| `gross_basis`, `net_basis`, `implied_repo` | Cheapest deliverable of a bond future: basis in points per 100 face, implied repo rate as a simple annual decimal on the contract's repo day count. |
 | `futures_price` | Lifecycle quote. Bond futures use points per 100 contract face, rate futures use 100 minus adjusted rate in percent, equity futures use underlying price points and total-return futures use clearing index points. FX futures quote currency per base unit and commodity futures quote currency per contract pricing unit. |
 | Unqualified option Greeks, spot and FX cross-gammas, index delta and anonymous leg exposures | Apply signed holding size and retain the value at the position. |
 | Yields, quotes and ratios | Preserve their quoted level through position sizing and FX translation. Omit from portfolio sums. |

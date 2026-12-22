@@ -1,0 +1,152 @@
+{
+  "$defs": {
+    "BondFutureBasisRow": {
+      "additionalProperties": false,
+      "description": "Delivery economics of one deliverable bond: a row of a [`BondFutureBasis`].\n\nEvery price is in points per 100 face of the bond.",
+      "properties": {
+        "bond_id": {
+          "description": "Identifier of the deliverable bond.",
+          "type": "string"
+        },
+        "carry": {
+          "description": "Coupon income less financing cost of holding the bond to delivery, on\nthe future's financing curve: `clean_price` less the forward clean price.",
+          "format": "double",
+          "type": "number"
+        },
+        "clean_price": {
+          "description": "Clean price on the bond's settlement date: its quote, or the model price\nwithout one.",
+          "format": "double",
+          "type": "number"
+        },
+        "conversion_factor": {
+          "description": "Conversion factor of the bond for the contract.",
+          "format": "double",
+          "type": "number"
+        },
+        "dirty_price": {
+          "description": "`clean_price` plus accrued interest on the settlement date.",
+          "format": "double",
+          "type": "number"
+        },
+        "gross_basis": {
+          "description": "`clean_price` less futures price times `conversion_factor`.",
+          "format": "double",
+          "type": "number"
+        },
+        "implied_repo": {
+          "description": "Implied repo rate: the simple annual rate, as a decimal on the\ncontract's repo day count, at which buying the bond at `dirty_price` and\ndelivering it for `invoice_price` breaks even. `None` when delivery is\nnot after the bond's settlement date.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "invoice_price": {
+          "description": "Cash the seller receives for delivering the bond: futures price times\n`conversion_factor`, plus accrued interest on the delivery date.",
+          "format": "double",
+          "type": "number"
+        },
+        "is_ctd": {
+          "description": "Whether this is the cheapest bond to deliver.",
+          "type": "boolean"
+        },
+        "net_basis": {
+          "description": "`gross_basis` less `carry`, valued on the delivery date: what delivering\nthis bond costs after financing. Zero for the cheapest bond at the\nmodel futures price.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bond_id",
+        "clean_price",
+        "dirty_price",
+        "conversion_factor",
+        "invoice_price",
+        "gross_basis",
+        "carry",
+        "net_basis",
+        "is_ctd"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/results/1/bond_future_basis.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Basis, carry and implied repo rate of every deliverable of a bond future, with the cheapest marked.",
+  "examples": [
+    {
+      "as_of": "2025-07-15",
+      "ctd_bond_id": "91282CHT1",
+      "delivery_date": "2025-09-22",
+      "futures_price": 113.631962866,
+      "instrument_id": "TYU5",
+      "rows": [
+        {
+          "bond_id": "91282CHT1",
+          "carry": -0.022747420556,
+          "clean_price": 98.8143338805,
+          "conversion_factor": 0.8698,
+          "dirty_price": 100.430701284,
+          "gross_basis": -0.022747420556,
+          "implied_repo": 0.0396475862766,
+          "invoice_price": 99.2372171706,
+          "is_ctd": true,
+          "net_basis": 0.0
+        },
+        {
+          "bond_id": "91282CJJ1",
+          "carry": 0.0533289909296,
+          "clean_price": 103.155307727,
+          "conversion_factor": 0.9058,
+          "dirty_price": 103.913459901,
+          "gross_basis": 0.227475762985,
+          "implied_repo": 0.0307745547592,
+          "invoice_price": 104.517505877,
+          "is_ctd": false,
+          "net_basis": 0.174146772056
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "description": "Valuation date."
+    },
+    "ctd_bond_id": {
+      "description": "Identifier of the cheapest bond to deliver.",
+      "type": "string"
+    },
+    "delivery_date": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "description": "Delivery date every row is carried to: the first delivery date, or\n`as_of` once the delivery window is open."
+    },
+    "futures_price": {
+      "description": "Futures price the rows are measured at, in points per 100 face: the\nquoted or official settlement price, or the model price without one.",
+      "format": "double",
+      "type": "number"
+    },
+    "instrument_id": {
+      "description": "Identifier of the future.",
+      "type": "string"
+    },
+    "rows": {
+      "description": "One row per deliverable, in basket order.",
+      "items": {
+        "$ref": "#/$defs/BondFutureBasisRow"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "instrument_id",
+    "as_of",
+    "delivery_date",
+    "futures_price",
+    "ctd_bond_id",
+    "rows"
+  ],
+  "title": "BondFutureBasis",
+  "type": "object"
+}

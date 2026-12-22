@@ -534,12 +534,6 @@ class LsmcPricer:
     ...     "exercise_at_start": True,
     ...     "training_paths": 128,
     ...     "num_paths": 128,
-    ...     "seed": "0",
-    ...     "antithetic": True,
-    ...     "use_parallel": False,
-    ...     "basis_degree": 2,
-    ...     "rank_tolerance": 1e-10,
-    ...     "max_iterations": 100,
     ...     "currency": "USD",
     ... })
     >>> put = {
@@ -563,12 +557,17 @@ class LsmcPricer:
         Parameters
         ----------
         settings : LsmcSettings
-            All keys are required. Provide a uniform grid or strictly increasing
-            model years starting at zero, inception eligibility, ISO currency,
-            decimal seed string, antithetic and native parallel flags, and
-            2 to 10 million independent groups for each stage. The polynomial
-            degree is 0 to 4, the strict minimum singular-value ratio lies in
-            (0, 1), and the SVD iteration budget must be positive.
+            Three keys describe the contract and are required: ``time_grid``
+            (a uniform grid or strictly increasing model years from zero),
+            ``exercise_at_start`` (whether the holder may exercise
+            immediately) and ``currency`` (ISO code). The rest are numerical
+            settings with defaults: ``training_paths`` and ``num_paths``
+            (20,000 independent groups each, 2 to 10 million), ``seed``
+            (``"42"``, a decimal string), ``antithetic`` (true),
+            ``use_parallel`` (true; the result does not depend on it),
+            ``basis_degree`` (3, from 0 to 4), ``rank_tolerance`` (1e-10, the
+            strict minimum singular-value ratio in (0, 1)) and
+            ``max_iterations`` (100, the positive SVD iteration budget).
 
         Raises
         ------
@@ -584,12 +583,6 @@ class LsmcPricer:
         ...     "exercise_at_start": True,
         ...     "training_paths": 128,
         ...     "num_paths": 128,
-        ...     "seed": "0",
-        ...     "antithetic": True,
-        ...     "use_parallel": False,
-        ...     "basis_degree": 2,
-        ...     "rank_tolerance": 1e-10,
-        ...     "max_iterations": 100,
         ...     "currency": "USD",
         ... })
         >>> pricer.num_paths

@@ -1561,13 +1561,17 @@ par on actual repayment dates under ACT/365F.
 The issue-to-exit return package was accepted on 2026-11-14. It
 specifies explicit original investment, covered signed cash, net MOIC,
 canonical ACT/365F XIRR and complete issuer-call minima with exact cash
-phases and no skipped failed candidates.
+phases and no skipped failed candidates. An amendment of 2026-12-21
+measures XIRR from a purchase at the settlement date; MOIC keeps the
+issue basis.
 [Bond valuation record 20](valuations-bonds/20-lifetime-returns.md#accepted-decision-for-checked-bond-issue-to-exit-returns).
 
 The checked bond-futures package was accepted on 2026-11-14. It
 requires an explicit fixed deliverable, authoritative factor and
 financing, with listed marking and a separate physical delivery
-invoice on their own contractual bases.
+invoice on their own contractual bases. An amendment of 2026-12-21
+replaces the fixed deliverable with the cheapest bond of the basket,
+found at every valuation, and adds implied repo.
 [Other fixed-income record 01](valuations-other-fixed-income/01-bond-futures.md#accepted-decision-for-checked-bond-futures-carry-factors-and-listed-marks).
 
 The convertible lattice package was accepted on 2026-11-14. It

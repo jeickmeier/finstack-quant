@@ -22,7 +22,7 @@ use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::bond::Bond;
 use finstack_quant_valuations_fixed_income::bond_future::{
-    BondFuture, BondFuturePricer, BondFutureSpecs, DeliverableBond,
+    BondFuture, DeliverableBond, UstContract, ust_conversion_factor,
 };
 use std::hint::black_box;
 use time::Month;
@@ -78,35 +78,16 @@ fn check_valuation(
     }
 }
 
-/// Create a synthetic UST 10Y contract fixture with a specified CTD basket.
+/// Create a synthetic UST 10Y contract fixture with a one-bond basket.
 fn create_ust_10y_future() -> BondFuture {
     let expiry = Date::from_calendar_date(2025, Month::March, 20).unwrap();
     let delivery_start = Date::from_calendar_date(2025, Month::March, 21).unwrap();
     let last_delivery_date = Date::from_calendar_date(2025, Month::March, 31).unwrap();
 
-    // Deliverable basket with 5 bonds
-    let basket = vec![
-        DeliverableBond {
-            bond_id: InstrumentId::from("US912828XG33"),
-            conversion_factor: 0.8234,
-        },
-        DeliverableBond {
-            bond_id: InstrumentId::from("US912828XH16"),
-            conversion_factor: 0.8567,
-        },
-        DeliverableBond {
-            bond_id: InstrumentId::from("US912828XJ71"),
-            conversion_factor: 0.7892,
-        },
-        DeliverableBond {
-            bond_id: InstrumentId::from("US912828XK54"),
-            conversion_factor: 0.8123,
-        },
-        DeliverableBond {
-            bond_id: InstrumentId::from("US912828XL38"),
-            conversion_factor: 0.7765,
-        },
-    ];
+    let basket = vec![DeliverableBond {
+        bond: create_ctd_bond(),
+        conversion_factor: 0.8234,
+    }];
 
     BondFuture::builder()
         .id(InstrumentId::from("TYH5"))
@@ -123,10 +104,8 @@ fn create_ust_10y_future() -> BondFuture {
             .expect("terms"),
         )
         .delivery_start(delivery_start)
-        .contract_specs(BondFutureSpecs::ust_10y())
+        .repo_day_count(finstack_quant_core::dates::DayCount::Act360)
         .deliverable_basket(basket)
-        .ctd_bond_id(InstrumentId::from("US912828XG33")) // CTD bond
-        .ctd_bond(create_ctd_bond())
         .discount_curve_id(CurveId::from("USD-TREASURY"))
         .attributes(Attributes::new())
         .build()
@@ -188,13 +167,12 @@ fn bench_conversion_factor(c: &mut Criterion) {
     group.bench_function("ust_10y", |b| {
         let ctd_bond = create_ctd_bond();
         let delivery_month = Date::from_calendar_date(2025, Month::March, 1).unwrap();
-        let specs = BondFutureSpecs::ust_10y();
         support::bench(
             b,
             || {
-                BondFuturePricer::calculate_conversion_factor(
+                ust_conversion_factor(
+                    black_box(UstContract::Zn),
                     black_box(&ctd_bond),
-                    black_box(&specs),
                     black_box(delivery_month),
                 )
                 .expect("CTD conversion factor")

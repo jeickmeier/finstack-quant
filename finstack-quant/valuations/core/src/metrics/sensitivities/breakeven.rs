@@ -16,6 +16,12 @@ use std::borrow::Cow;
 /// Minimum absolute sensitivity value below which breakeven is undefined.
 const SENSITIVITY_FLOOR: f64 = 1e-12;
 
+/// Smallest share of the sensitivity metric that the iterative shift must
+/// reproduce at the valuation date. Compounding and yield conventions move the
+/// ratio by a few percent. A price pinned by a quote leaves almost nothing
+/// (only the days to settlement).
+const MIN_RESPONSE_SHARE: f64 = 0.1;
+
 /// Computes breakeven parameter shift from carry and sensitivity.
 pub struct BreakevenCalculator;
 
@@ -244,6 +250,40 @@ fn bump_market_for_target(
     }
 }
 
+/// Reject a target whose market shift does not move the instrument's price.
+///
+/// A price driven by a quote, or by an input the shift does not reach (an
+/// authored volatility, a futures mark), barely responds to a bumped curve or
+/// surface although the sensitivity metric is measured on a view that does. A
+/// solve would then return an enormous shift instead of a breakeven.
+///
+/// # Errors
+///
+/// Returns a validation error when the price response at the valuation date is
+/// opposite in sign to `sensitivity` or below [`MIN_RESPONSE_SHARE`] of it, or
+/// the error of a failed reprice.
+fn check_target_moves_price(
+    context: &MetricContext,
+    sensitivity: f64,
+    target: BreakevenTarget,
+) -> Result<()> {
+    let price = |shift: f64| -> Result<f64> {
+        let market = bump_market_for_target(context, &context.curves, shift, target)?;
+        context.reprice_raw(&market, context.as_of)
+    };
+    let response = (price(1.0)? - price(-1.0)?) / 2.0;
+    if response / sensitivity >= MIN_RESPONSE_SHARE {
+        return Ok(());
+    }
+    Err(finstack_quant_core::Error::Validation(format!(
+        "BreakevenMode::Iterative cannot move {target:?} for '{}': a one-unit shift changes the \
+         price by {response} while {} is {sensitivity}. The price is set by a quote or an input \
+         the shift does not reach. Use BreakevenMode::Linear.",
+        context.instrument.id(),
+        target.sensitivity_metric(),
+    )))
+}
+
 /// Iterative breakeven using Brent root-finding.
 ///
 /// Finds the parameter shift `delta` such that:
@@ -261,12 +301,20 @@ fn bump_market_for_target(
 /// stay at their unbumped as-of projections in the base and in every bumped
 /// reprice. The objective therefore isolates the parameter shift's effect on
 /// the remaining flows, on the same footing as `carry_total`.
+///
+/// # Quoted prices
+///
+/// The context's instrument is repriced as it stands. A family whose quote
+/// pins the price registers this calculator, and carry, on the view its
+/// sensitivities use (the spread the quote implies, held fixed).
 fn iterative_breakeven(
     context: &MetricContext,
     carry_total: f64,
     sensitivity: f64,
     config: &BreakevenConfig,
 ) -> Result<f64> {
+    check_target_moves_price(context, sensitivity, config.target)?;
+
     // Determine the horizon date (same convention as carry decomposition).
     let period = crate::metrics::sensitivities::theta::theta_period(context);
     let expiry_date = context

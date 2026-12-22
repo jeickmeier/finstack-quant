@@ -194,6 +194,14 @@
       "sha256": "16e7ec12bd2dd6f2f3eafd53d5e6bf42d068a361b8a890e1b535b8e2d9f515e4"
     },
     {
+      "path": "finstack-quant/models/src/closed_form/delta_hedge.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-01"
+      ],
+      "reason": "Dated cash, share and P&L ledger of a financed delta hedge, with the gamma-theta estimate."
+    },
+    {
       "path": "finstack-quant/models/src/closed_form/dispatch.rs",
       "classification": "algorithm",
       "records": [

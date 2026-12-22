@@ -87,6 +87,8 @@ impl BondBreakevenLadder {
 ///
 /// The bond is cloned once and its existing pricing and metric overrides stay
 /// in effect except for the explicitly supplied horizon, target and mode.
+/// Carry, sensitivity and breakeven of a quoted bond all hold the spread its
+/// quote implies.
 /// Registry errors retain their original meaning. An OAS solve that moves the
 /// discount curve is excluded because it cannot identify an OAS breakeven.
 ///

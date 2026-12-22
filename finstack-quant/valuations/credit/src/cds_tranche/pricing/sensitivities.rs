@@ -1,5 +1,5 @@
 //! Tranche measures on `CdsTranchePricer` — par spread, spread
-//! DV01, expected loss, correlation delta, jump-to-default — and their helpers.
+//! DV01, expected loss, correlation delta, single-name defaults — and their helpers.
 
 use super::pool::PoolPayoff;
 use super::pricer::{
@@ -7,13 +7,15 @@ use super::pricer::{
     PAR_SPREAD_TOLERANCE,
 };
 use crate::CdsDateRegime;
-use crate::cds_tranche::CdsTranche;
+use crate::cds_tranche::{CdsTranche, TrancheCreditEvent};
+use crate::per_name::PerName;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::{context::MarketContext, term_structures::CreditIndexData};
 use finstack_quant_core::math::distributions::binomial_pmf_all_into;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, FxHashMap, Result};
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 thread_local! {
@@ -386,13 +388,36 @@ impl CdsTranchePricer {
         Ok((pv_up - pv_down) / (2.0 * bump_abs) * bump_abs)
     }
 
-    /// Calculate jump-to-default (immediate loss from specific entity default).
+    /// Change in tranche value when one surviving name defaults, averaged over
+    /// the surviving names.
     ///
-    /// Each constituent's instantaneous default erodes the tranche by its
-    /// weighted loss given default (per-issuer weight and recovery when
-    /// issuer curves are present, otherwise the equal index weight and
-    /// index recovery). Returns the average tranche-notional impact across
-    /// all constituents. This is distinct from correlation sensitivity.
+    /// The name defaults at the close of `as_of`. The holder settles the
+    /// tranche's share of the loss `weight × (1 - R)`, the part above the
+    /// remaining subordination, and keeps the tranche that is left: less
+    /// subordination or width below, principal retired from the top by the
+    /// recovered `weight × R`, and one name fewer in the pool. That tranche is
+    /// repriced on the same market, original-strike correlations and curves of
+    /// the other names. A tranche whose subordination absorbs the loss pays
+    /// nothing now and still moves in value.
+    ///
+    /// # Arguments
+    ///
+    /// * `tranche` - Tranche to stress, with its protection side and realized
+    ///   credit events, none dated after `as_of`.
+    /// * `market` - Discount curve and credit index. Issuer curves in the index
+    ///   default each surviving issuer in turn; otherwise all names are equal
+    ///   and one default stands for each.
+    /// * `as_of` - Valuation close at which the name defaults.
+    ///
+    /// # Returns
+    ///
+    /// Signed change in the holder's value in the notional currency. Zero at or
+    /// after maturity and for a tranche with nothing outstanding.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid terms or market data, or when the tranche
+    /// cannot be priced before or after a default.
     #[must_use = "JTD result should be used for risk management"]
     pub fn calculate_jump_to_default(
         &self,
@@ -400,6 +425,84 @@ impl CdsTranchePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
+        Ok(self.jumps_to_default(tranche, market, as_of)?.average)
+    }
+
+    /// Gross protection payment when one surviving name defaults, averaged
+    /// over the surviving names.
+    ///
+    /// The tranche's share of the loss `weight × (1 - R)`, the part above the
+    /// remaining subordination, before any change in the value of the rest.
+    ///
+    /// # Arguments
+    ///
+    /// * `tranche` - Tranche to stress, with its protection side and realized
+    ///   credit events, none dated after `as_of`.
+    /// * `market` - Credit index with the pool size, recoveries and any issuer
+    ///   curves and weights.
+    /// * `as_of` - Valuation close at which the name defaults.
+    ///
+    /// # Returns
+    ///
+    /// Signed payment in the notional currency: received by the protection
+    /// buyer, paid by the seller. Zero at or after maturity and for a tranche
+    /// with nothing outstanding.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid terms or a pool with no whole surviving name.
+    pub fn calculate_default_payout(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<f64> {
+        Ok(self.default_payouts(tranche, market, as_of)?.average)
+    }
+
+    /// [`Self::calculate_default_payout`] with the value of each issuer.
+    pub(in crate::cds_tranche) fn default_payouts(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<PerName> {
+        self.stressed_names(tranche, market, as_of, |name| Ok(name.payout))
+    }
+
+    /// [`Self::calculate_jump_to_default`] with the value of each issuer.
+    pub(in crate::cds_tranche) fn jumps_to_default(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<PerName> {
+        let base = self.price_tranche(tranche, market, as_of)?.amount();
+        // The pricer treats a recognized event as settled, so its payment is
+        // added here and nowhere else.
+        self.stressed_names(tranche, market, as_of, |name| {
+            let remaining = match &name.remaining {
+                Some(remaining) => self.price_tranche(remaining, market, as_of)?.amount(),
+                None => {
+                    // No name is left: only earned premium and booked cash stay due.
+                    let coupon = tranche.coupon_bp / BASIS_POINTS_PER_UNIT;
+                    let discount = market.get_discounting(&tranche.discount_curve_id)?;
+                    let rows = self.eroded_rows(tranche, as_of, coupon)?;
+                    self.discount_projected_rows(&rows, discount.as_ref(), as_of)?
+                }
+            };
+            Ok(name.payout + remaining - base)
+        })
+    }
+
+    /// Default each surviving name in turn and value the result with `value`.
+    fn stressed_names(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+        value: impl Fn(&DefaultedName) -> Result<f64>,
+    ) -> Result<PerName> {
         tranche.validate()?;
         if tranche.credit_events.iter().any(|e| e.date > as_of) {
             return Err(Error::Validation(
@@ -407,44 +510,116 @@ impl CdsTranchePricer {
             ));
         }
         let erosion = tranche.erosion()?;
-        if erosion.exhausted() {
-            return Ok(0.0);
+        if as_of >= tranche.maturity || erosion.exhausted() {
+            return Ok(PerName::anonymous(0.0));
         }
-        let index_data = market.get_credit_index(&tranche.credit_index_id)?;
-        let num_constituents = index_data.num_constituents() as usize;
-        let base_weight = 1.0 / (num_constituents as f64);
-        let base_recovery = index_data.recovery_rate();
-        let width_pct = erosion.interval.detachment_pct() - erosion.interval.attachment_pct();
-        let impact_of = |individual_loss: f64| {
-            let hit = individual_loss.mul_add(100.0, -erosion.remaining_attach_pct);
-            tranche.notional.amount() * (hit / width_pct).clamp(0.0, erosion.outstanding)
-        };
-
-        // Collect JTD impacts for all names
-        let mut impacts: Vec<f64> = Vec::with_capacity(num_constituents);
-        if let Some(curves) = index_data
+        let index = self.resolve_index(tranche, market)?;
+        let Some(curves) = index
             .issuer_credit_curves()
             .filter(|curves| !curves.is_empty())
-        {
-            let mut sorted_ids: Vec<&str> = curves.keys().map(String::as_str).collect();
-            sorted_ids.sort();
-            let exited = tranche.exited_issuers();
-            for id in sorted_ids.into_iter().filter(|id| !exited.contains(id)) {
-                let individual_weight = index_data.get_issuer_weight(id)?;
-                let recovery = index_data.get_issuer_recovery(id)?;
-                impacts.push(impact_of(individual_weight * (1.0 - recovery)));
-            }
-        } else {
-            super::pool::live_name_count(index_data.num_constituents(), erosion.pool_factor)?;
-            return Ok(impact_of(base_weight * (1.0 - base_recovery)));
-        }
-
-        if impacts.is_empty() {
+        else {
+            let count = index.num_constituents();
+            let live = super::pool::live_name_count(count, erosion.pool_factor)?;
+            let name = DefaultedName::new(
+                tranche,
+                as_of,
+                None,
+                1.0 / f64::from(count),
+                index.recovery_rate(),
+                live == 1,
+            )?;
+            return Ok(PerName::anonymous(value(&name)?));
+        };
+        let exited = tranche.exited_issuers();
+        let live: Vec<_> = curves
+            .iter()
+            .filter(|(id, _)| !exited.contains(id.as_str()))
+            .map(|(id, curve)| Ok((id, curve.id(), index.get_issuer_weight(id)?)))
+            .filter(|name| !matches!(name, Ok((_, _, 0.0))))
+            .collect::<Result<_>>()?;
+        if live.is_empty() {
             return Err(Error::Validation(
                 "positive live pool notional requires a surviving issuer".into(),
             ));
         }
-        Ok(impacts.iter().sum::<f64>() / (impacts.len() as f64))
+        // Issuers alike in curve, weight and recovery have the same value.
+        let mut alike = FxHashMap::default();
+        let mut by_name = BTreeMap::new();
+        for &(id, curve_id, weight) in &live {
+            let recovery = index.get_issuer_recovery(id)?;
+            let key = (curve_id, weight.to_bits(), recovery.to_bits());
+            let result = match alike.get(&key) {
+                Some(result) => *result,
+                None => {
+                    let last = live.len() == 1;
+                    let name =
+                        DefaultedName::new(tranche, as_of, Some(id), weight, recovery, last)?;
+                    let result = value(&name)?;
+                    alike.insert(key, result);
+                    result
+                }
+            };
+            by_name.insert(id.clone(), result);
+        }
+        Ok(PerName::identified(by_name))
+    }
+}
+
+/// A tranche after one more name of its pool has defaulted.
+struct DefaultedName {
+    /// Signed gross protection payment on the default.
+    payout: f64,
+    /// The tranche with the default recognized, or `None` when it was the last
+    /// name of the pool.
+    remaining: Option<CdsTranche>,
+}
+
+impl DefaultedName {
+    fn new(
+        tranche: &CdsTranche,
+        as_of: Date,
+        issuer: Option<&str>,
+        weight: f64,
+        recovery: f64,
+        last: bool,
+    ) -> Result<Self> {
+        let erosion = tranche.erosion()?;
+        let loss = weight * (1.0 - recovery);
+        let recovered = weight * recovery;
+        let width_pct = erosion.interval.detachment_pct() - erosion.interval.attachment_pct();
+        let hit = loss.mul_add(100.0, -erosion.remaining_attach_pct) / width_pct;
+        let payout =
+            -tranche.side.sign() * tranche.notional.amount() * hit.clamp(0.0, erosion.outstanding);
+        if last {
+            return Ok(Self {
+                payout,
+                remaining: None,
+            });
+        }
+        let mut remaining = tranche.clone();
+        let exits = issuer.map(str::to_owned);
+        // One event per date: a default may already be recognized today.
+        match remaining
+            .credit_events
+            .last_mut()
+            .filter(|event| event.date == as_of)
+        {
+            Some(event) => {
+                event.loss += loss;
+                event.recovered += recovered;
+                event.exited_issuers.extend(exits);
+            }
+            None => remaining.credit_events.push(TrancheCreditEvent {
+                date: as_of,
+                exited_issuers: exits.into_iter().collect(),
+                loss,
+                recovered,
+            }),
+        }
+        Ok(Self {
+            payout,
+            remaining: Some(remaining),
+        })
     }
 }
 

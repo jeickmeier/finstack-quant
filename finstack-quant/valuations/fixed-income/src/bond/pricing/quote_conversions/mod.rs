@@ -40,7 +40,7 @@ pub(crate) use workout_ladder::workout_dirty_target;
 pub(crate) use yield_price::{
     RedemptionBasis, act365l_flow_times, bond_flow_times, clean_price_from_japanese_simple_yield,
     enumerate_exit_paths, exercise_redemption_amount, flow_times, japanese_simple_yield,
-    price_from_ytm_timed, solve_ytw_from_flows,
+    price_from_ytm_timed, solve_ytw_from_flows, workout_cashflow_paths,
 };
 
 #[cfg(test)]

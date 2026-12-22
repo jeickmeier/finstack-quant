@@ -1326,6 +1326,73 @@ export interface ZmijewskiInput {
   total_liabilities_to_total_assets: number;
 }
 /**
+ * Dated ledger of a financed, delta-hedged option position.
+ */
+export interface DeltaHedgeLedger {
+  /**
+   * Option units held: positive long, negative short.
+   */
+  quantity: number;
+  /**
+   * The opening trade, then one row per closing level, in date order.
+   */
+  rows: DeltaHedgeRow[];
+}
+/**
+ * One date of a [`DeltaHedgeLedger`].
+ *
+ * `option_value` and `delta` are per option unit held long. `shares`, `cash`
+ * and every income and P&L column are for the whole hedged position, in the
+ * currency of the spot.
+ */
+export interface DeltaHedgeRow {
+  /**
+   * Cash balance after rebalancing; negative when borrowed.
+   */
+  cash: number;
+  /**
+   * Sum of `pnl` from the opening date.
+   */
+  cumulative_pnl: number;
+  /**
+   * Date of the closing level.
+   */
+  date: _common.DateWire;
+  /**
+   * Spot delta of one option unit at the close; zero on the expiry date.
+   */
+  delta: number;
+  /**
+   * Dividend yield on the shares held since the previous date.
+   */
+  dividends: number;
+  /**
+   * Estimate of `pnl` from the previous date's theta and gamma, plus
+   * interest and dividends.
+   */
+  gamma_theta_pnl: number;
+  /**
+   * Interest on the previous cash balance since the previous date.
+   */
+  interest: number;
+  /**
+   * Black–Scholes value of one option unit at the close.
+   */
+  option_value: number;
+  /**
+   * P&L of option, shares and cash since the previous date.
+   */
+  pnl: number;
+  /**
+   * Units of the underlying held after rebalancing, `-quantity × delta`.
+   */
+  shares: number;
+  /**
+   * Closing level of the underlying.
+   */
+  spot: number;
+}
+/**
  * Diebold-Li (2006) dynamic Nelson-Siegel model.
  */
 export interface DieboldLi {
@@ -2348,48 +2415,58 @@ export interface LsmcResult {
 export interface LsmcSettings {
   /**
    * Pair each trajectory with the trajectory driven by the reflected normals.
+   * Defaults to true.
    */
-  antithetic: boolean;
+  antithetic?: boolean;
   /**
    * Highest power of (spot minus strike) divided by strike, from 0 to 4.
+   * Defaults to 3.
    */
-  basis_degree: number;
+  basis_degree?: number;
   /**
    * Currency of spot, strike and discounted unit payoff.
    */
   currency: _common.Currency;
   /**
-   * Whether the holder may exercise at the opening spot.
+   * Whether the holder may exercise at the opening spot. A contract term
+   * that changes the price, so it has no default.
    */
   exercise_at_start: boolean;
   /**
    * Positive iteration budget for the singular value decomposition.
+   * Defaults to 100.
    */
-  max_iterations: number;
+  max_iterations?: number;
   /**
    * Independent Philox groups reserved for pricing, 2 through 10 million.
+   * Defaults to 20,000.
    */
-  num_paths: number;
+  num_paths?: number;
   /**
    * Strict lower bound on the scaled singular-value ratio, in (0, 1).
+   * Defaults to 1e-10.
    */
-  rank_tolerance: number;
+  rank_tolerance?: number;
   /**
    * Root seed shared by disjoint training and pricing stream ranges.
+   * Defaults to 42.
    */
-  seed: _common.SeedWire;
+  seed?: _common.SeedWire;
   /**
    * Exact model-year grid beginning at zero and ending at the market expiry.
    */
   time_grid: TimeGridSpec;
   /**
    * Independent Philox groups reserved for training, 2 through 10 million.
+   * Defaults to 20,000.
    */
-  training_paths: number;
+  training_paths?: number;
   /**
-   * Generate path rows in parallel on native targets. WASM requires false.
+   * Generate path rows in parallel. Results are identical either way.
+   * Defaults to true on native targets and to false on WASM, which rejects
+   * true.
    */
-  use_parallel: boolean;
+  use_parallel?: boolean;
 }
 /**
  * Single-position VaR adjusted for a supplied stressed full spread.

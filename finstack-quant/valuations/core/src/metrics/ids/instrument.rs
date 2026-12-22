@@ -22,6 +22,18 @@ impl MetricId {
     /// Delivery conversion factor for futures with deliverable baskets.
     pub const ConversionFactor: Self = Self(Cow::Borrowed("conversion_factor"));
 
+    /// Clean price of a bond future's cheapest deliverable less futures price
+    /// times conversion factor, in points per 100 face.
+    pub const GrossBasis: Self = Self(Cow::Borrowed("gross_basis"));
+
+    /// Gross basis of a bond future's cheapest deliverable less its carry to
+    /// delivery, in points per 100 face. Zero at the model futures price.
+    pub const NetBasis: Self = Self(Cow::Borrowed("net_basis"));
+
+    /// Implied repo rate of a bond future's cheapest deliverable: the simple
+    /// annual rate at which buying the bond and delivering it breaks even.
+    pub const ImpliedRepo: Self = Self(Cow::Borrowed("implied_repo"));
+
     /// Accrued interest since last coupon payment
     pub const Accrued: Self = Self(Cow::Borrowed("accrued"));
 
@@ -40,16 +52,18 @@ impl MetricId {
     /// Moosmüller yield to maturity (simple first period, then periodic).
     pub const MoosmullerYtm: Self = Self(Cow::Borrowed("moosmuller_ytm"));
 
-    /// Money multiple (MOIC) to maturity: total distributions / invested capital.
+    /// Money multiple (MOIC) to maturity from the issue date: total
+    /// distributions / invested capital.
     pub const Moic: Self = Self(Cow::Borrowed("moic"));
 
-    /// Minimum MOIC across exit paths (guarantee check).
+    /// Minimum `moic` over maturity and every call and put exit.
     pub const MoicToWorst: Self = Self(Cow::Borrowed("moic_to_worst"));
 
-    /// XIRR to maturity over realized cashflows.
+    /// Effective annual return (ACT/365F) of buying the bond at its invoice
+    /// price on the settlement date and holding it to maturity.
     pub const Xirr: Self = Self(Cow::Borrowed("xirr"));
 
-    /// Minimum XIRR across exit paths (guarantee check).
+    /// Minimum `xirr` over maturity and every call and put exit.
     pub const XirrToWorst: Self = Self(Cow::Borrowed("xirr_to_worst"));
 
     // Loan Metrics

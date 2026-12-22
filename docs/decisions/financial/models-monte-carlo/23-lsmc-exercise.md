@@ -6,6 +6,29 @@
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
+> **Amended 2026-12-21 (owner: "Yes" to defaults for the numerical settings).**
+> `LsmcSettings` requires only what the contract sets: `time_grid`,
+> `exercise_at_start` and `currency`. `exercise_at_start` stays required
+> because it is an exercise right and changes the price. The numerical
+> controls have documented defaults, defined once in
+> `models/data/defaults/pricer_defaults.v1.json` (`rust.lsmc`), used by
+> `LsmcSettings::new` and filled in on deserialization, so Rust, Python and
+> WASM share them. This replaces "remove registry pricing defaults" and the
+> requirement for explicit values in decision 4 for these fields; a supplied
+> value is still checked as before.
+>
+> | Setting | Default | Existing production source |
+> |---|---|---|
+> | `training_paths`, `num_paths` | 20,000 each | Bond LSMC, the other pricer with separate training and pricing stages (`DEFAULT_BOND_LSMC_PATHS`) |
+> | `seed` | 42 | Every Monte Carlo pricer default |
+> | `antithetic` | true | Hull-White and LMM swaption LSMC, bond LSMC |
+> | `basis_degree` | 3 | Hull-White and LMM Bermudan swaption LSMC |
+> | `rank_tolerance`, `max_iterations` | 1e-10, 100 | Every existing caller, notebooks included |
+> | `use_parallel` | true on native targets, false on WASM | Rust engine and pricer defaults; WASM has no threads and rejects true |
+>
+> The published schema marks these keys optional. It states no default value
+> for `use_parallel`, because the value depends on the target.
+
 ## Accepted decision for checked holder exercise policy training and pricing
 
 1. **Scope the contract to one holder stopping decision.** Value a

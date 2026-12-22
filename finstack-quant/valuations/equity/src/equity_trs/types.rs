@@ -95,7 +95,12 @@ pub struct EquityTotalReturnSwap {
     pub underlying: EquityUnderlyingParams,
     /// Financing leg specification (curves, spread, day count).
     pub financing_leg: FinancingLegSpec,
-    /// Schedule specification (payment dates and frequency).
+    /// Schedule specification (reset and payment dates, and frequency).
+    ///
+    /// A reset on a weekend or holiday of the schedule's calendar moves to the
+    /// next trading day, even when the financing accruals are unadjusted
+    /// (`adjust_accrual_dates` false). Name the underlying's exchange calendar,
+    /// for example `nyse` or `nyse+usny`.
     pub schedule: TrsScheduleSpec,
     /// Trade side: `receive` receives the total-return leg and pays financing;
     /// `pay` pays the total return and receives financing.
@@ -112,12 +117,15 @@ pub struct EquityTotalReturnSwap {
     /// not move with spot until the start level is recorded; it is never
     /// defaulted to the live spot.
     pub initial_level: Option<f64>,
-    /// Observed underlying levels at contractual reset boundaries.
+    /// Observed underlying levels at contractual reset dates.
     ///
-    /// Provide `(reset_date, level)` for each boundary on or before the
+    /// Each entry carries the date after the move to the next trading day
+    /// (Tuesday 18 February 2025 for a boundary on Saturday the 15th before
+    /// Presidents' Day), and dates must lie between the first and last reset.
+    /// Provide `(reset_date, level)` for each reset on or before the
     /// valuation date that is needed by an unpaid return period. This includes
-    /// the final period end when payment lag leaves its cashflow outstanding.
-    /// The first boundary may use `initial_level`; a boundary equal to `as_of`
+    /// the final reset when payment lag leaves its cashflow outstanding.
+    /// The first reset may use `initial_level`; a reset equal to `as_of`
     /// may use live spot. Pricing errors when any other required fixing is
     /// unavailable.
     #[builder(default)]
@@ -309,14 +317,17 @@ impl EquityTotalReturnSwap {
             &format_args!("EquityTRS '{}'", self.id.as_str()),
             &self.past_fixings,
         )?;
+        let first_reset = self.schedule.reset_date_for(self.schedule.start)?;
+        let last_reset = self.schedule.reset_date_for(self.schedule.end)?;
         for (d, _) in &self.past_fixings {
-            if *d < self.schedule.start || *d > self.schedule.end {
+            if *d < first_reset || *d > last_reset {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "EquityTRS '{}' past fixing date {} must lie in [{}, {}]",
+                    "EquityTRS '{}' past fixing date {} must lie between the first and last \
+                     reset dates [{}, {}]",
                     self.id.as_str(),
                     d,
-                    self.schedule.start,
-                    self.schedule.end
+                    first_reset,
+                    last_reset
                 )));
             }
         }
@@ -445,7 +456,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalRetu
     }
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {
-        Some(self.schedule.end)
+        // Equity exposure ends at the final reset, after its move to a trading day.
+        self.schedule.reset_date_for(self.schedule.end).ok()
     }
 
     /// A reset the roll passes is observed at the spot theta holds fixed, so
@@ -457,19 +469,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalRetu
         rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
-        let rolled_resets: Vec<Date> = self
-            .schedule
-            .period_schedule()?
-            .get_dates()
-            .iter()
-            .copied()
+        let resets = self.schedule.reset_dates()?;
+        let first_reset = resets.first().copied();
+        let mut rolled_resets: Vec<Date> = resets
+            .into_iter()
             .filter(|date| {
                 *date >= as_of
                     && *date < rolled_date
                     && crate::past_fixings::fixing_on(&self.past_fixings, *date).is_none()
-                    && !(*date <= self.schedule.start && self.initial_level.is_some())
+                    && !(Some(*date) == first_reset && self.initial_level.is_some())
             })
             .collect();
+        rolled_resets.dedup();
         if rolled_resets.is_empty() {
             return Ok(None);
         }

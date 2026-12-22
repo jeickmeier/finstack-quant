@@ -26,6 +26,16 @@
       "antithetic": true,
       "min_steps_between_events": 4,
       "basis_degree": 2
+    },
+    "lsmc": {
+      "training_paths": 20000,
+      "num_paths": 20000,
+      "seed": "42",
+      "antithetic": true,
+      "use_parallel": true,
+      "basis_degree": 3,
+      "rank_tolerance": 1e-10,
+      "max_iterations": 100
     }
   },
   "convenience": {

@@ -574,6 +574,54 @@ pub fn evaluate_dcf_from_results(
     to_js_value(&fa::evaluate_dcf_from_results(&model, &results, &request).map_err(to_js_err)?)
 }
 
+/// Validate a DCF goal-seek request.
+/// @param spec - DCF input to solve (`terminal_growth`, `wacc` or `exit_multiple`), target output and value, absolute tolerances, iteration budget and optional search range.
+/// @returns The canonical request; an omitted search range is `null` and selects the default range.
+/// @throws If the target value does not fit the target, or a tolerance or the search range is invalid.
+#[wasm_bindgen(js_name = dcfGoalSeekSpec, unchecked_return_type = "generated.statements_analytics.DcfGoalSeekSpec")]
+pub fn dcf_goal_seek_spec(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.DcfGoalSeekSpec | string"
+    )]
+    spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let spec: fa::DcfGoalSeekSpec = from_js_json(&spec, "spec")?;
+    spec.validate().map_err(to_js_err)?;
+    to_js_value(&spec)
+}
+
+/// Solve the terminal growth, WACC or exit multiple at which a DCF gives a target value.
+///
+/// Every other input of the request stays fixed, and the value the request gives
+/// for the solved input is not used. The result comes from a fresh valuation at
+/// the solved input.
+/// @param model - Identified statement model with the forecast cash flow and a reporting currency.
+/// @param request - Valuation cut, WACC, terminal method, equity bridge and share count held fixed.
+/// @param spec - DCF input to solve, target enterprise value, equity value or equity value per share, absolute tolerances and optional search range. The default range is -10% up to WACC less 10 bp for growth (or the stable-growth ceiling or H-model high growth if lower), 10 bp above the larger of zero and stable growth up to 50% for WACC, and 0 to 100 turns for a multiple.
+/// @param market - Optional market state for statements with linked capital-structure instruments.
+/// @returns Solved input (decimal rate or turns), achieved output, residual, range searched, and the full valuation at the solution.
+/// @throws If the terminal method does not use the input, the target currency differs, a per-share target has no `shares_outstanding`, the range leaves the valuation domain, or no value in the range gives the target (the message states the output at both ends).
+#[wasm_bindgen(js_name = dcfGoalSeek, unchecked_return_type = "generated.statements_analytics.DcfGoalSeekResult")]
+pub fn dcf_goal_seek(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.FinancialModelSpec | string")]
+    model: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.CorporateDcfRequest | string"
+    )]
+    request: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.DcfGoalSeekSpec | string"
+    )]
+    spec: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "JsonInput | null")] market: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let model = crate::api::statements::load_model(&model, "model")?;
+    let request: fa::CorporateDcfRequest = from_js_json(&request, "request")?;
+    let spec: fa::DcfGoalSeekSpec = from_js_json(&spec, "spec")?;
+    let market = load_optional_market(market.as_ref(), "market")?;
+    to_js_value(&fa::dcf_goal_seek(&model, &request, &spec, market.as_ref()).map_err(to_js_err)?)
+}
+
 /// Validate a rectangular grid's ordered axes.
 /// @param axes - Lists of unique, nonempty finite WACC rates and growth rates or exit multiples.
 /// @returns Grid axes in their original ordering.

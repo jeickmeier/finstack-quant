@@ -49,6 +49,7 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
     use crate::instruments::fixed_income::bond::pricing::quote_conversions::{
         BondBreakevenLadder, BondQuoteSet, BondWorkoutLadder,
     };
+    use crate::instruments::fixed_income::bond_future::BondFutureBasis;
     use crate::instruments::fixed_income::convertible::{ConvertibleGreeks, ConvertibleSpotLadder};
     use crate::instruments::fixed_income::structured_credit::{
         BorrowingBaseReport, CreditModelConfig, EquityMetrics, OasConfig, OasResult, PoolAccounts,
@@ -476,6 +477,16 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::bond_workout_ladder),
+        finstack_quant_core::schema_artifact!(
+            BondFutureBasis,
+            "results",
+            "bond_future_basis",
+            Component,
+            "Basis, carry and implied repo rate of every deliverable of a bond future, with the cheapest marked."
+        )
+        .with_packager(package_valuations_schema)
+        .with_kind(SchemaKind::Output)
+        .with_examples(examples::bond_future_basis),
         finstack_quant_core::schema_artifact!(
             PoolReport,
             "results",

@@ -2,22 +2,22 @@
 //!
 //! The registered metrics are:
 //! - `FuturesPrice`: the lifecycle mark — `terms.quoted_price` when supplied,
-//!   otherwise the carry-adjusted forward clean CTD price per 100 face divided
-//!   by the resolved basket conversion factor (`BondFuture::fair_price`); the
-//!   official `terms.settlement_price` after the last trading date.
-//! - `ConversionFactor`: the resolved CTD's unitless factor from the
-//!   deliverable basket.
+//!   otherwise the lowest carry-adjusted forward clean price per 100 face over
+//!   conversion factor in the basket (`BondFuture::fair_price`); the official
+//!   `terms.settlement_price` after the last trading date.
+//! - `ConversionFactor`, `GrossBasis`, `NetBasis`, `ImpliedRepo`: the
+//!   cheapest-to-deliver bond's row of `bond_future_basis`.
 //! - `Dv01`: NPV sensitivity to the configured parallel combined rate-curve
-//!   bump.
+//!   bump. The cheapest bond is found again on each bumped curve.
 //! - `BucketedDv01`: NPV sensitivity under configured triangular key-rate
 //!   bumps.
 //! - `Theta`: held-market change in futures NPV over the requested date roll,
 //!   with zero interim contractual cash while the entire horizon precedes
-//!   `delivery_start`. The CTD's coupons are not cash receipts of the future.
+//!   `delivery_start`. The deliverables' coupons are not cash receipts of the future.
 //!   A positive horizon reaching the delivery window is rejected because the
 //!   cash-and-bond exchange requires the typed delivery result. Settled
 //!   contracts have zero theta and a zero realized horizon.
-//! - `CarryTotal`: the same pre-delivery mark roll, including CTD financing
+//! - `CarryTotal`: the same pre-delivery mark roll, including bond financing
 //!   in the model price. There is no separate financing leg on the future.
 //!
 //! Conversion-factor scaling follows the valuation formulas:
@@ -25,7 +25,7 @@
 //! `NPV = Position_Sign × Contracts × Multiplier × (Mark - Entry_Price)`, where
 //! the mark is the model price while the contract is live.
 
-use crate::bond_future::BondFuture;
+use crate::bond_future::{BondFuture, BondFutureBasisRow, bond_future_basis};
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::metrics::MetricRegistry;
@@ -48,7 +48,10 @@ pub(crate) fn register_bond_future_metrics(
         instrument: InstrumentType::BondFuture,
         metrics: [
             (FuturesPrice, FuturesPriceCalculator),
-            (ConversionFactor, ConversionFactorCalculator),
+            (ConversionFactor, CtdCalculator::ConversionFactor),
+            (GrossBasis, CtdCalculator::GrossBasis),
+            (NetBasis, CtdCalculator::NetBasis),
+            (ImpliedRepo, CtdCalculator::ImpliedRepo),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             (Theta, ThetaCalculator),
@@ -70,13 +73,44 @@ impl MetricCalculator for FuturesPriceCalculator {
     }
 }
 
-/// CTD conversion factor calculator for bond futures.
-pub(crate) struct ConversionFactorCalculator;
+/// Delivery measures of the cheapest-to-deliver bond.
+pub(crate) enum CtdCalculator {
+    /// Conversion factor, a pure number.
+    ConversionFactor,
+    /// Clean price less futures price times factor, in points per 100 face.
+    GrossBasis,
+    /// Gross basis less carry to delivery, in points per 100 face.
+    NetBasis,
+    /// Implied repo rate as a decimal.
+    ImpliedRepo,
+}
 
-impl MetricCalculator for ConversionFactorCalculator {
+impl MetricCalculator for CtdCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let future: &BondFuture = context.instrument_as()?;
-        future.ctd_conversion_factor()
+        // The factor of a sole deliverable needs no market data.
+        if let (Self::ConversionFactor, [sole]) = (self, future.deliverable_basket.as_slice()) {
+            return Ok(sole.conversion_factor);
+        }
+        let basis = bond_future_basis(future, &context.curves, context.as_of)?;
+        let ctd: &BondFutureBasisRow =
+            basis.rows.iter().find(|row| row.is_ctd).ok_or_else(|| {
+                Error::Validation(format!(
+                    "BondFuture '{}' has no cheapest deliverable",
+                    future.id
+                ))
+            })?;
+        match self {
+            Self::ConversionFactor => Ok(ctd.conversion_factor),
+            Self::GrossBasis => Ok(ctd.gross_basis),
+            Self::NetBasis => Ok(ctd.net_basis),
+            Self::ImpliedRepo => ctd.implied_repo.ok_or_else(|| {
+                Error::Validation(format!(
+                    "BondFuture '{}' has no implied repo rate: delivery on {} is not after the settlement of bond {}",
+                    future.id, basis.delivery_date, ctd.bond_id
+                ))
+            }),
+        }
     }
 }
 
@@ -107,21 +141,24 @@ impl MetricCalculator for ThetaCalculator {
                 .get_observed_mark(future.id.as_str(), rolled_date)?
                 .is_some()
             {
-                // Observed marks do not consume CTD projection inputs.
+                // Observed marks do not consume the deliverables' projection inputs.
                 context.curves.as_ref().clone()
             } else {
-                let ctd = future.ctd_bond.as_ref().ok_or_else(|| {
-                    Error::Validation("BondFuture theta requires an embedded CTD bond".into())
-                })?;
-                // The underlying schedule supplies crossed index observations only.
-                // Its coupons belong to the bond holder, not the future holder.
-                let schedule = ctd.cashflow_schedule(&context.curves, context.as_of)?;
-                finstack_quant_cashflows::fixings::project_fixings(
-                    &context.curves,
-                    &schedule,
-                    context.as_of,
-                    rolled_date,
-                )?
+                // The underlying schedules supply crossed index observations only.
+                // Their coupons belong to the bond holder, not the future holder.
+                let mut held = context.curves.as_ref().clone();
+                for deliverable in &future.deliverable_basket {
+                    let schedule = deliverable
+                        .bond
+                        .cashflow_schedule(&context.curves, context.as_of)?;
+                    held = finstack_quant_cashflows::fixings::project_fixings(
+                        &held,
+                        &schedule,
+                        context.as_of,
+                        rolled_date,
+                    )?;
+                }
+                held
             };
             let rolled_market = held_market.condition_from(context.as_of, rolled_date)?;
             let rolled_pv = context.reprice_money(&rolled_market, rolled_date)?;
@@ -172,6 +209,13 @@ mod tests {
             metrics.contains(&MetricId::ConversionFactor),
             "ConversionFactor metric should be registered for BondFuture"
         );
+        for metric in [
+            MetricId::GrossBasis,
+            MetricId::NetBasis,
+            MetricId::ImpliedRepo,
+        ] {
+            assert!(metrics.contains(&metric), "{metric}");
+        }
         assert!(
             metrics.contains(&MetricId::Theta),
             "pre-delivery Theta metric should be registered for BondFuture"

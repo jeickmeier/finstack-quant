@@ -560,10 +560,11 @@ fn equity_trs_scales_both_legs_with_cash_notional() {
         .notional(Money::new(20_000_000.0, USD).expect("USD 20m"))
         .build();
     // QuantLib 1.43 log-linear equity carry, forwards and discounts.
-    // Quarterly ACT/360 financing includes 25 bp over the term fixings.
+    // Quarterly ACT/360 financing includes 25 bp over the term fixings. The
+    // Saturday Jan 4 start is observed on Monday Jan 6.
     for (swap, expected_return, expected_financing) in [
-        (&trs, 198_901.421_044_414, 239_202.027_156_975),
-        (&doubled, 397_802.842_088_828, 478_404.054_313_95),
+        (&trs, 197_802.962_776_403_3, 239_202.027_156_975),
+        (&doubled, 395_605.925_552_806_6, 478_404.054_313_95),
     ] {
         let total_return = swap
             .pv_total_return_leg(&market, as_of_date())

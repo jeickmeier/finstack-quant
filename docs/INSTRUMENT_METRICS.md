@@ -46,7 +46,7 @@ scenarios. These three shared measures are omitted from that column.
 | Shared IDs | Conditions |
 | --- | --- |
 | `theta`, `theta_carry`, `theta_roll_down`, `theta_period_days` | Period P&L, its split and horizon in calendar days. Request any of the four individually. Analytical horizons may be fractional. |
-| `carry_total`, `coupon_income`, `pull_to_par`, `roll_down`, `funding_cost` | Require a valid roll and applicable cashflows. A missing yield can make the pull-to-par split degenerate. |
+| `carry_total`, `coupon_income`, `pull_to_par`, `roll_down`, `funding_cost` | Require a valid roll and applicable cashflows. A missing yield can make the pull-to-par split degenerate. A quoted bond or term loan holds the spread its quote implies. `theta` holds the quoted price. |
 | `breakeven` | Set a [target](../finstack-quant/valuations/core/src/metrics/README.md#holding-size-and-aggregation) with nonzero exposure. The result includes the target unit. |
 | `hvar`, `expected_shortfall` | Historical risk needs market history. The structured-credit deal overrides shortfall with a stochastic model output. |
 
@@ -111,7 +111,7 @@ Without `short_rate_quotes`, `dv01` and `pv01` measure the gain per
 | Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
 | `bond` (49) | `accrued`, `asw_market`, `asw_par`, `bucketed_cs01`†, `bucketed_dv01`, `clean_price`, `clean_price_pct`, `convexity`, `cross_gamma_rates_credit`, `cs01`, `dirty_price`, `dirty_price_pct`, `discount_margin`†, `duration_mac`, `duration_mod`, `dv01`, `embedded_option_value`, `embedded_option_vega`, `expected_loss`†, `g_spread`†, `i_spread`, `japanese_simple_yield`, `jump_to_default`†, `moic`, `moic_to_worst`, `moosmuller_ytm`, `oas`†, `option_free_ytm`, `recovery01`†, `spread_duration`, `wal`, `xirr`, `xirr_to_worst`, `yield_dv01`, `ytm`, `ytw`, `z_spread` | — | Separate workout yield from curve DV01. Distinguish street and effective convexity. |
-| `bond_future` (16) | `bucketed_dv01`, `conversion_factor`, `dv01`, `futures_price` | — | Reconcile the pre-delivery mark using CTD repo and conversion factor. Check for a deliverable switch. |
+| `bond_future` (19) | `bucketed_dv01`, `conversion_factor`, `dv01`, `futures_price`, `gross_basis`, `implied_repo`, `net_basis` | — | Reconcile the pre-delivery mark using CTD repo and conversion factor. Check for a deliverable switch. |
 | `convertible_bond` (34) | `accrued`, `bond_floor`, `bucketed_cs01`, `bucketed_dv01`, `clean_price`, `conversion01`, `conversion_premium`, `conversion_value`, `cross_gamma_credit_vol`, `cross_gamma_rates_credit`, `cross_gamma_spot_credit`, `cross_gamma_spot_vol`, `cs01`, `delta`, `dividend01`, `dv01`, `gamma`, `implied_vol`†, `oas`†, `parity`, `rho`, `vega` | — | Add default and recovery shocks when hazard-priced. Qualify issuer spread risk. |
 | `term_loan` (30) | `all_in_rate`, `bucketed_cs01`, `bucketed_dv01`, `cs01`, `discount_margin`†, `dv01`, `embedded_option_value`, `jump_to_default`†, `oas`†, `oid_eir_amortization`, `oid_eir_rate`, `recovery01`†, `yt2y`, `yt3y`, `yt4y`, `ytc`, `ytm`, `ytw` | — | Add accrued, weighted average life and callable volatility risk where modeled. |
 | `revolving_credit` (33) | `accrued`, `all_in_rate`, `available_capacity`, `bucketed_cs01`, `bucketed_dv01`, `bucketed_hazard01`†, `cs01`, `discount_margin`, `draw_option_cost`, `dv01`, `expected_loss`, `exposure_at_default`, `hazard01`†, `jump_to_default`†, `oid_eir_amortization`†, `oid_eir_rate`†, `price_from_dm`†, `recovery01`†, `utilization_rate`, `weighted_average_cost`, `ytm` | — | Add draw and utilization shocks. |
@@ -122,10 +122,10 @@ Without `short_rate_quotes`, `dv01` and `pv01` measure the gain per
 
 | Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
-| `credit_default_swap` (27) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `default_exposure`, `dv01`, `expected_loss`, `jump_to_default`, `jump_to_default_lgd_only`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_annuity`, `risky_pv01`, `spread_gamma` | — | Separate default settlement from mark-to-default P&L. Identify the loss discount basis. |
-| `cds_index` (23) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_pv01` | — | Expose issuer CS01 and default P&L by name, with spread curvature. |
+| `credit_default_swap` (27) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `default_exposure`, `default_payout`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_annuity`, `risky_pv01`, `spread_gamma` | — | Read `default_payout` as gross cash and `jump_to_default` as the economic P&L. Identify the loss discount basis. |
+| `cds_index` (24) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `default_payout`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_pv01` | — | Expose issuer CS01 and spread curvature. Read default P&L by constituent for a mixed pool. |
 | `cds_option` (22) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `delta`, `dv01`, `gamma`, `implied_vol`†, `par_spread`, `recovery01`, `vega` | — | Read the analytical horizon before scaling theta. Keep the hedge ratio separate from money risk. |
-| `cds_tranche` (22) | `bucketed_cs01`, `bucketed_dv01`, `correlation01`, `cs01`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `recovery01`, `risky_pv01` | All five carry IDs | Add signed issuer-default P&L and correlation buckets by attachment and maturity. |
+| `cds_tranche` (23) | `bucketed_cs01`, `bucketed_dv01`, `correlation01`, `cs01`, `default_payout`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `recovery01`, `risky_pv01` | All five carry IDs | Add correlation buckets by attachment and maturity. Read default P&L by issuer for a named pool. |
 
 ## Mortgages and structured credit
 

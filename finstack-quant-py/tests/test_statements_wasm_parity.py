@@ -593,6 +593,43 @@ def test_dated_dcf_reuses_results_for_grid_and_paths() -> None:
     assert grid.iloc[0, :2].tolist() == pytest.approx([1333.11905728, 1428.34030104], abs=1e-7)
     assert grid.iloc[1, :2].tolist() == pytest.approx([1176.26408586, 1249.77910868], abs=1e-7)
     assert grid.iloc[:, 2].isna().all()
+    # Gordon inversion of the same worksheet: equity 1,450 plus debt 50 is EV
+    # 1,500, so TV = (EV - PV of the flow) grown to day 366 and
+    # g = (0.1 TV - 100) / (TV + 100) = 3.33453252442%.
+    controls = {"driver_tolerance": 1e-12, "max_iterations": 100}
+    spec = sa.DcfGoalSeekSpec(
+        driver="terminal_growth",
+        target="equity_value",
+        target_value=Money(1450, "USD"),
+        target_tolerance=Money(0.0001, "USD"),
+        **controls,
+    )
+    assert spec.search is None
+    implied = sa.dcf_goal_seek(model, request, spec, market)
+    assert implied.solved_value == pytest.approx(0.0333453252442008, abs=1e-10)
+    assert implied.achieved_value == implied.valuation.equity_value
+    assert str(implied.residual.currency) == "USD"
+    # The request's 8% growth ceiling is below WACC less 10 bp.
+    assert implied.search == {"kind": "bracket", "lower": -0.1, "upper": 0.08}
+    assert sa.DcfGoalSeekResult.from_json(implied.to_json()).to_json() == implied.to_json()
+    per_share = sa.DcfGoalSeekSpec(
+        driver="wacc", target="equity_value_per_share", target_value=145.0, target_tolerance=1e-6, **controls
+    )
+    with pytest.raises(ValueError, match="needs positive shares_outstanding"):
+        sa.dcf_goal_seek(model, request, per_share)
+    with pytest.raises(ValueError, match="must be an amount with a currency"):
+        sa.DcfGoalSeekSpec(driver="wacc", target="equity_value", target_value=1.0, target_tolerance=0.1, **controls)
+    unreachable = sa.DcfGoalSeekSpec(
+        driver="terminal_growth",
+        target="enterprise_value",
+        target_value=Money(5000, "USD"),
+        target_tolerance=Money(0.01, "USD"),
+        search={"kind": "bracket", "lower": -0.1, "upper": 0.05},
+        **controls,
+    )
+    # Worksheet EV: 499.9259 at -10% growth and 1,999.6323 at 5%.
+    with pytest.raises(ValueError, match=r"it is 499\.92587\d* at -0\.1 and 1999\.63234\d* at 0\.05"):
+        sa.dcf_goal_seek(model, request, unreachable)
     config = st.MonteCarloConfig(3, 7, ["ufcf"], [0.5], include_path_data=True)
     paths = evaluation.evaluate_monte_carlo(model, config, market, day, day)
     dist = sa.evaluate_dcf_monte_carlo(model, results, paths, request)

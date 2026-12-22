@@ -514,12 +514,18 @@ fn test_schedule_generation_respects_isda_flag_and_calendar_availability() {
     let end = Date::from_calendar_date(2026, time::Month::July, 1).expect("valid date");
     let cds = create_test_cds("CDS-SCHED", start, end, 100.0, 0.40);
 
-    let adjusted_schedule = generate_isda_schedule(&cds).expect("adjusted ISDA schedule");
+    let payment_dates = |cds: &CreditDefaultSwap| -> Vec<Date> {
+        coupon_periods(cds)
+            .expect("ISDA schedule")
+            .iter()
+            .map(|period| period.payment_date)
+            .collect()
+    };
+    let adjusted_schedule = payment_dates(&cds);
 
     let mut cds_no_calendar = cds;
     cds_no_calendar.premium_leg.calendar_id = None;
-    let unadjusted_schedule =
-        generate_isda_schedule(&cds_no_calendar).expect("unadjusted ISDA schedule");
+    let unadjusted_schedule = payment_dates(&cds_no_calendar);
 
     let sep_20 = Date::from_calendar_date(2025, time::Month::September, 20).expect("valid date");
     let sep_22 = Date::from_calendar_date(2025, time::Month::September, 22).expect("valid date");
@@ -948,9 +954,5 @@ fn clean_quote_accrual_includes_opening_day_at_valuation_close() {
     assert_eq!(
         cds.clean_quote_accrual(next_day).expect("valuation close"),
         two_days
-    );
-    assert_eq!(
-        default_accrued_fraction(&cds, next_day).expect("default cutoff"),
-        one_day
     );
 }

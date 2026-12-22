@@ -20,7 +20,7 @@ from math import isfinite, nan
 from typing import TYPE_CHECKING, Literal
 
 from ._metrics import _format_measure, _measure, _same_trade
-from ._style import _INK, _MUTED, _axes, _heatmap, _legend, _log_axis
+from ._style import _INK, _MUTED, _axes, _heatmap, _legend, _log_axis, _period_ticks
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from finstack_quant.core.market_data import DateLike, MarketContext
-    from finstack_quant.models import OptionMarketParams
+    from finstack_quant.models import DeltaHedgeLedger, OptionMarketParams
     from finstack_quant.valuations import ValuationResult
     from finstack_quant.valuations.instruments import FxForward
 
@@ -118,6 +118,56 @@ def option_profile(
         label = f"{str(side).title()} · K = {strike}"
     ax = _axes(ax, title=f"Black-Scholes · {metric}", xlabel="Underlying spot", ylabel=units[metric])
     ax.plot(spots, values, label=label, marker="o" if len(spots) <= 12 else None)
+    _legend(ax)
+    return ax
+
+
+def hedge_pnl(ledger: DeltaHedgeLedger, *, ax: Axes | None = None) -> Axes:
+    """Compare each day's hedged P&L with its gamma-theta estimate.
+
+    Parameters
+    ----------
+    ledger : DeltaHedgeLedger
+        Ledger from ``delta_hedge``. Amounts are for its whole position, in
+        the currency of the spot.
+    ax : Axes or None
+        Destination axes. Omit to create one figure.
+
+    Returns:
+    -------
+    Axes
+        Paired bars per closing date after the opening trade, with the
+        cumulative P&L as a line.
+
+    Raises:
+    ------
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models import delta_hedge
+    >>> from finstack_quant.reporting import plots
+    >>> call = dict(
+    ...     spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
+    ... )
+    >>> ledger = delta_hedge(call, -1, "2025-01-15", [("2025-01-16", 101), ("2025-01-17", 100)])
+    >>> len(plots.hedge_pnl(ledger, ax=Figure().subplots()).patches)
+    4
+    """
+    rows = ledger.rows[1:]
+    ax = _axes(ax, title="Delta hedge · Daily P&L", xlabel="Closing date", ylabel="P&L of the position")
+    ax.bar([i - 0.19 for i in range(len(rows))], [row.pnl for row in rows], width=0.38, label="P&L")
+    ax.bar(
+        [i + 0.19 for i in range(len(rows))],
+        [row.gamma_theta_pnl for row in rows],
+        width=0.38,
+        label="Gamma-theta estimate",
+    )
+    ax.plot(range(len(rows)), [row.cumulative_pnl for row in rows], color=_INK, marker="o", label="Cumulative P&L")
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
+    _period_ticks(ax, [row.date.strftime("%a %d %b") for row in rows])
     _legend(ax)
     return ax
 

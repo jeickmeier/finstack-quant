@@ -20,6 +20,7 @@ pub(crate) fn register_cds_index_metrics(
             (PremiumLegPv, super::simple::PremiumLegPvCalculator),
             (ExpectedLoss, super::expected_loss::ExpectedLossCalculator, PositionOnly),
             (JumpToDefault, super::jump_to_default::JumpToDefaultCalculator),
+            (DefaultPayout, super::jump_to_default::DefaultPayoutCalculator),
             (Dv01, super::dv01::CdsIndexDv01Calculator(false)),
             (BucketedDv01, super::dv01::CdsIndexDv01Calculator(true)),
             (RiskyPv01, super::simple::RiskyPv01Calculator),

@@ -329,14 +329,14 @@ fn test_par_spread_npv_consistency() {
     );
 }
 
-/// Test jump-to-default metric for various recovery rates
+/// Test the gross default payment for various recovery rates
 #[test]
-fn test_jtd_recovery_sensitivity() {
+fn test_default_payout_recovery_sensitivity() {
     let base = base_date();
     let maturity = Date::from_calendar_date(2030, Month::March, 20).unwrap();
 
-    // USD 10m protection, no prior accrual on the contractual start date.
-    for (recovery, expected_jtd) in [
+    // USD 10m protection.
+    for (recovery, expected_payout) in [
         (0.05, 9_500_000.0),
         (0.25, 7_500_000.0),
         (0.40, 6_000_000.0),
@@ -345,7 +345,7 @@ fn test_jtd_recovery_sensitivity() {
         (0.95, 500_000.0),
     ] {
         let cds = crate::instruments::test_support::credit::cds_buy_protection(
-            format!("CDS-JTD-{}", (recovery * 100.0) as i32),
+            format!("CDS-PAYOUT-{}", (recovery * 100.0) as i32),
             Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
             200.0,
             base,
@@ -368,16 +368,16 @@ fn test_jtd_recovery_sensitivity() {
             .price_with_metrics(
                 &market,
                 base,
-                &[MetricId::JumpToDefault],
+                &[MetricId::DefaultPayout],
                 finstack_quant_valuations::instruments::PricingOptions::default(),
             )
-            .expect("JTD should compute");
+            .expect("payout should compute");
 
-        let jtd = result.measures[MetricId::JumpToDefault.as_str()];
+        let payout = result.measures[MetricId::DefaultPayout.as_str()];
 
         assert!(
-            (jtd - expected_jtd).abs() < 1e-8,
-            "buyer JTD {jtd} at recovery {recovery}, expected {expected_jtd}"
+            (payout - expected_payout).abs() < 1e-8,
+            "buyer payout {payout} at recovery {recovery}, expected {expected_payout}"
         );
     }
 }

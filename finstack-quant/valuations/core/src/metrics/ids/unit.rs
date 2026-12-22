@@ -159,6 +159,7 @@ impl MetricId {
                 (Some(N::PerHundred), Some(D::PoolBalance))
             }
             "abs_ce_level" => (Some(N::PerHundred), Some(D::CollateralValue)),
+            "gross_basis" | "net_basis" => (Some(N::PerHundred), Some(D::ContractFace)),
             "embedded_option_vega" | "hw_sigma_vega" => {
                 (Some(N::PerVolPoint), Some(D::ShortRateSigma))
             }
@@ -267,7 +268,6 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         // Product-specific amounts, including PV changes for a 1 bp bump.
         // The FX swap converts its discounted base cash to quote currency.
         "base_leg_pv"
-        | "jump_to_default_lgd_only"
         | "available_capacity"
         | "draw_option_cost"
         | "exposure_at_default"
@@ -303,6 +303,7 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "lp_irr"
         | "effective_rate"
         | "implied_financing_rate"
+        | "implied_repo"
         | "implied_collateral_return"
         | "equity_dividend_yield"
         | "implied_vol"
@@ -388,6 +389,8 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "dirty_price_pct"
         | "price_from_dm"
         | "abf_borrowing_base_cushion" => Percent,
+        // Points per 100 face.
+        "gross_basis" | "net_basis" => PricePoints,
         // Unit depends on the contract or the configured breakeven target.
         "futures_price" | "breakeven" => Unknown,
         _ => return None,
@@ -481,7 +484,6 @@ mod tests {
     fn product_metrics_use_the_calculators_native_units() {
         use MetricUnit::{Currency, Decimal, Dimensionless, FxRate, Percent};
         for (name, unit) in [
-            ("jump_to_default_lgd_only", Currency),
             ("base_leg_pv", Currency),
             ("forward_points", FxRate),
             ("available_capacity", Currency),

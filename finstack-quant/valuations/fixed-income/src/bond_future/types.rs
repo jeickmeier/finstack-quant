@@ -3,9 +3,11 @@
 //! This module defines the data structures for bond futures, including
 //! the deliverable basket, contract specifications, and the main BondFuture type.
 
-use super::specs::BondFutureSpecs;
+use super::pricer::forward_clean_price;
+use super::repo_day_count::RepoDayCountWire;
+use crate::bond::Bond;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -43,18 +45,17 @@ mod deliverable_basket_wire {
     }
 }
 
-/// An eligible deliverable and the conversion factor used by pricing.
+/// An eligible deliverable: the bond and its conversion factor.
 ///
-/// Pricing and CTD helpers consume the supplied positive factor; they do not
-/// recalculate it. Prefer the exchange-published value for the security and
-/// delivery month. For CME/CBOT contracts, callers can use
-/// [`super::BondFuturePricer::calculate_conversion_factor`] to calculate a
-/// factor and store the result here.
+/// Pricing consumes the supplied factor and does not recalculate it. Use the
+/// factor the exchange publishes for the security and delivery month.
+/// [`super::ust_conversion_factor`] reproduces the CME calculation.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeliverableBond {
-    /// Identifier of the deliverable bond
-    pub bond_id: InstrumentId,
+    /// Definition of the deliverable bond. A quoted clean price on the bond is
+    /// used as its market price; without one the bond is priced on its curve.
+    pub bond: Bond,
     /// Positive conversion factor consumed by the model-price calculation.
     #[serde(
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
@@ -67,28 +68,35 @@ pub struct DeliverableBond {
 /// Bond future instrument.
 ///
 /// A standardized contract with a basket of eligible deliverables. The short
-/// chooses the bond to deliver, commonly the cheapest-to-deliver (CTD) bond.
+/// delivers the cheapest-to-deliver (CTD) bond, which valuation finds from the
+/// basket each time. A change in yields can switch it.
 ///
-/// # Contract Mechanics
-///
-/// - **Conversion factors**: Supplied per deliverable, preferably from the exchange.
-/// - **CTD resolution**: Explicit `ctd_bond_id`, then embedded `ctd_bond.id`,
-///   then the sole basket member. A larger basket requires an explicit or embedded CTD.
-/// - **CTD analysis**: [`finstack_quant_valuations_core::instruments::Instrument::value`] marks the
-///   caller-supplied CTD only; it does not rank the basket. Refresh the CTD
-///   selection daily when the basket can switch.
+/// Give the future a one-bond basket to price it as if that bond were
+/// delivered.
 ///
 /// # Examples
 ///
 /// ```rust
 /// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::types::{CurveId, InstrumentId};
-/// use finstack_quant_valuations_fixed_income::bond_future::{BondFuture, BondFutureSpecs, DeliverableBond};
+/// use finstack_quant_core::dates::DayCount;
+/// use finstack_quant_core::money::Money;
+/// use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
 /// use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
-/// use finstack_quant_core::types::Attributes;
+/// use finstack_quant_valuations_fixed_income::BondConvention;
+/// use finstack_quant_valuations_fixed_income::bond::Bond;
+/// use finstack_quant_valuations_fixed_income::bond_future::{BondFuture, DeliverableBond};
 /// use time::macros::date;
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
+/// let note = Bond::with_convention(
+///     "91282CJJ1",
+///     Money::from((100_000_i64, Currency::USD)),
+///     Rate::from_percent(4.5)?,
+///     date!(2023 - 11 - 15),
+///     date!(2033 - 11 - 15),
+///     BondConvention::UsTreasury,
+///     "USD-TREASURY",
+/// )?;
 /// // 10 UST 10Y contracts ($100,000 face each, $1,000 per price point).
 /// let future = BondFuture::builder()
 ///     .id(InstrumentId::new("TYH5"))
@@ -96,19 +104,18 @@ pub struct DeliverableBond {
 ///         10.0,
 ///         1_000.0,
 ///         Currency::USD,
-///         125.50,
+///         110.50,
 ///         date!(2025 - 03 - 20),
 ///         date!(2025 - 03 - 31),
 ///         Position::Long,
 ///     )?)
 ///     .delivery_start(date!(2025 - 03 - 21))
-///     .contract_specs(BondFutureSpecs::ust_10y())
+///     .repo_day_count(DayCount::Act360)
 ///     .deliverable_basket(vec![DeliverableBond {
-///         bond_id: InstrumentId::new("US912828XG33"),
-///         conversion_factor: 0.8234,
+///         bond: note,
+///         conversion_factor: 0.9013,
 ///     }])
 ///     .discount_curve_id(CurveId::new("USD-TREASURY"))
-///     .attributes(Attributes::new())
 ///     .build()?;
 /// assert_eq!(future.deliverable_basket.len(), 1);
 /// # Ok(())
@@ -137,8 +144,11 @@ pub struct BondFuture {
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub delivery_start: Date,
 
-    /// Contract specifications (standard coupon, standard maturity, repo day count)
-    pub contract_specs: BondFutureSpecs,
+    /// Money-market day count of the implied repo rate: `act_360` for USD and
+    /// EUR contracts, `act_365f` for GBP contracts.
+    #[serde(with = "super::repo_day_count")]
+    #[schemars(with = "RepoDayCountWire")]
+    pub repo_day_count: DayCount,
 
     /// Basket of deliverable bonds with conversion factors
     #[serde(with = "deliverable_basket_wire")]
@@ -146,27 +156,9 @@ pub struct BondFuture {
     #[schemars(length(min = 1))]
     pub deliverable_basket: Vec<DeliverableBond>,
 
-    /// Selected cheapest-to-deliver (CTD) bond identifier.
-    ///
-    /// Resolution is deterministic: this explicit identifier takes precedence,
-    /// followed by `ctd_bond.id`, then the sole basket member. A larger basket
-    /// with neither form of selection fails validation. The resolved identifier
-    /// must be in `deliverable_basket`; an embedded bond must have the same ID.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ctd_bond_id: Option<InstrumentId>,
-
-    /// Optional embedded CTD bond definition.
-    ///
-    /// Model-price and NPV paths require this definition because
-    /// `MarketContext` contains market data, not an instrument registry.
-    /// Identifier-only CTD analysis and conversion-factor lookup do not require it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
-    pub ctd_bond: Option<crate::bond::Bond>,
-
     /// Financing/discount curve identifier.
     ///
-    /// Used to carry the CTD bond forward to the delivery date (the cost of
+    /// Used to carry the deliverable bonds forward to the delivery date (the cost of
     /// financing the position) whenever no explicit [`repo_curve_id`](Self::repo_curve_id)
     /// is set. Must be provisionable as a discount curve in the market context.
     pub discount_curve_id: CurveId,
@@ -215,19 +207,25 @@ finstack_quant_valuations_core::validate_on_deserialize!(BondFuture);
 impl BondFuture {
     /// Create a representative UST 10Y bond future example.
     ///
-    /// Long position, 10 contracts ($1M face), 2 deliverable bonds
-    /// with published conversion factors.
+    /// Long position, 10 contracts ($1M face), with two deliverable notes and
+    /// their conversion factors for September 2025.
     pub fn example() -> finstack_quant_core::Result<Self> {
         use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::types::Rate;
         use finstack_quant_valuations_core::instruments::Position;
+        use time::macros::date;
 
-        let last_trading_date = time::macros::date!(2025 - 09 - 19);
-        let delivery_start = time::macros::date!(2025 - 09 - 22);
-        let last_delivery_date = time::macros::date!(2025 - 09 - 30);
-
-        let bond1_id = InstrumentId::new("US91282CJL54");
-        let bond2_id = InstrumentId::new("US91282CHT18");
-
+        let note = |id: &str, coupon_percent: f64, issue, maturity| {
+            Bond::with_convention(
+                id,
+                Money::from((100_000_i64, Currency::USD)),
+                Rate::from_percent(coupon_percent)?,
+                issue,
+                maturity,
+                crate::BondConvention::UsTreasury,
+                "USD-TREASURY",
+            )
+        };
         Self::builder()
             .id(InstrumentId::new("TYU5"))
             .terms(ListedFutureTerms::new(
@@ -235,133 +233,112 @@ impl BondFuture {
                 1_000.0,
                 Currency::USD,
                 112.25,
-                last_trading_date,
-                last_delivery_date,
+                date!(2025 - 09 - 19),
+                date!(2025 - 09 - 30),
                 Position::Long,
             )?)
-            .delivery_start(delivery_start)
-            .contract_specs(BondFutureSpecs::ust_10y())
+            .delivery_start(date!(2025 - 09 - 22))
+            .repo_day_count(DayCount::Act360)
             .deliverable_basket(vec![
                 DeliverableBond {
-                    bond_id: bond1_id.clone(),
-                    conversion_factor: 0.8234,
+                    bond: note(
+                        "91282CHT1",
+                        3.875,
+                        date!(2023 - 08 - 15),
+                        date!(2033 - 08 - 15),
+                    )?,
+                    conversion_factor: 0.8698,
                 },
                 DeliverableBond {
-                    bond_id: bond2_id,
-                    conversion_factor: 0.7915,
+                    bond: note(
+                        "91282CJJ1",
+                        4.5,
+                        date!(2023 - 11 - 15),
+                        date!(2033 - 11 - 15),
+                    )?,
+                    conversion_factor: 0.9058,
                 },
             ])
-            .ctd_bond_id(bond1_id)
             .discount_curve_id(CurveId::new("USD-TREASURY"))
             .build()
     }
 
-    fn resolve_ctd_bond_id(&self) -> finstack_quant_core::Result<InstrumentId> {
-        if let Some(id) = &self.ctd_bond_id {
-            return Ok(id.clone());
-        }
-        if let Some(ctd_bond) = &self.ctd_bond {
-            return Ok(ctd_bond.id.clone());
-        }
-        if self.deliverable_basket.len() == 1 {
-            return Ok(self.deliverable_basket[0].bond_id.clone());
-        }
-        Err(finstack_quant_core::Error::Validation(
-            "ctd_bond_id is required when deliverable_basket has multiple bonds and no ctd_bond is embedded"
-                .to_string(),
-        ))
+    /// Date the deliverables are carried to: the first delivery date, or
+    /// `as_of` once the delivery window is open.
+    pub(super) fn model_delivery_date(&self, as_of: Date) -> Date {
+        self.delivery_start.max(as_of)
     }
 
-    /// Conversion factor of a basket member, looked up by bond identifier.
-    fn conversion_factor_for(&self, bond_id: &InstrumentId) -> finstack_quant_core::Result<f64> {
+    /// Forward clean price of every deliverable at the model delivery date, in
+    /// points per 100 face and basket order.
+    pub(super) fn forward_clean_prices(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Vec<f64>> {
+        let delivery_date = self.model_delivery_date(as_of);
+        let financing_curve_id = self
+            .repo_curve_id
+            .as_ref()
+            .unwrap_or(&self.discount_curve_id);
         self.deliverable_basket
             .iter()
-            .find(|deliverable| deliverable.bond_id == *bond_id)
-            .map(|deliverable| deliverable.conversion_factor)
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "BondFuture '{}': bond {} is not in deliverable_basket",
-                    self.id.as_str(),
-                    bond_id.as_str()
-                ))
+            .map(|deliverable| {
+                forward_clean_price(
+                    &deliverable.bond,
+                    market,
+                    as_of,
+                    delivery_date,
+                    financing_curve_id,
+                )
             })
+            .collect()
     }
 
-    /// Embedded CTD bond and its basket conversion factor.
-    fn embedded_ctd(&self) -> finstack_quant_core::Result<(&crate::bond::Bond, f64)> {
-        let ctd_bond_id = self.resolve_ctd_bond_id()?;
-        let ctd_bond = self.ctd_bond.as_ref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "BondFuture '{}' requires an embedded ctd_bond to price (resolved ctd_bond_id={}). \
-Provide it at construction time via BondFutureBuilder::ctd_bond(...) or by using a constructor that embeds the CTD bond.",
-                self.id.as_str(),
-                ctd_bond_id.as_str()
-            ))
-        })?;
-        if ctd_bond.id != ctd_bond_id {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "BondFuture '{}': ctd_bond.id ({}) must match ctd_bond_id ({})",
-                self.id.as_str(),
-                ctd_bond.id.as_str(),
-                ctd_bond_id.as_str()
-            )));
-        }
-        if ctd_bond.notional.currency() != self.terms.currency {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "BondFuture '{}': ctd_bond currency ({}) must match contract currency ({})",
-                self.id.as_str(),
-                ctd_bond.notional.currency(),
-                self.terms.currency
-            )));
-        }
-        let factor = self.conversion_factor_for(&ctd_bond_id)?;
-        if !factor.is_finite() || factor <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "BondFuture '{}': conversion_factor must be positive and finite, got {factor}",
-                self.id.as_str()
-            )));
-        }
-        Ok((ctd_bond, factor))
+    /// Lowest forward clean price over conversion factor in the basket.
+    pub(super) fn lowest_converted_price(&self, forward_clean_prices: &[f64]) -> f64 {
+        self.deliverable_basket
+            .iter()
+            .zip(forward_clean_prices)
+            .map(|(deliverable, forward)| forward / deliverable.conversion_factor)
+            .fold(f64::INFINITY, f64::min)
     }
 
-    /// Model futures price in points per 100 face: the carry-adjusted forward
-    /// clean price of the embedded CTD bond at delivery divided by its
-    /// conversion factor.
+    /// Model futures price in points per 100 face: the lowest carry-adjusted
+    /// forward clean price at delivery divided by conversion factor over the
+    /// deliverable basket.
+    ///
+    /// At this price delivering the cheapest bond breaks even and every other
+    /// bond loses, so no value is given to the seller's delivery options.
     ///
     /// # Arguments
     ///
-    /// * `market` - Market context containing the CTD pricing inputs and the
-    ///   financing curve (`repo_curve_id`, else `discount_curve_id`).
-    /// * `as_of` - Valuation date for the spot CTD value; the CTD is carried to
-    ///   `max(delivery_start, as_of)`.
+    /// * `market` - Market context containing the pricing inputs of every
+    ///   deliverable and the financing curve (`repo_curve_id`, else
+    ///   `discount_curve_id`).
+    /// * `as_of` - Valuation date for the spot bond values; each bond is carried
+    ///   to `max(delivery_start, as_of)`.
     ///
     /// # Errors
     ///
-    /// Returns an error when no CTD bond is embedded or CTD pricing fails.
+    /// Returns an error when a deliverable cannot be priced.
     pub fn fair_price(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        let (ctd_bond, conversion_factor) = self.embedded_ctd()?;
-        super::pricer::BondFuturePricer::fair_price_for_future(
-            self,
-            ctd_bond,
-            conversion_factor,
-            market,
-            as_of,
-        )
+        Ok(self.lowest_converted_price(&self.forward_clean_prices(market, as_of)?))
     }
 
     /// Resolve the live quote, model price, or official final settlement price.
     ///
-    /// Live contracts use `terms.terms.entry_price` when supplied and otherwise
+    /// Live contracts use `terms.quoted_price` when supplied and otherwise
     /// [`Self::fair_price`]; after `terms.last_trading_date` the official
     /// `terms.settlement_price` is required.
     ///
     /// # Arguments
     ///
-    /// * `market` - Market context containing the CTD pricing inputs when a
+    /// * `market` - Market context containing the deliverables' pricing inputs when a
     ///   live model price is needed.
     /// * `as_of` - Valuation date controlling live versus post-trading state.
     pub fn mark_price(
@@ -373,19 +350,6 @@ Provide it at construction time via BondFutureBuilder::ctd_bond(...) or by using
             .resolve_mark(self.id.as_str(), as_of, || self.fair_price(market, as_of))
     }
 
-    /// Conversion factor of the resolved cheapest-to-deliver bond.
-    ///
-    /// Resolves the CTD as documented on [`Self::ctd_bond_id`] and returns its
-    /// basket conversion factor.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when the CTD cannot be resolved or is not a
-    /// member of `deliverable_basket`.
-    pub(crate) fn ctd_conversion_factor(&self) -> finstack_quant_core::Result<f64> {
-        self.conversion_factor_for(&self.resolve_ctd_bond_id()?)
-    }
-
     /// Validate the BondFuture parameters.
     ///
     /// This method checks the following invariants:
@@ -394,9 +358,10 @@ Provide it at construction time via BondFutureBuilder::ctd_bond(...) or by using
     ///   `terms.last_trading_date <= terms.settlement_date`
     ///   (supports CME UST / ICE Long Gilt where `delivery_start <= last_trading_date`,
     ///   and Eurex Bund where `delivery_start == settlement_date`)
-    /// - Deliverable basket is non-empty
-    /// - CTD bond exists in deliverable basket and any embedded CTD matches ID and currency
-    /// - All conversion factors and contract specifications are valid
+    /// - The deliverable basket is non-empty, with unique bond identifiers
+    /// - Every deliverable is in the contract currency, matures after the last
+    ///   delivery date and has a positive conversion factor
+    /// - `repo_day_count` is `act_360` or `act_365f`
     ///
     /// # Errors
     ///
@@ -424,44 +389,33 @@ Provide it at construction time via BondFutureBuilder::ctd_bond(...) or by using
             ));
         }
 
-        // CTD bond exists in basket validation when we can resolve CTD id.
-        let resolved_ctd_id = self.resolve_ctd_bond_id()?;
-        let ctd_exists = self
-            .deliverable_basket
-            .iter()
-            .any(|bond| bond.bond_id == resolved_ctd_id);
-        if !ctd_exists {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "resolved ctd_bond_id ({}) not found in deliverable_basket",
-                resolved_ctd_id.as_str()
-            )));
-        }
-
-        // If an embedded CTD bond is provided, it must match the CTD id and currency.
-        if let Some(bond) = &self.ctd_bond {
-            if bond.id != resolved_ctd_id {
+        let mut seen = std::collections::BTreeSet::new();
+        for deliverable in &self.deliverable_basket {
+            let bond = &deliverable.bond;
+            if !seen.insert(bond.id.as_str()) {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "ctd_bond.id ({}) must match ctd_bond_id ({})",
-                    bond.id.as_str(),
-                    resolved_ctd_id.as_str()
+                    "deliverable_basket lists bond {} more than once",
+                    bond.id
                 )));
             }
             if bond.notional.currency() != self.terms.currency {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "ctd_bond currency ({}) must match future currency ({})",
+                    "deliverable bond {} currency ({}) must match future currency ({})",
+                    bond.id,
                     bond.notional.currency(),
                     self.terms.currency
                 )));
             }
-        }
-
-        // Conversion factors validation
-        for deliverable in &self.deliverable_basket {
+            if bond.maturity <= self.terms.settlement_date {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "deliverable bond {} matures on {}, not after terms.settlement_date ({})",
+                    bond.id, bond.maturity, self.terms.settlement_date
+                )));
+            }
             if !deliverable.conversion_factor.is_finite() || deliverable.conversion_factor <= 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "conversion_factor must be positive and finite for bond {}, got {}",
-                    deliverable.bond_id.as_str(),
-                    deliverable.conversion_factor
+                    bond.id, deliverable.conversion_factor
                 )));
             }
         }
@@ -472,7 +426,7 @@ Provide it at construction time via BondFutureBuilder::ctd_bond(...) or by using
                 self.terms.entry_price
             )));
         }
-        self.contract_specs.validate()?;
+        RepoDayCountWire::try_from(self.repo_day_count)?;
 
         Ok(())
     }
@@ -505,10 +459,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for BondFuture {
             // discount-curve dependency (not a forward curve).
             deps.add_discount_curve(repo_curve_id.clone());
         }
-        if let Some(ctd_bond) = &self.ctd_bond {
+        for deliverable in &self.deliverable_basket {
             deps.merge(
                 finstack_quant_valuations_core::instruments::Instrument::market_dependencies(
-                    ctd_bond,
+                    &deliverable.bond,
                 )?,
             );
         }
@@ -522,33 +476,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for BondFuture {
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
         let npv = self
             .terms
-            .npv_from_model_price(self.id.as_str(), as_of, || {
-                let (ctd_bond, conversion_factor) = self.embedded_ctd()?;
-                super::pricer::BondFuturePricer::fair_price_for_future(
-                    self,
-                    ctd_bond,
-                    conversion_factor,
-                    market,
-                    as_of,
-                )
-            })?;
+            .npv_from_model_price(self.id.as_str(), as_of, || self.fair_price(market, as_of))?;
         Money::from_model_value(npv, self.terms.currency)
-    }
-
-    fn applicable_metrics(
-        &self,
-        menu: &[finstack_quant_valuations_core::metrics::MetricId],
-        registry: &finstack_quant_valuations_core::metrics::MetricRegistry,
-    ) -> Vec<finstack_quant_valuations_core::metrics::MetricId> {
-        use finstack_quant_valuations_core::metrics::MetricId;
-        let mut metrics = registry.applicable_subset(menu, self.key());
-        if self.ctd_bond.is_none()
-            && self.terms.quoted_price.is_none()
-            && self.terms.settlement_price.is_none()
-        {
-            metrics.retain(|metric| *metric != MetricId::Theta);
-        }
-        metrics
     }
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {
@@ -563,10 +492,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for BondFuture {
         if self.terms.quoted_price.is_some() || self.terms.settlement_price.is_some() {
             return Ok(Vec::new());
         }
-        let Some(ctd) = &self.ctd_bond else {
-            return Ok(Vec::new());
-        };
-        ctd.projected_fixing_observations(market, as_of)
+        let mut observations = Vec::new();
+        for deliverable in &self.deliverable_basket {
+            observations.extend(
+                deliverable
+                    .bond
+                    .projected_fixing_observations(market, as_of)?,
+            );
+        }
+        Ok(observations)
     }
 
     fn period_cash_override(
@@ -628,7 +562,3 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BondFuture {
         ))
     }
 }
-
-#[cfg(test)]
-#[path = "tests/types.rs"]
-mod instrument_trait_tests;

@@ -2,7 +2,8 @@
 // finstack-quant/models/data/defaults/pricer_defaults.v1.json - DO NOT EDIT
 
 use super::registry::{
-    EngineDefaults, Hw1fRuntimeDefaults, PathDependentPricerDefaults, PricerRuntimeDefaults,
+    EngineDefaults, Hw1fRuntimeDefaults, LsmcRuntimeDefaults, PathDependentPricerDefaults,
+    PricerRuntimeDefaults,
 };
 
 /// Compile-time generic Monte Carlo engine defaults.
@@ -37,4 +38,16 @@ pub(crate) const HW1F_DEFAULTS: Hw1fRuntimeDefaults = Hw1fRuntimeDefaults {
     antithetic: true,
     min_steps_between_events: 4,
     basis_degree: 2,
+};
+
+/// Compile-time defaults of the American-option LSMC settings.
+pub(crate) const LSMC_DEFAULTS: LsmcRuntimeDefaults = LsmcRuntimeDefaults {
+    training_paths: 20_000,
+    num_paths: 20_000,
+    seed: 42,
+    antithetic: true,
+    use_parallel: true,
+    basis_degree: 3,
+    rank_tolerance: 1e-10,
+    max_iterations: 100,
 };

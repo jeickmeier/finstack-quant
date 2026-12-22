@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import datetime
 from collections.abc import Sequence
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, TypedDict
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
@@ -13,35 +14,26 @@ from finstack_quant.valuations.instruments._bond import Bond
 from finstack_quant.valuations.instruments._listed import ListedFutureTerms
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
-class BondFutureSpecs(TypedDict):
-    """Conversion-factor and repo specifications for the futures contract.
-
-    Examples
-    --------
-    >>> from finstack_quant.valuations.instruments import BondFuture
-    >>> terms = {"standard_coupon": 0.06, "standard_maturity_years": 10.0, "repo_day_count": "act_360"}
-    >>> _ = BondFuture.example().to_builder().contract_specs(terms)
-    """
-
-    standard_coupon: float
-    standard_maturity_years: float
-    repo_day_count: NotRequired[Literal["act_360", "act_365f"]]
-
 class DeliverableBond(TypedDict):
-    """Bond identifier and its positive exchange conversion factor.
+    """Deliverable bond and its positive exchange conversion factor.
 
     Examples
     --------
-    >>> deliverable = {"bond_id": "US912828XG33", "conversion_factor": 0.8234}
+    >>> from finstack_quant.valuations.instruments import Bond
+    >>> deliverable = {"bond": Bond.example(), "conversion_factor": 0.8234}
     >>> deliverable["conversion_factor"] > 0
     True
     """
 
-    bond_id: str
+    bond: Bond
     conversion_factor: float
 
 class BondFuture(_FactoryOnly):
-    """Listed Treasury future valued using a supplied eligible delivery candidate.
+    """Listed bond future valued on the cheapest bond of its deliverable basket.
+
+    The cheapest-to-deliver bond is found from the basket at every valuation, so
+    a change in yields can switch it. :func:`bond_future_basis` reports the
+    ranking. A one-bond basket prices the future as if that bond were delivered.
 
     Examples
     --------
@@ -76,7 +68,7 @@ class BondFuture(_FactoryOnly):
         Returns
         -------
         BondFutureBuilder
-            Builder retaining exchange marks, financing terms and the selected deliverable.
+            Builder retaining exchange marks, financing terms and the deliverable basket.
 
         Notes
         -----
@@ -354,13 +346,13 @@ class BondFuture(_FactoryOnly):
         ...
 
     @property
-    def contract_specs(self) -> BondFutureSpecs:
-        """Return the conversion-factor and repo specifications of the contract.
+    def repo_day_count(self) -> Literal["act_360", "act_365f"]:
+        """Return the money-market day count of the implied repo rate.
 
         Returns
         -------
-        BondFutureSpecs
-            Standard coupon, maturity years, and repo day-count convention.
+        Literal["act_360", "act_365f"]
+            Wire label of the day count.
 
         Notes
         -----
@@ -375,37 +367,7 @@ class BondFuture(_FactoryOnly):
         Returns
         -------
         list[DeliverableBond]
-            Ordered sequence of eligible bond identifiers and conversion factors.
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
-    @property
-    def ctd_bond_id(self) -> str | None:
-        """Return the identifier of the cheapest-to-deliver bond, if set.
-
-        Returns
-        -------
-        str or None
-            Cheapest-to-deliver bond identifier when populated.
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
-    @property
-    def ctd_bond(self) -> Bond | None:
-        """Return the cheapest-to-deliver bond instance, if embedded on the contract.
-
-        Returns
-        -------
-        Bond or None
-            Embedded cheapest-to-deliver :class:`Bond`, or ``None`` if only identified by ID.
+            Ordered eligible bonds, each with its conversion factor.
 
         Notes
         -----
@@ -536,13 +498,14 @@ class BondFutureBuilder(_FactoryOnly):
         """
         ...
 
-    def contract_specs(self, value: BondFutureSpecs) -> BondFutureBuilder:
-        """Set the bond future's contract specs.
+    def repo_day_count(self, value: DayCount | str) -> BondFutureBuilder:
+        """Set the money-market day count of the implied repo rate.
 
         Parameters
         ----------
-        value : BondFutureSpecs
-            Standard coupon and maturity for the conversion convention and the implied repo day count.
+        value : DayCount | str
+            ``"act_360"`` for USD and EUR contracts or ``"act_365f"`` for GBP
+            contracts. Required.
 
         Returns
         -------
@@ -552,7 +515,8 @@ class BondFutureBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the value is invalid or the builder has already been consumed.
+            If the value is not a day count or the builder has already been
+            consumed. ``build`` rejects any other day count.
         TypeError
             If the value has an incompatible host type.
         """
@@ -564,51 +528,10 @@ class BondFutureBuilder(_FactoryOnly):
         Parameters
         ----------
         value : Sequence[DeliverableBond]
-            Nonempty list of eligible bond identifiers and positive published conversion factors.
-
-        Returns
-        -------
-        BondFutureBuilder
-            The active builder.
-
-        Raises
-        ------
-        ValueError
-            If the value is invalid or the builder has already been consumed.
-        TypeError
-            If the value has an incompatible host type.
-        """
-        ...
-
-    def ctd_bond_id(self, value: str) -> BondFutureBuilder:
-        """Set the bond future's ctd bond id.
-
-        Parameters
-        ----------
-        value : str
-            Identifier of the chosen bond, which must belong to the eligible basket.
-
-        Returns
-        -------
-        BondFutureBuilder
-            The active builder.
-
-        Raises
-        ------
-        ValueError
-            If the value is invalid or the builder has already been consumed.
-        TypeError
-            If the value has an incompatible host type.
-        """
-        ...
-
-    def ctd_bond(self, value: Bond) -> BondFutureBuilder:
-        """Set the bond future's ctd bond.
-
-        Parameters
-        ----------
-        value : Bond
-            Typed selected deliverable used to model the delivery price.
+            Nonempty list of ``{"bond": Bond, "conversion_factor": float}``. The
+            factor is the exchange's published value; :func:`ust_conversion_factor`
+            reproduces it for U.S. Treasuries. A clean price quoted on a bond is
+            its market price.
 
         Returns
         -------
@@ -630,7 +553,7 @@ class BondFutureBuilder(_FactoryOnly):
         Parameters
         ----------
         value : str
-            Funding curve identifier used for carrying the deliverable when no repo curve is supplied.
+            Funding curve identifier used for carrying the deliverables when no repo curve is supplied.
 
         Returns
         -------
@@ -652,7 +575,7 @@ class BondFutureBuilder(_FactoryOnly):
         Parameters
         ----------
         value : str
-            Optional financing curve for the chosen deliverable.
+            Optional repo curve the deliverables are financed on.
 
         Returns
         -------

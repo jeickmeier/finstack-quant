@@ -455,9 +455,11 @@ fn test_ir01_scales_with_notional() {
     let dv01_25m = *result_25m.measures.get("dv01").unwrap();
 
     // Offline quarterly discounted TR and SOFR cashflows under paired
-    // OIS and projection curve shifts of ±1 bp. Allow for FD roundoff.
-    approx_eq(dv01_5m, 1.146_204_553, 1e-6, "USD 5m combined DV01");
-    approx_eq(dv01_25m, 5.731_022_766, 1e-6, "USD 25m combined DV01");
+    // OIS and projection curve shifts of ±1 bp. Allow for FD roundoff. The
+    // first return period opens at the Monday Jan 6 reset, not the Saturday
+    // Jan 4 start.
+    approx_eq(dv01_5m, -1.592_618_599, 1e-6, "USD 5m combined DV01");
+    approx_eq(dv01_25m, -7.963_092_995, 1e-6, "USD 25m combined DV01");
 }
 
 // Index Delta Tests (Equity TRS)
@@ -786,11 +788,12 @@ fn test_par_spread_annuity_relationship() {
 
     // Offline quarterly ACT/360 schedule (88, 91, 92, 92 days).
     // Log-linear discount and term curves. The initial stub references
-    // Jan 6–Apr 7 SOFR. USD 198,901.4210444151 in total return and
+    // Jan 6–Apr 7 SOFR. USD 197,802.9627764033 in total return
+    // from the Jan 6 reset and
     // USD 214,309.9377950867 in floating coupons imply the spread in bp.
     approx_eq(
         result.measures[&MetricId::ParSpread],
-        -15.475_314_794_45,
+        -16.578_535_030_447,
         0.01,
         "par spread (bp)",
     );

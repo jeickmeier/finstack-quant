@@ -1,9 +1,8 @@
-//! Bond Future tests.
-//!
-//! Tests for bond futures including:
-//! - Integration tests: pricing, NPV, conversion factors, DV01
-//! - Serialization roundtrips
+//! Bond future tests: pricing, conversion factors, basis and
+//! cheapest-to-deliver selection, theta, validation and wire format.
 
+mod basis;
+mod conversion_factor;
 mod fixtures;
 mod pricing;
 mod serde;

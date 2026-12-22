@@ -12,6 +12,8 @@ from finstack_quant.valuations.composite import CompositeExposureReport as _host
 from finstack_quant.valuations.composite import CompositeRebalanceResult as _host_CompositeRebalanceResult
 from finstack_quant.valuations.instruments import BondBreakevenLadder as _host_BondBreakevenLadder
 from finstack_quant.valuations.instruments import BondBreakevenRow as _host_BondBreakevenRow
+from finstack_quant.valuations.instruments import BondFutureBasis as _host_BondFutureBasis
+from finstack_quant.valuations.instruments import BondFutureBasisRow as _host_BondFutureBasisRow
 from finstack_quant.valuations.instruments import BondQuoteSet as _host_BondQuoteSet
 from finstack_quant.valuations.instruments import BondWorkoutLadder as _host_BondWorkoutLadder
 from finstack_quant.valuations.instruments import BondWorkoutRow as _host_BondWorkoutRow
@@ -88,7 +90,6 @@ from finstack_quant._wire._common import (
     BinOp as BinOp,
     Bond as Bond,
     BondFuture as BondFuture,
-    BondFutureSpecs as BondFutureSpecs,
     BondQuoteInput as BondQuoteInput,
     BondRiskBasis as BondRiskBasis,
     BorrowingBaseRules as BorrowingBaseRules,
@@ -606,6 +607,62 @@ class BondBreakevenRowDict(TypedDict):
     sensitivity: float
     """
     Signed starting-date price change per basis point of the selected risk factor.
+    """
+
+class BondFutureBasisRowDict(TypedDict):
+    """
+    Delivery economics of one deliverable bond: a row of a [`BondFutureBasis`].
+
+    Every price is in points per 100 face of the bond.
+    """
+
+    bond_id: str
+    """
+    Identifier of the deliverable bond.
+    """
+    carry: float
+    """
+    Coupon income less financing cost of holding the bond to delivery, on
+    the future's financing curve: `clean_price` less the forward clean price.
+    """
+    clean_price: float
+    """
+    Clean price on the bond's settlement date: its quote, or the model price
+    without one.
+    """
+    conversion_factor: float
+    """
+    Conversion factor of the bond for the contract.
+    """
+    dirty_price: float
+    """
+    `clean_price` plus accrued interest on the settlement date.
+    """
+    gross_basis: float
+    """
+    `clean_price` less futures price times `conversion_factor`.
+    """
+    implied_repo: NotRequired[float | None]
+    """
+    Implied repo rate: the simple annual rate, as a decimal on the
+    contract's repo day count, at which buying the bond at `dirty_price` and
+    delivering it for `invoice_price` breaks even. `None` when delivery is
+    not after the bond's settlement date.
+    """
+    invoice_price: float
+    """
+    Cash the seller receives for delivering the bond: futures price times
+    `conversion_factor`, plus accrued interest on the delivery date.
+    """
+    is_ctd: bool
+    """
+    Whether this is the cheapest bond to deliver.
+    """
+    net_basis: float
+    """
+    `gross_basis` less `carry`, valued on the delivery date: what delivering
+    this bond costs after financing. Zero for the cheapest bond at the
+    model futures price.
     """
 
 class BondQuoteSetDict(TypedDict):
@@ -3544,6 +3601,38 @@ class BondBreakevenLadderDict(TypedDict):
     Rows in the requested horizon order.
     """
 
+class BondFutureBasisDict(TypedDict):
+    """
+    Basis, carry and implied repo rate of every deliverable of a bond future, with the cheapest marked.
+    """
+
+    as_of: DateWire
+    """
+    Valuation date.
+    """
+    ctd_bond_id: str
+    """
+    Identifier of the cheapest bond to deliver.
+    """
+    delivery_date: DateWire
+    """
+    Delivery date every row is carried to: the first delivery date, or
+    `as_of` once the delivery window is open.
+    """
+    futures_price: float
+    """
+    Futures price the rows are measured at, in points per 100 face: the
+    quoted or official settlement price, or the model price without one.
+    """
+    instrument_id: str
+    """
+    Identifier of the future.
+    """
+    rows: list[BondFutureBasisRow]
+    """
+    One row per deliverable, in basket order.
+    """
+
 class BondWorkoutRowDict(TypedDict):
     """
     One admissible exit of a bond: a row of a [`BondWorkoutLadder`].
@@ -4862,6 +4951,10 @@ BondBreakevenLadder: TypeAlias = _host_BondBreakevenLadder | BondBreakevenLadder
 
 BondBreakevenRow: TypeAlias = _host_BondBreakevenRow | BondBreakevenRowDict
 
+BondFutureBasis: TypeAlias = _host_BondFutureBasis | BondFutureBasisDict
+
+BondFutureBasisRow: TypeAlias = _host_BondFutureBasisRow | BondFutureBasisRowDict
+
 BondQuoteSet: TypeAlias = _host_BondQuoteSet | BondQuoteSetDict
 
 BondWorkoutLadder: TypeAlias = _host_BondWorkoutLadder | BondWorkoutLadderDict
@@ -4979,7 +5072,8 @@ __all__ = [
     "BondBreakevenLadder",
     "BondBreakevenRow",
     "BondFuture",
-    "BondFutureSpecs",
+    "BondFutureBasis",
+    "BondFutureBasisRow",
     "BondQuoteInput",
     "BondQuoteSet",
     "BondRiskBasis",

@@ -473,7 +473,7 @@
     "dv01": 46.1,
     "cs01": 4680.92,
     "recovery01": 76.03,
-    "jump_to_default": 5988055.555555556,
+    "jump_to_default": 6181913.700724,
     "default_exposure": 6181918.640619269
   },
   "tolerances": {
@@ -498,8 +498,8 @@
       "tolerance_reason": "Half a USD cent per percentage point of recovery on the displayed CDSW recovery risk at fixed conventional spread."
     },
     "jump_to_default": {
-      "abs": 1e-06,
-      "tolerance_reason": "USD numerical precision on loss given default less 43 days of accrued coupon before trade day. This is a separate calculation from the displayed default exposure."
+      "abs": 0.0005,
+      "tolerance_reason": "Half the last digit of the CDSW price, as for npv. Loss given default less 44 days of accrued coupon, less the dirty mark: displayed principal and the same accrued, both discounted from May 6."
     },
     "default_exposure": {
       "abs": 0.0005,

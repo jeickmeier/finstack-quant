@@ -3026,6 +3026,8 @@
       "capture",
       "correlation",
       "credit",
+      "deltaHedge",
+      "deltaHedgeTable",
       "factor",
       "hestonParams",
       "hestonParamsSatisfiesFeller",
@@ -4280,6 +4282,12 @@
   "models.bsGreeksMany": {
     "kind": "function"
   },
+  "models.deltaHedge": {
+    "kind": "function"
+  },
+  "models.deltaHedgeTable": {
+    "kind": "function"
+  },
   "models.bsGreeksIsValid": {
     "kind": "function"
   },
@@ -5252,6 +5260,8 @@
       "creditAssessmentToText",
       "creditDownside",
       "creditDownsideTable",
+      "dcfGoalSeek",
+      "dcfGoalSeekSpec",
       "dcfInputs",
       "dcfOptions",
       "dcfScenarioResultsTable",
@@ -5576,6 +5586,12 @@
     "kind": "function"
   },
   "statements_analytics.dcfOptions": {
+    "kind": "function"
+  },
+  "statements_analytics.dcfGoalSeek": {
+    "kind": "function"
+  },
+  "statements_analytics.dcfGoalSeekSpec": {
     "kind": "function"
   },
   "statements_analytics.dcfSensitivityGridSpec": {
@@ -5952,6 +5968,8 @@
       "assetPoolWithReserve",
       "bondBreakevenLadder",
       "bondBreakevenLadderTable",
+      "bondFutureBasis",
+      "bondFutureBasisTable",
       "bondQuoteSetFieldUnits",
       "bondQuoteSetTable",
       "bondWorkoutLadder",
@@ -6024,6 +6042,7 @@
       "trancheSolveFieldUnits",
       "trancheStructureFromBalances",
       "trancheStructureTotalSize",
+      "ustConversionFactor",
       "validateInstrumentJson",
       "waterfallCoverageTests"
     ]
@@ -6373,9 +6392,6 @@
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
-      "contractSpecs",
-      "ctdBond",
-      "ctdBondId",
       "defaultModel",
       "deliverableBasket",
       "deliveryStart",
@@ -6385,6 +6401,7 @@
       "instrumentPricingOverrides",
       "metricPricingOverrides",
       "repoCurveId",
+      "repoDayCount",
       "scenarioPricingOverrides",
       "terms"
     ]
@@ -6532,9 +6549,6 @@
     "methods": [
       "attributes",
       "build",
-      "contractSpecs",
-      "ctdBond",
-      "ctdBondId",
       "deliverableBasket",
       "deliveryStart",
       "discountCurveId",
@@ -6543,6 +6557,7 @@
       "instrumentPricingOverrides",
       "metricPricingOverrides",
       "repoCurveId",
+      "repoDayCount",
       "scenarioPricingOverrides",
       "terms"
     ],
@@ -10594,6 +10609,15 @@
     "kind": "function"
   },
   "valuations.instruments.bondWorkoutLadderTable": {
+    "kind": "function"
+  },
+  "valuations.instruments.bondFutureBasis": {
+    "kind": "function"
+  },
+  "valuations.instruments.bondFutureBasisTable": {
+    "kind": "function"
+  },
+  "valuations.instruments.ustConversionFactor": {
     "kind": "function"
   },
   "valuations.instruments.convertibleSpotLadder": {

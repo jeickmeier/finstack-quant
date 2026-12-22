@@ -458,7 +458,8 @@
     "cs01": 3963.05,
     "dv01": 46.34,
     "recovery01": 421.04,
-    "expected_loss": 1937600
+    "expected_loss": 1937600,
+    "jump_to_default": 71998.135055
   },
   "tolerances": {
     "npv": {
@@ -484,6 +485,10 @@
     "expected_loss": {
       "abs": 350.0,
       "tolerance_reason": "USD face times loss given default times CDSW Prob. Allow half a unit in the fourth probability decimal for display rounding."
+    },
+    "jump_to_default": {
+      "abs": 5e-06,
+      "tolerance_reason": "USD for one of 100 names. The npv price rounding bound of USD 0.0005 on the index, divided by the names."
     }
   }
 }

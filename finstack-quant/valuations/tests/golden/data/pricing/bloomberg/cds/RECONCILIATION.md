@@ -26,8 +26,9 @@ conversion uses May 6. See the [ISDA converter specification, pp. 3–4](https:/
   is `D = (1 + 0.03644 × 31 / 360)^(−4/31)`. The clean mark is `D × P`
   because both the invoice and accrued rebate use the same cash date.
 - The native default exposure is `6,000,000 − D × P`. The screen displays
-  `6,000,000 − P`. Jump to default is a separate check of the payout
-  less the 43 days of accrued premium preceding trade day.
+  `6,000,000 − P`. Jump to default also settles the 44 days of accrued
+  premium and gives up the dirty mark. With accrued `A = −12,222.22` USD it
+  is `6,000,000 + A − D × (P + A)`, or 6,181,913.70 USD.
 
 ## Risk references
 

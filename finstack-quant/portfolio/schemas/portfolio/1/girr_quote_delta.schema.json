@@ -848,7 +848,7 @@
           "type": "string"
         },
         "jtd_amount": {
-          "description": "Signed JTD *notional* (positive = long, negative = short). Does\n**not** include the LGD multiplier — `FrtbSbaEngine` applies LGD.",
+          "description": "Signed JTD *notional* (positive = long, negative = short). Does\n**not** include the LGD multiplier — `FrtbSbaEngine` applies LGD.\nIt is not the pricing metric `jump_to_default`, a P&L after recovery.",
           "format": "double",
           "type": "number"
         },

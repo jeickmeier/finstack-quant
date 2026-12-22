@@ -30,24 +30,56 @@ impl MetricId {
     /// Premium leg present value
     pub const PremiumLegPv: Self = Self(Cow::Borrowed("premium_leg_pv"));
 
-    /// Jump-to-default amount.
+    /// Jump-to-default: value to the holder right after an immediate default,
+    /// less current value.
     ///
-    /// Immediate P&L impact of an instantaneous default event under the
-    /// instrument's loss and settlement convention. On a hazard-priced bond,
-    /// loan or convertible it is the value on default less current value for the
-    /// whole notional, from the holder's perspective; it is an error on one not
-    /// hazard-priced. On a CDS option it is the value after one reference name
-    /// defaults less current value. Structured credit and the fixed-income index
-    /// TRS do not register it: their exposure is to a pool, not one entity.
+    /// Every family uses this one definition, signed for the holder's side and
+    /// for the whole notional:
+    ///
+    /// - A hazard-priced bond, loan or convertible: the recovery claim less
+    ///   current value. It is an error on one not hazard-priced.
+    /// - A CDS: the default settlement (protection payment net of accrued
+    ///   premium) less the dirty PV of the rights the default ends. A booked
+    ///   upfront is unaffected and cancels.
+    /// - A CDS index: the same for one name's slice, the other names
+    ///   unchanged. The scalar is the average over the surviving names, exact
+    ///   for each name of a single-curve index; an index priced on its
+    ///   constituents also reports `jump_to_default::<reference entity>`.
+    /// - A CDS tranche: the change in tranche value when one name defaults,
+    ///   counting the tranche's share of `notional × (1 - R)` after
+    ///   subordination and the new value of what remains. The scalar is the
+    ///   average over the surviving names; a pool with issuer curves also
+    ///   reports `jump_to_default::<issuer>`.
+    /// - A CDS option: the value after one reference name defaults less
+    ///   current value.
+    ///
+    /// Structured credit and the fixed-income index TRS do not register it:
+    /// their pricers have no reference entity to default. This is an economic P&L,
+    /// not the gross jump-to-default of the FRTB default risk charge, which
+    /// takes its own notional and P&L inputs.
     ///
     /// Units: currency.
     pub const JumpToDefault: Self = Self(Cow::Borrowed("jump_to_default"));
 
-    /// Clean default exposure.
+    /// Gross protection payment on an immediate default.
     ///
-    /// Signed LGD payout net of the current mark, excluding accrued premium on
-    /// default. This matches dealer-screen "default exposure" style measures
-    /// more closely than accrued-premium-adjusted jump-to-default.
+    /// The signed cash a CDS, CDS index or CDS tranche settles for the loss
+    /// itself: `(1 - R)` times the defaulted notional, on a tranche only the
+    /// part that passes its remaining subordination. It excludes accrued
+    /// premium and every change in PV, which `jump_to_default` includes.
+    /// Scalar and per-name keys follow `jump_to_default`.
+    ///
+    /// Units: currency.
+    pub const DefaultPayout: Self = Self(Cow::Borrowed("default_payout"));
+
+    /// Bloomberg CDSW "Def Exposure" of a single-name CDS.
+    ///
+    /// The gross payment `default_payout` less the reported PV of the trade.
+    /// It differs from `jump_to_default` in what it subtracts: the reported PV
+    /// is clean under the default convention and includes any booked upfront
+    /// and earned coupon still to be paid. Without those, the two differ only
+    /// by discounting the accrued premium over the three days to upfront
+    /// settlement.
     ///
     /// Units: currency.
     pub const DefaultExposure: Self = Self(Cow::Borrowed("default_exposure"));

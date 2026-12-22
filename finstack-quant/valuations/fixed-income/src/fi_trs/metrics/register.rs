@@ -86,7 +86,7 @@ impl MetricCalculator for IndexCs01Calculator {
                 "FI TRS CS01 requires a credit index with spread_duration_id".into(),
             )
         })?;
-        let cs01 = if context.as_of >= trs.schedule.end {
+        let cs01 = if context.as_of >= trs.schedule.reset_date_for(trs.schedule.end)? {
             0.0
         } else {
             let duration = get_unitless_scalar_strict(
@@ -136,7 +136,7 @@ pub(crate) struct DurationDv01Calculator;
 impl MetricCalculator for DurationDv01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let trs: &FiIndexTotalReturnSwap = context.instrument_as()?;
-        if context.as_of >= trs.schedule.end {
+        if context.as_of >= trs.schedule.reset_date_for(trs.schedule.end)? {
             return Ok(0.0);
         }
 

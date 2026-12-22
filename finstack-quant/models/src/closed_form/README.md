@@ -37,6 +37,7 @@ by the Python and WASM bindings.
 | [`black.rs`](black.rs) | `d1_d2`, `d1_d2_black76`, unit-annuity Black-76 price and Greeks kernels |
 | [`bachelier.rs`](bachelier.rs) | Unit Bachelier premium and Greeks kernels |
 | [`vanilla.rs`](vanilla.rs) | Black-Scholes/Garman-Kohlhagen price, Greeks, payoff and finiteness guards |
+| [`delta_hedge.rs`](delta_hedge.rs) | Dated ledger of a financed delta hedge, over `bs_price` and `bs_greeks` |
 | [`forward.rs`](forward.rs) | Checked Black-76, shifted Black and Bachelier premiums and Greeks |
 | [`asian.rs`](asian.rs) | Discrete Asian options with observed levels, projected forwards and payment discount |
 | [`barrier/`](barrier/) | All eight continuously monitored barrier types, touch probabilities, rebates |
@@ -82,6 +83,15 @@ signs and that foreign rho has the opposite sign. The true delta bound
 Both Greek entry points reject nonfinite or nonpositive `theta_days_per_year`.
 
 References: Black & Scholes (1973); Merton (1973); Garman & Kohlhagen (1983).
+
+## Delta-hedge ledger (`delta_hedge.rs`)
+
+`delta_hedge(market, quantity, as_of, closes) -> Result<DeltaHedgeLedger>` runs a
+long or short option and its share hedge through dated closing levels. One cash
+account earns simple interest at the option's rate, the shares earn the dividend
+yield, and the hedge is rebalanced at each close with volatility held at its
+opening value. On every row `cash + shares × spot + quantity × option_value` is
+the cumulative P&L.
 
 ## Asian options (`asian.rs`)
 
@@ -346,7 +356,7 @@ assert!(heston > 0.0 && heston < spot);
 ## Binding exposure
 
 Both hosts (Python `finstack_quant.models`, WASM `models` namespace) bind
-`bs_price`, `bs_price_many`, `vanilla_expiry_payoff`, `bs_greeks_many`, `bs_greeks` (default
+`bs_price`, `bs_price_many`, `vanilla_expiry_payoff`, `bs_greeks_many`, `delta_hedge`, `bs_greeks` (default
 `DEFAULT_THETA_DAYS_PER_YEAR`), `implied_vol`,
 `black76_price`, `black76_greeks`, `bachelier_price`, `bachelier_greeks`,
 `black_shifted_price`, `black_shifted_greeks`, `barrier_option_price`,

@@ -6,6 +6,10 @@
 > is withdrawn, and a hazard curve with no quotes to replay is an error. See
 > [credit sensitivities](../valuations-framework/credit-sensitivities.md).
 >
+> **Amended 2026-12-21 (owner: "CDS should also take into account the loss of
+> the PV").** Decisions 7 and 8 are implemented with these changes. See
+> [the amendment](#amendment-2026-12-21-jump-to-default-default-payout-and-default-exposure).
+>
 > **CDS index implementation, 2026-12-16.** For a single index curve
 > containing upfront quotes, sections 4 and 5 use the fitted par spreads
 > at the original pillars as the observations held fixed for parallel
@@ -348,3 +352,66 @@ discount curve carries a calibration recipe, CDS, CDS index, tranche, swap, swap
 quotes and refit (`rate_quote`); without a recipe, and for instruments whose calculator always shifts zero rates
 (`direct_rate`), the zero-rate shift applies. A portfolio keeps one total per basis and never adds the two; a metric key
 that carries both bases on one curve has no single complete total.
+
+## Amendment 2026-12-21: jump to default, default payout and default exposure
+
+Owner decision of 2026-12-21: "CDS should also take into account the loss of
+the PV". `jump_to_default` has one meaning for every family: the holder's value
+right after an immediate default, less current value. Decisions 7 and 8 stand
+except where this amendment differs.
+
+**Single-name CDS.** `jump_to_default` is the default settlement less the
+signed dirty PV of the rights the default ends, as decision 7 defines it. The
+settlement is `(1 - R) N` less the premium accrued through the valuation close,
+discounted only when the contract pays protection with a lag. The ended rights
+are the protection leg and every coupon not yet earned. A booked upfront and an
+earned coupon awaiting payment survive on both sides and cancel. The result does
+not depend on the clean or dirty presentation of the reported PV.
+
+- *Accrual cutoff.* The default falls at the opening of the day after the
+  valuation close, so the premium of the valuation day is included. The old
+  metric stopped a day earlier.
+- *Coverage.* A default is covered from the protection start (inclusive) until
+  the premium end (exclusive), the pricer's window. Accrued premium follows its
+  own dates: a default after premium starts and before protection starts pays
+  nothing and still owes the accrued premium, as the pricer's
+  accrual-on-default leg assumes. Decision 7 limited accrued to covered
+  defaults.
+- *Gross payment.* `default_payout` is the signed `(1 - R) N`. It replaces
+  `jump_to_default_lgd_only`. The settlement net of accrued premium is not
+  published on its own.
+- *Default exposure.* Decision 7 retires `default_exposure`. It stays, because
+  a Bloomberg CDSW screen reports it and a golden case checks it. It is
+  `default_payout` less the reported PV, which is clean by default and carries
+  any upfront and earned coupon. With neither, it differs from
+  `jump_to_default` only by discounting the accrued premium over the three days
+  to upfront settlement: 4.94 on the 10 million IBM case.
+
+**CDS index.** One name defaults and the others are unchanged, so the jump is
+the single-name jump of that name's slice, sized by the pricer.
+
+- With constituent pricing, `jump_to_default::<reference entity>` and
+  `default_payout::<reference entity>` report every surviving name. Two
+  surviving constituents with the same reference entity are an error, because
+  the key could not tell them apart. The scalar is the average over
+  the surviving names, each counted once: the expected jump if each name were
+  equally likely to be next. Decision 8 removed the average; it stays as the
+  scalar beside the named values, which remain the numbers to read for a
+  heterogeneous pool.
+- With single-curve pricing the owner's definition overrides decision 8's
+  refusal of an anonymous economic jump. The surviving names hold equal slices
+  of one curve, so the scalar is exact for each of them under that model. The
+  slice is `1 / num_constituents` of the original notional at any index factor.
+- `num_constituents` is required in single-curve mode. The pool size is no
+  longer guessed from the index name (decision 8, "no name guessing").
+
+None of these is the gross jump-to-default of the FRTB default risk charge. That
+charge takes its own signed notional and P&L inputs
+([margin record 12](../margin-regulatory-xva/12-frtb-default-risk.md)) and reads
+no pricing metric.
+
+**Evidence.** The IBM CDSW screen gives 6,181,913.70 for one 10 million CDS.
+The CDX screens give 49,237.07 for one of 125 IG names and 71,998.14 for one of
+100 HY names: `[N (1 - R) - A - D (P - A)] / names`, with principal `P`, accrued
+`A` (positive amounts owed by the buyer) and settlement discount factor `D`.
+Zero-rate, zero-hazard cases are checked by day count alone.

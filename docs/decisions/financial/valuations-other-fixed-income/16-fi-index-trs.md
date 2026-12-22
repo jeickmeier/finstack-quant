@@ -8,6 +8,16 @@
 > with "not applicable to instrument type"; a portfolio valuation lists the
 > position under its inapplicable metrics. The metric registry snapshot
 > (`valuations/tests/data/registry_snapshot.json`) pins the absence.
+>
+> **Amended 2026-12-21 (owner, on total return swap resets: "Yes, move to next
+> trading day").** The index level is observed on reset dates that move to the
+> next business day of the schedule's calendar, also when
+> `adjust_accrual_dates` is false. `fixing_series_id`, `initial_level`, carry,
+> payment dates, duration risk, SIMM, expiry and theta use the moved date. The
+> rule is the shared schedule's, set out in the
+> [equity TRS record](../valuations-equity-and-composition/16-equity-trs.md).
+> An index publishes no level on a weekend, so an unmoved reset could not have
+> been observed.
 
 - **Decision status:** Accepted 2026-11-14 — complete fixed-income index TRS package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

@@ -38,6 +38,7 @@ mod spreads;
 mod theta;
 mod wal;
 mod workout_ladder;
+mod xirr;
 mod ytm;
 mod ytw;
 

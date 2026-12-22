@@ -81,6 +81,7 @@ pub mod constants;
 pub(crate) mod cs01;
 /// CDS leg specifications and credit parameters.
 pub(crate) mod legs;
+mod per_name;
 
 mod family;
 pub use family::CREDIT;

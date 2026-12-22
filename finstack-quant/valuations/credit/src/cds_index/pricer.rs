@@ -16,6 +16,7 @@ use crate::cds::pricing::{
 };
 use crate::cds_index::{CdsIndex, IndexPricing};
 use crate::constants::credit;
+use crate::per_name::PerName;
 use finstack_quant_cashflows::builder::merge_cashflow_schedules;
 use finstack_quant_cashflows::builder::{CashFlowSchedule, Notional};
 use finstack_quant_cashflows::{
@@ -35,6 +36,7 @@ use finstack_quant_valuations_core::metrics::sensitivities::cs01::{
     Cs01Request, compute_parallel_cs01_with_provider_raw, require_hazard_replay,
 };
 use finstack_quant_valuations_core::recalibration::RecalibrationProvider;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Tolerance applied to the constituent weight sum when validating that ∑w ≈ 1.
@@ -49,6 +51,7 @@ const INDEX_FACTOR_CONSISTENCY_TOL: f64 = 1e-6;
 #[derive(Debug, Clone, Copy)]
 struct ResolvedConstituent<'a> {
     ordinal: usize,
+    reference_entity: &'a str,
     credit_curve_id: &'a CurveId,
     recovery_rate: f64,
     weight_effective: f64,
@@ -166,7 +169,7 @@ impl CdsIndex {
     pub fn par_spread(&self, curves: &MarketContext, as_of: Date) -> Result<f64> {
         let mut numerator_protection_pv = 0.0;
         let mut denominator = 0.0;
-        visit_positions(self, curves, as_of, |cds, disc, surv| {
+        visit_positions(self, curves, as_of, |_, cds, disc, surv| {
             let (protection, annuity) = par_legs(cds, disc, surv, as_of)?;
             numerator_protection_pv += protection;
             denominator += annuity * cds.notional.amount();
@@ -328,11 +331,18 @@ impl CdsIndex {
     }
 }
 
+/// Visit each resolved position with its reference entity, `None` for the
+/// single position of `SingleCurve` mode.
 fn visit_positions(
     index: &CdsIndex,
     curves: &MarketContext,
     as_of: Date,
-    mut visit: impl FnMut(&CreditDefaultSwap, &DiscountCurve, &Arc<HazardCurve>) -> Result<()>,
+    mut visit: impl FnMut(
+        Option<&str>,
+        &CreditDefaultSwap,
+        &DiscountCurve,
+        &Arc<HazardCurve>,
+    ) -> Result<()>,
 ) -> Result<()> {
     index.validate()?;
     // `to_synthetic_cds()` already applies `index_factor` to notional and
@@ -354,13 +364,13 @@ fn visit_positions(
     match index.pricing {
         IndexPricing::SingleCurve => {
             let surv = curves.get_hazard(&cds.protection_leg.credit_curve_id)?;
-            visit(&cds, disc.as_ref(), &surv)
+            visit(None, &cds, disc.as_ref(), &surv)
         }
         IndexPricing::Constituents => {
             for_each_constituent(index, |position| {
                 position.apply_to_cds(index, &mut cds)?;
                 let surv = curves.get_hazard(position.credit_curve_id)?;
-                visit(&cds, disc.as_ref(), &surv)
+                visit(Some(position.reference_entity), &cds, disc.as_ref(), &surv)
             })?;
             Ok(())
         }
@@ -376,11 +386,75 @@ fn sum_f64(
     f: impl Fn(&CreditDefaultSwap, &DiscountCurve, &Arc<HazardCurve>) -> Result<f64>,
 ) -> Result<f64> {
     let mut total = 0.0;
-    visit_positions(index, curves, as_of, |cds, disc, surv| {
+    visit_positions(index, curves, as_of, |_, cds, disc, surv| {
         total += f(cds, disc, surv)?;
         Ok(())
     })?;
     Ok(total)
+}
+
+/// Split a per-CDS default measure over the surviving names.
+///
+/// Each constituent's slice is the position pricing gives it. In
+/// `SingleCurve` mode the surviving names hold equal slices of the index
+/// position: `num_constituents` counts the original series, of which
+/// `index_factor` survives, so the factor cancels and one name is
+/// `1 / num_constituents` of the original notional.
+///
+/// # Errors
+///
+/// Returns an error when the index or a curve is invalid or missing, when two
+/// surviving constituents share a reference entity, and in `SingleCurve` mode
+/// when `num_constituents` is unset or leaves no whole surviving name.
+pub(crate) fn per_name(
+    index: &CdsIndex,
+    curves: &MarketContext,
+    as_of: Date,
+    f: impl Fn(&CreditDefaultSwap, &DiscountCurve, &Arc<HazardCurve>) -> Result<f64>,
+) -> Result<PerName> {
+    if index.index_factor == 0.0 || as_of >= index.premium_leg.end {
+        return Ok(PerName::anonymous(0.0));
+    }
+    let mut anonymous = 0.0;
+    let mut by_name = BTreeMap::new();
+    visit_positions(index, curves, as_of, |name, cds, disc, surv| {
+        let value = f(cds, disc, surv)?;
+        match name {
+            Some(name) => {
+                if by_name.insert(name.to_owned(), value).is_some() {
+                    return Err(Error::Validation(format!(
+                        "CDS Index '{}' lists reference entity '{name}' more than once; a \
+                         default needs a distinct reference_entity for each constituent",
+                        index.id
+                    )));
+                }
+            }
+            None => anonymous = value,
+        }
+        Ok(())
+    })?;
+    match index.pricing {
+        IndexPricing::SingleCurve => Ok(PerName::anonymous(anonymous / surviving_names(index)?)),
+        IndexPricing::Constituents => Ok(PerName::identified(by_name)),
+    }
+}
+
+/// Surviving name count of a `SingleCurve` index.
+fn surviving_names(index: &CdsIndex) -> Result<f64> {
+    let original = index.num_constituents.ok_or_else(|| {
+        Error::Validation(format!(
+            "CDS Index '{}' needs num_constituents, the original pool size, to default one name",
+            index.id
+        ))
+    })?;
+    let surviving = index.index_factor * f64::from(original);
+    if surviving < 1.0 - INDEX_FACTOR_CONSISTENCY_TOL {
+        return Err(Error::Validation(format!(
+            "CDS Index '{}' index_factor {} leaves no whole surviving name of {original}",
+            index.id, index.index_factor
+        )));
+    }
+    Ok(surviving)
 }
 
 /// [`sum_f64`] for currency-typed metrics; the sum is in the index
@@ -392,7 +466,7 @@ fn sum_money(
     f: impl Fn(&CreditDefaultSwap, &DiscountCurve, &Arc<HazardCurve>) -> Result<Money>,
 ) -> Result<Money> {
     let mut total = Money::from((0_i64, index.notional.currency()));
-    visit_positions(index, curves, as_of, |cds, disc, surv| {
+    visit_positions(index, curves, as_of, |_, cds, disc, surv| {
         total = total.checked_add(f(cds, disc, surv)?)?;
         Ok(())
     })?;
@@ -507,6 +581,7 @@ fn for_each_constituent<'a>(
     {
         visit(ResolvedConstituent {
             ordinal: ordinal + 1,
+            reference_entity: &constituent.credit.reference_entity,
             credit_curve_id: &constituent.credit.credit_curve_id,
             recovery_rate: constituent.credit.recovery_rate,
             weight_effective: constituent.weight / norm,

@@ -51,7 +51,7 @@ getters!(JsEquityTotalReturnSwap, "EquityTotalReturnSwap", |i| {
     /// @returns Financing leg specification (curves, spread, day count).
     financing_leg as financingLeg: "generated.valuations.EquityTotalReturnSwap['financing_leg']" => json(i.financing_leg),
     /// Read the contract's schedule.
-    /// @returns Schedule specification (payment dates and frequency).
+    /// @returns Schedule specification (reset and payment dates, and frequency). A reset on a weekend or holiday of the schedule's calendar moves to the next trading day.
     schedule as schedule: "generated.valuations.EquityTotalReturnSwap['schedule']" => json(i.schedule),
     /// Read the contract's side.
     /// @returns Trade side: receive receives the total-return leg and pays financing; pay pays the total return and receives financing.
@@ -60,7 +60,7 @@ getters!(JsEquityTotalReturnSwap, "EquityTotalReturnSwap", |i| {
     /// @returns Optional first-period start level. Pricing uses this only when the first period is in progress and no matching entry exists in past_fixings. Future periods use live spot. When omitted, a first period starting on the valuation date prices as fully future, so PV and delta do not move with spot until the start level is recorded; it is never defaulted to the live spot.
     initial_level as initialLevel: "number | null" => json(i.initial_level),
     /// Read the contract's past fixings.
-    /// @returns Observed underlying levels at contractual reset boundaries. Provide (reset_date, level) for each boundary on or before the valuation date that is needed by an unpaid return period. This includes the final period end when payment lag leaves its cashflow outstanding. The first boundary may use initial_level; a boundary equal to as_of may use live spot. Pricing errors when any other required fixing is unavailable.
+    /// @returns Observed underlying levels at contractual reset dates, after the move to the next trading day. Provide (reset_date, level) for each reset on or before the valuation date that is needed by an unpaid return period. This includes the final reset when payment lag leaves its cashflow outstanding. The first reset may use initial_level; a reset equal to as_of may use live spot. Dates must lie between the first and last reset. Pricing errors when any other required fixing is unavailable.
     past_fixings as pastFixings: "generated.valuations.EquityTotalReturnSwap['past_fixings']" => dated_nums(i.past_fixings),
     /// Read the contract's margin spec.
     /// @returns Optional OTC margin specification for VM/IM. Equity TRS use SIMM equity bucket for margin calculation.
@@ -122,7 +122,7 @@ setters!(JsEquityTotalReturnSwapBuilder, "EquityTotalReturnSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     financing_leg as financingLeg: "generated.valuations.EquityTotalReturnSwap['financing_leg']" => js_wire,
     /// Set the contract's schedule.
-    /// @param value - Schedule specification (payment dates and frequency).
+    /// @param value - Schedule specification (reset and payment dates, and frequency). A reset on a weekend or holiday of the schedule's `calendar_id` moves to the next trading day, even when `adjust_accrual_dates` is false; recorded fixings carry the moved date and both legs pay `payment_lag_days` business days after it. Name the exchange calendar, for example `nyse` or `nyse+usny`.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     schedule as schedule: "generated.valuations.EquityTotalReturnSwap['schedule']" => js_wire,
@@ -137,7 +137,7 @@ setters!(JsEquityTotalReturnSwapBuilder, "EquityTotalReturnSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     initial_level as initialLevel: "number | null" => opt_f64 via initial_level_opt,
     /// Set the contract's past fixings.
-    /// @param value - Observed underlying levels at contractual reset boundaries. Provide (reset_date, level) for each boundary on or before the valuation date that is needed by an unpaid return period. This includes the final period end when payment lag leaves its cashflow outstanding. The first boundary may use initial_level; a boundary equal to as_of may use live spot. Pricing errors when any other required fixing is unavailable.
+    /// @param value - Observed underlying levels at contractual reset dates, after the move to the next trading day. Provide (reset_date, level) for each reset on or before the valuation date that is needed by an unpaid return period. This includes the final reset when payment lag leaves its cashflow outstanding. The first reset may use initial_level; a reset equal to as_of may use live spot. Dates must lie between the first and last reset. Pricing errors when any other required fixing is unavailable.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     past_fixings as pastFixings: "generated.valuations.EquityTotalReturnSwap['past_fixings']" => js_wire,

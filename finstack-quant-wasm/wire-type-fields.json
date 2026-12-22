@@ -678,9 +678,6 @@
   "BondBreakevenRow": ["breakeven_bp", "carry", "horizon", "sensitivity"],
   "BondFuture": [
     "attributes",
-    "contract_specs",
-    "ctd_bond",
-    "ctd_bond_id",
     "deliverable_basket",
     "delivery_start",
     "discount_curve_id",
@@ -688,10 +685,30 @@
     "instrument_pricing_overrides",
     "metric_pricing_overrides",
     "repo_curve_id",
+    "repo_day_count",
     "scenario_pricing_overrides",
     "terms"
   ],
-  "BondFutureSpecs": ["repo_day_count", "standard_coupon", "standard_maturity_years"],
+  "BondFutureBasis": [
+    "as_of",
+    "ctd_bond_id",
+    "delivery_date",
+    "futures_price",
+    "instrument_id",
+    "rows"
+  ],
+  "BondFutureBasisRow": [
+    "bond_id",
+    "carry",
+    "clean_price",
+    "conversion_factor",
+    "dirty_price",
+    "gross_basis",
+    "implied_repo",
+    "invoice_price",
+    "is_ctd",
+    "net_basis"
+  ],
   "BondQuoteInput": [],
   "BondQuoteSet": [
     "asw_market",
@@ -2729,6 +2746,29 @@
     "returns"
   ],
   "DcfDistributionResult": ["paths", "provenance", "quantiles"],
+  "DcfDriver": [],
+  "DcfGoalSeekResult": [
+    "achieved_value",
+    "driver",
+    "driver_tolerance",
+    "evaluations",
+    "residual",
+    "search",
+    "solved_value",
+    "target",
+    "target_tolerance",
+    "target_value",
+    "valuation"
+  ],
+  "DcfGoalSeekSpec": [
+    "driver",
+    "driver_tolerance",
+    "max_iterations",
+    "search",
+    "target",
+    "target_tolerance",
+    "target_value"
+  ],
   "DcfInputs": ["net_debt_override", "terminal_value", "ufcf_node", "wacc"],
   "DcfMultipleShocks": ["high", "kind", "low"],
   "DcfOptions": [
@@ -2762,6 +2802,7 @@
   "DcfSensitivityPair": ["high", "low", "parameter_id"],
   "DcfSensitivityShocks": ["terminal", "wacc"],
   "DcfShockReport": ["baseline_enterprise_value", "pairs"],
+  "DcfTarget": [],
   "DcfTerminalShocks": ["parameter", "shocks"],
   "DdtlSpec": [
     "availability_end",
@@ -2825,7 +2866,21 @@
   "DeflationProtection": [],
   "DegradedPosition": ["message", "position_id"],
   "DelinquencyModel": ["advancing", "cure_rates", "modification", "roll_rates"],
-  "DeliverableBond": ["bond_id", "conversion_factor"],
+  "DeliverableBond": ["bond", "conversion_factor"],
+  "DeltaHedgeLedger": ["quantity", "rows"],
+  "DeltaHedgeRow": [
+    "cash",
+    "cumulative_pnl",
+    "date",
+    "delta",
+    "dividends",
+    "gamma_theta_pnl",
+    "interest",
+    "option_value",
+    "pnl",
+    "shares",
+    "spot"
+  ],
   "DemandBreakdown": ["base", "current", "destinations"],
   "DensePaths": ["mask", "steps", "values"],
   "DependencyFilter": ["curve_type", "dependency_type", "id"],

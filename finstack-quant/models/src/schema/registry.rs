@@ -8,7 +8,8 @@ use crate::capture::{
     TreeWindow,
 };
 use crate::closed_form::{
-    AsianPriceParams, BsGreeks, ForwardGreeks, OptionCalculation, OptionCalculationResult,
+    AsianPriceParams, BsGreeks, DeltaHedgeLedger, DeltaHedgeRow, ForwardGreeks, OptionCalculation,
+    OptionCalculationResult,
 };
 use crate::monte_carlo::pricer::lsmc::LsmcResult;
 use crate::monte_carlo::simulate::{
@@ -274,6 +275,22 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Black–Scholes/Garman–Kohlhagen Greeks (per unit, not scaled by contract size)."
     )
     .with_examples(options::bs_greeks),
+    finstack_quant_core::schema_artifact!(
+        DeltaHedgeLedger,
+        "models",
+        "delta_hedge_ledger",
+        Output,
+        "Dated ledger of a financed, delta-hedged option position."
+    )
+    .with_examples(options::delta_hedge_ledger),
+    finstack_quant_core::schema_artifact!(
+        DeltaHedgeRow,
+        "models",
+        "delta_hedge_row",
+        Component,
+        "One date of a delta-hedge ledger."
+    )
+    .with_examples(options::delta_hedge_row),
     finstack_quant_core::schema_artifact!(
         CheyetteRoughVolParams,
         "models",

@@ -217,6 +217,24 @@
       "type_name": "CreditState"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/delta_hedge_ledger.schema.json",
+      "bytes": 4269,
+      "kind": "output",
+      "path": "schemas/models/1/delta_hedge_ledger.schema.json",
+      "summary": "Dated ledger of a financed, delta-hedged option position.",
+      "title": "DeltaHedgeLedger",
+      "type_name": "DeltaHedgeLedger"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/delta_hedge_row.schema.json",
+      "bytes": 2742,
+      "kind": "component",
+      "path": "schemas/models/1/delta_hedge_row.schema.json",
+      "summary": "One date of a delta-hedge ledger.",
+      "title": "DeltaHedgeRow",
+      "type_name": "DeltaHedgeRow"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/diebold_li.schema.json",
       "bytes": 5902,
       "kind": "component",
@@ -551,7 +569,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_settings.schema.json",
-      "bytes": 24968,
+      "bytes": 25244,
       "kind": "input",
       "path": "schemas/models/1/lsmc_settings.schema.json",
       "summary": "Explicit GBM exercise, fitting, sampling and reporting controls.",

@@ -186,9 +186,9 @@ pub(crate) fn protection_window_bounds(
 /// guarantee.
 ///
 /// The XIRR floor is defined on the fixed ACT/365F basis of
-/// `core::cashflow::xirr` (record CORE-CONVENTIONS-017, resolution O11); the
-/// XIRR verification metric discounts on the same basis, so the guarantee
-/// holds exactly.
+/// `core::cashflow::xirr` (record CORE-CONVENTIONS-017, resolution O11), from
+/// the issue date and issue price. The `xirr` metrics measure a purchase at
+/// today's price instead, so they do not verify the floor.
 ///
 /// # MOIC floor
 ///

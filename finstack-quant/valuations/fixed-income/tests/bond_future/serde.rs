@@ -1,635 +1,103 @@
-//! Serialization tests for bond future types.
-//!
-//! Tests JSON serialization round-trips and wire format stability for:
-//! - `BondFuture` (all fields)
-//! - `DeliverableBond`
-//! - `BondFutureSpecs`
-//!
-//! Ensures `deny_unknown_fields` is enforced and deserialization defaults.
+//! Wire format of the bond future and its deliverables.
 
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::types::Attributes;
-use finstack_quant_core::types::{CurveId, InstrumentId};
-use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
-use finstack_quant_valuations_fixed_income::bond_future::{
-    BondFuture, BondFutureSpecs, DeliverableBond,
-};
-use time::Month;
+use super::fixtures::{create_test_bond_future, treasury};
+use finstack_quant_valuations_core::instruments::Position;
+use finstack_quant_valuations_fixed_income::bond_future::{BondFuture, DeliverableBond};
+use serde_json::{Value, json};
+use time::macros::date;
 
-/// Create a test deliverable bond.
-fn create_test_deliverable_bond() -> DeliverableBond {
+fn deliverable() -> DeliverableBond {
     DeliverableBond {
-        bond_id: InstrumentId::new("US912828XG33"),
-        conversion_factor: 0.8234,
+        bond: treasury(
+            "91282CJJ1",
+            0.045,
+            date!(2023 - 11 - 15),
+            date!(2033 - 11 - 15),
+        ),
+        conversion_factor: 0.9013,
     }
 }
 
-/// Create a minimal valid bond future for testing.
-fn create_test_bond_future() -> BondFuture {
-    BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                10.0,
-                1_000.0,
-                Currency::USD,
-                125.50,
-                Date::from_calendar_date(2025, Month::March, 20).unwrap(),
-                Date::from_calendar_date(2025, Month::March, 31).unwrap(),
-                Position::Long,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(Date::from_calendar_date(2025, Month::March, 21).unwrap())
-        .contract_specs(BondFutureSpecs::default())
-        .deliverable_basket(vec![create_test_deliverable_bond()])
-        .ctd_bond_id(InstrumentId::new("US912828XG33"))
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(Attributes::new())
-        .build()
-        .expect("Valid bond future")
+fn wire() -> Value {
+    let future = create_test_bond_future(10.0, 110.515_625, Position::Short, vec![deliverable()]);
+    serde_json::to_value(future).expect("serialize")
 }
 
-/// Create a bond future with multiple deliverable bonds.
-fn create_bond_future_with_basket() -> BondFuture {
-    let basket = vec![
-        DeliverableBond {
-            bond_id: InstrumentId::new("US912828XG33"),
-            conversion_factor: 0.8234,
-        },
-        DeliverableBond {
-            bond_id: InstrumentId::new("US912828XH15"),
-            conversion_factor: 0.7891,
-        },
-        DeliverableBond {
-            bond_id: InstrumentId::new("US912828XJ71"),
-            conversion_factor: 0.8567,
-        },
-    ];
-
-    BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                100.0,
-                1_000.0,
-                Currency::USD,
-                125.50,
-                Date::from_calendar_date(2025, Month::March, 20).unwrap(),
-                Date::from_calendar_date(2025, Month::March, 31).unwrap(),
-                Position::Short,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(Date::from_calendar_date(2025, Month::March, 21).unwrap())
-        .contract_specs(BondFutureSpecs::ust_10y())
-        .deliverable_basket(basket)
-        .ctd_bond_id(InstrumentId::new("US912828XH15"))
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(Attributes::new().with_meta("exchange", "CBOT"))
-        .build()
-        .expect("Valid bond future")
+fn rejection(document: Value) -> String {
+    serde_json::from_value::<BondFuture>(document)
+        .expect_err("invalid document")
+        .to_string()
 }
-
-// DeliverableBond Serialization Tests
 
 #[test]
-fn test_deliverable_bond_serde_roundtrip() {
-    let deliverable = create_test_deliverable_bond();
-
-    let json = serde_json::to_string(&deliverable).expect("Serialization failed");
-    let deserialized: DeliverableBond =
-        serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(deliverable.bond_id, deserialized.bond_id);
+fn round_trip_preserves_the_contract_and_its_bonds() {
+    let document = wire();
+    assert_eq!(document["deliverable_basket"][0]["bond"]["id"], "91282CJJ1");
+    assert_eq!(document["repo_day_count"], "act_360");
+    let restored: BondFuture = serde_json::from_value(document.clone()).expect("deserialize");
+    assert_eq!(restored.terms.entry_price, 110.515_625);
+    assert_eq!(restored.terms.position, Position::Short);
     assert_eq!(
-        deliverable.conversion_factor,
-        deserialized.conversion_factor
+        serde_json::to_value(restored).expect("serialize again"),
+        document
     );
 }
 
+// schema-rejection-test: BondFuture root `ctd_bond_id`, `ctd_bond`, `contract_specs`; DeliverableBond `bond_id`
 #[test]
-fn test_deliverable_bond_json_structure() {
-    let deliverable = create_test_deliverable_bond();
-    let json = serde_json::to_string_pretty(&deliverable).expect("Serialization failed");
-
-    // Verify JSON contains expected fields
-    assert!(json.contains("bond_id"));
-    assert!(json.contains("conversion_factor"));
-    assert!(json.contains("US912828XG33"));
-    assert!(json.contains("0.8234"));
-}
-
-#[test]
-fn test_deliverable_bond_array_roundtrip() {
-    let basket = vec![
-        DeliverableBond {
-            bond_id: InstrumentId::new("US912828XG33"),
-            conversion_factor: 0.8234,
-        },
-        DeliverableBond {
-            bond_id: InstrumentId::new("US912828XH15"),
-            conversion_factor: 0.7891,
-        },
-    ];
-
-    let json = serde_json::to_string(&basket).expect("Serialization failed");
-    let deserialized: Vec<DeliverableBond> =
-        serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(basket.len(), deserialized.len());
-    for (original, parsed) in basket.iter().zip(deserialized.iter()) {
-        assert_eq!(original.bond_id, parsed.bond_id);
-        assert_eq!(original.conversion_factor, parsed.conversion_factor);
-    }
-}
-
-// BondFutureSpecs Serialization Tests
-
-#[test]
-fn test_bond_future_specs_default_roundtrip() {
-    let specs = BondFutureSpecs::default();
-
-    let json = serde_json::to_string(&specs).expect("Serialization failed");
-    let deserialized: BondFutureSpecs =
-        serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(specs.standard_coupon, deserialized.standard_coupon);
-    assert_eq!(
-        specs.standard_maturity_years,
-        deserialized.standard_maturity_years
-    );
-}
-
-#[test]
-fn test_bond_future_specs_ust_10y_roundtrip() {
-    let specs = BondFutureSpecs::ust_10y();
-    let json = serde_json::to_string(&specs).expect("Serialization failed");
-    let _deserialized: BondFutureSpecs =
-        serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(specs.standard_coupon, 0.06);
-}
-
-#[test]
-fn test_bond_future_specs_json_structure() {
-    let specs = BondFutureSpecs::ust_10y();
-    let json = serde_json::to_string_pretty(&specs).expect("Serialization failed");
-
-    // Verify all required fields are present
-    assert!(json.contains("standard_coupon"));
-    assert!(json.contains("standard_maturity_years"));
-    assert!(json.contains("repo_day_count"));
-    // Tick economics and a settlement lag are not part of the pricing spec.
-    for removed in [
-        "contract_size",
-        "tick_size",
-        "tick_value",
-        "settlement_days",
-        "calendar_id",
+fn manual_ctd_and_contract_spec_keys_are_rejected() {
+    for (key, value) in [
+        ("ctd_bond_id", json!("91282CJJ1")),
+        ("ctd_bond", wire()["deliverable_basket"][0]["bond"].clone()),
+        ("contract_specs", json!({"standard_coupon": 0.06})),
     ] {
-        assert!(!json.contains(removed), "{removed} must not serialize");
+        let mut document = wire();
+        document[key] = value;
+        assert!(rejection(document).contains(key), "{key}");
     }
+    let mut document = wire();
+    document["deliverable_basket"][0]["bond_id"] = json!("91282CJJ1");
+    assert!(rejection(document).contains("bond_id"));
 }
 
 #[test]
-fn test_bond_future_specs_rejects_removed_fields() {
-    for removed in [
-        r#""contract_size": 100000.0"#, // schema-rejection-test: now terms.multiplier
-        r#""tick_size": 0.015625"#,
-        r#""tick_value": 15.625"#,
-        r#""settlement_days": 2"#,
-        r#""calendar_id": "nyse""#,
-    ] {
-        let json = format!(
-            r#"{{"standard_coupon": 0.06,
-                "standard_maturity_years": 10.0, {removed}}}"#
-        );
-        assert!(
-            serde_json::from_str::<BondFutureSpecs>(&json).is_err(),
-            "BondFutureSpecs must reject removed field {removed}"
-        );
+fn wire_requires_a_supported_repo_day_count() {
+    for value in ["act_360", "act_365f"] {
+        let mut document = wire();
+        document["repo_day_count"] = json!(value);
+        assert!(serde_json::from_value::<BondFuture>(document).is_ok());
     }
-}
-
-// BondFuture Serialization Tests
-
-#[test]
-fn test_bond_future_minimal_roundtrip() {
-    let future = create_test_bond_future();
-
-    let json = serde_json::to_string(&future).expect("Serialization failed");
-    let deserialized: BondFuture = serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(future.id, deserialized.id);
-    assert_eq!(future.terms, deserialized.terms);
-    assert_eq!(future.delivery_start, deserialized.delivery_start);
-    assert_eq!(future.terms.entry_price, deserialized.terms.entry_price);
-    assert_eq!(deserialized.terms.position, Position::Long);
-    assert_eq!(deserialized.attributes, Attributes::new());
-    assert_eq!(future.ctd_bond_id, deserialized.ctd_bond_id);
-    assert_eq!(future.discount_curve_id, deserialized.discount_curve_id);
-}
-
-#[test]
-fn test_bond_future_with_basket_roundtrip() {
-    let future = create_bond_future_with_basket();
-
-    let json = serde_json::to_string(&future).expect("Serialization failed");
-    let deserialized: BondFuture = serde_json::from_str(&json).expect("Deserialization failed");
-
-    // Verify basket was preserved
-    assert_eq!(
-        future.deliverable_basket.len(),
-        deserialized.deliverable_basket.len()
-    );
-    for (original, parsed) in future
-        .deliverable_basket
-        .iter()
-        .zip(deserialized.deliverable_basket.iter())
-    {
-        assert_eq!(original.bond_id, parsed.bond_id);
-        assert_eq!(original.conversion_factor, parsed.conversion_factor);
+    for value in [json!("act360"), json!("30_360"), Value::Null] {
+        let mut document = wire();
+        document["repo_day_count"] = value;
+        assert!(serde_json::from_value::<BondFuture>(document).is_err());
     }
-
-    // Verify position
-    assert_eq!(
-        format!("{:?}", future.terms.position),
-        format!("{:?}", deserialized.terms.position)
-    );
+    let mut document = wire();
+    document
+        .as_object_mut()
+        .expect("object")
+        .remove("repo_day_count");
+    assert!(rejection(document).contains("repo_day_count"));
 }
 
 #[test]
-fn test_bond_future_short_position_roundtrip() {
-    let future = BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                10.0,
-                1_000.0,
-                Currency::USD,
-                125.50,
-                Date::from_calendar_date(2025, Month::March, 20).unwrap(),
-                Date::from_calendar_date(2025, Month::March, 31).unwrap(),
-                Position::Short,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(Date::from_calendar_date(2025, Month::March, 21).unwrap())
-        .contract_specs(BondFutureSpecs::default())
-        .deliverable_basket(vec![create_test_deliverable_bond()])
-        .ctd_bond_id(InstrumentId::new("US912828XG33"))
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(Attributes::new())
-        .build()
-        .expect("Valid bond future");
+fn wire_enforces_validation() {
+    let mut document = wire();
+    document["deliverable_basket"] = json!([]);
+    assert!(rejection(document).contains("deliverable_basket cannot be empty"));
 
-    let json = serde_json::to_string(&future).expect("Serialization failed");
-    let deserialized: BondFuture = serde_json::from_str(&json).expect("Deserialization failed");
+    let mut document = wire();
+    document["terms"]["last_trading_date"] = json!("2030-01-01");
+    assert!(serde_json::from_value::<BondFuture>(document).is_err());
 
-    assert_eq!(
-        format!("{:?}", Position::Short),
-        format!("{:?}", deserialized.terms.position)
-    );
-}
+    let mut invalid = deliverable();
+    invalid.conversion_factor = -1.0;
+    assert!(serde_json::to_value(invalid).is_err());
+    let mut document = serde_json::to_value(deliverable()).expect("serialize");
+    document["conversion_factor"] = json!(0.0);
+    assert!(serde_json::from_value::<DeliverableBond>(document).is_err());
 
-#[test]
-fn test_bond_future_with_attributes_roundtrip() {
-    let attrs = Attributes::new()
-        .with_meta("exchange", "CBOT")
-        .with_meta("contract_code", "TY")
-        .with_meta("month", "H")
-        .with_meta("year", "2025");
-
-    let future = BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                10.0,
-                1_000.0,
-                Currency::USD,
-                125.50,
-                Date::from_calendar_date(2025, Month::March, 20).unwrap(),
-                Date::from_calendar_date(2025, Month::March, 31).unwrap(),
-                Position::Long,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(Date::from_calendar_date(2025, Month::March, 21).unwrap())
-        .contract_specs(BondFutureSpecs::default())
-        .deliverable_basket(vec![create_test_deliverable_bond()])
-        .ctd_bond_id(InstrumentId::new("US912828XG33"))
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(attrs)
-        .build()
-        .expect("Valid bond future");
-
-    let json = serde_json::to_string(&future).expect("Serialization failed");
-    let deserialized: BondFuture = serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(
-        future.attributes.get_meta("exchange"),
-        deserialized.attributes.get_meta("exchange")
-    );
-    assert_eq!(
-        future.attributes.get_meta("contract_code"),
-        deserialized.attributes.get_meta("contract_code")
-    );
-}
-
-#[test]
-fn test_bond_future_different_currencies() {
-    let currencies = vec![
-        (Currency::USD, "USD-TREASURY"),
-        (Currency::EUR, "EUR-BUND"),
-        (Currency::GBP, "GBP-GILT"),
-    ];
-
-    for (currency, curve_id) in currencies {
-        let future = BondFuture::builder()
-            .id(InstrumentId::new("TEST"))
-            .terms(
-                ListedFutureTerms::new(
-                    10.0,
-                    1_000.0,
-                    currency,
-                    125.50,
-                    Date::from_calendar_date(2025, Month::March, 20).unwrap(),
-                    Date::from_calendar_date(2025, Month::March, 31).unwrap(),
-                    Position::Long,
-                )
-                .expect("terms"),
-            )
-            .delivery_start(Date::from_calendar_date(2025, Month::March, 21).unwrap())
-            .contract_specs(BondFutureSpecs::default())
-            .deliverable_basket(vec![create_test_deliverable_bond()])
-            .ctd_bond_id(InstrumentId::new("US912828XG33"))
-            .discount_curve_id(CurveId::new(curve_id))
-            .attributes(Attributes::new())
-            .build()
-            .expect("Valid bond future");
-
-        let json = serde_json::to_string(&future).expect("Serialization failed");
-        let deserialized: BondFuture = serde_json::from_str(&json).expect("Deserialization failed");
-
-        assert_eq!(currency, deserialized.terms.currency);
-        assert_eq!(future.discount_curve_id, deserialized.discount_curve_id);
-    }
-}
-
-// deny_unknown_fields Tests
-
-#[test]
-fn test_bond_future_deny_unknown_fields() {
-    // JSON with an unknown field "unknown_field"
-    let json = r#"{
-        "id": "TYH5",
-        "terms": {
-            "contracts": 10.0,
-            "multiplier": 1000.0,
-            "currency": "USD",
-            "entry_price": 125.50,
-            "last_trading_date": "2025-03-20",
-            "settlement_date": "2025-03-31",
-            "position": "long"
-        },
-        "delivery_start": "2025-03-21",
-        "contract_specs": {
-            "standard_coupon": 0.06,
-            "standard_maturity_years": 10.0
-        },
-        "deliverable_basket": [
-            {
-                "bond_id": "US912828XG33",
-                "conversion_factor": 0.8234
-            }
-        ],
-        "ctd_bond_id": "US912828XG33",
-        "discount_curve_id": "USD-TREASURY",
-        "attributes": {
-            "tags": [],
-            "meta": {}
-        },
-        "unknown_field": true
-    }"#;
-
-    let result: Result<BondFuture, _> = serde_json::from_str(json);
-    assert!(
-        result.is_err(),
-        "Deserialization should fail with unknown field"
-    );
-
-    // Verify the error message mentions the unknown field
-    let error = result.unwrap_err();
-    let error_msg = error.to_string().to_lowercase();
-    assert!(
-        error_msg.contains("unknown") || error_msg.contains("field"),
-        "Error should mention unknown field, got: {}",
-        error
-    );
-}
-
-#[test]
-fn test_bond_future_specs_rejects_unknown_field() {
-    let json = r#"{
-        "standard_coupon": 0.06,
-        "standard_maturity_years": 10.0,
-        "extra_field": "ignored"
-    }"#;
-
-    let result: Result<BondFutureSpecs, _> = serde_json::from_str(json);
-    assert!(
-        result.is_err(),
-        "BondFutureSpecs must reject unknown fields"
-    );
-}
-
-// Deserialization Default Tests
-
-#[test]
-fn test_bond_future_minimal_json() {
-    // Test that BondFuture can be deserialized from minimal JSON
-    // (this ensures defaults work for optional fields if any are added in the future)
-    let json = r#"{
-        "id": "TYH5",
-        "terms": {
-            "contracts": 10.0,
-            "multiplier": 1000.0,
-            "currency": "USD",
-            "entry_price": 125.50,
-            "last_trading_date": "2025-03-20",
-            "settlement_date": "2025-03-31",
-            "position": "long"
-        },
-        "delivery_start": "2025-03-21",
-        "contract_specs": {
-            "standard_coupon": 0.06,
-            "standard_maturity_years": 10.0
-        },
-        "deliverable_basket": [
-            {
-                "bond_id": "US912828XG33",
-                "conversion_factor": 0.8234
-            }
-        ],
-        "ctd_bond_id": "US912828XG33",
-        "discount_curve_id": "USD-TREASURY",
-        "attributes": {
-            "tags": [],
-            "meta": {}
-        }
-    }"#;
-
-    let result: Result<BondFuture, _> = serde_json::from_str(json);
-    assert!(
-        result.is_ok(),
-        "Minimal JSON should deserialize correctly. Error: {:?}",
-        result.as_ref().err()
-    );
-
-    let future = result.unwrap();
-    assert_eq!(future.id.as_str(), "TYH5");
-    assert_eq!(future.terms.entry_price, 125.50);
-}
-
-#[test]
-fn test_bond_future_pretty_json() {
-    // Test that pretty-printed JSON round-trips correctly
-    let future = create_test_bond_future();
-
-    let json = serde_json::to_string_pretty(&future).expect("Serialization failed");
-    let document: serde_json::Value = serde_json::from_str(&json).expect("valid pretty JSON");
-    for path in [
-        "/id",
-        "/terms",
-        "/terms/entry_price",
-        "/terms/last_trading_date",
-        "/terms/settlement_date",
-        "/terms/position",
-        "/delivery_start",
-        "/contract_specs",
-        "/deliverable_basket",
-        "/ctd_bond_id",
-        "/discount_curve_id",
-        "/attributes",
-    ] {
-        assert!(
-            document.pointer(path).is_some(),
-            "Missing bond future field at {path}"
-        );
-    }
-
-    let deserialized: BondFuture = serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(future.id, deserialized.id);
-    assert_eq!(future.terms.entry_price, deserialized.terms.entry_price);
-}
-
-// Edge Cases
-
-#[test]
-fn test_bond_future_large_notional() {
-    let future = BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                10000.0,
-                1_000.0,
-                Currency::USD,
-                125.50,
-                Date::from_calendar_date(2025, Month::March, 20).unwrap(),
-                Date::from_calendar_date(2025, Month::March, 31).unwrap(),
-                Position::Long,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(Date::from_calendar_date(2025, Month::March, 21).unwrap())
-        .contract_specs(BondFutureSpecs::default())
-        .deliverable_basket(vec![create_test_deliverable_bond()])
-        .ctd_bond_id(InstrumentId::new("US912828XG33"))
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(Attributes::new())
-        .build()
-        .expect("Valid bond future");
-
-    let json = serde_json::to_string(&future).expect("Serialization failed");
-    let deserialized: BondFuture = serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(
-        future.terms.contracts, deserialized.terms.contracts,
-        "Large position should round-trip correctly"
-    );
-}
-
-#[test]
-fn test_bond_future_fractional_price() {
-    let future = BondFuture::builder()
-        .id(InstrumentId::new("TYH5"))
-        .terms(
-            ListedFutureTerms::new(
-                10.0,
-                1_000.0,
-                Currency::USD,
-                125.515625,
-                Date::from_calendar_date(2025, Month::March, 20).unwrap(),
-                Date::from_calendar_date(2025, Month::March, 31).unwrap(),
-                Position::Long,
-            )
-            .expect("terms"),
-        )
-        .delivery_start(Date::from_calendar_date(2025, Month::March, 21).unwrap())
-        .contract_specs(BondFutureSpecs::default())
-        .deliverable_basket(vec![create_test_deliverable_bond()])
-        .ctd_bond_id(InstrumentId::new("US912828XG33"))
-        .discount_curve_id(CurveId::new("USD-TREASURY"))
-        .attributes(Attributes::new())
-        .build()
-        .expect("Valid bond future");
-
-    let json = serde_json::to_string(&future).expect("Serialization failed");
-    let deserialized: BondFuture = serde_json::from_str(&json).expect("Deserialization failed");
-
-    assert_eq!(
-        future.terms.entry_price, deserialized.terms.entry_price,
-        "Fractional price should round-trip correctly"
-    );
-}
-
-#[test]
-fn bond_future_wire_enforces_static_runtime_bounds() {
-    let mut future = create_test_bond_future();
-    future.terms.entry_price = -1.0;
-    let err = future
-        .validate_invariants()
-        .expect_err("negative entry price is rejected");
-    assert!(err.to_string().contains("terms.entry_price"), "{err}");
-
-    let mut future = create_test_bond_future();
-    future.deliverable_basket.clear();
-    assert!(serde_json::to_value(&future).is_err());
-
-    let invalid_deliverable = DeliverableBond {
-        bond_id: InstrumentId::new("INVALID"),
-        conversion_factor: -1.0,
-    };
-    assert!(serde_json::to_value(invalid_deliverable).is_err());
-    assert!(
-        serde_json::from_value::<DeliverableBond>(serde_json::json!({
-            "bond_id": "INVALID",
-            "conversion_factor": 0.8,
-            "typo_field": true
-        }))
-        .is_err()
-    );
-
-    let schema =
-        serde_json::to_value(schemars::schema_for!(BondFuture)).expect("bond future schema");
-    assert_eq!(schema["properties"]["deliverable_basket"]["minItems"], 1);
-    assert_eq!(
-        schema["$defs"]["DeliverableBond"]["additionalProperties"],
-        false
-    );
-    assert_eq!(schema["$defs"]["PositiveF64Wire"]["exclusiveMinimum"], 0.0);
+    let mut empty = create_test_bond_future(10.0, 110.0, Position::Long, vec![deliverable()]);
+    empty.deliverable_basket.clear();
+    assert!(serde_json::to_value(empty).is_err());
 }

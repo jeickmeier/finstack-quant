@@ -41,7 +41,6 @@ export type {
   BinOp,
   Bond,
   BondFuture,
-  BondFutureSpecs,
   BondQuoteInput,
   BondRiskBasis,
   BorrowingBaseRules,
@@ -845,6 +844,92 @@ export interface BondBreakevenRow {
    * Signed starting-date price change per basis point of the selected risk factor.
    */
   sensitivity: number;
+}
+/**
+ * Basis, carry and implied repo rate of every deliverable of a bond future, with the cheapest marked.
+ */
+export interface BondFutureBasis {
+  /**
+   * Valuation date.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Identifier of the cheapest bond to deliver.
+   */
+  ctd_bond_id: string;
+  /**
+   * Delivery date every row is carried to: the first delivery date, or
+   * `as_of` once the delivery window is open.
+   */
+  delivery_date: _common.DateWire;
+  /**
+   * Futures price the rows are measured at, in points per 100 face: the
+   * quoted or official settlement price, or the model price without one.
+   */
+  futures_price: number;
+  /**
+   * Identifier of the future.
+   */
+  instrument_id: string;
+  /**
+   * One row per deliverable, in basket order.
+   */
+  rows: BondFutureBasisRow[];
+}
+/**
+ * Delivery economics of one deliverable bond: a row of a [`BondFutureBasis`].
+ *
+ * Every price is in points per 100 face of the bond.
+ */
+export interface BondFutureBasisRow {
+  /**
+   * Identifier of the deliverable bond.
+   */
+  bond_id: string;
+  /**
+   * Coupon income less financing cost of holding the bond to delivery, on
+   * the future's financing curve: `clean_price` less the forward clean price.
+   */
+  carry: number;
+  /**
+   * Clean price on the bond's settlement date: its quote, or the model price
+   * without one.
+   */
+  clean_price: number;
+  /**
+   * Conversion factor of the bond for the contract.
+   */
+  conversion_factor: number;
+  /**
+   * `clean_price` plus accrued interest on the settlement date.
+   */
+  dirty_price: number;
+  /**
+   * `clean_price` less futures price times `conversion_factor`.
+   */
+  gross_basis: number;
+  /**
+   * Implied repo rate: the simple annual rate, as a decimal on the
+   * contract's repo day count, at which buying the bond at `dirty_price` and
+   * delivering it for `invoice_price` breaks even. `None` when delivery is
+   * not after the bond's settlement date.
+   */
+  implied_repo?: number | null;
+  /**
+   * Cash the seller receives for delivering the bond: futures price times
+   * `conversion_factor`, plus accrued interest on the delivery date.
+   */
+  invoice_price: number;
+  /**
+   * Whether this is the cheapest bond to deliver.
+   */
+  is_ctd: boolean;
+  /**
+   * `gross_basis` less `carry`, valued on the delivery date: what delivering
+   * this bond costs after financing. Zero for the cheapest bond at the
+   * model futures price.
+   */
+  net_basis: number;
 }
 /**
  * Every price, yield and spread quote of a bond, solved from any one of them.

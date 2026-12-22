@@ -107,6 +107,9 @@ pub use scenarios::variance::{
     variance_bridge,
 };
 pub use valuation::corporate::dcf::{evaluate_dcf, evaluate_dcf_from_results};
+pub use valuation::corporate::goal_seek::{
+    DcfDriver, DcfGoalSeekResult, DcfGoalSeekSpec, DcfTarget, dcf_goal_seek,
+};
 pub use valuation::corporate::path::{
     DcfDistributionResult, DcfPathQuantile, DcfPathValue, evaluate_dcf_monte_carlo,
 };

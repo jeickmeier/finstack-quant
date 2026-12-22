@@ -1,6 +1,7 @@
 //! Fixed-statement DCF sensitivity with explicitly requested shock endpoints.
 
 use super::dcf::evaluate_dcf;
+use super::goal_seek::DcfDriver;
 use super::types::CorporateValuationResult;
 use super::{CorporateDcfRequest, evaluate_dcf_from_results};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -15,10 +16,6 @@ use finstack_quant_valuations::instruments::equity::dcf_equity::{
 };
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
-
-const SENSITIVITY_PARAM_WACC: &str = "wacc";
-const SENSITIVITY_PARAM_TERMINAL_GROWTH: &str = "terminal_growth";
-const SENSITIVITY_PARAM_EXIT_MULTIPLE: &str = "exit_multiple";
 
 /// Decimal-rate distances in the low and high directions from an admitted rate.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -113,6 +110,37 @@ impl DcfSensitivityPair {
     }
 }
 
+/// Why a WACC and terminal value cannot be valued, or `None` inside the domain.
+pub(super) fn outside_dcf_domain(
+    wacc: f64,
+    terminal_value: &TerminalValueSpec,
+    stable_growth_ceiling: Option<f64>,
+) -> Option<&'static str> {
+    if wacc <= -1.0 {
+        return Some("WACC must be above -100%");
+    }
+    let (stable, high) = match *terminal_value {
+        TerminalValueSpec::ExitMultiple { multiple, .. } => {
+            return (multiple < 0.0).then_some("Exit multiple must be nonnegative");
+        }
+        TerminalValueSpec::GordonGrowth { stable_growth_rate } => (stable_growth_rate, None),
+        TerminalValueSpec::HModel {
+            stable_growth_rate,
+            high_growth_rate,
+            ..
+        } => (stable_growth_rate, Some(high_growth_rate)),
+    };
+    if stable <= -1.0 || stable >= wacc {
+        Some("Stable growth must be above -100% and below WACC")
+    } else if high.is_some_and(|high| high < stable) {
+        Some("Stable growth exceeds the baseline H-model high growth")
+    } else if stable_growth_ceiling.is_some_and(|ceiling| stable > ceiling) {
+        Some("Stable growth exceeds the elected ceiling")
+    } else {
+        None
+    }
+}
+
 fn sensitivity_endpoint(
     baseline: &DiscountedCashFlow,
     baseline_ev: Money,
@@ -122,34 +150,7 @@ fn sensitivity_endpoint(
 ) -> Result<DcfSensitivityEndpoint> {
     let mut dcf = baseline.clone();
     shock(&mut dcf, level);
-    let growth_terms = match dcf.terminal_value {
-        TerminalValueSpec::GordonGrowth { stable_growth_rate } => Some((stable_growth_rate, None)),
-        TerminalValueSpec::HModel {
-            stable_growth_rate,
-            high_growth_rate,
-            ..
-        } => Some((stable_growth_rate, Some(high_growth_rate))),
-        TerminalValueSpec::ExitMultiple { .. } => None,
-    };
-    let outside_domain = if dcf.wacc <= -1.0 {
-        Some("WACC must be above -100%")
-    } else if let Some((stable, high)) = growth_terms {
-        if stable <= -1.0 || stable >= dcf.wacc {
-            Some("Stable growth must be above -100% and below WACC")
-        } else if high.is_some_and(|high| high < stable) {
-            Some("Stable growth exceeds the baseline H-model high growth")
-        } else if stable_growth_ceiling.is_some_and(|ceiling| stable > ceiling) {
-            Some("Stable growth exceeds the elected ceiling")
-        } else {
-            None
-        }
-    } else if matches!(dcf.terminal_value, TerminalValueSpec::ExitMultiple { multiple, .. } if multiple < 0.0)
-    {
-        Some("Exit multiple must be nonnegative")
-    } else {
-        None
-    };
-    if let Some(reason) = outside_domain {
+    if let Some(reason) = outside_dcf_domain(dcf.wacc, &dcf.terminal_value, stable_growth_ceiling) {
         return Ok(DcfSensitivityEndpoint::Unavailable {
             level,
             reason: reason.to_owned(),
@@ -256,8 +257,9 @@ impl DcfSensitivityGridSpec {
     }
 }
 
-fn set_dcf_terminal_level(dcf: &mut DiscountedCashFlow, level: f64) {
-    match &mut dcf.terminal_value {
+/// Set the stable growth rate or exit multiple, whichever the method uses.
+pub(super) fn set_terminal_level(terminal_value: &mut TerminalValueSpec, level: f64) {
+    match terminal_value {
         TerminalValueSpec::GordonGrowth { stable_growth_rate }
         | TerminalValueSpec::HModel {
             stable_growth_rate, ..
@@ -287,7 +289,7 @@ fn dcf_grid_from_instrument(
                         stable_growth_ceiling,
                         |endpoint, level| {
                             endpoint.wacc = wacc;
-                            set_dcf_terminal_level(endpoint, level);
+                            set_terminal_level(&mut endpoint.terminal_value, level);
                         },
                     )
                 })
@@ -513,13 +515,13 @@ fn dcf_sensitivity_from_valuation(
             },
             DcfTerminalShocks::StableGrowth(shock),
         ) => (
-            SENSITIVITY_PARAM_TERMINAL_GROWTH,
+            DcfDriver::TerminalGrowth.as_str(),
             shock.levels(*stable_growth_rate)?,
         ),
         (
             TerminalValueSpec::ExitMultiple { multiple, .. },
             DcfTerminalShocks::ExitMultiple(shock),
-        ) => (SENSITIVITY_PARAM_EXIT_MULTIPLE, shock.levels(*multiple)?),
+        ) => (DcfDriver::ExitMultiple.as_str(), shock.levels(*multiple)?),
         _ => {
             return Err(Error::invalid_input(
                 "DCF shock dimension must match the terminal method",
@@ -532,12 +534,12 @@ fn dcf_sensitivity_from_valuation(
             baseline_enterprise_value,
             level,
             ceiling,
-            set_dcf_terminal_level,
+            |point, level| set_terminal_level(&mut point.terminal_value, level),
         )
     };
     let mut pairs = vec![
         DcfSensitivityPair {
-            parameter_id: SENSITIVITY_PARAM_WACC.to_owned(),
+            parameter_id: DcfDriver::Wacc.as_str().to_owned(),
             low: wacc(low)?,
             high: wacc(high)?,
         },

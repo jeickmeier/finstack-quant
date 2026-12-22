@@ -1,0 +1,368 @@
+//! Basis, implied repo and cheapest-to-deliver selection.
+//!
+//! Reference values come from a standalone script on QuantLib dates
+//! (`.plans/notebook-analyst-remediation/o4-references/bond_future_basis.py`).
+
+use super::fixtures::{flat_curve, treasury};
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_valuations_core::instruments::{
+    Instrument, ListedFutureTerms, Position, PricingOptions,
+};
+use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_fixed_income::bond::Bond;
+use finstack_quant_valuations_fixed_income::bond_future::{
+    BondFuture, DeliverableBond, bond_future_basis,
+};
+use time::macros::date;
+
+fn quoted(mut bond: Bond, clean_price_pct: f64) -> Bond {
+    bond.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(clean_price_pct);
+    bond
+}
+
+/// Ten contracts from 108 delivering `basket` on `delivery`.
+fn future(basket: Vec<(Bond, f64)>, delivery: Date, quoted_price: Option<f64>) -> BondFuture {
+    let mut terms = ListedFutureTerms::new(
+        10.0,
+        1_000.0,
+        Currency::USD,
+        108.0,
+        delivery,
+        delivery,
+        Position::Long,
+    )
+    .expect("terms");
+    terms.quoted_price = quoted_price;
+    BondFuture::builder()
+        .id("UST".into())
+        .terms(terms)
+        .delivery_start(delivery)
+        .repo_day_count(DayCount::Act360)
+        .deliverable_basket(
+            basket
+                .into_iter()
+                .map(|(bond, conversion_factor)| DeliverableBond {
+                    bond,
+                    conversion_factor,
+                })
+                .collect(),
+        )
+        .discount_curve_id("USD-TREASURY".into())
+        .repo_curve_id("USD-REPO".into())
+        .build()
+        .expect("future")
+}
+
+/// Bond curve given by its discount factors, repo curve at 4.2% continuous.
+fn market(as_of: Date, df_1y: f64, df_30y: f64) -> MarketContext {
+    MarketContext::new()
+        .insert(flat_curve("USD-TREASURY", as_of, df_1y, df_30y))
+        .expect("Treasury curve")
+        .insert(flat_curve(
+            "USD-REPO",
+            as_of,
+            0.958_869_780_572_484_5,
+            0.283_654_026_499_770_4,
+        ))
+        .expect("repo curve")
+}
+
+fn close(actual: f64, expected: f64, tolerance: f64) {
+    assert!(
+        (actual - expected).abs() < tolerance,
+        "actual={actual}, expected={expected}"
+    );
+}
+
+/// Implied repo rates published to four decimals with MathWorks
+/// `bndfutimprepo` and `tfutimprepo`. The last bond pays a coupon before
+/// delivery; the published rate reinvests it at 1.8% instead of the implied
+/// 2.0%, which moves the rate by less than 1e-6. The published dates are
+/// settlement dates, so the trade settles the same day.
+#[test]
+fn implied_repo_matches_published_examples() {
+    for (coupon, maturity, clean, futures, factor, trade, delivery, published) in [
+        (
+            0.0875,
+            date!(2020 - 08 - 15),
+            129.0,
+            98.0,
+            1.3136,
+            date!(2000 - 09 - 21),
+            date!(2000 - 12 - 29),
+            0.0584,
+        ),
+        (
+            0.06,
+            date!(2009 - 08 - 15),
+            114.4160,
+            114.1201,
+            1.0,
+            date!(2002 - 11 - 15),
+            date!(2002 - 12 - 15),
+            0.0200,
+        ),
+        (
+            0.0575,
+            date!(2010 - 08 - 15),
+            113.1710,
+            113.7090,
+            0.9854,
+            date!(2002 - 11 - 15),
+            date!(2003 - 03 - 15),
+            0.0200,
+        ),
+    ] {
+        let mut bond = quoted(
+            treasury("UST", coupon, date!(2000 - 02 - 15), maturity),
+            clean,
+        );
+        bond.settlement_convention = None;
+        let contract = future(vec![(bond, factor)], delivery, Some(futures));
+        let basis = bond_future_basis(
+            &contract,
+            &market(trade, 0.960_789_439_152_323_2, 0.301_194_211_912_202_14),
+            trade,
+        )
+        .expect("basis");
+        close(
+            basis.rows[0].implied_repo.expect("implied repo"),
+            published,
+            5e-5,
+        );
+    }
+}
+
+/// Trade 15 July 2025 for settlement the next day, delivery 22 September, a
+/// 110.75 futures quote, bond curve 4% and repo curve 4.2%. The 3-7/8s receive
+/// their 15 August coupon before delivery.
+#[test]
+fn quoted_basket_ranks_by_implied_repo() {
+    let as_of = date!(2025 - 07 - 15);
+    let contract = future(
+        vec![
+            (
+                quoted(
+                    treasury(
+                        "4.5S-33",
+                        0.045,
+                        date!(2023 - 11 - 15),
+                        date!(2033 - 11 - 15),
+                    ),
+                    100.875,
+                ),
+                0.9058,
+            ),
+            (
+                quoted(
+                    treasury(
+                        "3.875S-33",
+                        0.03875,
+                        date!(2023 - 08 - 15),
+                        date!(2033 - 08 - 15),
+                    ),
+                    96.75,
+                ),
+                0.8698,
+            ),
+        ],
+        date!(2025 - 09 - 22),
+        Some(110.75),
+    );
+    let market = market(as_of, 0.960_789_439_152_323_2, 0.301_194_211_912_202_14);
+    let basis = bond_future_basis(&contract, &market, as_of).expect("basis");
+    assert_eq!(basis.futures_price, 110.75);
+    assert_eq!(basis.delivery_date, date!(2025 - 09 - 22));
+    assert_eq!(basis.ctd_bond_id, "3.875S-33");
+    // dirty, invoice, gross basis, carry, net basis, implied repo
+    let expected = [
+        [
+            101.633_152_173_913_05,
+            101.907_023_913_043_49,
+            0.557_65,
+            0.032_596_470_017_367_096,
+            0.525_053_529_982_628_2,
+            0.014_266_104_869_797_814,
+        ],
+        [
+            98.366_367_403_314_91,
+            96.730_485_869_565_21,
+            0.419_65,
+            -0.043_486_556_714_384_506,
+            0.463_136_556_714_388_8,
+            0.016_413_895_830_712_563,
+        ],
+    ];
+    for (row, expected) in basis.rows.iter().zip(expected) {
+        let actual = [
+            row.dirty_price,
+            row.invoice_price,
+            row.gross_basis,
+            row.carry,
+            row.net_basis,
+            row.implied_repo.expect("implied repo"),
+        ];
+        for (actual, expected) in actual.into_iter().zip(expected) {
+            close(actual, expected, 1e-10);
+        }
+    }
+    assert_eq!(
+        basis.rows.iter().map(|row| row.is_ctd).collect::<Vec<_>>(),
+        [false, true]
+    );
+
+    // The metrics are the cheapest bond's row.
+    let ids = [
+        MetricId::ConversionFactor,
+        MetricId::GrossBasis,
+        MetricId::NetBasis,
+        MetricId::ImpliedRepo,
+    ];
+    let result = contract
+        .price_with_metrics(&market, as_of, &ids, PricingOptions::default())
+        .expect("metrics");
+    for (id, expected) in ids
+        .iter()
+        .zip([0.8698, expected[1][2], expected[1][4], expected[1][5]])
+    {
+        close(result.measures[id], expected, 1e-10);
+    }
+
+    let table = basis.to_table();
+    assert_eq!(table.row_count, 2);
+    assert_eq!(
+        table
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "bond_id",
+            "clean_price",
+            "dirty_price",
+            "conversion_factor",
+            "invoice_price",
+            "gross_basis",
+            "carry",
+            "net_basis",
+            "implied_repo",
+            "is_ctd",
+        ]
+    );
+}
+
+/// Unquoted basket at flat 4% and 7% bond yields. High yields favour the
+/// longer bond, and price, factor and DV01 all move to it.
+#[test]
+fn a_yield_move_switches_the_bond_that_drives_price_and_dv01() {
+    let as_of = date!(2025 - 01 - 15);
+    let contract = future(
+        vec![
+            (
+                treasury(
+                    "2.5S-32",
+                    0.025,
+                    date!(2024 - 02 - 15),
+                    date!(2032 - 02 - 15),
+                ),
+                0.8198,
+            ),
+            (
+                treasury(
+                    "4.5S-34",
+                    0.045,
+                    date!(2024 - 02 - 15),
+                    date!(2034 - 02 - 15),
+                ),
+                0.9034,
+            ),
+        ],
+        date!(2025 - 09 - 22),
+        None,
+    );
+    for (df_1y, df_30y, ctd, factor, price, dv01) in [
+        (
+            0.960_789_439_152_323_2,
+            0.301_194_211_912_202_14,
+            "2.5S-32",
+            0.8198,
+            111.588_376_207_937_93,
+            -662.432_874_420_346_7,
+        ),
+        (
+            0.932_393_819_905_948_3,
+            0.122_456_428_252_981_9,
+            "4.5S-34",
+            0.9034,
+            90.701_350_755_185_97,
+            -630.200_136_308_403_1,
+        ),
+    ] {
+        let market = market(as_of, df_1y, df_30y);
+        let result = contract
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[
+                    MetricId::FuturesPrice,
+                    MetricId::ConversionFactor,
+                    MetricId::NetBasis,
+                    MetricId::Dv01,
+                ],
+                PricingOptions::default(),
+            )
+            .expect("metrics");
+        close(result.measures["futures_price"], price, 1e-9);
+        assert_eq!(result.measures["conversion_factor"], factor);
+        // Delivering the cheapest bond breaks even at the model price.
+        close(result.measures["net_basis"], 0.0, 1e-10);
+        close(result.measures["dv01"], dv01, 1e-6);
+        assert_eq!(
+            bond_future_basis(&contract, &market, as_of)
+                .expect("basis")
+                .ctd_bond_id,
+            ctd
+        );
+    }
+}
+
+/// With delivery on the trade date no time passes, so there is no repo rate.
+/// The lowest net basis then picks the bond.
+#[test]
+fn basis_inside_the_delivery_window_has_no_implied_repo() {
+    let as_of = date!(2025 - 09 - 22);
+    let bond = |id, clean| {
+        quoted(
+            treasury(id, 0.045, date!(2023 - 11 - 15), date!(2033 - 11 - 15)),
+            clean,
+        )
+    };
+    let contract = future(
+        vec![
+            (bond("DEAR", 101.0), 0.9058),
+            (bond("CHEAP", 100.0), 0.9058),
+        ],
+        as_of,
+        Some(110.0),
+    );
+    let market = market(as_of, 0.960_789_439_152_323_2, 0.301_194_211_912_202_14);
+    let basis = bond_future_basis(&contract, &market, as_of).expect("basis");
+    assert_eq!(basis.ctd_bond_id, "CHEAP");
+    assert!(basis.rows.iter().all(|row| row.implied_repo.is_none()));
+    let error = contract
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::ImpliedRepo],
+            PricingOptions::default(),
+        )
+        .expect_err("no implied repo rate");
+    assert!(
+        error.to_string().contains("no implied repo rate"),
+        "{error}"
+    );
+}

@@ -20,15 +20,17 @@
 
 use crate::utils::input::{from_js_json, js_bool, js_f64, js_opt_f64, js_opt_string, js_string};
 use crate::utils::to_js_err;
+use crate::utils::wire::js_date;
 use finstack_quant_models::closed_form::{
-    AsianPriceParams, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR, OptionCalculation,
-    asian_option_price as asian_option_price_core, bachelier_greeks as bachelier_greeks_core,
-    bachelier_price as bachelier_price_core, barrier_option_price as barrier_option_price_core,
+    AsianPriceParams, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR, DeltaHedgeLedger,
+    OptionCalculation, asian_option_price as asian_option_price_core,
+    bachelier_greeks as bachelier_greeks_core, bachelier_price as bachelier_price_core,
+    barrier_option_price as barrier_option_price_core,
     black_shifted_greeks as black_shifted_greeks_core,
     black_shifted_price as black_shifted_price_core, black76_greeks as black76_greeks_core,
     black76_price as black76_price_core, bs_greeks as bs_greeks_core, bs_price as bs_price_core,
-    heston_price as heston_price_core, implied_vol as implied_vol_core,
-    lookback_option_price as lookback_option_price_core,
+    delta_hedge as delta_hedge_core, heston_price as heston_price_core,
+    implied_vol as implied_vol_core, lookback_option_price as lookback_option_price_core,
     option_calculation as option_calculation_core, quanto_option_price as quanto_option_price_core,
     vanilla_expiry_payoff as vanilla_expiry_payoff_core,
     vanilla_expiry_payoff_curve as vanilla_expiry_payoff_curve_core,
@@ -225,6 +227,68 @@ pub fn bs_greeks_many(
     )
     .map_err(to_js_err)?;
     crate::utils::to_js_value(&rows)
+}
+
+/// Run a delta hedge of an option through dated closing levels.
+///
+/// The position trades at its Black-Scholes value on `asOf` and holds
+/// `-quantity * delta` units of the underlying, both financed in one cash
+/// account at the option's rate. At each close the option is revalued with the
+/// elapsed days off its life and the shares are rebalanced. Volatility, rate
+/// and dividend yield stay at their opening values and trading is free.
+/// @param market - `OptionMarketParams` object or JSON text for one option unit on `asOf`, with positive volatility and a positive life in years counted ACT/365F.
+/// @param quantity - Option units held, nonzero: positive for a long position, negative for a short one.
+/// @param asOf - ISO `YYYY-MM-DD` opening trade date, on which the underlying is at `market.spot`.
+/// @param closes - `[isoDate, level]` pairs (or their JSON text) after `asOf` in strictly increasing date order, none past the option's expiry, with positive levels in the units of `market.spot`.
+/// @returns Ledger with `quantity` and one row for the opening trade and each close. `option_value` and `delta` are per long option unit; `shares`, `cash`, `interest`, `dividends`, `pnl`, `gamma_theta_pnl` and `cumulative_pnl` are for the position. On the expiry date the option is worth its payoff and the hedge is closed.
+/// @throws A validation error for an invalid market, a zero quantity, no closes, dates out of order or past expiry, or a nonpositive level.
+///
+/// @example
+/// ```typescript
+/// import init, { models } from "finstack-quant-wasm";
+/// await init();
+/// const ledger = models.deltaHedge(
+///   { spot: 100, strike: 100, rate: 0.05, dividend_yield: 0.02, volatility: 0.2, time_to_expiry: 1, option_type: "call" },
+///   -1,
+///   "2025-01-15",
+///   [["2025-01-22", 103]],
+/// );
+/// console.log(ledger.rows[1].pnl.toFixed(4)); // "-0.0083"
+/// ```
+#[wasm_bindgen(js_name = deltaHedge, unchecked_return_type = "generated.models.DeltaHedgeLedger")]
+pub fn delta_hedge(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
+    market: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] quantity: JsValue,
+    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly (readonly [string, number])[] | string")]
+    closes: JsValue,
+) -> Result<JsValue, JsValue> {
+    let market: OptionMarketParams = from_js_json(&market, "market")?;
+    let quantity = js_f64(&quantity, "quantity")?;
+    let as_of = js_date(&as_of, "asOf")?;
+    let closes = from_js_json::<Vec<(String, f64)>>(&closes, "closes")?
+        .into_iter()
+        .map(|(date, level)| Ok((crate::utils::parse_iso_date(&date)?, level)))
+        .collect::<Result<Vec<_>, JsValue>>()?;
+    crate::utils::to_js_value(
+        &delta_hedge_core(&market, quantity, as_of, &closes).map_err(to_js_err)?,
+    )
+}
+
+/// One row per date of a delta-hedge ledger (mirrors Rust `DeltaHedgeLedger::to_table`).
+///
+/// Python reaches the same table through `DeltaHedgeLedger.to_pandas`.
+/// @param ledger - `DeltaHedgeLedger` object or JSON text, as `deltaHedge` returns it.
+/// @returns `TableEnvelope` in date order with columns `date` (ISO string), `spot`, `option_value`, `delta`, `shares`, `cash`, `interest`, `dividends`, `pnl`, `gamma_theta_pnl` and `cumulative_pnl`.
+/// @throws A validation error if `ledger` does not match the `DeltaHedgeLedger` schema.
+#[wasm_bindgen(js_name = deltaHedgeTable, unchecked_return_type = "TableEnvelope")]
+pub fn delta_hedge_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.DeltaHedgeLedger | string")]
+    ledger: JsValue,
+) -> Result<JsValue, JsValue> {
+    let ledger: DeltaHedgeLedger = from_js_json(&ledger, "ledger")?;
+    crate::utils::to_js_table_numeric(&ledger.to_table().map_err(to_js_err)?)
 }
 
 /// Vanilla option payoff at expiry: `max(±(spot - strike), 0)`.

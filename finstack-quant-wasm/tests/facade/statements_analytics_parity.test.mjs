@@ -705,6 +705,27 @@ test('dated DCF reuses matching statements for its grid and coherent sample path
       assert.ok(Math.abs(Number(grid.cells[i][j].enterprise_value.amount) - pv) < 1e-7);
     }
     assert.ok(grid.cells.every((row) => row[2].status === 'unavailable'));
+    // Gordon inversion of the same worksheet: equity 1,450 plus debt 50 is EV
+    // 1,500, so TV = (EV - PV of the flow) grown to day 366 and
+    // g = (0.1 TV - 100) / (TV + 100) = 3.33453252442%.
+    const spec = sa.dcfGoalSeekSpec({
+      driver: 'terminal_growth',
+      target: 'equity_value',
+      target_value: { amount: '1450', currency: 'USD' },
+      target_tolerance: { amount: '0.0001', currency: 'USD' },
+      driver_tolerance: 1e-12,
+      max_iterations: 100,
+    });
+    assert.equal(spec.search, null);
+    const implied = sa.dcfGoalSeek(model, request, spec, market);
+    assert.ok(Math.abs(implied.solved_value - 0.0333453252442008) < 1e-10);
+    assert.deepEqual(implied.achieved_value, implied.valuation.equity_value);
+    // The request's 8% growth ceiling is below WACC less 10 bp.
+    assert.deepEqual(implied.search, { kind: 'bracket', lower: -0.1, upper: 0.08 });
+    assert.throws(
+      () => sa.dcfGoalSeek(model, request, { ...spec, driver: 'exit_multiple' }),
+      /uses a growth terminal value/
+    );
     const shocks = sa.dcfSensitivityOnResults(model, results, request, {
       wacc: { low: '0.01', high: '0.02' },
       terminal: {

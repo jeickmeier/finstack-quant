@@ -30,12 +30,6 @@ py_getters!(PyBondFuture("BondFuture", module = "finstack_quant.valuations.instr
         inner: s.inner.terms.clone(),
     };
 
-    ctd_bond_id -> Option<String> = s.inner.ctd_bond_id.as_ref().map(|id| id.to_string());
-
-    ctd_bond -> Option<PyBond> = s.inner.ctd_bond.as_ref().map(|bond| PyBond {
-        inner: bond.clone(),
-    });
-
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     repo_curve_id -> Option<String> = s.inner.repo_curve_id.as_ref().map(|id| id.to_string());
@@ -51,18 +45,12 @@ py_builder_setters!(PyBondFutureBuilder("BondFutureBuilder", module = "finstack_
     delivery_start(value: &Bound<'_, PyAny>) {
         let value = py_to_date(value)?;
     } => |b| b.delivery_start(value);
-    contract_specs(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "contract_specs")?;
-    } => |b| b.contract_specs(value);
+    repo_day_count(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::core::dates::daycount::extract_day_count(value)?;
+    } => |b| b.repo_day_count(value);
     deliverable_basket(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "deliverable_basket")?;
     } => |b| b.deliverable_basket(value);
-    ctd_bond_id(value: &str) {
-        let value = InstrumentId::new(value);
-    } => |b| b.ctd_bond_id(value);
-    ctd_bond(value: &PyBond) {
-        let value = value.inner.clone();
-    } => |b| b.ctd_bond(value);
     discount_curve_id(value: &str) {
         let value = CurveId::new(value);
     } => |b| b.discount_curve_id(value);
@@ -76,6 +64,16 @@ py_builder_setters!(PyBondFutureBuilder("BondFutureBuilder", module = "finstack_
 
 py_py_getters!(PyBondFuture("BondFuture", module = "finstack_quant.valuations.instruments._bond_future") |s, py, 'py| {
     delivery_start -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.delivery_start);
-    contract_specs -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.contract_specs);
-    deliverable_basket -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.deliverable_basket);
+    repo_day_count -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.repo_day_count);
+    deliverable_basket -> PyResult<Vec<Bound<'py, PyAny>>> = s
+        .inner
+        .deliverable_basket
+        .iter()
+        .map(|deliverable| {
+            let entry = pyo3::types::PyDict::new(py);
+            entry.set_item("bond", PyBond { inner: deliverable.bond.clone() })?;
+            entry.set_item("conversion_factor", deliverable.conversion_factor)?;
+            Ok(entry.into_any())
+        })
+        .collect();
 });

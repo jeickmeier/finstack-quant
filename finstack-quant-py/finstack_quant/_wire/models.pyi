@@ -7,6 +7,8 @@ Names listed in ``__all__`` are Rust type names.
 from __future__ import annotations
 
 from finstack_quant.models import BsGreeks as _host_BsGreeks
+from finstack_quant.models import DeltaHedgeLedger as _host_DeltaHedgeLedger
+from finstack_quant.models import DeltaHedgeRow as _host_DeltaHedgeRow
 from finstack_quant.models import ForwardGreeks as _host_ForwardGreeks
 from finstack_quant.models import HestonParams as _host_HestonParams
 from finstack_quant.models import OptionCalculationResult as _host_OptionCalculationResult
@@ -671,6 +673,61 @@ DecompositionMethod: TypeAlias = Literal["parametric", "historical"]
 """
 Method used for position-level VaR/ES decomposition.
 """
+
+class DeltaHedgeRowDict(TypedDict):
+    """
+    One date of a [`DeltaHedgeLedger`].
+
+    `option_value` and `delta` are per option unit held long. `shares`, `cash`
+    and every income and P&L column are for the whole hedged position, in the
+    currency of the spot.
+    """
+
+    cash: float
+    """
+    Cash balance after rebalancing; negative when borrowed.
+    """
+    cumulative_pnl: float
+    """
+    Sum of `pnl` from the opening date.
+    """
+    date: DateWire
+    """
+    Date of the closing level.
+    """
+    delta: float
+    """
+    Spot delta of one option unit at the close; zero on the expiry date.
+    """
+    dividends: float
+    """
+    Dividend yield on the shares held since the previous date.
+    """
+    gamma_theta_pnl: float
+    """
+    Estimate of `pnl` from the previous date's theta and gamma, plus
+    interest and dividends.
+    """
+    interest: float
+    """
+    Interest on the previous cash balance since the previous date.
+    """
+    option_value: float
+    """
+    Black–Scholes value of one option unit at the close.
+    """
+    pnl: float
+    """
+    P&L of option, shares and cash since the previous date.
+    """
+    shares: float
+    """
+    Units of the underlying held after rebalancing, `-quantity × delta`.
+    """
+    spot: float
+    """
+    Closing level of the underlying.
+    """
 
 InnovationRootItem: TypeAlias = int
 
@@ -3342,6 +3399,20 @@ CreditScoreRequest: TypeAlias = (
 One scoring model and its input ratios.
 """
 
+class DeltaHedgeLedgerDict(TypedDict):
+    """
+    Dated ledger of a financed, delta-hedged option position.
+    """
+
+    quantity: float
+    """
+    Option units held: positive long, negative short.
+    """
+    rows: list[DeltaHedgeRow]
+    """
+    The opening trade, then one row per closing level, in date order.
+    """
+
 DieboldLiDict = TypedDict(
     "DieboldLiDict",
     {
@@ -3688,13 +3759,15 @@ class LsmcSettings(TypedDict):
     Explicit GBM exercise, fitting, sampling and reporting controls.
     """
 
-    antithetic: bool
+    antithetic: NotRequired[bool]
     """
     Pair each trajectory with the trajectory driven by the reflected normals.
+    Defaults to true.
     """
-    basis_degree: int
+    basis_degree: NotRequired[int]
     """
     Highest power of (spot minus strike) divided by strike, from 0 to 4.
+    Defaults to 3.
     """
     currency: Currency
     """
@@ -3702,35 +3775,43 @@ class LsmcSettings(TypedDict):
     """
     exercise_at_start: bool
     """
-    Whether the holder may exercise at the opening spot.
+    Whether the holder may exercise at the opening spot. A contract term
+    that changes the price, so it has no default.
     """
-    max_iterations: int
+    max_iterations: NotRequired[int]
     """
     Positive iteration budget for the singular value decomposition.
+    Defaults to 100.
     """
-    num_paths: int
+    num_paths: NotRequired[int]
     """
     Independent Philox groups reserved for pricing, 2 through 10 million.
+    Defaults to 20,000.
     """
-    rank_tolerance: float
+    rank_tolerance: NotRequired[float]
     """
     Strict lower bound on the scaled singular-value ratio, in (0, 1).
+    Defaults to 1e-10.
     """
-    seed: SeedWire
+    seed: NotRequired[SeedWire]
     """
     Root seed shared by disjoint training and pricing stream ranges.
+    Defaults to 42.
     """
     time_grid: TimeGridSpec
     """
     Exact model-year grid beginning at zero and ending at the market expiry.
     """
-    training_paths: int
+    training_paths: NotRequired[int]
     """
     Independent Philox groups reserved for training, 2 through 10 million.
+    Defaults to 20,000.
     """
-    use_parallel: bool
+    use_parallel: NotRequired[bool]
     """
-    Generate path rows in parallel on native targets. WASM requires false.
+    Generate path rows in parallel. Results are identical either way.
+    Defaults to true on native targets and to false on WASM, which rejects
+    true.
     """
 
 class MasterScaleDict(TypedDict):
@@ -4157,6 +4238,10 @@ CreditExposure: TypeAlias = _host_CreditExposure | CreditExposureDict
 
 CreditScoreReport: TypeAlias = _host_CreditScoreReport | CreditScoreReportDict
 
+DeltaHedgeLedger: TypeAlias = _host_DeltaHedgeLedger | DeltaHedgeLedgerDict
+
+DeltaHedgeRow: TypeAlias = _host_DeltaHedgeRow | DeltaHedgeRowDict
+
 DieboldLi: TypeAlias = _host_DieboldLi | DieboldLiDict
 
 EadCalculator: TypeAlias = _host_EadCalculator | EadCalculatorDict
@@ -4366,6 +4451,8 @@ __all__ = [
     "DecimalWire",
     "DecompositionMethod",
     "DefaultModelSpec",
+    "DeltaHedgeLedger",
+    "DeltaHedgeRow",
     "DependencyFilter",
     "DependencyType",
     "DieboldLi",

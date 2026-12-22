@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import pickle
 
 import pytest
 
@@ -497,69 +498,110 @@ def test_other_listed_futures_roundtrip_typed_terms_at_exchange_marks() -> None:
         assert price_instrument(edited, market, as_of).value == wire_value
 
 
-@pytest.mark.parametrize(("rate", "cheapest"), [(0.01, "UST-A"), (0.12, "UST-B")])
-def test_bond_future_cheapest_deliverable_switches_with_the_yield_level(rate: float, cheapest: str) -> None:
-    """The longer-duration deliverable becomes cheapest to deliver once yields are high.
+@pytest.mark.parametrize(
+    ("rate", "cheapest", "price", "dv01"),
+    [
+        (0.04, "2.5S-32", 111.58837620793793, -662.4328744203467),
+        (0.07, "4.5S-34", 90.70135075518597, -630.2001363084031),
+    ],
+)
+def test_bond_future_cheapest_deliverable_switches_with_the_yield_level(
+    rate: float, cheapest: str, price: float, dv01: float
+) -> None:
+    """The longer note becomes cheapest to deliver once yields are high, and price and DV01 follow it.
 
-    UST-A pays 2.5% to February 2032 (conversion factor 0.845) and UST-B pays
-    4.5% to February 2034 (0.95). Hand estimates of clean price / factor: at a
-    flat 1% about 129 for A and 135 for B; at 12% about 70 for A and 65 for B.
-    Both margins are several points, so the order does not hang on conventions.
+    Reference values: QuantLib dates and closed-form flat curves, repo at 4.2%
+    (.plans/notebook-analyst-remediation/o4-references/bond_future_basis.py).
     """
     from finstack_quant.core.market_data import DiscountCurve
-    from finstack_quant.valuations.instruments import Bond, BondFuture, ListedFutureTerms
+    from finstack_quant.valuations.instruments import (
+        Bond,
+        BondFuture,
+        ListedFutureTerms,
+        bond_future_basis,
+        ust_conversion_factor,
+    )
 
     as_of = datetime.date(2025, 1, 15)
     face, issued = Money(100_000, "USD"), datetime.date(2024, 2, 15)
-    bonds = {
-        "UST-A": Bond.with_convention(
-            "UST-A", face, 0.025, issued, datetime.date(2032, 2, 15), "us_treasury", "USD-TREASURY"
-        ),
-        "UST-B": Bond.with_convention(
-            "UST-B", face, 0.045, issued, datetime.date(2034, 2, 15), "us_treasury", "USD-TREASURY"
-        ),
-    }
-    market = MarketContext()
-    for curve_id in ("USD-TREASURY", "USD-REPO"):
-        market.insert(
-            DiscountCurve.from_zero_rates(
-                curve_id,
-                as_of,
-                [(1.0, rate), (10.0, rate), (20.0, rate)],
-                "continuous",
-                "act_365f",
-                "monotone_convex",
-                "extend",
-            )
-        )
+    notes = [
+        Bond.with_convention("2.5S-32", face, 0.025, issued, datetime.date(2032, 2, 15), "us_treasury", "USD-TREASURY"),
+        Bond.with_convention("4.5S-34", face, 0.045, issued, datetime.date(2034, 2, 15), "us_treasury", "USD-TREASURY"),
+    ]
+    factors = [ust_conversion_factor(contract="ZN", bond=note, delivery_month="2025-09-01") for note in notes]
+    assert factors == [0.8198, 0.9034]
     future = (
         BondFuture
         .builder()
         .id("UST-FUTURE")
-        .terms(ListedFutureTerms(10, 1000, "USD", 108.0, "2025-09-19", "2025-09-30", "long"))
+        .terms(ListedFutureTerms(10, 1000, "USD", 108.0, "2025-09-22", "2025-09-30", "long"))
         .delivery_start("2025-09-22")
-        .contract_specs({"standard_coupon": 0.06, "standard_maturity_years": 10.0, "repo_day_count": "act_360"})
+        .repo_day_count("act_360")
         .deliverable_basket([
-            {"bond_id": "UST-A", "conversion_factor": 0.845},
-            {"bond_id": "UST-B", "conversion_factor": 0.95},
+            {"bond": note, "conversion_factor": factor} for note, factor in zip(notes, factors, strict=True)
         ])
-        .ctd_bond_id("UST-A")
-        .ctd_bond(bonds["UST-A"])
         .discount_curve_id("USD-TREASURY")
         .repo_curve_id("USD-REPO")
         .build()
     )
+    market = MarketContext()
+    market.insert(DiscountCurve.flat("USD-TREASURY", as_of, rate, "act_365f"))
+    market.insert(DiscountCurve.flat("USD-REPO", as_of, 0.042, "act_365f"))
 
-    prices = {
-        bond_id: price_instrument(
-            future.to_builder().ctd_bond_id(bond_id).ctd_bond(bond).build(),
-            market,
-            as_of,
-            model="bond_future_clean_price_proxy",
-            metrics=["futures_price"],
-        ).metrics["futures_price"]
-        for bond_id, bond in bonds.items()
-    }
+    result = price_instrument(
+        future, market, as_of, metrics=["futures_price", "conversion_factor", "net_basis", "implied_repo", "dv01"]
+    )
+    assert result["futures_price"] == pytest.approx(price, abs=1e-9)
+    assert result["dv01"] == pytest.approx(dv01, abs=1e-6)
+    assert result["net_basis"] == pytest.approx(0.0, abs=1e-9)
+    assert result.metric_units()["net_basis"] == "price_points"
 
-    other = next(bond_id for bond_id in bonds if bond_id != cheapest)
-    assert prices[cheapest] < prices[other]
+    basis = bond_future_basis(future=future, market=market, as_of=as_of)
+    assert basis.ctd_bond_id == cheapest
+    assert basis.futures_price == result["futures_price"]
+    assert basis.delivery_date == datetime.date(2025, 9, 22)
+    table = basis.to_pandas().set_index("bond_id")
+    assert table["implied_repo"].idxmax() == cheapest
+    assert table.loc[cheapest, "implied_repo"] == result["implied_repo"]
+    assert table.loc[cheapest, "conversion_factor"] == result["conversion_factor"]
+    restored = pickle.loads(pickle.dumps(basis))  # noqa: S301 - trusted in-process round trip
+    assert restored.to_json() == basis.to_json()
+
+
+def test_ust_conversion_factor_rejects_an_unknown_contract() -> None:
+    from finstack_quant.valuations.instruments import Bond, ust_conversion_factor
+
+    with pytest.raises(ValueError, match=r"unknown U\.S\. Treasury futures code 'TY'"):
+        ust_conversion_factor("TY", Bond.example(), "2025-09-01")  # type: ignore[arg-type]
+
+
+def test_bond_xirr_measures_a_purchase_at_the_quoted_price() -> None:
+    """USD 2m 5.5% of January 2030 bought at 99 on 15 January 2025, settling the next day.
+
+    Reference: QuantLib payment dates and an ACT/365F root
+    (.plans/notebook-analyst-remediation/o4-references/bond_xirr.py). `mwr_xirr` on the same flows agrees.
+    """
+    from finstack_quant.core.market_data import DiscountCurve
+    from finstack_quant.portfolio import mwr_xirr
+    from finstack_quant.valuations.instruments import Bond, instrument_cashflows
+
+    as_of, settle = datetime.date(2025, 1, 15), datetime.date(2025, 1, 16)
+    bond = Bond.with_convention(
+        "USD-CORP",
+        Money(2_000_000, "USD"),
+        0.055,
+        datetime.date(2024, 1, 15),
+        datetime.date(2030, 1, 15),
+        "us_corporate",
+        "USD-OIS",
+    )
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+    extras = {"instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": 99.0}}}
+    result = price_instrument(bond, market, as_of, metrics=["xirr", "xirr_to_worst", "dirty_price"], extras=extras)
+    assert result["xirr"] == pytest.approx(0.05811987596456569, abs=1e-10)
+    assert result["xirr_to_worst"] == result["xirr"]
+
+    flows = instrument_cashflows(bond, market, as_of, "discounting").to_pandas()
+    received = flows.loc[flows["date"].dt.date > settle, ["date", "amount"]]
+    by_hand = mwr_xirr([(settle, -result["dirty_price"]), *received.itertuples(index=False)])
+    assert result["xirr"] == pytest.approx(by_hand, abs=1e-12)

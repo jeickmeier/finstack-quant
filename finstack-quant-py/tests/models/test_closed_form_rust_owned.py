@@ -6,6 +6,7 @@ The same cases are asserted for WASM in
 
 from __future__ import annotations
 
+from datetime import date
 import json
 import math
 import pickle
@@ -14,10 +15,13 @@ import pytest
 
 from finstack_quant.models import (
     BsGreeks,
+    DeltaHedgeLedger,
+    DeltaHedgeRow,
     ForwardGreeks,
     HestonParams,
     OptionCalculationResult,
     OptionContractParams,
+    OptionMarketParams,
     asian_option_price,
     bachelier_greeks,
     bachelier_price,
@@ -27,6 +31,7 @@ from finstack_quant.models import (
     black_shifted_price,
     bs_greeks,
     bs_price,
+    delta_hedge,
     heston_price,
     implied_vol,
     option_calculation,
@@ -368,3 +373,67 @@ def test_zero_volatility_composite_retains_intrinsic_with_explicit_null_greeks()
     for corrupt in [{"price": -1.0}, {"vol": -1.0}, {"implied_vol": 0.0}]:
         with pytest.raises(ValueError, match=r"price|volatility|unknown field"):
             OptionCalculationResult.from_json(json.dumps({**wire, **corrupt}))
+
+
+def test_delta_hedge_ledger_follows_a_short_call() -> None:
+    call = OptionMarketParams(
+        spot=100.0,
+        strike=100.0,
+        rate=0.05,
+        dividend_yield=0.02,
+        volatility=0.2,
+        time_to_expiry=1.0,
+        option_type="call",
+    )
+    ledger = delta_hedge(call, -1.0, date(2025, 1, 15), [("2025-01-22", 103.0)])
+    assert ledger.quantity == -1.0
+    opening, close = ledger.rows
+    assert (opening.date, close.date) == (date(2025, 1, 15), date(2025, 1, 22))
+    # Textbook Black-Scholes at 40 digits (mpmath), as in the Rust test: the
+    # call is worth 9.2270 with delta 0.58685, then 10.9716 with 358 days left.
+    expected = {
+        "spot": 103.0,
+        "option_value": 10.971618689151678,
+        "delta": 0.641542014671016,
+        "shares": 0.641542014671016,
+        "cash": -55.115509508829176,
+        "interest": -0.04742558407359678,
+        "dividends": 0.02318463980072136,
+        "pnl": -0.008300686866213917,
+        "gamma_theta_pnl": -0.011915172237569897,
+        "cumulative_pnl": -0.008300686866213917,
+    }
+    for name, value in expected.items():
+        assert getattr(close, name) == pytest.approx(value, abs=1e-11), name
+    assert opening.cash == pytest.approx(-49.45810910532235, abs=1e-11)
+
+    frame = ledger.to_pandas()
+    assert list(frame.columns) == ["date", *expected]
+    assert frame["cash"].tolist() == [opening.cash, close.cash]
+    assert DeltaHedgeLedger.from_json(ledger.to_json()) == ledger
+    assert pickle.loads(pickle.dumps(ledger)) == ledger  # noqa: S301 - local round trip
+    assert DeltaHedgeRow.from_json(close.to_json()) == close
+
+
+@pytest.mark.parametrize(
+    ("closes", "message"),
+    [
+        ([], "closing level"),
+        ([("2025-01-15", 100.0)], "increase"),
+        ([("2025-01-17", 100.0), ("2025-01-16", 100.0)], "increase"),
+        ([("2025-01-16", 0.0)], "spot"),
+        ([("2026-01-16", 100.0)], "past the option's expiry"),
+    ],
+)
+def test_delta_hedge_rejects_unusable_closes(closes: list[tuple[str, float]], message: str) -> None:
+    call = {
+        "spot": 100.0,
+        "strike": 100.0,
+        "rate": 0.05,
+        "dividend_yield": 0.02,
+        "volatility": 0.2,
+        "time_to_expiry": 1.0,
+        "option_type": "call",
+    }
+    with pytest.raises(ValueError, match=message):
+        delta_hedge(call, -1.0, "2025-01-15", closes)

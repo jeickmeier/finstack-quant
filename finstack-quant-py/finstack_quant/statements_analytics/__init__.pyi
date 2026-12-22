@@ -161,6 +161,11 @@ from finstack_quant.statements_analytics._valuation.inputs import (
     DcfScenarioResults as DcfScenarioResults,
     evaluate_dcf_scenarios as evaluate_dcf_scenarios,
 )
+from finstack_quant.statements_analytics._valuation.goal_seek import (
+    DcfGoalSeekResult as DcfGoalSeekResult,
+    DcfGoalSeekSpec as DcfGoalSeekSpec,
+    dcf_goal_seek as dcf_goal_seek,
+)
 from finstack_quant.statements_analytics._valuation.sensitivity import (
     CorporateValuationResult as CorporateValuationResult,
     DcfSensitivityEndpoint as DcfSensitivityEndpoint,
@@ -379,6 +384,9 @@ __all__ = [
     "evaluate_dcf",
     "evaluate_dcf_scenarios",
     "DcfScenarioResults",
+    "DcfGoalSeekSpec",
+    "DcfGoalSeekResult",
+    "dcf_goal_seek",
     "LboEarnings",
     "LboDebtFunding",
     "LboFunding",

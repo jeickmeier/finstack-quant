@@ -137,6 +137,7 @@
 //! # See Also
 //!
 //! - [`bs_price`] / [`bs_greeks`] for Black-Scholes pricing and Greeks (delta, gamma, vega, theta, rho)
+//! - [`delta_hedge()`] for the dated ledger of a financed delta hedge
 //! - [`asian_option_price`] for discrete averages with observed and projected fixings
 //! - [`barrier_price`] for barrier option pricing
 //! - [`fixed_strike_lookback_call`] / [`floating_strike_lookback_call`] for lookback option pricing
@@ -151,6 +152,7 @@ mod bachelier;
 mod barrier;
 mod black;
 mod calculation;
+mod delta_hedge;
 mod dispatch;
 mod forward;
 mod heston;
@@ -180,6 +182,7 @@ pub use calculation::{
     OptionCalculation, OptionCalculationResult, OptionGreeks, OptionModel, OptionSolve,
     option_calculation,
 };
+pub use delta_hedge::{DeltaHedgeLedger, DeltaHedgeRow, delta_hedge};
 pub use dispatch::{DEFAULT_LOOKBACK_STRIKE_TYPE, barrier_option_price, lookback_option_price};
 pub use forward::{
     ForwardGreeks, bachelier_greeks, bachelier_price, black_shifted_greeks, black_shifted_price,

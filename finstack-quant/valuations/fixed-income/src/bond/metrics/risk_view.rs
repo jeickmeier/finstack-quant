@@ -21,8 +21,9 @@
 
 use crate::bond::Bond;
 use crate::bond::pricing::hazard::PreparedHazardBond;
-use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricingDispatch};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 pub(super) fn uses_standard_hazard_fast_path(context: &MetricContext, bond: &Bond) -> bool {
@@ -136,6 +137,36 @@ fn resolve_pinned_bond(context: &MetricContext) -> finstack_quant_core::Result<O
         bond: Arc::new(pinned),
         prepared_hazard,
     }))
+}
+
+/// A shared calculator run on the quote-reproducing view of a bond.
+///
+/// Carry and breakeven reprice the bond at a later date or on a shifted curve.
+/// A quoted price would pin both reprices, so they use the same view as DV01
+/// and CS01: the spread the quote implies is held and the price moves.
+pub(crate) struct InBondRiskView<C>(pub(crate) C);
+
+impl<C: MetricCalculator> MetricCalculator for InBondRiskView<C> {
+    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        with_bond_risk_view(context, |ctx| self.0.calculate(ctx))
+    }
+
+    fn dependencies(&self) -> &[MetricId] {
+        self.0.dependencies()
+    }
+
+    fn dynamic_dependencies<'a>(&'a self, context: &MetricContext) -> Cow<'a, [MetricId]> {
+        let inner = self.0.dynamic_dependencies(context);
+        let needs_z_spread = context
+            .instrument_as::<Bond>()
+            .is_ok_and(|bond| plain_rate_quote_requires_z_spread(context, bond));
+        if !needs_z_spread || inner.contains(&MetricId::ZSpread) {
+            return inner;
+        }
+        let mut dependencies = inner.into_owned();
+        dependencies.push(MetricId::ZSpread);
+        Cow::Owned(dependencies)
+    }
 }
 
 /// Run rate or quote-space spread risk against the quote-reproducing view.

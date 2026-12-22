@@ -288,7 +288,7 @@
           "description": "Notional amount for the swap."
         },
         "past_fixings": {
-          "description": "Observed underlying levels at contractual reset boundaries.\n\nProvide `(reset_date, level)` for each boundary on or before the\nvaluation date that is needed by an unpaid return period. This includes\nthe final period end when payment lag leaves its cashflow outstanding.\nThe first boundary may use `initial_level`; a boundary equal to `as_of`\nmay use live spot. Pricing errors when any other required fixing is\nunavailable.",
+          "description": "Observed underlying levels at contractual reset dates.\n\nEach entry carries the date after the move to the next trading day\n(Tuesday 18 February 2025 for a boundary on Saturday the 15th before\nPresidents' Day), and dates must lie between the first and last reset.\nProvide `(reset_date, level)` for each reset on or before the\nvaluation date that is needed by an unpaid return period. This includes\nthe final reset when payment lag leaves its cashflow outstanding.\nThe first reset may use `initial_level`; a reset equal to `as_of`\nmay use live spot. Pricing errors when any other required fixing is\nunavailable.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -311,7 +311,7 @@
         },
         "schedule": {
           "$ref": "#/$defs/TrsScheduleSpec",
-          "description": "Schedule specification (payment dates and frequency)."
+          "description": "Schedule specification (reset and payment dates, and frequency).\n\nA reset on a weekend or holiday of the schedule's calendar moves to the\nnext trading day, even when the financing accruals are unadjusted\n(`adjust_accrual_dates` false). Name the underlying's exchange calendar,\nfor example `nyse` or `nyse+usny`."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -784,7 +784,7 @@
     },
     "TrsScheduleSpec": {
       "additionalProperties": false,
-      "description": "Schedule specification for TRS payment periods.\n\nDefines the payment schedule and frequency for both legs of the TRS.\nThis is shared between equity and fixed income TRS instruments.\n\n# Examples\n\n```\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse finstack_quant_cashflows::builder::ScheduleParams;\nuse finstack_quant_core::dates::{Date, Tenor, DayCount, BusinessDayConvention, StubKind};\n\nlet schedule = TrsScheduleSpec::from_params(\n    Date::from_calendar_date(2024, time::Month::January, 1).unwrap(),\n    Date::from_calendar_date(2025, time::Month::January, 1).unwrap(),\n    ScheduleParams {\n        frequency: Tenor::quarterly(),\n        day_count: DayCount::Act360,\n        business_day_convention: BusinessDayConvention::Following,\n        calendar_id: \"weekends_only\".into(),\n        stub: StubKind::None,\n        end_of_month: false,\n        payment_lag_days: 0,\n        adjust_accrual_dates: false,\n        roll_rule: finstack_quant_cashflows::builder::RollRule::None,\n    },\n);\n```",
+      "description": "Schedule specification for TRS payment periods.\n\nDefines the payment schedule and frequency for both legs of the TRS.\nThis is shared between equity and fixed income TRS instruments.\n\n# Reset dates\n\nThe underlying is observed on *reset dates*: each accrual boundary moved to\nthe next business day of `params.calendar_id` when it falls on a weekend or\nholiday, whether or not `params.adjust_accrual_dates` moves the financing\naccruals. Both legs of a period pay `params.payment_lag_days` business days\nafter its closing reset. The schedule calendar is therefore the\nunderlying's trading calendar. It is a required field and has no fallback:\nname the exchange (`\"nyse\"`), or join it to the payment calendar\n(`\"nyse+usny\"`) when resets must be good days in both.\n\n# Examples\n\n```\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse finstack_quant_cashflows::builder::ScheduleParams;\nuse finstack_quant_core::dates::{Date, Tenor, DayCount, BusinessDayConvention, StubKind};\n\nlet schedule = TrsScheduleSpec::from_params(\n    Date::from_calendar_date(2024, time::Month::January, 1).unwrap(),\n    Date::from_calendar_date(2025, time::Month::January, 1).unwrap(),\n    ScheduleParams {\n        frequency: Tenor::quarterly(),\n        day_count: DayCount::Act360,\n        business_day_convention: BusinessDayConvention::Following,\n        calendar_id: \"weekends_only\".into(),\n        stub: StubKind::None,\n        end_of_month: false,\n        payment_lag_days: 0,\n        adjust_accrual_dates: false,\n        roll_rule: finstack_quant_cashflows::builder::RollRule::None,\n    },\n);\n```",
       "properties": {
         "end": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
@@ -792,7 +792,7 @@
         },
         "params": {
           "$ref": "https://finstack_quant.dev/schemas/cashflow/1/schedule_params.schema.json",
-          "description": "Schedule parameters (frequency, day count, business_day_convention, calendar, stub)."
+          "description": "Schedule parameters (frequency, day count, business_day_convention, calendar, stub).\n\n`calendar_id` is also the underlying's trading calendar: a reset on a\nnon-business day moves to the next business day, even when\n`adjust_accrual_dates` is false. `business_day_convention` moves the\naccrual boundaries when `adjust_accrual_dates` is true, and term\nfinancing resets."
         },
         "start": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",

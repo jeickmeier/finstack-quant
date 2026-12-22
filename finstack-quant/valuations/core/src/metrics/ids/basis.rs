@@ -57,6 +57,11 @@ impl MetricId {
             | "pull_to_par" | "roll_down" | "funding_cost" => {
                 (MetricAggregation::ThetaPeriodMoney, ShockBasis::None)
             }
+            // A default scenario scales with the holding. Two scalars average
+            // over different names, so they have no portfolio total.
+            "jump_to_default" | "default_payout" | "default_exposure" => {
+                (MetricAggregation::PositionOnly, ShockBasis::None)
+            }
             "cross_gamma_fx_rates"
             | "cross_gamma_fx_vol"
             | "cross_gamma_spot_credit"

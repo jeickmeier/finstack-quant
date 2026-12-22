@@ -5,11 +5,13 @@
 //! `DcfShockReport`, `CorporateAnalysis`) wrap the Rust types one-to-one.
 
 mod corporate;
+mod goal_seek;
 mod inputs;
 mod sensitivity;
 
 pub use corporate::{PyCorporateAnalysis, PyLboCheckPolicies, PyWaccInputs};
 use corporate::{run_corporate_analysis, wacc};
+use goal_seek::{PyDcfGoalSeekResult, PyDcfGoalSeekSpec, dcf_goal_seek};
 pub(crate) use inputs::PyStatementValuationCut;
 use inputs::{
     PyCorporateDcfRequest, PyDcfInputs, PyDcfOptions, PyDcfProjection, PyTerminalFcffBasis,
@@ -34,6 +36,9 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTerminalFcffBasis>()?;
     m.add_class::<PyDcfProjection>()?;
     m.add_class::<PyCorporateDcfRequest>()?;
+    m.add_class::<PyDcfGoalSeekSpec>()?;
+    m.add_class::<PyDcfGoalSeekResult>()?;
+    m.add_function(pyo3::wrap_pyfunction!(dcf_goal_seek, m)?)?;
     m.add_class::<PyDcfSensitivityGridSpec>()?;
     m.add_class::<PyDcfSensitivityGridResult>()?;
     m.add_function(pyo3::wrap_pyfunction!(evaluate_dcf, m)?)?;

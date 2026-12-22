@@ -136,6 +136,33 @@ def _bond_workout_ladder_case() -> dict[str, Any]:
     }
 
 
+def _bond_future_basis_case() -> dict[str, Any]:
+    """Basis of the example Treasury future before delivery and inside the delivery window."""
+    future = ins.BondFuture.example()
+    note = future.deliverable_basket[1]["bond"]
+    cases = []
+    for as_of in (datetime.date(2025, 7, 15), datetime.date(2025, 9, 22)):
+        market = MarketContext().insert(DiscountCurve.flat("USD-TREASURY", as_of, 0.04, "act_365f"))
+        # The contract is out of trading by the second date and needs its official price.
+        terms = future.terms.with_marks(quoted_price=None, settlement_price=111.0)
+        marked = future.to_builder().terms(terms).build()
+        cases.append({
+            "future": marked.to_json(),
+            "market": market.to_json(),
+            "as_of": as_of.isoformat(),
+            "basis": json.loads(ins.bond_future_basis(marked, market, as_of).to_json()),
+        })
+    return {
+        "cases": cases,
+        "bond": note.to_json(),
+        "delivery_month": "2025-09-01",
+        "conversion_factors": {
+            code: ins.ust_conversion_factor(code, note, "2025-09-01")
+            for code in ("ZT", "Z3N", "ZF", "ZN", "TN", "TWE", "ZB", "UB")
+        },
+    }
+
+
 def _compute_quotes_case() -> dict[str, Any]:
     """Quote sets of a bullet, a callable from each of two kinds, and an FRN, with a rejected kind."""
     as_of = datetime.date(2024, 1, 15)
@@ -509,6 +536,7 @@ def build_cases() -> dict[str, Any]:
     }
 
     cases["bond_workout_ladder"] = _bond_workout_ladder_case()
+    cases["bond_future_basis"] = _bond_future_basis_case()
     cases["convertible_spot_ladder"] = _convertible_spot_ladder_case()
     cases["compute_quotes"] = _compute_quotes_case()
     cases["g_spread"] = _g_spread_case()

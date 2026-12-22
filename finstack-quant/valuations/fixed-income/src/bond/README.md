@@ -332,7 +332,7 @@ Registered for `InstrumentType::Bond` in `metrics/mod.rs`:
 | Optionality | `EmbeddedOptionValue` in signed holder currency, `EmbeddedOptionVega` in that currency per +0.01 of the selected model sigma |
 | Rates risk | `Dv01`, `BucketedDv01` |
 | Credit risk | `Cs01`, `BucketedCs01`, `CrossGammaRatesCredit` |
-| Return floor | `Moic`, `MoicToWorst`, `Xirr`, `XirrToWorst` |
+| Return | `Moic`, `MoicToWorst` (from issue), `Xirr`, `XirrToWorst` (from settlement) |
 
 `Theta` is registered universally by `pricer::STANDARD.metrics()`.
 Duration and convexity switch to the effective (option-aware) computation in
@@ -379,12 +379,15 @@ a floor-protected call date. Stochastic rates-credit pricing keeps the return
 floor as path state and evaluates it against simulated distributions and
 outstanding balance.
 
-**`*ToWorst` honesty caveat**: `MoicToWorst` / `XirrToWorst` take the minimum
-over *all* exit paths, including the unfloored maturity path, so they are not
-bounded below by the floor target. When the natural maturity return is below
-the target, the maturity path is the worst case and the metric reports it. The
-floor's actual guarantee (every early-call path meets the target) is verified by
-the unit tests in `pricing/return_floor.rs` and by
+**Return metrics and the floor**: `Moic` and `MoicToWorst` measure the original
+investment from the issue date at the issue price. `Xirr` and `XirrToWorst`
+measure a purchase that settles today: the invoice price (quoted, or the model
+price without a quote) on the settlement date against the cashflows the buyer
+receives, on the Bloomberg yield convention. The `*ToWorst` metrics take the
+minimum over *all* exit paths, including the unfloored maturity path, so none
+of them is bounded below by the floor target. The floor's actual guarantee
+(every early-call path meets the target from issue) is verified by the unit
+tests in `pricing/return_floor.rs` and by
 [`tests/fixed-income/return_floor_example.rs`](../../tests/fixed-income/return_floor_example.rs).
 
 ### Convenience limitation

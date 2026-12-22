@@ -299,7 +299,7 @@ The statements evaluator supplies separate period-aware behavior. Lazy condition
   and [instrument](../../../../finstack-quant/valuations/src/instruments/composite/instrument.rs),
   [statements dispatch](../../../../finstack-quant/statements/src/evaluator/formula_dispatch.rs)
   and [separate evaluator](../../../../finstack-quant/statements/src/evaluator/formula.rs),
-  [bond-future rounding](../../../../finstack-quant/valuations/fixed-income/src/bond_future/pricer.rs)
+  [bond-future rounding](../../../../finstack-quant/valuations/fixed-income/src/bond_future/conversion_factor.rs)
   and [waterfall rounding](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall.rs).
   Existing [Python statements DSL](../../../../finstack-quant-py/src/bindings/statements/dsl.rs)
   and [WASM statements API](../../../../finstack-quant-wasm/src/api/statements/mod.rs)

@@ -1,132 +1,150 @@
 //! XIRR metrics: to-maturity and to-worst-exit.
 //!
-//! XIRR is the annualized internal rate of return of the investor's cashflow
-//! stream, computed from the issue date forward on core XIRR's fixed ACT/365F
-//! clock (record CORE-CONVENTIONS-017 #3). XIRR return floors are defined on
-//! the same clock, so the metric and floor lowering share one basis.
+//! XIRR is the annual return of a purchase of the bond that settles today. It
+//! follows the Bloomberg yield convention: the buyer pays the invoice price
+//! (clean price plus accrued interest) on the bond's settlement date and
+//! receives the cash flows a holder from that date is entitled to. The rate is
+//! core XIRR's effective annual rate on its fixed ACT/365F clock (record
+//! CORE-CONVENTIONS-017 #3), so it differs from the street yield `ytm` only by
+//! annual compounding and by timing payments on their actual dates.
 //!
-//! # Floor scope (important)
+//! # Not the return-floor basis
 //!
-//! The return floor is **call-protection only**: it bounds the realized XIRR on
-//! EARLY (issuer-called/put) redemptions, NOT the held-to-maturity path. The
-//! to-worst metric takes the minimum over **all** exits — every early-call/put
-//! path AND the unfloored held-to-maturity path — so it is **not** bounded below
-//! by the floor target. When the bond's natural maturity return is below the
-//! target, the maturity path is the worst case and the metric reflects that. The
-//! floor's guarantee (every early-call path meets the target) is verified
-//! separately by the dated redemption tests in
-//! `bond/pricing/tests/return_floor.rs`
-//! (`moic_floor_holds_on_every_early_call_path_across_rate_scenarios`,
-//! `xirr_floor_holds_on_every_early_call_path`,
-//! `moic_first_call_includes_one_day_of_accrual`).
+//! A return floor is a contractual term measured from the issue date at the
+//! issue price. `lower_return_floor` and the `moic` metrics keep that basis;
+//! these metrics do not verify a floor. The floor's guarantee is checked on
+//! dated redemptions in `bond/pricing/tests/return_floor.rs`.
 //!
 //! # Cashflow sign convention
 //!
-//! - `(issue_date, -V0)` is the initial outflow (holder pays `V0`).
-//! - All subsequent positive flows received by the holder are inflows.
+//! - `(settlement_date, -invoice_price)` is the initial outflow.
+//! - All later flows received by the holder are inflows.
 
-use super::moic::{ExitPaths, cost_basis, exit_paths, lifetime_dated_cashflows};
 use crate::bond::Bond;
+use crate::bond::metrics::price_yield_spread::settlement_dirty;
+use crate::bond::pricing::quote_conversions::workout_cashflow_paths;
+use crate::bond::pricing::settlement::QuoteDateContext;
 use finstack_quant_core::cashflow::xirr;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// XIRR if the bond is held to maturity.
+/// XIRR of a purchase settling today and held to maturity.
 ///
-/// Constructs the cashflow vector `[(issue_date, -V0), (d1, c1), …]` and
-/// delegates to `finstack_quant_core::cashflow::xirr`.
+/// The path is `[(settlement_date, -dirty_price), (d1, c1), …]`, where
+/// `dirty_price` is the `dirty_price` metric: the quoted price with accrued
+/// interest at settlement, or the model price at settlement without a quote.
+/// A coupon the settlement date is ex-dividend for is not received.
 ///
 /// # Returns
 ///
-/// Annualized IRR as a decimal (e.g., `0.10` = 10 %).
+/// Effective annual rate as a decimal (e.g., `0.10` = 10 %).
 ///
 /// # Errors
 ///
-/// Returns an error if the instrument is not a `Bond`, cashflow generation
-/// fails, or the XIRR solver does not converge.
+/// Returns an error if the instrument is not a `Bond`, the price or cashflows
+/// cannot be computed, or the XIRR solver finds no rate.
 pub(crate) struct XirrCalculator;
 
 impl MetricCalculator for XirrCalculator {
     fn calculate(&self, ctx: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = ctx.instrument_as()?;
-        let (t0, v0) = cost_basis(bond)?;
-        let flows = lifetime_dated_cashflows(bond, &ctx.curves, ctx.as_of)?;
-        xirr(&held_to_maturity_path(&flows, t0, v0))
+        let (quote, flows) =
+            QuoteDateContext::new_with_entitled_flows(bond, &ctx.curves, ctx.as_of)?;
+        let mut path = vec![(quote.quote_date, -settlement_dirty(ctx)?)];
+        path.extend(
+            flows
+                .iter()
+                .filter(|(date, _)| *date > quote.quote_date)
+                .map(|(date, amount)| (*date, amount.amount())),
+        );
+        xirr(&path)
     }
 }
 
-/// Held-to-maturity XIRR path: `(t0, -v0)` followed by every holder flow
-/// strictly after `t0`.
-fn held_to_maturity_path(flows: &[(Date, Money)], t0: Date, v0: f64) -> Vec<(Date, f64)> {
-    let mut path = vec![(t0, -v0)];
-    for (d, m) in flows {
-        if *d > t0 {
-            path.push((*d, m.amount()));
-        }
-    }
-    path
-}
-
-/// Worst (minimum) realized XIRR across **all** exits: every early-call/put
-/// path AND the held-to-maturity path.
+/// Lowest XIRR of a purchase settling today over every exit the `ytw` metric
+/// walks: each call and put from the settlement date, and maturity.
 ///
-/// Considers:
-/// 1. The held-to-maturity path.
-/// 2. Every call/put candidate: coupons received in `(issue, exit]` plus
-///    the stated redemption price (% of notional).
+/// Return-floor protection is first lowered into the call schedule. Unlike
+/// `ytw`, a bond with exercise rights and no quote is measured at its model
+/// price.
 ///
-/// Returns the **minimum** XIRR across these paths. Paths where the solver
-/// fails to converge are silently skipped (degenerate or trivially dominated).
-///
-/// # Floor scope
-///
-/// The return floor protects only EARLY redemptions; the held-to-maturity path
-/// is unfloored. This value is therefore **not** bounded below by the floor
-/// target — when the bond's natural maturity return is below the target, the
-/// maturity path is the worst case and this metric reflects that. The floor's
-/// guarantee (every EARLY-CALL path meets the target) is verified separately by
-/// the dated redemption tests in `bond/pricing/tests/return_floor.rs`
-/// (`moic_floor_holds_on_every_early_call_path_across_rate_scenarios`,
-/// `xirr_floor_holds_on_every_early_call_path`,
-/// `moic_first_call_includes_one_day_of_accrual`).
+/// An exit on the settlement date has no holding period. It is ignored when it
+/// pays at least the purchase price. When it pays less, the annual rate has
+/// the limit `-1.0`, which is also returned when a loss over a few days
+/// annualizes to -100 % within `f64` precision.
 ///
 /// # Errors
 ///
-/// Returns an error if the instrument is not a `Bond`, if the effective bond
-/// cannot be derived, or if the maturity-path XIRR solver fails.
+/// Returns an error if the instrument is not a `Bond`, the effective bond or
+/// its exits cannot be derived, or any exit has no XIRR.
 pub(crate) struct XirrToWorstCalculator;
 
 impl MetricCalculator for XirrToWorstCalculator {
     fn calculate(&self, ctx: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let ExitPaths {
-            t0,
-            v0,
-            flows,
-            exits,
-        } = exit_paths(ctx)?;
+        let bond: &Bond = ctx.instrument_as()?;
+        let (quote, flows) =
+            QuoteDateContext::new_with_entitled_flows(bond, &ctx.curves, ctx.as_of)?;
+        let dirty = settlement_dirty(ctx)?;
+        let effective = bond.effective_for_pricing(&ctx.curves, ctx.as_of)?;
+        let schedule = effective.full_cashflow_schedule(&ctx.curves, ctx.as_of)?;
+        let paths =
+            workout_cashflow_paths(&effective, &ctx.curves, &flows, quote.quote_date, &schedule)?;
 
-        let mut worst = xirr(&held_to_maturity_path(&flows, t0, v0))?;
-
-        // Each call/put candidate path.
-        for (exit_date, redemption) in exits {
-            let mut path: Vec<(Date, f64)> = vec![(t0, -v0)];
-            for (d, m) in &flows {
-                if *d > t0 && *d <= exit_date {
-                    path.push((*d, m.amount()));
-                }
-            }
-            // Exercise prices are clean; accrued is a same-date holder receipt
-            // and must be included exactly once in the realized return path.
-            path.push((exit_date, redemption));
-
-            if let Ok(r) = xirr(&path) {
-                worst = worst.min(r);
-            }
+        let mut worst: Option<f64> = None;
+        for path in paths {
+            let Some(rate) = exit_xirr(&path.flows, quote.quote_date, dirty)? else {
+                continue;
+            };
+            worst = Some(worst.map_or(rate, |current| current.min(rate)));
         }
-
-        Ok(worst)
+        worst.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "bond '{}' repays its purchase price on the settlement date on every exit, \
+                 so it has no XIRR to worst",
+                bond.id
+            ))
+        })
     }
+}
+
+/// XIRR of buying at `dirty` on `settlement` and leaving through one workout
+/// exit; `None` when an exit on the settlement date repays the price.
+///
+/// The last flow of a workout path is its redemption. Other cash dated on the
+/// settlement date belongs to the seller and is dropped.
+fn exit_xirr(
+    flows: &[(Date, Money)],
+    settlement: Date,
+    dirty: f64,
+) -> finstack_quant_core::Result<Option<f64>> {
+    let Some(((exit_date, exit_cash), earlier)) = flows.split_last() else {
+        return Ok(None);
+    };
+    if *exit_date == settlement && exit_cash.amount() >= dirty {
+        return Ok(None);
+    }
+    let mut path = vec![(settlement, -dirty)];
+    path.extend(
+        earlier
+            .iter()
+            .filter(|(date, _)| *date > settlement)
+            .chain([&(*exit_date, *exit_cash)])
+            .map(|(date, amount)| (*date, amount.amount())),
+    );
+    // Value of the path at the smallest growth factor XIRR can represent. A
+    // loss at that rate annualizes to -100 % within f64 precision.
+    let highest_value: f64 = path
+        .iter()
+        .map(|(date, amount)| {
+            let years = (*date - settlement).whole_days() as f64 / 365.0;
+            amount * (f64::EPSILON / 2.0).powf(-years)
+        })
+        .sum();
+    if highest_value <= 0.0 {
+        return Ok(Some(-1.0));
+    }
+    xirr(&path).map(Some)
 }
 
 #[cfg(test)]
@@ -142,37 +160,12 @@ mod tests {
     use std::sync::Arc;
     use time::macros::date;
 
-    /// Bullet bond without call options: to-worst XIRR equals to-maturity XIRR.
-    #[test]
-    fn xirr_to_worst_equals_to_maturity_for_bullet_bond() {
-        let bond = Bond::fixed(
-            "X",
-            Money::from((100_i64, Currency::USD)),
-            Rate::from_percent(10.0).expect("valid rate fixture"),
-            date!(2024 - 01 - 15),
-            date!(2026 - 01 - 15),
-            finstack_quant_core::dates::StubKind::ShortFront,
-            "USD-OIS",
-        )
-        .unwrap();
-
-        let curves = Arc::new(MarketContext::new());
-        let mut ctx = MetricContext::new(
-            Arc::new(bond),
-            curves,
-            date!(2024 - 01 - 15),
-            Money::from((100_i64, Currency::USD)),
-            MetricContext::default_config(),
-        );
-
-        let xirr_mat = XirrCalculator.calculate(&mut ctx).unwrap();
-        let xirr_worst = XirrToWorstCalculator.calculate(&mut ctx).unwrap();
-        // ACT/365F annual IRR of four USD 5 coupons and par.
-        assert!((xirr_mat - 0.10236342370271767).abs() < 1e-9, "{xirr_mat}");
-        assert!(
-            (xirr_worst - 0.10236342370271767).abs() < 1e-9,
-            "{xirr_worst}"
-        );
+    /// Same-day settlement at a par quote, so the purchase is par on `as_of`.
+    fn bought_at_par(bond: &mut Bond) {
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention::default());
+        bond.instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = Some(100.0);
     }
 
     #[test]
@@ -191,6 +184,7 @@ mod tests {
             }],
             puts: Vec::new(),
         });
+        bought_at_par(&mut bond);
         bond.validate().expect("valid callable bond");
 
         // USD 20k coupon, USD 80k amortization and USD 828k call proceeds
@@ -241,6 +235,7 @@ mod tests {
             }],
             puts: Vec::new(),
         });
+        bought_at_par(&mut make_whole_bond);
         let mut fixed_strike_bond = make_whole_bond.clone();
         fixed_strike_bond
             .call_put

@@ -353,7 +353,7 @@ class EquityTotalReturnSwap(_FactoryOnly):
         Returns
         -------
         dict[str, object] | str
-            Schedule specification (payment dates and frequency).
+            Schedule specification (reset and payment dates, and frequency). A reset on a weekend or holiday of the schedule's calendar moves to the next trading day.
 
         Notes
         -----
@@ -398,7 +398,7 @@ class EquityTotalReturnSwap(_FactoryOnly):
         Returns
         -------
         list[tuple[date, float]]
-            Observed underlying levels at contractual reset boundaries. Provide (reset_date, level) for each boundary on or before the valuation date that is needed by an unpaid return period. This includes the final period end when payment lag leaves its cashflow outstanding. The first boundary may use initial_level; a boundary equal to as_of may use live spot. Pricing errors when any other required fixing is unavailable.
+            Observed underlying levels at contractual reset dates, after the move to the next trading day. Provide (reset_date, level) for each reset on or before the valuation date that is needed by an unpaid return period. This includes the final reset when payment lag leaves its cashflow outstanding. The first reset may use initial_level; a reset equal to as_of may use live spot. Dates must lie between the first and last reset. Pricing errors when any other required fixing is unavailable.
 
         Notes
         -----
@@ -581,12 +581,14 @@ class EquityTotalReturnSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : TrsScheduleSpec
-            Schedule specification (payment dates and frequency). Equity
-            resets fall on the accrual dates: unless the schedule's
-            ``adjust_accrual_dates`` is set, a reset on a weekend or holiday
-            keeps that date, a recorded fixing must carry it, and a simulated
-            exposure profile reads the last simulated level before it. Set
-            ``adjust_accrual_dates`` for resets on business days.
+            Schedule specification (reset and payment dates, and frequency).
+            An equity reset on a weekend or holiday of the schedule's
+            ``calendar_id`` moves to the next trading day, even when
+            ``adjust_accrual_dates`` is false and the financing accruals keep
+            their dates. Recorded fixings carry the moved date, and both legs
+            pay ``payment_lag_days`` business days after it. Name the
+            underlying's exchange calendar, for example ``nyse``, or
+            ``nyse+usny`` to add the payment calendar.
 
         Returns
         -------
@@ -646,7 +648,7 @@ class EquityTotalReturnSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : list[tuple[date | str, float]]
-            Observed underlying levels at contractual reset boundaries. Provide (reset_date, level) for each boundary on or before the valuation date that is needed by an unpaid return period. This includes the final period end when payment lag leaves its cashflow outstanding. The first boundary may use initial_level; a boundary equal to as_of may use live spot. Pricing errors when any other required fixing is unavailable.
+            Observed underlying levels at contractual reset dates, after the move to the next trading day. Provide (reset_date, level) for each reset on or before the valuation date that is needed by an unpaid return period. This includes the final reset when payment lag leaves its cashflow outstanding. The first reset may use initial_level; a reset equal to as_of may use live spot. Dates must lie between the first and last reset. Pricing errors when any other required fixing is unavailable.
 
         Returns
         -------

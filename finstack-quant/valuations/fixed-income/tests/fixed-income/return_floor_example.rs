@@ -145,7 +145,11 @@ fn return_floor_loan_prices_successfully() {
 #[test]
 fn return_floor_metrics_are_sane() {
     let as_of = date!(2025 - 01 - 01);
-    let loan = build_floored_loan();
+    let mut loan = build_floored_loan();
+    // XIRR measures a purchase at the quoted price: here, par.
+    loan.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(100.0);
     let market = MarketContext::new()
         .insert(flat_curve("USD-OIS", 0.06, as_of))
         .expect("insert market curve");

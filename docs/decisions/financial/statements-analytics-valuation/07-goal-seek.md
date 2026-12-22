@@ -15,6 +15,16 @@
 
 For example, USD 100 × (1 + growth) over the bracket 0% to 20% reaches USD 110 at 10% growth. If the objective instead jumps from USD 100 to USD 120 at 10%, the achieved target misses USD 110 by USD 10. A USD 0.01 tolerance rejects that result.
 
+**Amendment (2026-12-21, owner decision: "DCF goal seek should happen in rust").** `dcf_goal_seek` applies this contract to a corporate DCF. It is separate from the statement driver enum because it varies a valuation input, not a statement cell.
+
+1. The driver is one of `terminal_growth` (Gordon or H-model stable growth), `wacc` or `exit_multiple`, named as in the [DCF sensitivity](02-dcf-sensitivity.md). The target is enterprise value, equity value (both `Money` in the valuation currency) or equity value per share (a nonnegative plain number; the request must give the share count). A driver the request's terminal method does not use is rejected. The request's own value of the solved input is not used.
+2. The search policy, target tolerance, driver tolerance and iteration budget are those of items 2 and 3 above. Only the search range may be omitted. The default is a bracket: for growth, −10% to the lowest of WACC less 10 bp, the elected ceiling and the H-model high growth; for WACC, 10 bp above the larger of zero and stable growth, to 50%; for the multiple, 0 to 100 turns. The 10 bp keeps the default bracket off the pole at growth equal to WACC. It is not a valuation clamp, and a supplied range may go closer. The result records the range used.
+3. Both ends of a range must lie in the DCF domain that sensitivities apply. The WACC range must also be above zero. A range that leaves the domain is rejected, not clipped.
+4. Statements are evaluated once for the search. The result is a fresh `evaluate_dcf` at the solved input and must meet the target tolerance. The search extends per-share value to negative equity as equity over basic shares, so that it is continuous through zero; a reported per-share value is always the valuation's own.
+5. A target outside the outputs of the range fails with the output at both ends. Enterprise value is monotone in growth and in the multiple, so those roots are unique. With cash flows of mixed sign a WACC root need not be unique, and the caller chooses the range.
+
+For Gordon growth the root is `g = (TV × WACC − C_T) / (TV + C_T)`. With annual FCFF of USD 100, WACC of 10% and a terminal value of USD 1,275, growth is 27.5 / 1,375 = 2%, the example of [record 01](01-corporate-dcf.md).
+
 ## Audited choice and input domain
 
 [Goal seek](../../../../finstack-quant/statements-analytics/src/analysis/goal_seek.rs) solves `evaluated_target(driver)−target_value=0` by Brent's method. Target value is finite; both nodes and periods must exist. It does not impose a forecast-only driver restriction. The starting driver is its existing literal period value, otherwise `1.0`; a calculated node is not rejected merely because a formula is present, so evaluator source precedence determines whether a literal override controls it.

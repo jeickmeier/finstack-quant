@@ -104,6 +104,83 @@ pub enum GoalSeekSearch {
     },
 }
 
+impl GoalSeekSearch {
+    /// Outer limits of the driver values the search may evaluate, low then high.
+    pub(crate) fn bounds(&self) -> [f64; 2] {
+        match *self {
+            Self::Bracket { lower, upper } | Self::Bounded { lower, upper, .. } => [lower, upper],
+        }
+    }
+
+    /// Check the limits and, for a bounded search, its start, width and budget.
+    pub(crate) fn validate(&self) -> Result<()> {
+        if let Self::Bounded {
+            lower,
+            upper,
+            start,
+            initial_half_width,
+            max_expansions,
+        } = *self
+            && (!(lower..=upper).contains(&start)
+                || !initial_half_width.is_finite()
+                || initial_half_width <= 0.0
+                || max_expansions == 0)
+        {
+            return Err(Error::invalid_input(
+                "Goal seek expansion requires an admitted start, positive width and nonzero budget",
+            ));
+        }
+        let [lower, upper] = self.bounds();
+        if !lower.is_finite() || !upper.is_finite() || lower >= upper {
+            return Err(Error::invalid_input(
+                "Goal seek bounds must be finite and strictly increasing",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Find a driver value at which `objective` is zero.
+    pub(crate) fn solve(
+        &self,
+        solver: &BrentSolver,
+        objective: impl FnMut(f64) -> finstack_quant_core::Result<f64>,
+    ) -> finstack_quant_core::Result<f64> {
+        match *self {
+            Self::Bracket { lower, upper } => solver.solve_in_bracket(objective, lower, upper),
+            Self::Bounded {
+                lower,
+                upper,
+                start,
+                initial_half_width,
+                max_expansions,
+            } => solver.solve(
+                objective,
+                start,
+                lower,
+                upper,
+                initial_half_width,
+                max_expansions as usize,
+            ),
+        }
+    }
+}
+
+/// Check that a target is finite and its absolute tolerance is nonnegative
+/// and in the same units.
+pub(crate) fn check_target(value: AmountOrScalar, tolerance: AmountOrScalar) -> Result<()> {
+    if value.value().is_finite()
+        && tolerance.value().is_finite()
+        && tolerance.value() >= 0.0
+        && value.currency() == tolerance.currency()
+    {
+        Ok(())
+    } else {
+        Err(Error::invalid_input(
+            "Goal seek requires a finite target and nonnegative absolute tolerance in target units",
+        ))
+    }
+}
+
 /// Dated, typed goal-seek inputs from a single statement snapshot.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -140,16 +217,12 @@ impl GoalSeekSpec {
     /// Rejects invalid, nonfinite or inconsistent dates, target controls,
     /// empty/duplicate horizon periods, blank curve IDs, and invalid search domains.
     pub fn validate(&self) -> Result<()> {
-        if self.observed_through > self.as_of
-            || !self.target_value.value().is_finite()
-            || !self.target_tolerance.value().is_finite()
-            || self.target_tolerance.value() < 0.0
-            || self.target_value.currency() != self.target_tolerance.currency()
-        {
+        if self.observed_through > self.as_of {
             return Err(Error::invalid_input(
-                "Goal seek requires a valid cutoff, finite target and nonnegative absolute tolerance in target units",
+                "Goal seek observation cutoff follows its pricing date",
             ));
         }
+        check_target(self.target_value, self.target_tolerance)?;
         if let GoalSeekDriver::CurveParallelBp { curve_id, .. } = &self.driver
             && curve_id.trim().is_empty()
         {
@@ -173,33 +246,7 @@ impl GoalSeekSpec {
             }
         }
         BrentSolver::new(self.driver_tolerance, self.max_iterations as usize)?;
-        let (lower, upper) = match self.search {
-            GoalSeekSearch::Bracket { lower, upper } => (lower, upper),
-            GoalSeekSearch::Bounded {
-                lower,
-                upper,
-                start,
-                initial_half_width,
-                max_expansions,
-            } => {
-                if !(lower..=upper).contains(&start)
-                    || !initial_half_width.is_finite()
-                    || initial_half_width <= 0.0
-                    || max_expansions == 0
-                {
-                    return Err(Error::invalid_input(
-                        "Goal seek expansion requires an admitted start, positive width and nonzero budget",
-                    ));
-                }
-                (lower, upper)
-            }
-        };
-        if !lower.is_finite() || !upper.is_finite() || lower >= upper {
-            return Err(Error::invalid_input(
-                "Goal seek bounds must be finite and strictly increasing",
-            ));
-        }
-        Ok(())
+        self.search.validate()
     }
 }
 
@@ -307,7 +354,7 @@ fn read_target(run: &StatementResult, target: &GoalSeekTarget) -> Result<AmountO
     }
 }
 
-fn checked_difference(
+pub(crate) fn checked_difference(
     actual: AmountOrScalar,
     target: AmountOrScalar,
 ) -> finstack_quant_core::Result<AmountOrScalar> {
@@ -326,7 +373,7 @@ fn checked_difference(
     }
 }
 
-fn accepts(residual: AmountOrScalar, tolerance: AmountOrScalar) -> bool {
+pub(crate) fn accepts(residual: AmountOrScalar, tolerance: AmountOrScalar) -> bool {
     match (residual, tolerance) {
         (AmountOrScalar::Amount(residual), AmountOrScalar::Amount(tolerance)) => {
             residual.currency() == tolerance.currency()
@@ -576,25 +623,7 @@ pub fn goal_seek(
         Ok(checked_difference(achieved, spec.target_value)?.value())
     };
     let solver = BrentSolver::new(spec.driver_tolerance, spec.max_iterations as usize)?;
-    let solution = match spec.search {
-        GoalSeekSearch::Bracket { lower, upper } => {
-            solver.solve_in_bracket(&mut objective, lower, upper)?
-        }
-        GoalSeekSearch::Bounded {
-            lower,
-            upper,
-            start,
-            initial_half_width,
-            max_expansions,
-        } => solver.solve(
-            &mut objective,
-            start,
-            lower,
-            upper,
-            initial_half_width,
-            max_expansions as usize,
-        )?,
-    };
+    let solution = spec.search.solve(&solver, &mut objective)?;
     let (driver, achieved, verified) = trial(solution)?;
     let residual = checked_difference(achieved, spec.target_value)?;
     if !accepts(residual, spec.target_tolerance) {

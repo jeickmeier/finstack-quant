@@ -172,6 +172,24 @@
       "type_name": "DcfDistributionResult"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_goal_seek_result.schema.json",
+      "bytes": 39545,
+      "kind": "output",
+      "path": "schemas/statements_analytics/1/dcf_goal_seek_result.schema.json",
+      "summary": "Solved DCF input with the achieved output and the full valuation at that input.",
+      "title": "DcfGoalSeekResult",
+      "type_name": "DcfGoalSeekResult"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_goal_seek_spec.schema.json",
+      "bytes": 28015,
+      "kind": "input",
+      "path": "schemas/statements_analytics/1/dcf_goal_seek_spec.schema.json",
+      "summary": "DCF input to solve, target output, tolerances and optional search range of a `dcf_goal_seek` solve.",
+      "title": "DcfGoalSeekSpec",
+      "type_name": "DcfGoalSeekSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_inputs.schema.json",
       "bytes": 4595,
       "kind": "input",

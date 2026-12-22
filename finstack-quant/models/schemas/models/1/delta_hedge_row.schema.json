@@ -1,0 +1,99 @@
+{
+  "$defs": {
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/delta_hedge_row.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One date of a delta-hedge ledger.",
+  "examples": [
+    {
+      "cash": -50.9052377218,
+      "cumulative_pnl": 0.00817482865919,
+      "date": "2025-01-16",
+      "delta": 0.60216426146,
+      "dividends": 0.00163208998273,
+      "gamma_theta_pnl": 0.00810372893242,
+      "interest": -0.00547453932773,
+      "option_value": 9.6040957263,
+      "pnl": 0.00817482865919,
+      "shares": 0.60216426146,
+      "spot": 100.5
+    }
+  ],
+  "properties": {
+    "cash": {
+      "description": "Cash balance after rebalancing; negative when borrowed.",
+      "format": "double",
+      "type": "number"
+    },
+    "cumulative_pnl": {
+      "description": "Sum of `pnl` from the opening date.",
+      "format": "double",
+      "type": "number"
+    },
+    "date": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Date of the closing level."
+    },
+    "delta": {
+      "description": "Spot delta of one option unit at the close; zero on the expiry date.",
+      "format": "double",
+      "type": "number"
+    },
+    "dividends": {
+      "description": "Dividend yield on the shares held since the previous date.",
+      "format": "double",
+      "type": "number"
+    },
+    "gamma_theta_pnl": {
+      "description": "Estimate of `pnl` from the previous date's theta and gamma, plus\ninterest and dividends.",
+      "format": "double",
+      "type": "number"
+    },
+    "interest": {
+      "description": "Interest on the previous cash balance since the previous date.",
+      "format": "double",
+      "type": "number"
+    },
+    "option_value": {
+      "description": "Black–Scholes value of one option unit at the close.",
+      "format": "double",
+      "type": "number"
+    },
+    "pnl": {
+      "description": "P&L of option, shares and cash since the previous date.",
+      "format": "double",
+      "type": "number"
+    },
+    "shares": {
+      "description": "Units of the underlying held after rebalancing, `-quantity × delta`.",
+      "format": "double",
+      "type": "number"
+    },
+    "spot": {
+      "description": "Closing level of the underlying.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "date",
+    "spot",
+    "option_value",
+    "delta",
+    "shares",
+    "cash",
+    "interest",
+    "dividends",
+    "pnl",
+    "gamma_theta_pnl",
+    "cumulative_pnl"
+  ],
+  "title": "DeltaHedgeRow",
+  "type": "object"
+}

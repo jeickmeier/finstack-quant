@@ -43,6 +43,8 @@ pub(crate) fn register_term_loan_metrics(
         metrics: [
             (Ytw, YtwCalculator),
 
+            (CarryTotal, super::risk_view::InLoanRiskView(finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::CarryDecompositionCalculator::default())),
+            (Breakeven, super::risk_view::InLoanRiskView(finstack_quant_valuations_core::metrics::sensitivities::breakeven::BreakevenCalculator)),
             (Dv01, super::risk_view::TermLoanParallelDv01Calculator),
             (BucketedDv01, super::risk_view::TermLoanBucketedDv01Calculator),
             (Cs01, super::risk_view::TermLoanCs01Calculator),

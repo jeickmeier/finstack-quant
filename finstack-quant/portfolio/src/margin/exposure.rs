@@ -1173,25 +1173,22 @@ mod tests {
         );
     }
 
-    #[test]
-    fn equity_trs_resets_crossed_on_a_path_record_the_path_level() {
+    /// Exposure of `trs` at zero rates on one deterministic spot path from 100
+    /// that grows at `drift` a year (ACT/365F). The financing fixings listed
+    /// in `fixings` are zero.
+    fn deterministic_trs_exposure(
+        trs: &finstack_quant_valuations::instruments::equity::equity_trs::EquityTotalReturnSwap,
+        dates: Vec<Date>,
+        fixings: Vec<Date>,
+        drift: f64,
+    ) -> Vec<f64> {
         use finstack_quant_core::dates::{DayCount, Tenor};
         use finstack_quant_core::market_data::scalars::{
             ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
         };
         use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-        use finstack_quant_valuations::instruments::equity::equity_trs::EquityTotalReturnSwap;
 
-        // Receive the USD 5m SPX total return struck at 100 from 2024-01-01,
-        // quarterly resets with no payment lag, zero financing spread, no
-        // dividends and zero rates, so only the price return is valued.
-        let mut trs = EquityTotalReturnSwap::example().expect("example TRS");
-        trs.underlying.div_yield_id = None;
-        trs.initial_level = Some(100.0);
-        trs.financing_leg.spread_bp = rust_decimal::Decimal::ZERO;
-        let as_of = date!(2024 - 01 - 02);
-        // Days 0, 87 and 91: the 2024-04-01 reset falls between the last two.
-        let dates = vec![as_of, date!(2024 - 03 - 29), date!(2024 - 04 - 02)];
+        let as_of = dates[0];
         let discount =
             DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("zero OIS");
         let forward =
@@ -1208,10 +1205,7 @@ mod tests {
             .insert_series(
                 ScalarTimeSeries::new(
                     "FIXING:USD-SOFR-3M",
-                    (1..=7)
-                        .rev()
-                        .map(|days| (as_of - time::Duration::days(days), 0.0))
-                        .collect(),
+                    fixings.into_iter().map(|date| (date, 0.0)).collect(),
                     None,
                     SeriesInterpolation::Step,
                     SeriesExtrapolation::Error,
@@ -1229,10 +1223,8 @@ mod tests {
                 price_id: "SPX-SPOT".into(),
             }],
             simulation: ExposurePathSpec {
-                // Zero volatility and drift ln(1.1) * 365 / 87: spot is 110
-                // on day 87 and 110 * 1.1^(4/87) on day 91 on every path.
                 process: ProcessSpec::Gbm(
-                    GbmParams::new(0.3998645474549264, 0.0, 0.0).expect("deterministic drift"),
+                    GbmParams::new(drift, 0.0, 0.0).expect("deterministic drift"),
                 ),
                 scheme: SchemeSpec::Default,
                 initial_state: vec![100.0],
@@ -1242,19 +1234,82 @@ mod tests {
                 fbm: None,
             },
         };
-        let profile = instrument_exposure_profile(
-            &trs,
+        instrument_exposure_profile(
+            trs,
             Currency::USD,
             &market,
             &FinstackConfig::default(),
             &spec,
         )
-        .expect("the crossed reset records the path level");
+        .expect("the crossed reset records the path level")
+        .mtm_values
+    }
+
+    /// Receive the USD 5m SPX total return, quarterly resets with no payment
+    /// lag, zero financing spread and no dividends.
+    fn zero_spread_trs(
+        initial_level: f64,
+    ) -> finstack_quant_valuations::instruments::equity::equity_trs::EquityTotalReturnSwap {
+        let mut trs =
+            finstack_quant_valuations::instruments::equity::equity_trs::EquityTotalReturnSwap::example()
+                .expect("example TRS");
+        trs.underlying.div_yield_id = None;
+        trs.initial_level = Some(initial_level);
+        trs.financing_leg.spread_bp = rust_decimal::Decimal::ZERO;
+        trs
+    }
+
+    #[test]
+    fn equity_trs_resets_crossed_on_a_path_record_the_path_level() {
+        // Struck at 100 from 2024-01-01. Days 0, 87 and 91: the 2024-04-01
+        // reset falls between the last two.
+        let as_of = date!(2024 - 01 - 02);
+        let values = deterministic_trs_exposure(
+            &zero_spread_trs(100.0),
+            vec![as_of, date!(2024 - 03 - 29), date!(2024 - 04 - 02)],
+            (1..=7)
+                .rev()
+                .map(|days| as_of - time::Duration::days(days))
+                .collect(),
+            // Drift ln(1.1) * 365 / 87: spot is 110 on day 87 and
+            // 110 * 1.1^(4/87) on day 91 on every path.
+            0.3998645474549264,
+        );
         // Day 87: 10% of USD 5m on the struck first period. Day 91: the first
         // period paid on 2024-04-01, and the second period is struck at the
         // day-87 path level 110, so its return is 1.1^(4/87) - 1 of USD 5m.
         let expected = [0.0, 500_000.0, 21_958.462_863_711_502];
-        for (value, expected) in profile.mtm_values.iter().zip(expected) {
+        for (value, expected) in values.iter().zip(expected) {
+            assert!((value - expected).abs() < 1e-6, "{value} vs {expected}");
+        }
+    }
+
+    #[test]
+    fn equity_trs_weekend_reset_reads_the_path_on_the_next_trading_day() {
+        // Struck at 90 on 2024-11-15. The Saturday 2025-02-15 boundary resets
+        // on Tuesday the 18th, after Presidents' Day, and pays that day.
+        let mut trs = zero_spread_trs(90.0);
+        trs.schedule.start = date!(2024 - 11 - 15);
+        trs.schedule.end = date!(2025 - 11 - 15);
+        trs.schedule.params.calendar_id = "nyse".into();
+        let values = deterministic_trs_exposure(
+            &trs,
+            vec![
+                date!(2025 - 02 - 14),
+                date!(2025 - 02 - 18),
+                date!(2025 - 02 - 19),
+            ],
+            // The deposits of the two periods fix two business days earlier.
+            vec![date!(2024 - 11 - 13), date!(2025 - 02 - 13)],
+            // Drift ln(1.1) * 365 / 4: spot is 100, 110 and 110 * 1.1^(1/4).
+            8.697_053_907_144_65,
+        );
+        // Friday: 100 / 90 - 1 of USD 5m. Tuesday: the first period has paid
+        // and the second opens at that day's 110, so nothing is owed.
+        // Wednesday: 1.1^(1/4) - 1 of USD 5m. A reset read at Friday's 100
+        // would instead show 10% on Tuesday.
+        let expected = [555_555.555_555_555_5, 0.0, 120_568.445_422_225_56];
+        for (value, expected) in values.iter().zip(expected) {
             assert!((value - expected).abs() < 1e-6, "{value} vs {expected}");
         }
     }

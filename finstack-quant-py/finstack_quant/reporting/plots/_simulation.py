@@ -472,12 +472,6 @@ def exercise_boundary(result: LsmcResult, *, ax: Axes | None = None) -> Axes:
     ...     "exercise_at_start": True,
     ...     "training_paths": 128,
     ...     "num_paths": 128,
-    ...     "seed": "0",
-    ...     "antithetic": True,
-    ...     "use_parallel": False,
-    ...     "basis_degree": 2,
-    ...     "rank_tolerance": 1e-10,
-    ...     "max_iterations": 100,
     ...     "currency": "USD",
     ... })
     >>> put = dict(

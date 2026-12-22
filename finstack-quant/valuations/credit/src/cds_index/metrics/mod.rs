@@ -14,7 +14,7 @@
 //! - Protection leg PV
 //! - Premium leg PV
 //! - Expected loss
-//! - Jump to default
+//! - Jump to default and default payout, for the average name and by constituent
 
 mod cs01;
 mod dv01;
