@@ -4893,7 +4893,8 @@ export interface CliquetOption {
  *
  * The `bounds_type` field controls how `lower_bound` and `upper_bound` are interpreted:
  * - `Absolute`: Bounds are absolute price levels (e.g., 4500.0 for SPX at 4700)
- * - `RelativeToInitialSpot`: Bounds are multipliers of the initial spot (e.g., 0.95 = 95%)
+ * - `RelativeToInitialSpot`: Bounds are multipliers of `initial_level`, the underlying
+ *   level fixed at inception (e.g., 0.95 = 95%). The band stays fixed as spot moves.
  *
  * # Historical Fixings
  *
@@ -4953,6 +4954,15 @@ export interface RangeAccrual {
    * Contractual tenor of the observed rate index.
    */
   index_tenor?: Tenor | null;
+  /**
+   * Underlying level fixed at trade inception that scales relative bounds.
+   *
+   * Positive price in the units of `spot_id`, or a decimal rate for a
+   * rate-linked note. Required when `bounds_type` is
+   * `relative_to_initial_spot`, and rejected when it is `absolute`. It never
+   * defaults to the current spot, which would move the contractual band.
+   */
+  initial_level?: number | null;
   /**
    * Instrument-owned pricing inputs.
    */
@@ -6321,6 +6331,15 @@ export interface RangeAccrualTerms {
    * Contractual tenor of the observed rate index.
    */
   index_tenor?: Tenor | null;
+  /**
+   * Underlying level fixed at trade inception that scales relative bounds.
+   *
+   * Positive price in the units of `spot_id`, or a decimal rate for a
+   * rate-linked note. Required when `bounds_type` is
+   * `relative_to_initial_spot`, and rejected when it is `absolute`. It never
+   * defaults to the current spot, which would move the contractual band.
+   */
+  initial_level?: number | null;
   /**
    * Lower bound of accrual range (interpretation depends on bounds_type)
    */

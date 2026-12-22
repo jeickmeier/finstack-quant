@@ -159,6 +159,31 @@ fn rejects_unresolved_antithetic_interval() {
     );
 }
 
+#[test]
+fn relative_band_stays_at_the_inception_rate_when_the_fixing_moves() {
+    let as_of = date(2025, Month::January, 1);
+    let absolute = test_callable(vec![date(2025, Month::July, 1)], None, 0.06);
+    let mut relative = absolute.clone();
+    relative.range_accrual.bounds_type = BoundsType::RelativeToInitialSpot;
+    relative.range_accrual.initial_level = Some(0.04);
+    relative.range_accrual.lower_bound = 0.5;
+    relative.range_accrual.upper_bound = 1.0;
+
+    let pricer = CallableRangeAccrualPricer::with_hw_params(
+        HullWhiteCalibrationParams::new(0.05, 0.01).expect("hw params"),
+    );
+    let price = |note: &CallableRangeAccrual, fixing: f64| {
+        pricer
+            .price_estimate(note, &market(as_of, 0.02, fixing), as_of)
+            .expect("callable range accrual")
+            .mean
+    };
+    let expected = price(&absolute, 0.03);
+    for fixing in [0.01, 0.03, 0.05] {
+        assert_eq!(price(&relative, fixing), expected, "fixing {fixing}");
+    }
+}
+
 /// `mc_basis_degree` must be a live config surface: degree 3+ switches the
 /// LSMC continuation regression from the quadratic row to the
 /// cubic row, which changes the fitted exercise rule and

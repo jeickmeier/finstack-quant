@@ -44,7 +44,7 @@
         },
         {
           "const": "relative_to_initial_spot",
-          "description": "Bounds are relative to initial spot (e.g., 0.95 = 95% of initial).\nCommon for equity-linked range accruals.",
+          "description": "Bounds are multiples of the underlying level fixed at trade inception\n(e.g., 0.95 = 95% of [`RangeAccrualTerms::initial_level`], which is\nrequired). Common for equity-linked range accruals.",
           "type": "string"
         }
       ]
@@ -201,6 +201,14 @@
             }
           ],
           "description": "Contractual tenor of the observed rate index."
+        },
+        "initial_level": {
+          "description": "Underlying level fixed at trade inception that scales relative bounds.\n\nPositive price in the units of `spot_id`, or a decimal rate for a\nrate-linked note. Required when `bounds_type` is\n`relative_to_initial_spot`, and rejected when it is `absolute`. It never\ndefaults to the current spot, which would move the contractual band.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "lower_bound": {
           "description": "Lower bound of accrual range (interpretation depends on bounds_type)",

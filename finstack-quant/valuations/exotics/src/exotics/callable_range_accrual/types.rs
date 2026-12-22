@@ -216,8 +216,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for CallableRangeAc
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
     {
-        // Hull-White pricing reads the curves and the observed rate scalar;
-        // the range-accrual volatility surface is not a Hull-White input.
+        // Hull-White pricing reads the curves, and theta reads the observed rate
+        // scalar for fixings it rolls across. The range-accrual volatility
+        // surface is not a Hull-White input.
         let terms = &self.range_accrual;
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(terms.discount_curve_id.clone());

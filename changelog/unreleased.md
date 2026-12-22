@@ -43,6 +43,25 @@
   the log of a Beta quantile for a log probability, including tails too small
   for `beta_quantile`.
 
+### Range accruals with bounds relative to the initial spot
+
+- **Breaking.** `bounds_type: "relative_to_initial_spot"` requires the new
+  `initial_level` field on `RangeAccrual` and on
+  `CallableRangeAccrual.range_accrual`: the underlying level fixed at inception.
+  Absolute bounds reject it. The band used to be rescaled to today's spot or
+  fixing on every valuation, so a note whose underlying had moved was priced on
+  the wrong band. With an inception level of 100, a 90% to 110% band, spot at 85
+  and one of two past fixings in range, USD 1m of an 8% note is worth 42,470. It
+  was valued at 55,249.
+- **Theta** tests a crossed observation against the booked band. It used to
+  test the held spot against a band scaled to that same spot, so a band around
+  100% counted every crossed observation as in range.
+- **Volatility dependencies** report the band in underlying levels, for example
+  95 and 105. They used to report the multiples 0.95 and 1.05, and metrics-based
+  attribution read the volatility move at those strikes.
+- **In Rust,** `RangeAccrualTerms::effective_bounds()` returns the resolved band
+  and replaces `effective_lower_bound(spot)` and `effective_upper_bound(spot)`.
+
 ### Cashflow corrections from the December 21 quant review
 
 Values below are the pinned test values that moved, old to new. Each new value
