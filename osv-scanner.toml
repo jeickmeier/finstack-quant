@@ -9,3 +9,8 @@
 id = "RUSTSEC-2026-0543"
 reason = "Chrono is transitively required by Arrow 57.3.2 for the Python Arrow bindings; the advisory has no safe upgrade. Reassess Arrow support by 2027-02-17."
 effectiveUntil = 2027-02-17
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+reason = "Crash (denial of service) in pillow's ImageMath integer divide and modulo; every release through 13.0.0 is affected and no fixed version is published. Pillow is only a transitive dependency of matplotlib (optional extras and the dev group), and neither this repository nor matplotlib uses ImageMath. Upgrade pillow and drop this entry once a fixed release is available."
+effectiveUntil = 2027-01-20
