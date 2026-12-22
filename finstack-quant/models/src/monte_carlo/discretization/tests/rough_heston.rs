@@ -91,11 +91,12 @@ fn test_single_step_deterministic() {
     disc.step(&process, 0.0, dt, &mut x, &z, &mut work)
         .expect("valid simulation step");
 
-    // Python math.gamma, exact power-kernel integral, zero bridge.
-    assert!((x[1] - 0.05271072982651888).abs() < 1e-12);
-    assert!((x[0] - 100.30460582645675).abs() < 1e-10);
-    assert!((work[0] - 0.18).abs() < 1e-14);
-    assert_eq!(&work[1..], &[0.0, 1.0]);
+    // Independent Python evaluation of Andersen's exponential branch for both
+    // half-mean draws, with math.gamma and math.erfc.
+    assert!((x[1] - 0.009617349332574087).abs() < 1e-14);
+    assert!((x[0] - 101.06616242816335).abs() < 1e-11);
+    assert!((work[0] - -0.14513833159878917).abs() < 1e-14);
+    assert_eq!(&work[1..], &[1.0]);
 }
 
 #[test]
@@ -116,31 +117,190 @@ fn test_volterra_integral_accumulates_history() {
             .expect("valid simulation step");
     }
 
-    let step_count = work[2 * n] as usize;
+    let step_count = work[n] as usize;
     assert_eq!(step_count, n, "Step counter should track executed steps");
 
     assert!(x[1] >= 0.0, "Variance must be non-negative");
 }
 
-/// Analytic Gaussian kernel projections on the driver and orthogonal bridge.
-/// Separate step values pin the variance, covariance and spot response.
+/// Independent Python evaluation of Andersen's two branches for the half-mean
+/// draws. The 1% and 50% cells use the exponential branch, the unit cell of
+/// the path test below the quadratic one.
 #[test]
-fn near_field_noise_has_exact_variance_and_brownian_covariance() {
-    let process = make_process();
-    let disc = RoughHestonHybrid::new(&[0.0, 0.01], 0.1).unwrap();
-    // Integral power .6, gamma(.6) normalized. Python math at 1% of a year.
-    for (z, spot, variance) in [
-        ([0., 0., 0.], 100.01000050001667, 0.04),
-        ([0., 1., 0.], 98.61961589479402, 0.0823690994217296),
-        ([0., 0., 1.], 100.01000050001667, 0.07789607458097378),
-    ] {
+fn one_cell_draws_match_independent_quadratic_exponential_laws() {
+    let step = |dt: f64, vol_of_vol: f64, z: [f64; 3]| {
+        let mut params = make_process().params().clone();
+        params.model.vol_of_vol = vol_of_vol;
+        let process = RoughHestonProcess::new(params);
+        let disc = RoughHestonHybrid::new(&[0.0, dt], 0.1).unwrap();
         let mut x = [100.0, 0.04];
         let mut work = vec![0.0; disc.work_size(&process)];
-        disc.step(&process, 0.0, 0.01, &mut x, &z, &mut work)
-            .unwrap();
-        assert!((x[0] - spot).abs() < 1e-12);
-        assert!((x[1] - variance).abs() < 1e-14);
+        disc.step(&process, 0.0, dt, &mut x, &z, &mut work).unwrap();
+        x
+    };
+    for (dt, vol_of_vol, z, spot, variance) in [
+        (
+            0.01,
+            0.3,
+            [0., 0., 0.],
+            100.77666994082726,
+            0.002357914281040139,
+        ),
+        (
+            0.01,
+            0.3,
+            [0., 1., 0.],
+            99.01966521127056,
+            0.0486924478097207,
+        ),
+        (
+            0.01,
+            0.3,
+            [0., 0., 1.],
+            100.76580638765549,
+            0.04547955644879476,
+        ),
+        (
+            0.01,
+            0.3,
+            [1., 0., 0.],
+            101.82949478473826,
+            0.002357914281040139,
+        ),
+        (0.5, 0.6, [0., -1., -1.], 105.06595466822574, 0.0),
+        (
+            0.5,
+            0.6,
+            [0., 3., -2.],
+            46.44729550104286,
+            0.3921199943376132,
+        ),
+    ] {
+        let x = step(dt, vol_of_vol, z);
+        assert!((x[0] - spot).abs() < 1e-11, "{dt} {z:?}: spot {}", x[0]);
+        assert!(
+            (x[1] - variance).abs() < 1e-14,
+            "{dt} {z:?}: variance {}",
+            x[1]
+        );
     }
+}
+
+/// Fast mean reversion after a variance spike takes the conditional mean of
+/// the third cell below zero. The variance is then exactly zero, and later
+/// cells recover.
+#[test]
+fn a_negative_conditional_mean_gives_zero_variance_and_does_not_absorb() {
+    let mut params = make_process().params().clone();
+    (params.r, params.q) = (0.0, 0.0);
+    params.model = HestonParams {
+        v0: 0.09,
+        kappa: 5.0,
+        theta: 0.04,
+        vol_of_vol: 0.6,
+        rho: -0.7,
+    };
+    let process = RoughHestonProcess::new(params);
+    let times = [0.0, 0.04, 0.08, 0.12, 0.16, 0.2];
+    let disc = RoughHestonHybrid::new(&times, 0.1).unwrap();
+    let mut x = [100.0, 0.09];
+    let mut work = vec![0.0; disc.work_size(&process)];
+    // Independent Python recursion on the same normals.
+    for (k, (z, spot, variance)) in [
+        ([0.0, -1.0, 2.0], 101.47074199564929, 0.22331282059471855),
+        ([0.5, -1.0, 2.5], 104.55338887291332, 0.14078443497839005),
+        ([-0.4, -0.2, 0.6], 102.90662213709274, 0.0),
+        ([0.3, 0.8, 1.4], 103.72123702327364, 0.02190065472211335),
+        ([0.1, 1.2, 0.5], 103.98766668018462, 0.007671536174815111),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        disc.step(&process, times[k], 0.04, &mut x, &z, &mut work)
+            .unwrap();
+        assert!((x[0] - spot).abs() < 1e-11, "spot {k}: {}", x[0]);
+        assert!((x[1] - variance).abs() < 1e-14, "variance {k}: {}", x[1]);
+    }
+}
+
+#[test]
+fn invalid_opening_variance_is_rejected() {
+    let process = make_process();
+    let disc = RoughHestonHybrid::new(&[0.0, 0.01], 0.1).unwrap();
+    for variance in [-1e-12, f64::NAN, f64::INFINITY] {
+        let mut work = vec![0.0; disc.work_size(&process)];
+        assert!(
+            disc.step(
+                &process,
+                0.0,
+                0.01,
+                &mut [100.0, variance],
+                &[0.0; 3],
+                &mut work
+            )
+            .is_err()
+        );
+    }
+}
+
+/// With positive correlation the correlated draw needs a finite exponential
+/// moment. The bound 5 rho sigma D / (1 + kappa D) < 3 fails for one 1-year
+/// cell (12.6 / 3.24 by hand) and holds for 100 cells.
+#[test]
+fn a_grid_without_a_finite_spot_mean_is_rejected_before_simulation() {
+    let mut params = make_process().params().clone();
+    params.model.vol_of_vol = 2.5;
+    for (rho, steps, valid) in [(0.9, 1, false), (0.9, 100, true), (-0.9, 1, true)] {
+        params.model.rho = rho;
+        let process = RoughHestonProcess::new(params.clone());
+        let grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, steps).unwrap();
+        let disc = RoughHestonHybrid::new(grid.times(), 0.1).unwrap();
+        let checked = disc.validate_grid(&process, &grid);
+        assert_eq!(
+            checked.is_ok(),
+            valid,
+            "rho {rho}, {steps} steps: {checked:?}"
+        );
+    }
+}
+
+/// With `v0 = theta` the variance mean stays at `theta` on every node. At this
+/// roughness many draws are zero, and a floored Gaussian step raises the mean
+/// by 13%.
+#[test]
+fn rough_variance_keeps_its_stationary_mean() {
+    use crate::monte_carlo::simulate::{
+        PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
+    };
+
+    let mut params = make_process().params().clone();
+    (params.r, params.q) = (0.0, 0.0);
+    params.model.kappa = 0.3;
+    let summary = simulate_paths(&PathSimulationSpec {
+        process: ProcessSpec::RoughHeston(params),
+        scheme: SchemeSpec::Default,
+        initial_state: vec![100.0],
+        time_grid: TimeGridSpec::Uniform {
+            expiry: 1.0,
+            num_steps: 50,
+        },
+        num_paths: 40_000,
+        seed: 98765,
+        antithetic: false,
+        fbm: None,
+    })
+    .unwrap();
+    let values = summary.terminal_values(1).unwrap().unwrap();
+    let mut stats = finstack_quant_core::math::stats::OnlineStats::new();
+    for value in values {
+        stats.update(value).unwrap();
+    }
+    let mean = stats.get_mean().unwrap().unwrap();
+    let stderr = stats.get_stderr().unwrap().unwrap();
+    assert!(
+        (mean - 0.04).abs() < 4.0 * stderr,
+        "variance mean {mean}, stderr {stderr}"
+    );
 }
 
 /// Analytic mean from the Mittag-Leffler solution of the fractional mean ODE.
@@ -150,8 +310,6 @@ fn variance_mean_matches_fractional_riccati_mean() {
         PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
     };
 
-    // Milder parameters keep the V ≥ 0 floor mostly inactive so the
-    // linear mean ODE is the right reference.
     let h = 0.25_f64;
     let (r, q, kappa, theta, vol_of_vol, rho, v0) =
         (0.0, 0.0, 2.0_f64, 0.06_f64, 0.15_f64, -0.5, 0.03_f64);
@@ -186,8 +344,9 @@ fn variance_mean_matches_fractional_riccati_mean() {
     let mc_mean = finstack_quant_core::math::stats::mean(&values)
         .unwrap()
         .unwrap();
-    // E_.75(-2), 80-term series (Python math.fsum). The 2% relative
-    // band accommodates Monte Carlo noise and the positive variance floor.
+    // E_.75(-2), 80-term series (Python math.fsum). The 2% relative band
+    // covers Monte Carlo noise and the first-order mean-reversion error of
+    // 50 cells (0.17%, independent deterministic recursion).
     let reference = 0.053937645497611396;
     assert!(
         (mc_mean - reference).abs() < 0.02 * reference,
@@ -195,99 +354,66 @@ fn variance_mean_matches_fractional_riccati_mean() {
     );
 }
 
-/// MC ATM call price vs the (post-B1/M7) rough-Heston Fourier pricer.
+/// At-the-money calls on the default 100-step grid against an independent
+/// fractional Riccati solution.
 #[test]
-#[ignore = "slow: covered by mise run rust-test --slow"]
-fn mc_atm_price_matches_fourier_pricer() {
+fn mc_atm_price_matches_independent_riccati_prices_on_the_default_grid() {
     use super::super::super::rng::philox::PhiloxRng;
     use crate::monte_carlo::{
         engine::{McEngine, McEngineConfig, McPricingInputs},
         payoff::vanilla::European,
     };
-    use crate::volatility::rough_heston::RoughHestonFourierParams;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::math::fractional::HurstExponent;
 
-    let h = 0.1_f64;
-    let (r, q, kappa, theta, vol_of_vol, rho, v0) =
-        (0.0, 0.0, 2.0_f64, 0.04_f64, 0.3_f64, -0.7, 0.04_f64);
-    let (s0, strike, t_end) = (100.0_f64, 100.0_f64, 0.5_f64);
-
-    let fourier = RoughHestonFourierParams::new(v0, kappa, theta, vol_of_vol, rho, h)
-        .expect("valid fourier params");
-    let fourier_price = fourier
-        .price_european(
-            &crate::types::OptionContractParams {
-                spot: s0,
-                strike,
-                rate: r,
-                dividend_yield: q,
-                time_to_expiry: t_end,
-                option_type: crate::types::OptionType::Call,
+    // Fractional Adams, 800 steps, and Lewis inversion with 160 Legendre
+    // nodes in NumPy; halving the steps moves each price by less than 6e-6.
+    // Zero rates, spot and strike 100. The 2% band holds the scheme's own
+    // bias (-0.9% to -0.2% over 24 independent runs of 100,000 paths) and
+    // three sampling errors.
+    for (hurst, kappa, theta, vol_of_vol, rho, v0, expiry, reference) in [
+        (0.05, 1e-6, 0.0256, 0.40, -0.65, 0.0256, 1.0, 4.54711795),
+        (0.10, 0.3, 0.04, 0.30, -0.70, 0.04, 1.0, 6.92385092),
+        (0.12, 0.1, 0.04, 0.33, -0.68, 0.04, 1.0, 6.62021432),
+        (0.20, 1.0, 0.04, 0.30, -0.70, 0.04, 1.0, 7.33878600),
+        (0.35, 2.0, 0.04, 0.60, -0.70, 0.09, 1.0, 8.74828427),
+        (0.10, 1.0, 0.04, 0.50, 0.60, 0.04, 1.0, 7.13136563),
+        (0.10, 2.0, 0.04, 0.30, -0.70, 0.04, 0.5, 5.31604420689591),
+    ] {
+        let process = RoughHestonProcess::new(RoughHestonParams {
+            r: 0.0,
+            q: 0.0,
+            hurst: HurstExponent::new(hurst).unwrap(),
+            model: HestonParams {
+                v0,
+                kappa,
+                theta,
+                vol_of_vol,
+                rho,
             },
-            &crate::volatility::rough_heston::RoughHestonControls::new(0.001, 0.001).unwrap(),
-        )
-        .unwrap();
-    // Independent fractional Riccati product integration, 2048 steps,
-    // Lewis inversion with 96 Gauss-Legendre nodes. Fourier budget 0.001.
-    let reference = 5.31604420689591;
-    assert!((fourier_price - reference).abs() < 0.001);
-
-    let hurst = HurstExponent::new(h).expect("valid hurst");
-    let params = RoughHestonParams {
-        r,
-        q,
-        hurst,
-        model: HestonParams {
-            v0,
-            kappa,
-            theta,
-            vol_of_vol,
-            rho,
-        },
-    };
-    let process = RoughHestonProcess::new(params);
-
-    // Positive-part Euler converges slowly at small H. On this fixture,
-    // 200 steps give about 4.5% pricing bias (roughly ten sampling standard
-    // errors); the one-step raw variance is negative with probability
-    // about 21%, so clipping already raises its mean from 0.04 to 0.04586.
-    // Use 1600 steps to resolve that discretization bias, preserving the
-    // original price tolerance and plain Monte Carlo estimator. The
-    // O(n²) Volterra history makes this deliberately an ignored slow test.
-    let num_paths = 100_000usize;
-    let price = |n| {
-        let times = uniform_grid(n, t_end);
-        let disc = RoughHestonHybrid::new(&times, h).expect("valid");
-
-        let engine = McEngine::new(
-            McEngineConfig::uniform(num_paths, t_end, n)
-                .unwrap()
-                .antithetic(false),
-        );
-        engine
+        });
+        let config = McEngineConfig::uniform(200_000, expiry, 100)
+            .unwrap()
+            .antithetic(true);
+        let disc = RoughHestonHybrid::new(config.time_grid.times(), hurst).unwrap();
+        let price = McEngine::new(config)
             .price(McPricingInputs {
                 rng: &PhiloxRng::new(192837),
                 process: &process,
                 disc: &disc,
-                initial_state: &[s0, v0],
-                payoff: &European::new(crate::types::OptionType::Call, strike, 1.0, n),
+                initial_state: &[100.0, v0],
+                payoff: &European::new(crate::types::OptionType::Call, 100.0, 1.0, 100),
                 currency: Currency::USD,
                 discount_factor: 1.0,
             })
-            .expect("rough Heston MC")
+            .unwrap()
             .estimate
             .mean
-            .amount()
-    };
-    let coarse = price(50);
-    let fine = price(1600);
-    assert!((fine - reference).abs() < (coarse - reference).abs());
-    assert!(
-        (fine - reference).abs() < 0.03 * reference,
-        "fine MC {fine}"
-    );
-    assert!((fine - fourier_price).abs() < 0.03 * fourier_price);
+            .amount();
+        assert!(
+            (price - reference).abs() < 0.02 * reference,
+            "H {hurst}: price {price} vs {reference}"
+        );
+    }
 }
 
 #[test]
@@ -319,8 +445,8 @@ fn test_spot_stays_positive_under_large_shocks() {
 
 #[test]
 fn uniform_and_non_uniform_kernels_match_independent_integrals() {
-    // NumPy integration of the piecewise constant integrand, gamma-normalized
-    // power kernel and independent Brownian bridge. One state per time step.
+    // Independent Python recursion: gamma-normalized cell weights, implicit mean
+    // reversion and Andersen's two branches. One state per time step.
     type Case = (
         &'static [f64],
         &'static [[f64; 3]],
@@ -332,8 +458,8 @@ fn uniform_and_non_uniform_kernels_match_independent_integrals() {
         (
             &[0.0, 1.0],
             &[[0.16918234906699603, 0.9427546655283462, 0.08489768280241602]],
-            &[[90.68106820939093, 0.10840550387579652]],
-            &[0.05656527993170077, 0.0, 1.0],
+            &[[92.23861745980952, 0.05347379535896203]],
+            &[0.021889253998281885, 1.0],
             true,
         ),
         (
@@ -360,56 +486,40 @@ fn uniform_and_non_uniform_kernels_match_independent_integrals() {
                 [0.4092141696720173, 0.6650875266792828, 0.9778646024353163],
             ],
             &[
-                [97.40132272360582, 0.09184167773251802],
-                [95.0734967874197, 0.11438699042490484],
-                [94.7698865603038, 0.1125232749895026],
-                [97.04600693988225, 0.09284932740071579],
-                [101.68708677597634, 0.06479556299924284],
-                [107.83672483065186, 0.038364363919517204],
-                [114.27027596166634, 0.020452076297329758],
-                [120.01361546229234, 0.012388282080326326],
-                [125.00593241767989, 0.01057798904863209],
-                [129.73785459764048, 0.01135928238451056],
-                [134.37432152213808, 0.01422919303218019],
-                [138.84992287773193, 0.0202690923160781],
-                [142.91020025000665, 0.031404551066781],
-                [145.97966248927645, 0.05014340427576072],
-                [147.1215417622484, 0.07855140645966377],
-                [145.2614098528693, 0.11636619517681557],
+                [98.49015993946281, 0.04923941039624734],
+                [98.21787603808329, 0.058245569698168624],
+                [99.87385676256261, 0.05274124197506566],
+                [103.47545501920106, 0.038242943387567285],
+                [108.38546220562986, 0.021853883337667288],
+                [112.87271569340302, 0.018121046312240218],
+                [117.35152022219617, 0.01704641834371539],
+                [121.94157822484328, 0.01705540607384295],
+                [126.66896313850941, 0.017541213740401428],
+                [131.50291664197658, 0.018216662637776028],
+                [136.3728947612638, 0.018928029694265717],
+                [141.17977997541695, 0.019585456236511527],
+                [145.80569065945895, 0.020133272174378044],
+                [150.1240829855528, 0.020536074243690416],
+                [154.01051304058902, 0.020771595496438016],
+                [157.05202425468593, 0.023031824469993894],
             ],
             &[
-                0.22626111972680307,
-                0.17909239606829436,
-                0.06363605297373626,
-                -0.06082090017724118,
-                -0.15281119189071712,
-                -0.18771270780260507,
-                -0.16683743745989302,
-                -0.11749035230239648,
-                -0.07789541332475067,
-                -0.06047745835095424,
-                -0.0483905037560579,
-                -0.03306665778400619,
-                -0.00978221595526841,
-                0.027311839806511366,
-                0.08128060210084853,
-                0.14658227456767303,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
+                0.13295746180251644,
+                0.07851755601563,
+                0.0019266015459932333,
+                -0.07199336776208537,
+                -0.11604471115844552,
+                -0.0790686288864795,
+                -0.06180461455469052,
+                -0.05227258210328913,
+                -0.04634785833279978,
+                -0.042267673635119074,
+                -0.039178872578068395,
+                -0.036631835313835195,
+                -0.034375389861047025,
+                -0.03226431289858857,
+                -0.03021381629481789,
+                -0.017776034670117437,
                 16.0,
             ],
             true,
@@ -429,26 +539,20 @@ fn uniform_and_non_uniform_kernels_match_independent_integrals() {
                 [-0.1683974479490768, 0.9857191788355535, 0.0841987239745384],
             ],
             &[
-                [100.98311402017588, 0.03395869756873632],
-                [101.57362674911641, 0.05362907329079552],
-                [101.19847863739369, 0.07500979511156229],
-                [97.74412453816376, 0.0965295689773639],
-                [87.64240832830573, 0.09866933892689862],
-                [72.50291532547615, 0.09527153534273175],
+                [101.57959898698634, 0.006639095724767649],
+                [102.68310131192335, 0.015273593309035431],
+                [103.39245078848232, 0.03015491977928],
+                [102.16505976300485, 0.04840414659118439],
+                [96.57124653313083, 0.06113491218938303],
+                [86.07424422419886, 0.06815135653570598],
             ],
             &[
-                0.17157133506290131,
-                0.22631310301900187,
-                0.21021619967912722,
-                0.14743355746155057,
-                0.055873870433644626,
-                0.014026593836038173,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
+                -0.14920729197817245,
+                0.01638909101774115,
+                0.10053366775233846,
+                0.09960263304895424,
+                0.05525436507925999,
+                0.023592800654324647,
                 6.0,
             ],
             false,
@@ -478,7 +582,7 @@ fn uniform_and_non_uniform_kernels_match_independent_integrals() {
             )
             .unwrap();
             assert!(
-                (state[0] - expected[0]).abs() < 1e-12,
+                (state[0] - expected[0]).abs() < 1e-11,
                 "spot {k}: {state:?}"
             );
             assert!(

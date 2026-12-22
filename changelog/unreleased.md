@@ -62,6 +62,33 @@
 - **In Rust,** `RangeAccrualTerms::effective_bounds()` returns the resolved band
   and replaces `effective_lower_bound(spot)` and `effective_upper_bound(spot)`.
 
+### Rough Heston Monte Carlo
+
+- **Prices were too high.** The simulation floored a Gaussian variance at zero,
+  which raises the average variance: 0.0453 after one year instead of 0.04 in
+  one test. The step now draws a non-negative variance with the right mean and
+  spread, after Gatheral's HQE scheme. For one-year at-the-money calls at the
+  default 100 steps, against prices from the characteristic function:
+
+  | Hurst | Vol of vol | Error before | Error now |
+  | --- | --- | --- | --- |
+  | 0.05 | 0.40 | +43% | -0.9% |
+  | 0.10 | 0.30 | +8.2% | -0.3% |
+  | 0.12 | 0.33 | +8.3% | -0.3% |
+  | 0.20 | 0.30 | +1.1% | -0.2% |
+
+- **Every rough Heston Monte Carlo price, Greek and simulated path changes**,
+  for the equity option model `monte_carlo_rough_heston` and for simulations
+  of the `rough_heston` process. The Fourier model does not change.
+- **The simulated forward is exact on every grid**, apart from sampling error.
+- **What remains is time-step error.** It is largest at small Hurst exponents
+  and for out-of-the-money calls. With a Hurst exponent of 0.05 and 100 steps,
+  a 110 call on a 100 stock is 1.9% too high (0.016) and a 120 call 8.6% too
+  high (0.019). With a Hurst exponent of 0.1 or 0.2, strikes from 80 to 120 are
+  within 0.6%.
+- **New error:** with positive correlation, a grid too coarse for the spot to
+  have a finite mean is rejected and the message asks for more time steps.
+
 ### Cashflow corrections from the December 21 quant review
 
 Values below are the pinned test values that moved, old to new. Each new value

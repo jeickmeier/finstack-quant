@@ -79,6 +79,6 @@ fn work_size_matches_scheme_layout() {
     });
     let times: Vec<f64> = (0..=50).map(|i| i as f64 / 50.0).collect();
     let hybrid = RoughHestonHybrid::new(&times, 0.1).expect("valid hybrid");
-    // 50 drift-rate slots + 50 noise slots + 1 counter
-    assert_eq!(hybrid.work_size(&heston), 101);
+    // 50 cell rates + 1 counter
+    assert_eq!(hybrid.work_size(&heston), 51);
 }

@@ -23,8 +23,9 @@
 //! The driving noise W̃ is a standard Brownian motion; the fractional memory
 //! structure arises from the `(t − s)^{α−1}` kernel.  Consequently the rough
 //! Heston engine does **not** require the fBM generator infrastructure — each
-//! step consumes three independent standard normals: two Brownian increments
-//! and a bridge innovation for the singular near-field kernel integral.
+//! step consumes three independent standard normals: one for the spot, one for
+//! the variance draw correlated with it and one for the remaining noise of the
+//! singular kernel.
 //!
 //! # Design Notes
 //!
@@ -182,8 +183,8 @@ impl RoughHestonParams {
 ///
 /// State: \[S, V\] (spot price and instantaneous variance).
 ///
-/// Noise factors: 3 — spot and variance Brownian increments, plus an
-/// independent bridge normal for the near-field kernel integral. The captured
+/// Noise factors: 3 — the independent spot normal, the variance draw
+/// correlated with the spot and the remaining kernel noise. The captured
 /// state still has two entries; fractional memory lives in the discretization.
 #[derive(Debug, Clone)]
 pub struct RoughHestonProcess {
@@ -212,7 +213,7 @@ impl StochasticProcess for RoughHestonProcess {
     }
 
     fn num_factors(&self) -> usize {
-        3 // Two Brownian motions and one independent kernel bridge innovation
+        3 // Spot, correlated variance and remaining kernel noise
     }
 
     /// Formal drift — mirrors classical Heston coefficients for metadata.

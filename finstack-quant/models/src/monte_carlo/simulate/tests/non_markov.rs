@@ -404,30 +404,30 @@ fn consecutive_paths_reset_volterra_state_and_history() {
             0.05,
             5,
             vec![
-                100.,
+                100.0,
                 0.04,
-                97.84114225336786,
-                0.04773754324576329,
-                97.90807850756437,
-                0.00958954513538482,
-                96.51402384256353,
-                0.09009756698080912,
-                98.82967233779668,
-                0.1276949882080676,
-                96.81325118387562,
-                0.2202972743906736,
-                100.,
+                98.28435814479646,
+                0.04273439750481906,
+                99.07367968174917,
+                0.012924464499506228,
+                96.46539645111709,
+                0.06403988866971869,
+                99.12866532005428,
+                0.07272706034027959,
+                97.64078817372373,
+                0.14943689565344828,
+                100.0,
                 0.04,
-                100.54050855659051,
-                0.036427713422843275,
-                105.20581340654809,
-                0.03410374637248359,
-                106.88511341723827,
-                0.,
-                106.91718376157456,
-                0.03987518720438893,
-                109.06688441385813,
-                0.008975075655561235,
+                100.61887448029366,
+                0.019210957756708745,
+                103.92346313656324,
+                0.00981737527090322,
+                105.25098394120033,
+                0.0,
+                105.76528806296884,
+                0.0,
+                106.24861254774703,
+                0.0,
             ],
             1e-12,
         ),
@@ -536,21 +536,21 @@ fn rough_bergomi_spot_recovers_the_forward_under_every_generator() {
 
 #[test]
 fn rough_heston_variance_is_non_negative_and_spot_recovers_the_forward() {
-    let mut s = spec(
-        ProcessSpec::RoughHeston(rough_heston_params()),
-        &[100.0],
-        16,
-    );
-    s.num_paths = N;
-    let out = simulate_paths(&s).unwrap();
-    for state in out.values.chunks(2) {
-        assert!(state[0] > 0.0 && state[1] >= 0.0, "{state:?}");
+    for rho in [-0.7, 0.6] {
+        let mut params = rough_heston_params();
+        params.model.rho = rho;
+        let mut s = spec(ProcessSpec::RoughHeston(params), &[100.0], 16);
+        s.num_paths = N;
+        let out = simulate_paths(&s).unwrap();
+        for state in out.values.chunks(2) {
+            assert!(state[0] > 0.0 && state[1] >= 0.0, "{state:?}");
+        }
+        assert_mean(
+            &terminal(&out, 0),
+            102.02013400267558,
+            &format!("rough Heston forward, rho {rho}"),
+        );
     }
-    assert_mean(
-        &terminal(&out, 0),
-        102.02013400267558,
-        "rough Heston forward",
-    );
 }
 
 /// Under the terminal measure the last forward is a martingale, displaced
