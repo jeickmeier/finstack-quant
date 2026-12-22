@@ -14,7 +14,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         distributions::chi_squared_quantile,
-        random::Pcg64Rng,
+        random::{Pcg64Rng, path_stream},
         special_functions::ln_gamma,
         stats::{LeastSquares, mean, quantile_sorted},
         summation::neumaier_sum,
@@ -468,8 +468,10 @@ fn simulate(
     let mut paths = DMatrix::zeros(spec.draws, size);
     for i in 0..spec.draws {
         // Give each draw a separate innovation stream so extending the horizon
-        // cannot alter earlier forecasts in any trajectory.
-        let mut shocks = Pcg64Rng::new(u64::from(spec.seed), 1 + i as u64);
+        // cannot alter earlier forecasts in any trajectory. No draw reaches
+        // the parameters' stream 0: path_stream is one-to-one and its input
+        // for 0 is above 2^62.
+        let mut shocks = Pcg64Rng::new(u64::from(spec.seed), path_stream(i as u64));
         let d = draw(fit, spec, &mut parameters, &mut shocks)?;
         unstable_draws += usize::from(d.spectral_radius >= ROOT_LIMIT);
         for (j, y) in d.forecasts.iter().enumerate() {
@@ -659,6 +661,38 @@ mod tests {
             .unwrap();
             assert_eq!(draw.forecasts, path);
         }
+    }
+
+    #[test]
+    fn simulated_mean_is_as_precise_as_independent_draws() {
+        // Predictive mean and 1.96 standard errors of 100,000 independent
+        // draws from tests/golden/bayesian.R. More than 5 of 20 correct
+        // intervals miss with probability 3.3e-4.
+        let (center, band) = (0.3636363636363636, 0.01173669177768154);
+        let mut spec = BvarSpec {
+            model: VarSpec {
+                names: vec!["return".into()],
+                lags: 1,
+                intercept: false,
+                horizon: 1,
+            },
+            x: vec![1., -1., 2., 1., -2., 1., 3., 2.],
+            own_lag: vec![0.],
+            scales: Some(vec![1.]),
+            tightness: vec![1.],
+            decay: 1.,
+            seed: 0,
+            draws: 100_000,
+            retain_draws: false,
+            actuals: None,
+        };
+        let misses = (0..20)
+            .filter(|&seed| {
+                spec.seed = seed;
+                (bvar(&spec).unwrap().forecasts[0].unwrap() - center).abs() > band
+            })
+            .count();
+        assert!(misses <= 5, "{misses} of 20 intervals miss");
     }
 
     #[test]

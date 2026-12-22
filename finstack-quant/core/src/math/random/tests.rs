@@ -144,6 +144,18 @@ fn test_pcg64_rng_adjacent_streams_differ() {
 }
 
 #[test]
+fn path_streams_match_published_splitmix64_outputs() {
+    // First two outputs for seed 1234567: the generator adds the golden-gamma
+    // constant to its state once per output.
+    // https://rosettacode.org/wiki/Pseudo-random_numbers/Splitmix64
+    assert_eq!(path_stream(1_234_567), 6_457_827_717_110_365_317);
+    assert_eq!(
+        path_stream(1_234_567 + 0x9e37_79b9_7f4a_7c15),
+        3_203_168_211_198_807_973
+    );
+}
+
+#[test]
 fn test_pcg64_rng_normal() {
     let mut rng = Pcg64Rng::new(42, 0);
 

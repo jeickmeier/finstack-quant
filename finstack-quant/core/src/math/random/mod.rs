@@ -49,7 +49,7 @@
 //! Do not number one stream per path this way. The first draws of streams with
 //! neighbouring selectors are correlated, so an average over many short streams
 //! is less precise than its standard error reports. Draw the paths from one
-//! stream in order, or pass each path number through a mixing function first.
+//! stream in order, or select each path's stream with [`path_stream`].
 //!
 //! # References
 //!
@@ -64,6 +64,6 @@ mod sobol;
 #[cfg(test)]
 mod tests;
 
-pub use pcg::{Pcg64IndexSampler, Pcg64Rng, box_muller};
+pub use pcg::{Pcg64IndexSampler, Pcg64Rng, box_muller, path_stream};
 pub use poisson::poisson_inverse_cdf;
 pub use sobol::{MAX_SOBOL_DIMENSION, SOBOL_PERIOD, SobolRng};

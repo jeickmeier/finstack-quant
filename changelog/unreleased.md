@@ -17,7 +17,7 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
-### Covenant Monte Carlo streams and strict dates
+### Independent Monte Carlo streams and strict dates
 
 - **Covenant Monte Carlo** (`num_paths > 0`) now gives paths independent
   random streams. Streams were numbered by path, which correlated neighbouring
@@ -25,6 +25,14 @@
   at 100,000 paths up to 26% of 95% intervals missed the analytic probability
   on a four-quarter fixture, and half of them at the money. Seeded Monte Carlo
   results change. The analytic mode (`num_paths = 0`) does not.
+- **`econ.bvar` and `econ.dcc`** had the same defect in their simulated
+  forecasts. At 100,000 to 200,000 paths, averages scattered 1.6 to 3.0 times
+  as much as independent paths would in the cases measured. Seeded `bvar` forecasts, quantiles, draws
+  and coverage change, as do `dcc` forecasts after the first period.
+  Coefficients, posterior covariances, evidence, log scores and holdout scores
+  do not.
+- **New in Rust:** `core::math::random::path_stream(path)` selects the stream
+  for one short path. `Pcg64Rng::new` is unchanged.
 - **Breaking.** `parse_iso_date` accepts `YYYY-MM-DD` only. WASM date
   arguments therefore reject timestamps, which used to lose their time and
   offset: `toISOString()` of local midnight in Tokyo was read as the day

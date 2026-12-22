@@ -46,6 +46,11 @@ options(digits=14)
 print(gjr[1:3])
 print(lapply(margins,function(m)m[1:3]))
 print(estimate(res$par,TRUE))
+# 1.96 standard errors of the second-step variance omega + (alpha z^2 + beta) h
+# averaged over 100,000 independent paths, for each margin. More than 7 of 40
+# such intervals miss with probability p.
+print(sapply(margins,function(m) 1.96*m$p[2]*m$nextvar*sqrt(2/1e5)))
+print(c(p=pbinom(7,40,0.05,lower.tail=FALSE)))
 stopifnot(min(eigen(estimate(res$par,TRUE)$covariance, symmetric=TRUE)$values) > 0)
 # Probe each weight separately and along the fixed-persistence tangent.
 for (d in list(c(1,0), c(0,1), c(1,-1))) {

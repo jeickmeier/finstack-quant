@@ -43,6 +43,8 @@ These local checks cannot establish global optimality.
 The first covariance is analytic. Later periods average simulated conditional
 covariances with parameters held fixed and require Gaussian margins.
 Each path uses its own PCG stream so extending the horizon preserves earlier draws.
+Core `path_stream` selects the stream. Streams numbered directly by path are
+correlated and make the average less precise than independent paths.
 For a trailing holdout, score each one-step forecast before updating the
 state. Compare average marginal QLIKE and joint Gaussian negative log
 scores against rolling historical, EWMA and Ledoit–Wolf covariance.
@@ -62,8 +64,9 @@ series j has coefficient covariance `Σ × (λ / (s[j] × l^decay))²`.
 The intercept uses `10000 × Σ`. Choose λ by training log evidence.
 
 An augmented QR update gives posterior parameters. Each path draws Σ,
-coefficients conditional on Σ and subsequent innovations. Parameter
-and innovation streams are separate. Report unstable draws and include
+coefficients conditional on Σ and subsequent innovations. Parameters
+come from one stream and each path's innovations from its own, selected
+by `path_stream` as for DCC. Report unstable draws and include
 them in all summaries. Long-horizon averages can be sensitive to explosive
 paths. P10 and P90 are pointwise bounds conditional on the selected prior.
 The optional joint holdout log score subtracts training log evidence from
@@ -99,6 +102,8 @@ uses sequential Student t scores and rank-one updates at 2e−10.
 The Bayesian simulation check compares 2,048 seeded draws with analytical
 posterior moments and first-period interval coverage within five Monte
 Carlo standard errors. Changing holdout values must leave forecasts intact.
+Two more checks repeat simulations of 100,000 paths over 20 (Bayesian VAR)
+and 40 (DCC) seeds and count how many 95% intervals miss the analytic value.
 
 The [GJR reference](../../../../finstack-quant/econ/tests/golden/volatility.py)
 uses SciPy SLSQP on 24 decimal returns and checks the old improving

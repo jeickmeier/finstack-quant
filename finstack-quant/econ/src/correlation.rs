@@ -11,7 +11,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         linalg::{covariance_pair_correlation, sample_and_ledoit_wolf_covariance},
-        random::Pcg64Rng,
+        random::{Pcg64Rng, path_stream},
         special_functions::student_t_inv_cdf,
         summation::NeumaierAccumulator,
     },
@@ -321,7 +321,7 @@ impl State {
         expected[0] = self.covariance()?;
         if forecast.horizon > 1 {
             for path in 0..forecast.simulations {
-                let mut rng = Pcg64Rng::new(u64::from(forecast.seed), path as u64);
+                let mut rng = Pcg64Rng::new(u64::from(forecast.seed), path_stream(path as u64));
                 let mut state = self.clone();
                 let mut draws = DVector::zeros(k);
                 for result in &mut expected[1..] {
@@ -590,9 +590,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn dcc_matches_r_simplex_and_bivariate_log_density() -> Result<()> {
-        // Rscript --vanilla finstack-quant/econ/tests/golden/correlation.R
+    /// The 200-day panel of `tests/golden/correlation.R`.
+    fn reference_panel() -> DccSpec {
         let mut spec = dcc_example();
         let y = observations();
         spec.periods = (1..=200).collect();
@@ -603,7 +602,13 @@ mod tests {
             })
             .collect();
         spec.evaluation = None;
-        let fit = dcc(&spec)?;
+        spec
+    }
+
+    #[test]
+    fn dcc_matches_r_simplex_and_bivariate_log_density() -> Result<()> {
+        // Rscript --vanilla finstack-quant/econ/tests/golden/correlation.R
+        let fit = dcc(&reference_panel())?;
         close(fit.alpha, 0.558617701114);
         close(fit.beta, 0.320393710869);
         close(fit.correlation_log_likelihood, 76.103266965476);
@@ -617,6 +622,34 @@ mod tests {
         ]) {
             close(*actual, expected);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn simulated_variances_are_as_precise_as_independent_paths() -> Result<()> {
+        // The second-step variance of each margin is analytic in the
+        // univariate forecast. Bands are 1.96 standard errors of 100,000
+        // independent paths from tests/golden/correlation.R. More than 7 of
+        // 40 correct intervals miss with probability 7.1e-4.
+        let bands = [3.2594889674267e-4, 4.1085821028802e-5];
+        let mut spec = reference_panel();
+        spec.forecast.horizon = 2;
+        spec.forecast.simulations = 100_000;
+        let mut misses = [0; 2];
+        for seed in 0..40 {
+            spec.forecast.seed = seed;
+            let fit = dcc(&spec)?;
+            for (j, band) in bands.into_iter().enumerate() {
+                let analytic = volatility_forecast(&fit.margins[j], &spec.forecast)?;
+                assert_eq!(analytic.paths, 0);
+                let error = fit.forecasts[1].covariance[3 * j] - analytic.variance[1];
+                misses[j] += usize::from(error.abs() > band);
+            }
+        }
+        assert!(
+            misses.iter().all(|&m| m <= 7),
+            "{misses:?} of 40 intervals miss"
+        );
         Ok(())
     }
 

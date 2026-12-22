@@ -47,6 +47,35 @@ impl std::fmt::Debug for Pcg64 {
     }
 }
 
+/// Stream selector for one short Monte Carlo path.
+///
+/// Returns the SplitMix64 output for state `path`. PCG streams with
+/// neighbouring selectors start out correlated, so numbering one stream per
+/// path makes an average over paths less precise than its standard error
+/// reports. The map is one-to-one, so every path still has its own stream.
+///
+/// # Arguments
+///
+/// * `path` - Zero-based number of the path, or of the antithetic pair.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::math::random::{Pcg64Rng, path_stream};
+///
+/// let first_draws: Vec<f64> = (0..4)
+///     .map(|path| Pcg64Rng::new(42, path_stream(path)).uniform())
+///     .collect();
+/// assert_eq!(first_draws.len(), 4);
+/// ```
+#[must_use]
+pub fn path_stream(path: u64) -> u64 {
+    let z = path.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 /// PCG XSL-RR 128/64 with an explicit seed and stream and a cached normal companion.
 /// A clone copies both the PCG state and any pending companion.
 #[derive(Clone, Debug)]
