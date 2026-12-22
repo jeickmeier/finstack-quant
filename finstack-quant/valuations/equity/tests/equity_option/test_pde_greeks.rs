@@ -279,6 +279,48 @@ fn heston_pde_greeks_match_fourier_integration() {
     }
 }
 
+/// Short 250 calls: the Greeks are those of the position, with its sign. Two
+/// cash dividends of 3 lower the spot of the one-dimensional model from 104 to
+/// 98.17 and leave the slope with respect to the quoted spot unchanged. The
+/// Heston model takes no cash dividends.
+#[test]
+fn pde_greeks_cover_position_size_sign_and_cash_dividends() {
+    let mut option = share_call(365);
+    option.quantity = -250.0;
+    option.discrete_dividends = [120, 300]
+        .map(|days| (AS_OF + Duration::days(days), 3.0))
+        .to_vec();
+    assert_greeks(
+        "cash dividends",
+        &option,
+        &build_standard_market(AS_OF, 104.0, 0.2, 0.05, 0.0),
+        ModelKey::PdeCrankNicolson1D,
+        &[
+            (MetricId::Delta, -150.414132721, 5e-2),
+            (MetricId::Gamma, -4.91393093951, 5e-3),
+            (MetricId::Vanna, 0.279918202817, 1e-2),
+            (MetricId::Volga, -0.0706138353497, 2e-2),
+            (MetricId::Speed, 0.114335656384, 7.5e-4),
+            (MetricId::Charm, 22.7967548595, 0.125),
+            (MetricId::Color, -2.77581512287, 1e-2),
+            (MetricId::CrossGammaSpotVol, 0.29111493093, 1e-2),
+        ],
+    );
+
+    let mut option = share_call(1825);
+    option.quantity = -250.0;
+    assert_greeks(
+        "Heston",
+        &option,
+        &heston_market(100.0, [0.04, 1.0, 0.06, 0.6, -0.7]),
+        ModelKey::PdeAdi2D,
+        &[
+            (MetricId::Delta, -180.993055185, 0.2),
+            (MetricId::Gamma, -1.48695559821, 5e-3),
+        ],
+    );
+}
+
 /// A scenario price shock of −10% scales the position's value, so it scales
 /// delta and gamma by the same 0.9.
 #[test]

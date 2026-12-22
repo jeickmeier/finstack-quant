@@ -164,12 +164,20 @@ against 7% to 99% before, and within 2% at 2% volatility. In four Heston cases
 of five and ten years, with the spot at the strike or 3% above it, the worst
 gamma error against Fourier integration is 0.15% and the worst delta error
 0.0006. The repriced delta was up to 0.0004 off, so this one is slightly less
-accurate; its error falls by four when the grid is doubled. American delta and gamma agree with a
-smoothed binomial tree extrapolated from 4,001 steps to 0.0005 and 0.00005 in
-three cases.
+accurate; its error falls by four when the grid is doubled. American delta and
+gamma agree with a smoothed binomial tree extrapolated from 4,001 steps to
+0.0005 and 0.00005 in three cases.
 
 A zero-volatility option and an observed exercise have no grid and keep the
-repriced stencil, as does a caller's replacement for either pricer.
+repriced stencil, as does a caller's replacement for either pricer. Cash
+dividends lower the solved spot by a fixed amount, so the slope with respect to
+the quoted spot is the same.
+
+Section 6 asks for record 08 reprices on one retained grid. Two parts of this
+update differ and await the owner's approval: delta and gamma are derivatives
+rather than reprices, which section 1 of record 08 permits for the same
+prepared valuation, and speed, charm and color still solve one grid for each
+spot or date.
 
 The original observations below refer to the 2026-11-05 audit baseline.
 
