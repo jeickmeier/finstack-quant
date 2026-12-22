@@ -1,6 +1,7 @@
 //! Backward induction with node coupons.
 
-use super::super::tree_framework::{NodeState, TreeValuator, checked_node, tree_oas_rate};
+use super::super::exercise::ClaimOutcomes;
+use super::super::tree_framework::{LatticeSpread, NodeState, TreeValuator, checked_node};
 use finstack_quant_cashflows::builder::calculate_floating_rate;
 use finstack_quant_core::Result;
 use finstack_quant_core::math::Compounding;
@@ -100,7 +101,7 @@ impl RatesCreditTree {
     pub(super) fn folded_increment_values(
         &self,
         coupon: &NodeCoupon,
-        oas_decimal: f64,
+        spread: &LatticeSpread,
     ) -> Result<Vec<f64>> {
         let dt = self.calibrated_dt()?;
         let n = coupon.reset_step;
@@ -153,7 +154,7 @@ impl RatesCreditTree {
                 } else {
                     rho * (p_r * (1.0 - p_r)).sqrt()
                 };
-                let df = Compounding::Continuous.df_from_rate(r + oas_decimal, dt)?;
+                let df = Compounding::Continuous.df_from_rate(r + spread.shift(r)?, dt)?;
                 let w_up = &w[(i + 1) * stride..(i + 1) * stride + k + 2];
                 let w_dn = &w[i * stride..i * stride + k + 2];
                 let dst = &mut w_next[i * stride..i * stride + k + 1];
@@ -202,7 +203,8 @@ impl RatesCreditTree {
             } else {
                 rho * (p_r * (1.0 - p_r)).sqrt()
             };
-            let delta_df = delta * Compounding::Continuous.df_from_rate(r + oas_decimal, dt)?;
+            let delta_df =
+                delta * Compounding::Continuous.df_from_rate(r + spread.shift(r)?, dt)?;
             let w_up = &w[(i + 1) * stride..(i + 1) * stride + n + 2];
             let w_dn = &w[i * stride..i * stride + n + 2];
             let dst = &mut folded[i * reset_stride..(i + 1) * reset_stride];
@@ -234,9 +236,9 @@ impl RatesCreditTree {
     ///
     /// # Arguments
     ///
-    /// * `oas_bp` - option-adjusted spread in basis points, continuously
-    ///   compounded; applied as a parallel shift to the calibrated short
-    ///   rates and passed to the valuator as [`NodeState::oas_bp`]
+    /// * `spread` - option-adjusted spread, added to each calibrated short
+    ///   rate on its own compounding; the valuator receives each node's
+    ///   continuous shift as [`NodeState::oas_bp`]
     /// * `valuator` - instrument value function driven by the induction
     /// * `node_coupons` - future floating-coupon increments to fold at
     ///   their reset slices
@@ -247,13 +249,55 @@ impl RatesCreditTree {
     /// its invariants (see [`NodeCoupon`]), or the valuator fails.
     pub fn price_with_node_coupons<V: TreeValuator>(
         &self,
-        oas_bp: f64,
+        spread: LatticeSpread,
         valuator: &V,
         node_coupons: &[NodeCoupon],
     ) -> Result<f64> {
+        Ok(self
+            .roll_back::<V, false>(spread, valuator, node_coupons)?
+            .0)
+    }
+
+    /// Price as [`Self::price_with_node_coupons`] does and report how and when
+    /// the instrument ends.
+    ///
+    /// The price is the same number. The outcomes follow the decision that
+    /// prices each node, and default follows the tree's hazard, so the
+    /// valuator must discount for survival over each step. The OAS moves the
+    /// outcomes only through those decisions.
+    ///
+    /// # Arguments
+    ///
+    /// * `spread` - option-adjusted spread at which the exercise decisions are
+    ///   taken, applied as in [`Self::price_with_node_coupons`]
+    /// * `valuator` - instrument value function whose
+    ///   [`claim_at_node`](TreeValuator::claim_at_node) reports its puts and
+    ///   calls; one that reports none only defaults or matures
+    /// * `node_coupons` - future floating-coupon increments to fold at
+    ///   their reset slices
+    ///
+    /// # Errors
+    ///
+    /// Returns an error in the cases of [`Self::price_with_node_coupons`].
+    pub fn price_with_outcomes<V: TreeValuator>(
+        &self,
+        spread: LatticeSpread,
+        valuator: &V,
+        node_coupons: &[NodeCoupon],
+    ) -> Result<(f64, ClaimOutcomes)> {
+        self.roll_back::<V, true>(spread, valuator, node_coupons)
+    }
+
+    /// Backward induction. `OUTCOMES` is a compile-time switch, so ordinary
+    /// pricing carries none of the work.
+    fn roll_back<V: TreeValuator, const OUTCOMES: bool>(
+        &self,
+        spread: LatticeSpread,
+        valuator: &V,
+        node_coupons: &[NodeCoupon],
+    ) -> Result<(f64, ClaimOutcomes)> {
         let steps = self.config.steps;
         let dt = self.calibrated_dt()?;
-        let oas_decimal = tree_oas_rate(oas_bp, Compounding::Continuous)?;
         let rho = self.config.correlation;
         let rate_scale = self.rate_prob_scale;
         let hazard_scale = self.hazard_prob_scale;
@@ -264,7 +308,7 @@ impl RatesCreditTree {
             let mut by_step: Vec<Option<Vec<f64>>> = vec![None; steps];
             for coupon in node_coupons {
                 coupon.validate(steps)?;
-                let folded = self.folded_increment_values(coupon, oas_decimal)?;
+                let folded = self.folded_increment_values(coupon, &spread)?;
                 match &mut by_step[coupon.reset_step] {
                     Some(existing) => {
                         for (slot, add) in existing.iter_mut().zip(folded.iter()) {
@@ -280,19 +324,28 @@ impl RatesCreditTree {
         let max_nodes = steps + 1;
         let mut curr_values: Vec<f64> = vec![0.0; max_nodes * max_nodes];
         let mut next_values: Vec<f64> = vec![0.0; max_nodes * max_nodes];
+        // One level, overwritten in place: a node reads only itself and nodes
+        // after it, which still hold the next level.
+        let mut outcomes = if OUTCOMES {
+            vec![ClaimOutcomes::matured(); max_nodes * max_nodes]
+        } else {
+            Vec::new()
+        };
 
         let mut trace = TreeRecorder::new("rates_credit", steps, |k| (k + 1).saturating_pow(2));
-        let terminal_state = NodeState {
-            step: steps,
-            oas_bp,
-            ..NodeState::default()
-        };
         let mut terminal_capture = trace.as_mut().filter(|rec| rec.includes(steps));
         for (index, value) in curr_values.iter_mut().enumerate() {
-            let claim = valuator.claim_at_maturity(&terminal_state)?;
+            let rate = self.calibrated_rates[steps].value_unchecked(index / max_nodes);
+            let claim = valuator.claim_at_maturity(&NodeState {
+                step: steps,
+                oas_bp: spread.shift(rate)? * 10_000.0,
+                ..NodeState::default()
+            })?;
             *value = checked_node(claim.value())?;
+            if OUTCOMES {
+                outcomes[index] = outcomes[index].exercised(&claim, self.calibration_times[steps]);
+            }
             if let Some(rec) = terminal_capture.as_mut() {
-                let rate = self.calibrated_rates[steps].value_unchecked(index / max_nodes);
                 let hazard = self.calibrated_hazards[steps].value_unchecked(index % max_nodes);
                 let mut node = TreeNode {
                     step: steps,
@@ -334,7 +387,8 @@ impl RatesCreditTree {
                 } else {
                     rho * (p_r * (1.0 - p_r)).sqrt()
                 };
-                let df = Compounding::Continuous.df_from_rate(r_t + oas_decimal, dt)?;
+                let shift = spread.shift(r_t)?;
+                let df = Compounding::Continuous.df_from_rate(r_t + shift, dt)?;
 
                 let row_up = &curr_values[(i + 1) * max_nodes..(i + 1) * max_nodes + k + 2];
                 let row_dn = &curr_values[i * max_nodes..i * max_nodes + k + 2];
@@ -352,17 +406,35 @@ impl RatesCreditTree {
                  -> Result<f64> {
                     let state = NodeState {
                         step: k,
-                        oas_bp,
+                        oas_bp: shift * 10_000.0,
                         interest_rate: Some(r_t),
                         hazard_rate: Some(h_eff),
                         df: Some(df),
                     };
                     let cont = checked_node(cont)?;
-                    let Some(rec) = level.as_mut() else {
+                    if !OUTCOMES && level.is_none() {
                         return checked_node(valuator.value_at_node(&state, cont, dt)?);
-                    };
+                    }
                     let claim = valuator.claim_at_node(&state, cont, dt)?;
                     let value = checked_node(claim.value())?;
+                    if OUTCOMES {
+                        let low = i * max_nodes + j;
+                        let high = low + max_nodes;
+                        let held = ClaimOutcomes::held(
+                            [
+                                (a, outcomes[high + 1]),
+                                (p_r - a, outcomes[high]),
+                                (p_h - a, outcomes[low + 1]),
+                                (one_minus_pr - p_h + a, outcomes[low]),
+                            ],
+                            h_eff,
+                            dt,
+                        );
+                        outcomes[low] = held.exercised(&claim, self.calibration_times[k]);
+                    }
+                    let Some(rec) = level.as_mut() else {
+                        return Ok(value);
+                    };
                     let mut node = TreeNode {
                         step: k,
                         index: i * (k + 1) + j,
@@ -431,7 +503,10 @@ impl RatesCreditTree {
             rec.set_root(curr_values[0]);
             rec.publish();
         }
-        Ok(curr_values[0])
+        Ok((
+            curr_values[0],
+            outcomes.first().copied().unwrap_or_default(),
+        ))
     }
 }
 

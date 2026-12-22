@@ -139,7 +139,7 @@ pub struct TermLoan {
     /// frequent, with their interest settling together on the payment date.
     pub frequency: Tenor,
 
-    /// Quote compounding of the discount margin and z-spread (pricing,
+    /// Quote compounding of the discount margin, z-spread and OAS (pricing,
     /// quote inversion and CS01), stated independently of `frequency`
     /// (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
     pub quote_compounding: finstack_quant_core::math::Compounding,
@@ -249,6 +249,15 @@ pub struct TermLoan {
 
     /// Attributes for tagging and scenarios
     pub attributes: Attributes,
+
+    /// Spread, as a decimal, at which the tree's default model reproduces the
+    /// loan's quote. Risk calculations set it on their own copy of the loan, in
+    /// place of the quote, and hold it while curves move. It is not a term of
+    /// the loan and never appears in its JSON.
+    #[builder(skip)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) curve_fit_spread: Option<f64>,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(TermLoan);
@@ -1125,6 +1134,16 @@ impl finstack_quant_cashflows::CashflowScheduleSource for TermLoan {
 }
 
 impl TermLoan {
+    /// Compounding of the loan's OAS: `oas_quote_compounding` when set, else the
+    /// loan's own `quote_compounding`.
+    pub(crate) fn oas_compounding(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::math::Compounding> {
+        self.instrument_pricing_overrides
+            .model_config
+            .oas_compounding(self.quote_compounding)
+    }
+
     /// Unadjusted start date of each coupon period, in order.
     ///
     /// A [`CouponElection`](crate::loan_terms::CouponElection) takes effect on

@@ -1029,7 +1029,7 @@ class BondQuoteInputDiscountMargin(TypedDict):
 
 class BondQuoteInputOas(TypedDict):
     """
-    Option-adjusted spread (decimal).
+    Option-adjusted spread (decimal): the whole spread over the risk-free curve.
     """
 
     oas: float
@@ -5643,7 +5643,10 @@ class MarketQuoteOverrides(TypedDict):
     """
     quoted_oas: NotRequired[float | None]
     """
-    Quoted OAS (option-adjusted spread) in decimal.
+    Quoted OAS (option-adjusted spread) in decimal: the whole spread over the
+    risk-free curve after the instrument's options. A credit curve adds nothing
+    to it. It has the instrument's `quote_compounding`, unless
+    `model_config.oas_quote_compounding` is set.
     """
     quoted_premium: NotRequired[float | None]
     """
@@ -15629,13 +15632,17 @@ class ModelConfig(TypedDict):
     their full budgets. They reject the completed estimate if its
     95% confidence interval exceeds this positive finite half-width.
     """
-    oas_quote_compounding: NotRequired[Compounding]
+    oas_quote_compounding: NotRequired[Compounding | None]
     """
-    Quote compounding convention for OAS inputs and outputs.
+    Compounding of the OAS, when it differs from the instrument's other
+    spread quotes. Unset, the OAS uses the instrument's `quote_compounding`;
+    agency MBS and structured-credit tranches, which state none, use semiannual.
 
-    The OAS is added to each short rate on this basis: a semiannual
+    The OAS is added to the risk-free rate on its compounding: a semiannual
     (`{"periodic": 2}`) OAS discounts at `1 + (z + oas) / 2` per half
-    year, the bond-equivalent convention of the Bloomberg OAS screen.
+    year. Must be `"continuous"` or periodic. The Bloomberg OAS screen shows
+    a semiannual curve for a euro bond too, whose Z-spread is annual, so set
+    this to `{"periodic": 2}` to compare such a bond with it.
     """
     rate_credit_correlation: NotRequired[float | None]
     """
@@ -21495,7 +21502,7 @@ class TermLoanDict(TypedDict):
     """
     quote_compounding: Compounding
     """
-    Quote compounding of the discount margin and z-spread (pricing,
+    Quote compounding of the discount margin, z-spread and OAS (pricing,
     quote inversion and CS01), stated independently of `frequency`
     (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
     """
@@ -29497,8 +29504,8 @@ class BondDict(TypedDict):
     """
     quote_compounding: Compounding
     """
-    Quote compounding of the z-spread (spread pricing, quote inversion
-    and CS01), stated independently of the coupon frequency (record
+    Quote compounding of the z-spread and OAS (spread pricing, quote
+    inversion and CS01), stated independently of the coupon frequency (record
     CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
     """
     repo_curve_id: NotRequired[Id | None]
@@ -29804,6 +29811,13 @@ class ConvertibleBondDict(TypedDict):
     notional: Money
     """
     Principal amount.
+    """
+    quote_compounding: Compounding
+    """
+    Quote compounding of the OAS, stated independently of the coupon
+    frequency. Required: there is no default. US issues are usually
+    semiannual (`{"periodic": 2}`) and European ones annual
+    (`{"periodic": 1}`).
     """
     recovery_rate: NotRequired[float | None]
     """
@@ -30764,6 +30778,14 @@ class StructuredCreditDict(TypedDict):
     carry their own [`FundingSource`]; see
     [`Waterfall::fund_senior_interest_from_principal`] and
     [`Self::effective_principal_covers_senior_interest`].
+    """
+    quote_compounding: Compounding
+    """
+    Compounding of the deal's spread quotes: the Z-spread, discount margin
+    and spread risk of every note, and the OAS unless
+    `model_config.oas_quote_compounding` is set. Semiannual for US
+    securities, annual for most European ones, quarterly for CLOs and many
+    other floating notes. Never derived from the payment frequency.
     """
     quote_settlement_date: NotRequired[DateWire | None]
     """

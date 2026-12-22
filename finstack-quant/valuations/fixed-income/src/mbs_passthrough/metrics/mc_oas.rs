@@ -9,7 +9,9 @@
 //! 1. Simulate N interest rate paths using HW1F exact discretization
 //! 2. For each path, project cashflows with rate-dependent prepayment
 //! 3. Average each month's cashflows discounted at the simulated short rates
-//! 4. Apply OAS discounting to these monthly coefficients to get the model price
+//! 4. Apply OAS discounting to these monthly coefficients to get the model price.
+//!    The OAS is semiannual unless `model_config.oas_quote_compounding` is set,
+//!    and adds to the discount curve's zero rate to each payment on that basis
 //! 5. Use Brent's method to find OAS that equates model price to market price
 //!
 //! # Prepayment Model
@@ -41,6 +43,8 @@ use crate::mbs_passthrough::pricer::{
 };
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
@@ -76,6 +80,8 @@ pub(crate) struct McOasConfig {
     pub hw1f_sigma: f64,
     /// Root RNG seed for the rate paths.
     pub seed: u64,
+    /// Compounding of the OAS.
+    pub oas_compounding: Compounding,
 }
 
 impl McOasConfig {
@@ -85,7 +91,8 @@ impl McOasConfig {
     /// `mc_paths` defaults to 512 paths (capped by the workspace path limit);
     /// the seed is `model_config.mc_seed(&mbs.id)`, so bump-and-reprice uses
     /// common random numbers. `hw1f_mean_reversion` and `hw1f_sigma` must be
-    /// supplied together; without them κ = 5% and σ = 1%.
+    /// supplied together; without them κ = 5% and σ = 1%. The OAS is semiannual
+    /// unless `oas_quote_compounding` is set.
     ///
     /// # Arguments
     ///
@@ -95,7 +102,8 @@ impl McOasConfig {
     /// # Errors
     ///
     /// Returns a validation error for a `hw1f_sigma_schedule`, a partial
-    /// Hull-White pair, or a path count above the workspace cap.
+    /// Hull-White pair, a path count above the workspace cap or a simple OAS
+    /// compounding.
     pub(crate) fn resolve(mbs: &AgencyMbsPassthrough) -> Result<Self> {
         let model = &mbs.instrument_pricing_overrides.model_config;
         if model.hw1f_sigma_schedule.is_some() {
@@ -122,6 +130,7 @@ impl McOasConfig {
             hw1f_mean_reversion,
             hw1f_sigma,
             seed: model.mc_seed(&mbs.id),
+            oas_compounding: model.oas_compounding(Compounding::SEMI_ANNUAL)?,
         })
     }
 }
@@ -197,6 +206,8 @@ fn simulate_rate_paths(
 /// accrues on the pool's day-count fraction over the actual calendar month,
 /// and prepayment seasoning is measured at each accrual period end.
 struct McStepSchedule {
+    /// Agency payment date of each accrual month.
+    payment_dates: Vec<Date>,
     /// ACT/365F times of the rate observations and bank-account payments.
     reset_times: Vec<f64>,
     payment_times: Vec<f64>,
@@ -234,6 +245,7 @@ fn mc_step_schedule(
     })?;
     start_month.add_months(projection_months)?;
 
+    let mut payment_dates = Vec::with_capacity(num_steps);
     let mut payment_times = Vec::with_capacity(num_steps);
     let mut spread_times = Vec::with_capacity(num_steps);
     let mut reset_times = Vec::with_capacity(num_steps);
@@ -244,6 +256,7 @@ fn mc_step_schedule(
         let accrual_end = period_start.add_months(1)?;
         let payment_date = mbs.payment_date_for_accrual_period(period_start)?;
         reset_times.push(model_time(as_of, period_start.max(as_of)));
+        payment_dates.push(payment_date);
         payment_times.push(model_time(as_of, payment_date));
         spread_times.push(curve_day_count.year_fraction(as_of, payment_date, curve_context)?);
         accrual_fractions.push(mbs.day_count.year_fraction(
@@ -254,6 +267,7 @@ fn mc_step_schedule(
         base_smms.push(mbs.smm(accrual_end)?);
     }
     Ok(McStepSchedule {
+        payment_dates,
         reset_times,
         payment_times,
         spread_times,
@@ -399,20 +413,48 @@ fn mean_zero_oas_cashflows(
     coefficients
 }
 
-fn spread_value(coefficients: &[f64], payment_times: &[f64], oas: f64) -> f64 {
-    coefficients
+/// Continuously compounded zero rate of the discount curve from `as_of` to each
+/// payment, on the OAS quotation clock.
+fn payment_zero_rates(
+    discount: &dyn Discounting,
+    as_of: Date,
+    steps: &McStepSchedule,
+) -> Result<Vec<f64>> {
+    steps
+        .payment_dates
         .iter()
-        .zip(payment_times)
-        .map(|(&coefficient, &time)| {
-            // Fully paid-off months have no contribution. Do not turn a zero
-            // tail into NaN by evaluating an overflowing long-horizon factor.
-            if coefficient == 0.0 {
-                0.0
+        .zip(&steps.spread_times)
+        .map(|(&date, &time)| {
+            if time > 0.0 {
+                Ok(-discount.df_between_dates(as_of, date)?.ln() / time)
             } else {
-                coefficient * (-oas * time).exp()
+                Ok(0.0)
             }
         })
-        .sum()
+        .collect()
+}
+
+/// Value of the monthly coefficients at `oas`, added on `compounding` to the
+/// zero rate of each payment.
+fn spread_value(
+    coefficients: &[f64],
+    payment_times: &[f64],
+    zero_rates: &[f64],
+    compounding: Compounding,
+    oas: f64,
+) -> Result<f64> {
+    let mut value = 0.0;
+    for ((&coefficient, &time), &zero_rate) in
+        coefficients.iter().zip(payment_times).zip(zero_rates)
+    {
+        // Fully paid-off months have no contribution. Do not turn a zero
+        // tail into NaN by evaluating an overflowing long-horizon factor.
+        if coefficient != 0.0 {
+            let shift = compounding.continuous_spread_shift(zero_rate, oas)?;
+            value += coefficient * (-shift * time).exp();
+        }
+    }
+    Ok(value)
 }
 
 /// Calculate Monte Carlo OAS for an agency MBS.
@@ -435,7 +477,8 @@ fn spread_value(coefficients: &[f64], payment_times: &[f64], oas: f64) -> f64 {
 ///
 /// # Returns
 ///
-/// Option-adjusted spread in decimal (for example, `0.01` for 100 bp).
+/// Option-adjusted spread in decimal (for example, `0.01` for 100 bp) on
+/// `config.oas_compounding`.
 ///
 /// # Example
 ///
@@ -482,6 +525,8 @@ pub(crate) fn calculate_mc_oas(
         discount_curve.day_count_context(),
     )?;
 
+    let zero_rates = payment_zero_rates(discount_curve.as_ref(), as_of, &steps)?;
+
     let hw = HullWhiteParams::constant(config.hw1f_mean_reversion, config.hw1f_sigma)?;
     let model = FittedHullWhite::new(hw, discount_curve, as_of)?;
     let initial_rate = model.get_initial_rate()?;
@@ -496,8 +541,15 @@ pub(crate) fn calculate_mc_oas(
         super::PREPAY_RATE_SENSITIVITY,
         &steps,
     );
-    let payment_times = &steps.spread_times;
-    let objective = |oas: f64| Ok(spread_value(&coefficients, payment_times, oas) - market_price);
+    let objective = |oas: f64| {
+        Ok(spread_value(
+            &coefficients,
+            &steps.spread_times,
+            &zero_rates,
+            config.oas_compounding,
+            oas,
+        )? - market_price)
+    };
 
     // Solve for OAS using Brent's method
     let solver = BrentSolver::new(OAS_TOLERANCE, 200)?;

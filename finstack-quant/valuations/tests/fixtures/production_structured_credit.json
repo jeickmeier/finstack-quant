@@ -6,6 +6,9 @@
       "spec": {
         "attributes": {},
         "closing_date": "2024-01-01",
+        "quote_compounding": {
+          "periodic": 4
+        },
         "deal_metadata": {
           "manager_id": null,
           "master_servicer_id": null,

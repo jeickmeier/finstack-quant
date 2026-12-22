@@ -590,6 +590,9 @@
           "model_config": {
             "asw_forward_curve_id": "EUR-EURIBOR-6M",
             "asw_index_id": "EUR-EURIBOR-6M",
+            "oas_quote_compounding": {
+              "periodic": 2
+            },
             "tree_steps": 200,
             "tree_model": "black_derman_toy",
             "bdt_sigma": 0.2321,

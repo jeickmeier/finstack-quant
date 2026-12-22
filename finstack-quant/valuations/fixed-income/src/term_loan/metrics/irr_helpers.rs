@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::term_loan::TermLoan;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DateExt};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::metrics::MetricContext;
 
@@ -58,22 +58,7 @@ pub(crate) fn quoted_dirty_from_clean_px(
         settlement,
         schedule.get_notional().initial.amount(),
     );
-    // Principal already removed from the interest base but still payable
-    // after settlement is part of the balance purchased with the quote.
-    let pending_principal: f64 = schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| {
-            flow.get_balance_date()
-                .is_some_and(|balance| balance <= settlement)
-                && flow.get_date() > settlement
-        })
-        // The pending par is the explicit principal decrease.
-        .map(|flow| {
-            flow.get_principal_delta()
-                .map_or(0.0, |delta| (-delta.amount()).max(0.0))
-        })
-        .sum();
+    let pending_principal = super::super::pricing::call::principal_due_unpaid(schedule, settlement);
     let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
         schedule,
         settlement,
@@ -201,33 +186,44 @@ pub(super) fn maturity_exercise_date(loan: &TermLoan, schedule: &CashFlowSchedul
         .map_or(loan.maturity, |last| last.max(loan.maturity))
 }
 
-/// Solve IRR to a fixed horizon using kind-aware filtering and outstanding at horizon.
+/// Assumed par repayment `years` years after settlement: the exit date and the
+/// cash the lender receives on it beyond the scheduled payments.
 ///
-/// This is the core IRR solver used by YT2Y/3Y/4Y metrics.  The redemption is
-/// the pre-exercise outstanding principal (the "sale" price at the horizon).
+/// The exit is the exact calendar date `years` years after settlement, clamped
+/// to the end of February, with no business-day roll. The cash is the remaining
+/// principal, any principal due but not yet paid, and accrued cash interest.
+/// Horizon yields and assumed-life margins share this exit.
 ///
-/// Uses the same kind-aware filtering convention as [`solve_irr_to_exercise`]
-/// and the cached internal schedule from `MetricContext`.
-pub(super) fn solve_irr_to_date(
-    context: &mut MetricContext,
-    target_price: Money,
-    exercise_date: Date,
-) -> finstack_quant_core::Result<f64> {
-    let as_of = context.as_of;
-    let schedule = cached_full_schedule(context)?;
-    let loan: &TermLoan = context.instrument_as()?;
-    let (principal, cash_accrued) =
-        super::super::pricing::call::ExerciseClaims::new(loan, &schedule)?.at(exercise_date)?;
-    let outstanding = Money::from_model_value(principal + cash_accrued, loan.currency)?;
-
-    solve_irr_to_exercise(
-        loan,
-        &schedule,
-        as_of,
-        target_price,
-        exercise_date,
-        outstanding,
-    )
+/// # Arguments
+///
+/// * `loan` - Term loan whose settlement lag and maturity apply.
+/// * `schedule` - Full internal cashflow schedule from [`cached_full_schedule`].
+/// * `as_of` - Trade date the settlement date is measured from.
+/// * `years` - Assumed life in whole years.
+///
+/// # Errors
+///
+/// Returns a validation error when the exit falls after the loan's maturity.
+pub(super) fn assumed_exit(
+    loan: &TermLoan,
+    schedule: &CashFlowSchedule,
+    as_of: Date,
+    years: i32,
+) -> finstack_quant_core::Result<(Date, Money)> {
+    let exit = loan.settlement_date(as_of)?.add_months(12 * years)?;
+    if exit > loan.maturity {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "TermLoan '{}': repayment {years} years after settlement, on {exit}, falls after \
+             maturity on {}",
+            loan.id, loan.maturity
+        )));
+    }
+    let (principal, owed) =
+        super::super::pricing::call::ExerciseClaims::new(loan, schedule)?.at(exit)?;
+    Ok((
+        exit,
+        Money::from_model_value(principal + owed, loan.currency)?,
+    ))
 }
 
 /// Exercisable call candidates as `(exercise_date, dirty_redemption)` pairs.

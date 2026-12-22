@@ -4,6 +4,7 @@ use super::*;
 use crate::bond::pricing::discount;
 use crate::bond::pricing::tree::{TreePricer, bond_tree_settings};
 use crate::bond::{BondSettlementConvention, CallPut, CallPutSchedule, CashflowSpec};
+use crate::rates_credit::CreditFactor;
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, Tenor};
@@ -222,7 +223,7 @@ fn stochastic_quoted_oas_surfaces_reproducibility_diagnostics() {
         .expect("stochastic quoted-OAS hazard price");
 
     assert!(result.value.amount().is_finite());
-    let expected_direct = TreePricer::rates_credit(bond_tree_settings(&bond))
+    let expected_direct = TreePricer::rates_credit(bond_tree_settings(&bond), CreditFactor::Spread)
         .price_at_oas(&bond, &market, issue, 25.0)
         .expect("direct as-of quoted-OAS value");
     assert!(

@@ -8,7 +8,7 @@ use finstack_quant_models::capture::{TreeNode, TreeRecorder, tree_window, update
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
 use finstack_quant_models::trees::kink_smoothing::{smoothed_call, smoothed_max};
 use finstack_quant_models::trees::tree_framework::{
-    CallCap, CallExercise, NodeClaim, NodeState, TreeValuator, tree_oas_rate,
+    CallCap, CallExercise, NodeClaim, NodeState, TreeValuator, tree_oas_rate, tree_oas_shift,
 };
 use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
 
@@ -206,7 +206,7 @@ impl BondValuator {
                     dt,
                     &Compounding::Continuous,
                 )?;
-                let shift = oas_compounding.continuous_spread_shift(continuous, oas_rate)?;
+                let shift = tree_oas_shift(continuous, oas_rate, oas_compounding)?;
                 let df = if step == final_step {
                     1.0
                 } else {
@@ -326,7 +326,7 @@ impl BondValuator {
         };
         let terminal = self.terminal_claim(
             last,
-            oas_compounding.continuous_spread_shift(terminal_rate, oas_rate)?,
+            tree_oas_shift(terminal_rate, oas_rate, oas_compounding)?,
         );
         let mut value = terminal.value();
         let mut capture = self.capture_deterministic("rates_credit_deterministic", last, terminal);
@@ -334,7 +334,7 @@ impl BondValuator {
         for step in (0..last).rev() {
             let dt = tree_times[step + 1] - tree_times[step];
             let short_rate = tree.rate_at_node(step, 0)?;
-            let oas_shift = oas_compounding.continuous_spread_shift(short_rate, oas_rate)?;
+            let oas_shift = tree_oas_shift(short_rate, oas_rate, oas_compounding)?;
             let hazard = tree.hazard_at_node(step, 0)?.max(0.0);
             let interval_discount =
                 Compounding::Continuous.df_from_rate(short_rate + oas_shift, dt)?;
@@ -415,14 +415,14 @@ impl BondValuator {
             let shift = if oas_compounding == Compounding::Continuous || dt <= 0.0 {
                 oas_rate
             } else {
-                oas_compounding.continuous_spread_shift(-step_df.ln() / dt, oas_rate)?
+                tree_oas_shift(-step_df.ln() / dt, oas_rate, oas_compounding)?
             };
             Ok((step_df, dt, shift))
         };
         let terminal_shift = if last > 0 {
             step_shift(last - 1)?.2
         } else {
-            oas_compounding.continuous_spread_shift(0.0, oas_rate)?
+            tree_oas_shift(0.0, oas_rate, oas_compounding)?
         };
         let terminal = self.terminal_claim(last, terminal_shift);
         let mut value = terminal.value();

@@ -252,7 +252,9 @@
    `call_rate` elects a yearly call rate that moves continuously
    with the loan's value. Electing both is an error. Every rule
    pays the lender the contractual redemption `C`, and applies
-   only after contractual eligibility is resolved.
+   only after contractual eligibility is resolved. An instalment due
+   before the call but payable after it, because its due date is not
+   a business day, is owed at par in addition to the call price.
 
    Under price friction use explicit nonnegative `f` in cents per
    100 par, including zero. At the admitted simultaneous phase select
@@ -302,8 +304,8 @@
    Use one signed annual decimal continuous overlay on ACT/365F
    for the admitted loan tree. Apply it to the authorized
    continuation discount, folded contingent coupon and prompt
-   recovery once. Hold the calibrated base transitions and
-   hazard, contractual projection, benchmark and settlement
+   recovery once. Hold the calibrated base transitions,
+   contractual projection, benchmark and settlement
    financing fixed. Recompute coupon-fold pricing and exercise
    under each trial. Fit at the original valuation origin to
    `J(s)−FQ_target=0`, rebuilding any trial-dependent buyer
@@ -325,6 +327,45 @@
    before display rounding. Preserve the actual spread,
    bracket, residual and local-fit status. Remove historic
    hardcoded controls, numeric sentinels and convenience zeros.
+
+   Amended 2026-12-22 (owner). OAS is the loan's whole spread over
+   the risk-free curve after removing the borrower's call, with or
+   without a credit curve. It already pays for default risk. Discount
+   the promised cash at the risk-free rate plus the OAS, with no
+   default and no recovery, so the level of a hazard curve does not
+   enter it. `quoted_oas` means the same thing. With a credit curve
+   the spread also moves around the OAS with normal volatility
+   `(1−R)·hazard_sigma`, the hazard's mean reversion and its
+   correlation with rates, because a default intensity `h` costs about
+   `(1−R)h` a year. The movement is centred so that a unit certain on
+   any date keeps its price at the OAS, and it may make the spread
+   negative. `embedded_option_value` holds the OAS with and without
+   the call. The OAS has the loan's `quote_compounding`, usually
+   quarterly, as its discount margin does; it was continuous. It adds
+   to each node's rate on that basis
+   ([bond record 12](../valuations-bonds/12-spread-quotes.md)).
+
+   Risk, carry and the chances of a call and default need the default
+   model at the market price. Fit one constant spread on that model to
+   the quote, hold it there, and never report it: it is what the quote
+   pays beyond the hazard curve's losses, not an OAS. Without a credit
+   curve hold the OAS itself.
+
+   Amended 2026-12-21 (owner). A call exercisable at settlement
+   makes the price equal the call price at every lower spread, so a
+   quote at that price has no single root. Withhold only that day's
+   right while solving, then restore it and reprice. If the borrower
+   would call at once, there is no OAS at this quote: report an error
+   naming `call_rate` and `call_friction_cents`. Under a call rate the
+   price is never flat and the solve runs directly.
+
+   Under price friction return the largest spread that reproduces the
+   quote. Search only between the OAS without friction and the OAS
+   without calls, which bound every root, stepping down from the
+   higher one. Accept a root only when it reprices the quote to 5
+   cents per 100; pass over a larger jump and continue. A rise
+   followed by a fall within one 5 bp search step can hide a higher
+   root. Quotes that no spread reproduces are an error.
    [Accepted model OAS and fit gates](../valuations-bonds/12-spread-quotes.md#accepted-decision-for-checked-bond-spreads-and-price-inversion),
    [checked Brent](../core-numerics/brent-root.md).
 
@@ -363,7 +404,7 @@ The [tree engine](../../../../finstack-quant/valuations/fixed-income/src/term_lo
 3. Book coupon/fee and signed principal cashflows separately. Track outstanding before and after each event. Survival discounts continuation; add fractional recovery of post-payment outstanding using `continuous_frp_weight` over the interval.
 4. Calls are standing provisions from each start date until replaced. Redemption is clean call price plus accrued cash; exercise claims account for accrued but not yet capitalized PIK. Make-whole prices use the named reference curve and contractual spread, floored by the call percentage. `Soft` and `Hard` have the same price/exercise rule.
 5. The borrower follows the rule `ModelConfig` selects. Under `call_rate` each callable node blends the dirty call price and the hold value by the chance of a call (item 7), node by node on both lattices and with no level correction. Otherwise exercise replaces hold value only when `hold > dirty_call + outstanding × call_friction_cents/10000`, with zero friction when neither input is set. For that threshold, on the short-rate lattice the decision is resolved across each level with the exercise-kink correction and, with friction, the cell-fraction drop of `models/src/trees/kink_smoothing.rs`; the rates-credit lattice decides node by node. A standing call with friction is exercised on every step, so its value depends on the step count with or without the correction. Coupon and principal booked at the node are added outside this continuation decision. Future stochastic floating resets are rebuilt from rate nodes; calls inside a reset-to-payment period are disabled.
-6. OAS freezes the prepared tree and solves price minus dirty quote in basis points with Brent: tolerance `1e-6 bp`, 50 iterations, initial bracket size 1000 bp. Failed trials return a large numeric sentinel. The first underlying error is surfaced only if the solver fails. The returned spread has no independent dirty-price residual gate.
+6. OAS freezes a prepared tree without default and solves price minus dirty quote in basis points with Brent: tolerance `1e-6 bp`, 50 iterations, initial bracket size 1000 bp. Failed trials return a large numeric sentinel. The first underlying error is surfaced only if the solver fails. The returned spread has no independent dirty-price residual gate.
 
 ### Controls and unsupported combinations
 
@@ -394,7 +435,7 @@ Call-grid exercise and the reset-boundary restriction approximate continuous bor
   `.92/.98`. A day-31 event on a 92-day uniform horizon fails
   alignment at 46 steps and aligns at 92 or 184.
 - On a one-year credit example at flat `r=.03`, hazard
-  `.04`, OAS `.01`, and recovery `.40`, receive par `50`
+  `.04`, held spread `.01`, and recovery `.40`, receive par `50`
   at half-year and `54` at maturity. Recoverable par `100`
   then `50` gives promised PV `97.88775466249449`,
   recovery `1.16094214461041` and total

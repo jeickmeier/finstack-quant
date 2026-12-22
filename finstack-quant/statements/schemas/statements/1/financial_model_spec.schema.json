@@ -687,7 +687,7 @@
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
-          "description": "Quote compounding of the z-spread (spread pricing, quote inversion\nand CS01), stated independently of the coupon frequency (record\nCORE-CONVENTIONS-007 #9, O6). Required: there is no default."
+          "description": "Quote compounding of the z-spread and OAS (spread pricing, quote\ninversion and CS01), stated independently of the coupon frequency (record\nCORE-CONVENTIONS-007 #9, O6). Required: there is no default."
         },
         "repo_curve_id": {
           "anyOf": [
@@ -835,7 +835,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Option-adjusted spread (decimal).",
+          "description": "Option-adjusted spread (decimal): the whole spread over the risk-free curve.",
           "properties": {
             "oas": {
               "format": "double",
@@ -2640,6 +2640,10 @@
           "$ref": "#/$defs/Money",
           "description": "Principal amount."
         },
+        "quote_compounding": {
+          "$ref": "#/$defs/Compounding",
+          "description": "Quote compounding of the OAS, stated independently of the coupon\nfrequency. Required: there is no default. US issues are usually\nsemiannual (`{\"periodic\": 2}`) and European ones annual\n(`{\"periodic\": 1}`)."
+        },
         "recovery_rate": {
           "description": "Fraction of outstanding principal paid immediately on default, in\n`[0, 1]`; includes capitalized PIK and excludes prior amortization.\nDefault extinguishes coupons and the conversion right. Required with a\ncredit curve; recovery is an explicit cashflow, not a discount blend.",
           "format": "double",
@@ -2697,6 +2701,7 @@
         "notional",
         "issue_date",
         "maturity",
+        "quote_compounding",
         "discount_curve_id",
         "conversion",
         "spot_id",
@@ -7248,7 +7253,7 @@
           ]
         },
         "quoted_oas": {
-          "description": "Quoted OAS (option-adjusted spread) in decimal.",
+          "description": "Quoted OAS (option-adjusted spread) in decimal: the whole spread over the\nrisk-free curve after the instrument's options. A credit curve adds nothing\nto it. It has the instrument's `quote_compounding`, unless\n`model_config.oas_quote_compounding` is set.",
           "format": "double",
           "type": [
             "number",
@@ -7945,9 +7950,15 @@
           ]
         },
         "oas_quote_compounding": {
-          "$ref": "#/$defs/Compounding",
-          "default": "continuous",
-          "description": "Quote compounding convention for OAS inputs and outputs.\n\nThe OAS is added to each short rate on this basis: a semiannual\n(`{\"periodic\": 2}`) OAS discounts at `1 + (z + oas) / 2` per half\nyear, the bond-equivalent convention of the Bloomberg OAS screen."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Compounding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Compounding of the OAS, when it differs from the instrument's other\nspread quotes. Unset, the OAS uses the instrument's `quote_compounding`;\nagency MBS and structured-credit tranches, which state none, use semiannual.\n\nThe OAS is added to the risk-free rate on its compounding: a semiannual\n(`{\"periodic\": 2}`) OAS discounts at `1 + (z + oas) / 2` per half\nyear. Must be `\"continuous\"` or periodic. The Bloomberg OAS screen shows\na semiannual curve for a euro bond too, whose Z-spread is annual, so set\nthis to `{\"periodic\": 2}` to compare such a bond with it."
         },
         "rate_credit_correlation": {
           "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\n`None` and `0.0` both mean independent factors. A non-zero value is\nonly meaningful when **both** factor volatilities are positive;\notherwise it is rejected as an inert input rather than ignored.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
@@ -10683,7 +10694,7 @@
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
-          "description": "Quote compounding of the discount margin and z-spread (pricing,\nquote inversion and CS01), stated independently of `frequency`\n(record CORE-CONVENTIONS-007 #9, O6). Required: there is no default."
+          "description": "Quote compounding of the discount margin, z-spread and OAS (pricing,\nquote inversion and CS01), stated independently of `frequency`\n(record CORE-CONVENTIONS-007 #9, O6). Required: there is no default."
         },
         "rate": {
           "$ref": "#/$defs/RateSpec",

@@ -417,8 +417,9 @@ pub fn resolve_level(claims: &[NodeClaim], values: &mut [f64]) -> Result<()> {
 pub struct NodeState {
     /// Time step index (0 to N)
     pub step: usize,
-    /// Option-adjusted spread the tree is being priced at, in basis points
-    /// (continuously compounded). Zero for trees priced without a spread.
+    /// Continuously compounded shift of this node's short rate for the
+    /// option-adjusted spread, in basis points. It is the same at every node for
+    /// a continuous quote, and zero for trees priced without a spread.
     pub oas_bp: f64,
     /// Short rate at this node as a decimal annual rate
     pub interest_rate: Option<f64>,
@@ -446,6 +447,88 @@ pub fn tree_oas_rate(oas_bp: f64, basis: Compounding) -> Result<f64> {
         ));
     }
     Ok(finstack_quant_core::types::Rate::from_bp(oas_bp)?.as_decimal())
+}
+
+/// Continuous decimal rate that a spread quoted on `basis` adds to one node.
+///
+/// A periodic spread moves an extremely high rate by less than the rate's own
+/// rounding, so the shift is zero there. Lognormal lattices reach such rates in
+/// their top nodes, where the discount factor is already negligible.
+///
+/// # Arguments
+///
+/// * `continuous_rate` - The node's continuously compounded decimal annual rate.
+/// * `spread` - Decimal annual spread on `basis`, as [`tree_oas_rate`] gives it.
+/// * `basis` - Compounding of the spread quote.
+///
+/// # Errors
+///
+/// Rejects nonfinite inputs and a spread that takes the periodic rate to minus
+/// 100% a period or below.
+pub fn tree_oas_shift(continuous_rate: f64, spread: f64, basis: Compounding) -> Result<f64> {
+    /// exp(-50) is 2e-22 of the spread, against a rate above 5,000%.
+    const NEGLIGIBLE_RATE_PER_PERIOD: f64 = 50.0;
+    if let Compounding::Periodic(n) = basis
+        && continuous_rate.is_finite()
+        && spread.is_finite()
+        && continuous_rate > NEGLIGIBLE_RATE_PER_PERIOD * f64::from(n.get())
+    {
+        return Ok(0.0);
+    }
+    basis.continuous_spread_shift(continuous_rate, spread)
+}
+
+/// A constant spread over the short rate of a lattice, as quoted.
+///
+/// The spread is added to each node's short rate on its own compounding, so a
+/// periodic quote moves the continuous rate by a slightly different amount at
+/// each rate level ([`tree_oas_shift`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LatticeSpread {
+    /// Spread in basis points on `compounding`.
+    pub bp: f64,
+    /// Compounding of the quote; continuous or periodic.
+    pub compounding: Compounding,
+    /// Part of the spread that a second lattice factor already discounts, as a
+    /// continuously compounded decimal rate. The short rate moves by the rest.
+    pub in_factor: f64,
+}
+
+impl LatticeSpread {
+    /// A continuously compounded spread carried by the short rate alone.
+    ///
+    /// # Arguments
+    ///
+    /// * `bp` - Spread in basis points, negative or positive.
+    #[must_use]
+    pub const fn continuous(bp: f64) -> Self {
+        Self {
+            bp,
+            compounding: Compounding::Continuous,
+            in_factor: 0.0,
+        }
+    }
+
+    /// Whether the short rate moves by the same amount at every node.
+    #[must_use]
+    pub fn is_constant(&self) -> bool {
+        self.compounding == Compounding::Continuous || self.bp == 0.0
+    }
+
+    /// Continuous decimal rate added to a node's short rate.
+    ///
+    /// # Arguments
+    ///
+    /// * `short_rate` - The node's continuously compounded decimal short rate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects simple compounding, nonfinite inputs and a spread that takes the
+    /// periodic rate to minus 100% a period or below.
+    pub fn shift(&self, short_rate: f64) -> Result<f64> {
+        let quoted = tree_oas_rate(self.bp, self.compounding)?;
+        Ok(tree_oas_shift(short_rate, quoted, self.compounding)? - self.in_factor)
+    }
 }
 
 #[inline]
@@ -586,6 +669,19 @@ mod tests {
             cap,
             cashflow,
         }
+    }
+
+    /// `2 * ln(1 + 0.01 * exp(-r / 2))` at 4%, and at a top node of a lognormal
+    /// lattice, where it is smaller than any number can hold.
+    #[test]
+    fn a_periodic_spread_vanishes_at_an_extreme_rate() {
+        let shift = |rate, spread| tree_oas_shift(rate, spread, Compounding::SEMI_ANNUAL);
+        assert!((shift(0.04, 0.02).unwrap() - 0.019_508_517_785_560_85).abs() < 1e-15);
+        assert_eq!(shift(1_500.0, 0.02).unwrap(), 0.0);
+        assert_eq!(shift(1_500.0, -0.1).unwrap(), 0.0);
+        assert!(shift(1_500.0, f64::NAN).is_err());
+        assert!(shift(f64::INFINITY, 0.02).is_err());
+        assert!(shift(0.0, -2.0).is_err());
     }
 
     #[test]

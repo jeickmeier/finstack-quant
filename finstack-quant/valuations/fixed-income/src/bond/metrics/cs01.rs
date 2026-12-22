@@ -57,9 +57,9 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, M
 use std::borrow::Cow;
 use std::sync::Arc;
 
-/// Fail before the risk view's OAS pin when the bond's hazard curve has no
+/// Fail before the risk view's spread solve when the bond's hazard curve has no
 /// calibration recipe. Generic CS01 raises this same error, but only after the
-/// pin has solved OAS on the tree. A curve the market does not hold is left to
+/// view has solved its spread. A curve the market does not hold is left to
 /// the generic path to report.
 fn require_credit_curve_replay(
     context: &MetricContext,
@@ -188,13 +188,9 @@ fn resolve_prepared_hazard(
     context: &MetricContext,
 ) -> finstack_quant_core::Result<Option<(Arc<PreparedHazardBond>, f64)>> {
     let bond: &Bond = context.instrument_as()?;
-    let oas = bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_oas
-        .unwrap_or(0.0);
+    let spread = bond.curve_fit_spread.unwrap_or(0.0);
     if let Some(prepared) = context.ext::<Arc<PreparedHazardBond>>() {
-        return Ok(Some((Arc::clone(prepared), oas)));
+        return Ok(Some((Arc::clone(prepared), spread)));
     }
     if uses_standard_hazard_fast_path(context, bond) {
         let prepared = Arc::new(PreparedHazardBond::prepare(
@@ -202,7 +198,7 @@ fn resolve_prepared_hazard(
             context.curves.as_ref(),
             context.as_of,
         )?);
-        return Ok(Some((prepared, oas)));
+        return Ok(Some((prepared, spread)));
     }
     Ok(None)
 }
@@ -226,8 +222,8 @@ impl MetricCalculator for BondCs01Calculator {
             require_credit_curve_replay(context, "quote-space CS01")?;
             return with_bond_risk_view(context, |ctx| {
                 let calc = finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericParallelCs01;
-                if let Some((prepared, oas)) = resolve_prepared_hazard(ctx)? {
-                    calc.calculate_with_reval(ctx, |m| prepared.price_with_oas(m, oas))
+                if let Some((prepared, spread)) = resolve_prepared_hazard(ctx)? {
+                    calc.calculate_with_reval(ctx, |m| prepared.price_with_spread(m, spread))
                 } else {
                     calc.calculate(ctx)
                 }
@@ -299,8 +295,8 @@ impl MetricCalculator for BondBucketedCs01Calculator {
         with_bond_risk_view(context, |ctx| {
             let calc =
                 finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericBucketedCs01;
-            if let Some((prepared, oas)) = resolve_prepared_hazard(ctx)? {
-                calc.calculate_with_reval(ctx, |m| prepared.price_with_oas(m, oas))
+            if let Some((prepared, spread)) = resolve_prepared_hazard(ctx)? {
+                calc.calculate_with_reval(ctx, |m| prepared.price_with_spread(m, spread))
             } else {
                 calc.calculate(ctx)
             }

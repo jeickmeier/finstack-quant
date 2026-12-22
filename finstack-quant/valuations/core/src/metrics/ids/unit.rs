@@ -292,6 +292,11 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "asw_par"
         | "asw_market"
         | "discount_margin"
+        | "dm3y"
+        | "dm4y"
+        | "call_probability"
+        | "default_probability"
+        | "maturity_probability"
         | "par_rate"
         | "quote_rate"
         | "implied_forward"
@@ -346,6 +351,8 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "time_to_maturity"
         | "variance_time_to_maturity"
         | "expected_exercise_time"
+        | "expected_call_time"
+        | "expected_life"
         | "yf" => Years,
         // Pure numbers.
         "convexity"
@@ -433,6 +440,13 @@ mod tests {
             (MetricId::Yt2y, MetricUnit::Decimal),
             (MetricId::Yt3y, MetricUnit::Decimal),
             (MetricId::Yt4y, MetricUnit::Decimal),
+            (MetricId::Dm3y, MetricUnit::Decimal),
+            (MetricId::Dm4y, MetricUnit::Decimal),
+            (MetricId::CallProbability, MetricUnit::Decimal),
+            (MetricId::DefaultProbability, MetricUnit::Decimal),
+            (MetricId::MaturityProbability, MetricUnit::Decimal),
+            (MetricId::ExpectedCallTime, MetricUnit::Years),
+            (MetricId::ExpectedLife, MetricUnit::Years),
             (MetricId::AllInRate, MetricUnit::Decimal),
             (MetricId::OidEirRate, MetricUnit::Decimal),
             (MetricId::OidEirAmortization, MetricUnit::Currency),

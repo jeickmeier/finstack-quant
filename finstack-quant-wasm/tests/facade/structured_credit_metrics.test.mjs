@@ -74,6 +74,31 @@ for (const cdr of [0, 0.9]) {
   });
 }
 
+// The continuous spread c is bisected offline at a clean 99.25, which settles at par
+// on 2024-02-15. On this flat 3% curve the spread compounded n times a year is
+// n(e^((r+c)/n) - e^(r/n)): quarterly on the CLO, annual on a European deal.
+test('a deal quotes its spreads on its own compounding', () => {
+  const f = fixture();
+  const { StructuredCredit, trancheMetrics } = valuations.instruments;
+  const deal = StructuredCredit.fromJson(JSON.stringify(f.instrument));
+  const european = deal.toBuilder().quoteCompounding({ periodic: 1 }).build();
+  try {
+    assert.deepEqual(deal.quoteCompounding, { periodic: 4 });
+    assert.deepEqual(european.quoteCompounding, { periodic: 1 });
+    const id = f.instrument.instrument.spec.tranches.tranches[0].id;
+    for (const [quoted, expected] of [
+      [deal, 317.0494274489677],
+      [european, 328.1104877405139],
+    ]) {
+      const metrics = trancheMetrics(quoted, id, JSON.stringify(f.market), '2024-02-15', 99.25);
+      assert.ok(Math.abs(metrics.z_spread_bp - expected) < 1e-5, String(metrics.z_spread_bp));
+    }
+  } finally {
+    deal.free();
+    european.free();
+  }
+});
+
 test('effective CPR/CDR use the configured model', () => {
   const f = fixture();
   const spec = f.instrument.instrument.spec;
@@ -181,8 +206,8 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
       clean
     );
     assert.ok(Math.abs(metrics.z_spread_bp) < 1e-6);
-    assert.ok(Math.abs(metrics.cs01 + 96085.49944742024) < 1e-6);
-    assert.ok(Math.abs(metrics.spread_duration - 7.605690081597949) < 1e-10);
+    assert.ok(Math.abs(metrics.cs01 + 95366.685535621) < 1e-6);
+    assert.ok(Math.abs(metrics.spread_duration - 7.548792049418742) < 1e-10);
     assert.ok(Math.abs(metrics.accrued - accrued) < 1e-6);
     assert.equal(typeof metrics.ytm, 'number');
     assert.equal(metrics.metrics, undefined);
@@ -249,8 +274,8 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
       ['z_spread', 'cs01', 'spread_duration']
     );
     assert.ok(Math.abs(priced.measures.z_spread) < 1e-8);
-    assert.ok(Math.abs(priced.measures.cs01 + 96085.49944742024) < 1e-6);
-    assert.ok(Math.abs(priced.measures.spread_duration - 7.605690081597949) < 1e-10);
+    assert.ok(Math.abs(priced.measures.cs01 + 95366.685535621) < 1e-6);
+    assert.ok(Math.abs(priced.measures.spread_duration - 7.548792049418742) < 1e-10);
   }
 });
 

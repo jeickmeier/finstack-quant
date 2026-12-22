@@ -65,20 +65,6 @@ const OAS_QUOTE_COMPOUNDING_PATH: &str =
 /// Wire path of the loan call-rate rule, quoted in errors.
 const CALL_RATE_PATH: &str = "instrument_pricing_overrides.model_config.call_rate";
 
-const fn default_oas_quote_compounding() -> Compounding {
-    Compounding::Continuous
-}
-
-/// Reject OAS quote bases other than continuous and semiannual.
-fn validate_oas_quote_compounding(compounding: Compounding) -> finstack_quant_core::Result<()> {
-    if compounding == Compounding::Continuous || compounding == Compounding::SEMI_ANNUAL {
-        return Ok(());
-    }
-    Err(finstack_quant_core::Error::Validation(format!(
-        "{OAS_QUOTE_COMPOUNDING_PATH} must be \"continuous\" or {{\"periodic\": 2}}, got {compounding}"
-    )))
-}
-
 /// Actual/365 year of the call-rate clock, which does not follow the discount
 /// curve's day count.
 const CALL_CLOCK_DAYS: f64 = 365.0;
@@ -211,7 +197,9 @@ impl CallRateModel {
 }
 
 /// Model selection and tree pricing parameters.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModelConfig {
     /// Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.
@@ -398,13 +386,17 @@ pub struct ModelConfig {
     /// enters no price, and `g_spread` is an error when it is unset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub government_curve_id: Option<CurveId>,
-    /// Quote compounding convention for OAS inputs and outputs.
+    /// Compounding of the OAS, when it differs from the instrument's other
+    /// spread quotes. Unset, the OAS uses the instrument's `quote_compounding`;
+    /// agency MBS and structured-credit tranches, which state none, use semiannual.
     ///
-    /// The OAS is added to each short rate on this basis: a semiannual
+    /// The OAS is added to the risk-free rate on its compounding: a semiannual
     /// (`{"periodic": 2}`) OAS discounts at `1 + (z + oas) / 2` per half
-    /// year, the bond-equivalent convention of the Bloomberg OAS screen.
-    #[serde(default = "default_oas_quote_compounding")]
-    pub oas_quote_compounding: Compounding,
+    /// year. Must be `"continuous"` or periodic. The Bloomberg OAS screen shows
+    /// a semiannual curve for a euro bond too, whose Z-spread is annual, so set
+    /// this to `{"periodic": 2}` to compare such a bond with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oas_quote_compounding: Option<Compounding>,
     /// Optional independent-estimator count for Monte Carlo pricers.
     ///
     /// When set, overrides the selected pricer's default simulation size.
@@ -449,45 +441,35 @@ pub struct ModelConfig {
     pub structured_credit_pool_granularity: Option<PoolGranularity>,
 }
 
-impl Default for ModelConfig {
-    fn default() -> Self {
-        Self {
-            rough_heston_fourier: None,
-            vol_surface_extrapolation: VolSurfaceExtrapolation::default(),
-            tree_model: None,
-            tree_steps: None,
-            tree_node_budget: None,
-            call_friction_cents: None,
-            call_rate: None,
-            hw1f_sigma: None,
-            hw1f_sigma_schedule: None,
-            hw1f_mean_reversion: None,
-            bdt_sigma: None,
-            bk_sigma: None,
-            bk_mean_reversion: None,
-            lmm_base_vol: None,
-            hazard_sigma: None,
-            hazard_mean_reversion: None,
-            rate_credit_correlation: None,
-            tree_discount_curve_id: None,
-            asw_forward_curve_id: None,
-            asw_index_id: None,
-            government_curve_id: None,
-            oas_quote_compounding: default_oas_quote_compounding(),
-            mc_paths: None,
-            hw1f_training_groups: None,
-            mc_antithetic: None,
-            mc_seed_scenario: None,
-            mc_target_ci_half_width: None,
-            structured_credit_pool_granularity: None,
-        }
-    }
-}
-
 impl ModelConfig {
     /// Return whether every model setting is at its default.
     pub fn is_empty(&self) -> bool {
         self == &Self::default()
+    }
+
+    /// Compounding of an instrument's OAS.
+    ///
+    /// # Arguments
+    ///
+    /// * `quote_compounding` - Compounding the instrument states for its spread
+    ///   quotes, used unless `oas_quote_compounding` is set.
+    ///
+    /// # Errors
+    ///
+    /// Rejects simple compounding: an OAS is added to each short rate, over
+    /// steps of any length.
+    pub fn oas_compounding(
+        &self,
+        quote_compounding: Compounding,
+    ) -> finstack_quant_core::Result<Compounding> {
+        let compounding = self.oas_quote_compounding.unwrap_or(quote_compounding);
+        if compounding == Compounding::Simple {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "an OAS needs continuous or periodic compounding, got {compounding}; set \
+                 {OAS_QUOTE_COMPOUNDING_PATH}, for example to {{\"periodic\": 2}}"
+            )));
+        }
+        Ok(compounding)
     }
 
     /// Monte Carlo seed for `instrument_id` under this configuration.
@@ -557,7 +539,9 @@ impl ModelConfig {
                 "lmm_base_vol must be positive and finite, got {base_vol}"
             )));
         }
-        validate_oas_quote_compounding(self.oas_quote_compounding)?;
+        if let Some(compounding) = self.oas_quote_compounding {
+            self.oas_compounding(compounding)?;
+        }
         if let Some(call_rate) = &self.call_rate {
             call_rate.validate()?;
             if self.call_friction_cents.is_some() {

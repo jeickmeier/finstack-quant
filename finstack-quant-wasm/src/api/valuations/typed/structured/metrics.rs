@@ -78,6 +78,10 @@ pub fn tranche_breakeven_cdr(
 /// shape Python exposes through its typed `OasResult` wrapper. Pass it to
 /// `JSON.stringify` if a wire string is needed.
 ///
+/// The spread has the deal's `quote_compounding`, as the tranche's z-spread and
+/// discount margin do. Set `oas_quote_compounding` in the deal's `model_config`
+/// to change the OAS alone.
+///
 /// `marketPricePct` is the clean settlement quote as a percentage of CURRENT balance.
 /// The deal's `quote_settlement_date` defaults to valuation. Accrued interest
 /// is added exactly once; payments on or before settlement belong to the seller.

@@ -4,6 +4,7 @@ use super::observations::{PricingPath, recorder};
 use super::policy::*;
 use super::state::*;
 use crate::bond::Bond;
+use crate::rates_credit::{CreditFactor, report_spread_factor};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::stats::OnlineStats;
@@ -11,6 +12,7 @@ use finstack_quant_core::{Error, Result};
 use finstack_quant_models::capture::{CapturedPath, PathRecorder, publish, update_tree};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::seed::derive_seed;
+use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_models::trees::two_factor_rates_credit::{
     RatesCreditPathCheckpoint, RatesCreditTree,
 };
@@ -41,25 +43,27 @@ pub(crate) struct BondLsmcConfig {
     pub(crate) antithetic: bool,
     /// Root seed used only as a caller-visible reproducibility input.
     pub(crate) seed: u64,
-    /// Continuously compounded option-adjusted spread in basis points.
-    pub(crate) oas_bp: f64,
+    /// Spread over the short rate: the whole OAS under
+    /// [`CreditFactor::Spread`], else a spread on top of default losses.
+    pub(crate) oas: LatticeSpread,
+    /// Meaning of the tree's second factor.
+    pub(crate) credit_factor: CreditFactor,
     /// Optional required final 95% confidence-interval half-width in currency units.
     pub(crate) target_ci_half_width: Option<f64>,
 }
 
 impl BondLsmcConfig {
     /// Resolve bond-owned Monte Carlo controls and a stable default seed.
-    pub(crate) fn for_bond(bond: &Bond, oas_bp: f64) -> Result<Self> {
+    pub(crate) fn for_bond(
+        bond: &Bond,
+        oas: LatticeSpread,
+        credit_factor: CreditFactor,
+    ) -> Result<Self> {
         let paths = resolve_mc_paths(
             bond.instrument_pricing_overrides.model_config.mc_paths,
             DEFAULT_BOND_LSMC_PATHS,
         )?;
-        if !oas_bp.is_finite() {
-            return Err(Error::Validation(format!(
-                "bond hazard LSMC OAS must be finite, got {oas_bp}"
-            )));
-        }
-        Ok(Self {
+        let config = Self {
             paths,
             antithetic: bond
                 .instrument_pricing_overrides
@@ -74,12 +78,15 @@ impl BondLsmcConfig {
                     .as_deref()
                     .unwrap_or("bond_hazard_lsmc"),
             ),
-            oas_bp,
+            oas,
+            credit_factor,
             target_ci_half_width: bond
                 .instrument_pricing_overrides
                 .model_config
                 .mc_target_ci_half_width,
-        })
+        };
+        config.validate()?;
+        Ok(config)
     }
 
     pub(super) fn validate(self) -> Result<()> {
@@ -88,10 +95,10 @@ impl BondLsmcConfig {
                 "bond hazard LSMC requires at least two independent pricing estimators".to_string(),
             ));
         }
-        if !self.oas_bp.is_finite() {
+        if !self.oas.bp.is_finite() {
             return Err(Error::Validation(format!(
                 "bond hazard LSMC OAS must be finite, got {}",
-                self.oas_bp
+                self.oas.bp
             )));
         }
         if self
@@ -148,6 +155,31 @@ pub(crate) fn price_bond_lsmc(
     config: &BondLsmcConfig,
     schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
 ) -> Result<BondLsmcResult> {
+    simulate(tree, bond, market, as_of, config, schedule, true)
+}
+
+/// [`price_bond_lsmc`] for a holder who keeps the bond through `as_of`: rights
+/// exercisable on that date are withheld. The OAS search solves on this value.
+pub(crate) fn price_bond_lsmc_held_today(
+    tree: &RatesCreditTree,
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+    config: &BondLsmcConfig,
+    schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+) -> Result<BondLsmcResult> {
+    simulate(tree, bond, market, as_of, config, schedule, false)
+}
+
+fn simulate(
+    tree: &RatesCreditTree,
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+    config: &BondLsmcConfig,
+    schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+    exercise_today: bool,
+) -> Result<BondLsmcResult> {
     config.validate()?;
     if bond.has_exercise_rights() && bond.custom_cashflows.is_some() {
         return Err(Error::Validation(format!(
@@ -155,7 +187,10 @@ pub(crate) fn price_bond_lsmc(
             bond.id.as_str()
         )));
     }
-    let template = ReplayTemplate::new(tree, bond, market, as_of, schedule)?;
+    let mut template = ReplayTemplate::new(tree, bond, market, as_of, schedule)?;
+    if !exercise_today && let Some(today) = template.exercise.first_mut() {
+        today.clear();
+    }
     let train_seed = mix_seed(config.seed, derive_seed(&bond.id, TRAINING_DOMAIN));
     let make_whole_seed = mix_seed(
         config.seed,
@@ -192,8 +227,17 @@ pub(crate) fn price_bond_lsmc(
         batch,
     )?;
     tree.capture_topology()?;
-    update_tree(|tree| {
-        tree.basis = Some("calibrated factors before OAS and recovery".into());
+    update_tree(|data| {
+        data.basis = Some(if config.credit_factor == CreditFactor::Spread {
+            let step = template.times[1] - template.times[0];
+            report_spread_factor(data, |short_rate| {
+                let shift = config.oas.shift(short_rate?).ok()?;
+                Some((-shift * step).exp())
+            });
+            "calibrated short rate; discount factors include the bond's spread".into()
+        } else {
+            "calibrated factors before OAS and recovery".into()
+        });
     });
     let needs_training = template.exercise.iter().any(|entries| !entries.is_empty());
     let training_estimators = usize::from(needs_training) * config.paths;
@@ -267,7 +311,6 @@ pub(crate) fn price_bond_lsmc(
                     let record = template.replay(
                         bond,
                         sampled,
-                        config,
                         Some(make_whole_policies),
                         terms,
                         buffers,
@@ -286,7 +329,7 @@ pub(crate) fn price_bond_lsmc(
                                 request,
                                 template,
                                 terms,
-                                oas: config.oas_bp / 10_000.0,
+                                config,
                                 states: sampled,
                                 buffers,
                                 currency,
@@ -476,7 +519,7 @@ pub(super) fn build_training_checkpoints(
                 });
                 boundary_index += 1;
             }
-            terms.advance(&mut cursor, template, bond, sampled, config, step)?;
+            terms.advance(&mut cursor, template, bond, sampled, step)?;
         }
         if boundary_index != boundaries.len() {
             return Err(Error::Internal(

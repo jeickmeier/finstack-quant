@@ -117,8 +117,8 @@
    state into a two-axis state, or a two-axis state into a
    one-axis state. A deterministic-to-rate-only transition
    with zero hazard sigma needs a qualified common spread law and
-   exact event/draw identity. Sampled Continuous-only OAS cannot
-   be substituted for a selected Semiannual Periodic spread.
+   exact event/draw identity. Both routes hold the OAS on the same
+   selected quote basis (amended 2026-12-22).
 
    Report signed native currency per `+.01` of the named model
    sigma on the whole bond amount. This equals 100 bp of absolute
@@ -181,7 +181,7 @@
 
 ### Choice, scope and controls
 
-Embedded option value is the holder's net value of call/put/return-floor rights under the chosen model. Resolve fixed OAS from computed OAS, a quote-based solve, or zero; remove price drivers. Price the original optional bond and a clone with only call/put and return floor removed, keeping other model inputs and dispatch. Return `P_optional−P_straight` in currency; no rights returns zero. A call-only right normally gives negative holder value, a put-only right positive, while combined rights report net value.
+Embedded option value is the holder's net value of call/put/return-floor rights under the chosen model. Resolve fixed OAS from computed OAS or a quote-based solve; remove price drivers. Both prices hold the whole OAS, so a hazard curve's level enters neither. An unquoted bond is priced as its curves value it (amended 2026-12-22, [record 12](12-spread-quotes.md)). Price the original optional bond and a clone with only call/put and return floor removed, keeping other model inputs and dispatch. Return `P_optional−P_straight` in currency; no rights returns zero. A call-only right normally gives negative holder value, a put-only right positive, while combined rights report net value.
 
 ### Vega algorithm
 

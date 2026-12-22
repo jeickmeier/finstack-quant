@@ -140,6 +140,13 @@ pub struct StructuredCredit {
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub quote_settlement_date: Option<Date>,
 
+    /// Compounding of the deal's spread quotes: the Z-spread, discount margin
+    /// and spread risk of every note, and the OAS unless
+    /// `model_config.oas_quote_compounding` is set. Semiannual for US
+    /// securities, annual for most European ones, quarterly for CLOs and many
+    /// other floating notes. Never derived from the payment frequency.
+    pub quote_compounding: finstack_quant_core::math::Compounding,
+
     /// Payment frequency for the structure.
     pub frequency: Tenor,
 

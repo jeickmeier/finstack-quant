@@ -10,6 +10,7 @@
 //! on-demand during pricing and not part of any persistent JSON schema.
 
 pub mod binomial_tree;
+pub mod exercise;
 pub mod hull_white_tree;
 pub mod kink_smoothing;
 pub mod short_rate_tree;

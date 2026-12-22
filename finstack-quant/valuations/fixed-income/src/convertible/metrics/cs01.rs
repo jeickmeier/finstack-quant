@@ -251,6 +251,7 @@ mod tests {
             notional: Money::from((1000_i64, Currency::USD)),
             issue_date: issue,
             maturity,
+            quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
             discount_curve_id: "USD-OIS".into(),
             credit_curve_id: None,
             settlement_days: None,

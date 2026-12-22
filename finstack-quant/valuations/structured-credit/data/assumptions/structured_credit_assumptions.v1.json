@@ -90,6 +90,9 @@
       },
       "constructor": {
         "frequency": "quarterly",
+        "quote_compounding": {
+          "periodic": 4
+        },
         "prepayment": {
           "kind": "constant_cpr",
           "rate": 0.2
@@ -115,6 +118,9 @@
       },
       "constructor": {
         "frequency": "monthly",
+        "quote_compounding": {
+          "periodic": 2
+        },
         "prepayment": {
           "kind": "psa",
           "rate": 1.0
@@ -143,6 +149,9 @@
       },
       "constructor": {
         "frequency": "monthly",
+        "quote_compounding": {
+          "periodic": 2
+        },
         "prepayment": {
           "kind": "monthly_abs_speed",
           "rate": 0.015
@@ -168,6 +177,9 @@
       },
       "constructor": {
         "frequency": "monthly",
+        "quote_compounding": {
+          "periodic": 2
+        },
         "prepayment": {
           "kind": "cmbs_lockout",
           "rate": 0.1,

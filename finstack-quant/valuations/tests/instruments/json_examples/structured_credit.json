@@ -97,6 +97,9 @@
         "cpr": 0.2,
         "curve": "constant"
       },
+      "quote_compounding": {
+        "periodic": 4
+      },
       "recovery_spec": {
         "rate": 0.6,
         "recovery_lag": 12

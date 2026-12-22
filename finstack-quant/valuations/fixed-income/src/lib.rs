@@ -88,6 +88,7 @@ pub mod cs01_z_spread;
 pub(crate) mod floating_reset_descriptors;
 #[doc(hidden)]
 pub mod hazard01;
+pub(crate) mod oas_solve;
 pub(crate) mod rates_credit;
 
 pub mod bond;

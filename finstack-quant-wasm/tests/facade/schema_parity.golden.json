@@ -310,7 +310,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1345086
+            "bytes": 1346568
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
@@ -3929,7 +3929,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1188954
+            "bytes": 1190436
           },
           {
             "path": "schemas/scenarios/1/horizon_breakeven.schema.json",
@@ -4066,7 +4066,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 487684
+            "bytes": 488704
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4739,7 +4739,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/bond_quote_input.schema.json",
             "type_name": "BondQuoteInput",
             "kind": "input",
-            "bytes": 3919
+            "bytes": 3962
           },
           {
             "path": "schemas/common/1/bond_settlement_convention.schema.json",
@@ -4907,14 +4907,14 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1080574
+            "bytes": 1081444
           },
           {
             "path": "schemas/common/1/instrument_pricing_overrides.schema.json",
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json",
             "type_name": "InstrumentPricingOverrides",
             "kind": "component",
-            "bytes": 31095
+            "bytes": 31707
           },
           {
             "path": "schemas/common/1/ir_future_conventions.schema.json",
@@ -4998,7 +4998,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/standard_deal_params.schema.json",
             "type_name": "StandardDealParams",
             "kind": "component",
-            "bytes": 306139
+            "bytes": 306195
           },
           {
             "path": "schemas/common/1/swaption_conventions.schema.json",
@@ -5089,7 +5089,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1088449
+            "bytes": 1089319
           },
           {
             "path": "schemas/instruments/1/credit_derivatives/cds_index.schema.json",
@@ -5180,7 +5180,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 248793
+            "bytes": 248849
           },
           {
             "path": "schemas/instruments/1/equity/private_markets_fund.schema.json",
@@ -5243,7 +5243,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1087453
+            "bytes": 1088323
           },
           {
             "path": "schemas/instruments/1/exotics/callable_range_accrual.schema.json",
@@ -5306,28 +5306,28 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 353838
+            "bytes": 353894
           },
           {
             "path": "schemas/instruments/1/fixed_income/bond.schema.json",
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 146899
+            "bytes": 146950
           },
           {
             "path": "schemas/instruments/1/fixed_income/bond_future.schema.json",
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond_future.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 159965
+            "bytes": 160016
           },
           {
             "path": "schemas/instruments/1/fixed_income/convertible_bond.schema.json",
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 78042
+            "bytes": 80813
           },
           {
             "path": "schemas/instruments/1/fixed_income/dollar_roll.schema.json",
@@ -5355,21 +5355,21 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 465842
+            "bytes": 466432
           },
           {
             "path": "schemas/instruments/1/fixed_income/structured_credit_tranche.schema.json",
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 466845
+            "bytes": 467441
           },
           {
             "path": "schemas/instruments/1/fixed_income/term_loan.schema.json",
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 83239
+            "bytes": 83244
           },
           {
             "path": "schemas/instruments/1/fixed_income/trs_fixed_income_index.schema.json",
@@ -5467,7 +5467,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1187974
+            "bytes": 1189066
           },
           {
             "path": "schemas/instruments/1/rates/basis_swap.schema.json",
@@ -5635,7 +5635,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1090057
+            "bytes": 1090927
           },
           {
             "path": "schemas/results/1/convertible_greeks.schema.json",
@@ -5705,7 +5705,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/merton_mc_result.schema.json",
             "type_name": "MertonMcResult",
             "kind": "output",
-            "bytes": 112008
+            "bytes": 112044
           },
           {
             "path": "schemas/results/1/metric_field_unit.schema.json",
@@ -5726,7 +5726,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/oas_result.schema.json",
             "type_name": "OasResult",
             "kind": "output",
-            "bytes": 1413
+            "bytes": 1500
           },
           {
             "path": "schemas/results/1/pool_report.schema.json",
@@ -5789,7 +5789,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/standard_deal_family.schema.json",
             "type_name": "StandardDealFamily",
             "kind": "output",
-            "bytes": 307610
+            "bytes": 307666
           },
           {
             "path": "schemas/results/1/tranche_cashflows.schema.json",
@@ -6135,7 +6135,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1345086
+            "bytes": 1346568
           },
           {
             "domain": "attribution",
@@ -9911,7 +9911,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1188954
+            "bytes": 1190436
           },
           {
             "domain": "scenarios",
@@ -9983,7 +9983,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 487684
+            "bytes": 488704
           },
           {
             "domain": "statements",
@@ -10855,7 +10855,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/bond_quote_input.schema.json",
             "type_name": "BondQuoteInput",
             "kind": "input",
-            "bytes": 3919
+            "bytes": 3962
           },
           {
             "domain": "valuations",
@@ -11047,7 +11047,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1080574
+            "bytes": 1081444
           },
           {
             "domain": "valuations",
@@ -11055,7 +11055,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_pricing_overrides.schema.json",
             "type_name": "InstrumentPricingOverrides",
             "kind": "component",
-            "bytes": 31095
+            "bytes": 31707
           },
           {
             "domain": "valuations",
@@ -11151,7 +11151,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/standard_deal_params.schema.json",
             "type_name": "StandardDealParams",
             "kind": "component",
-            "bytes": 306139
+            "bytes": 306195
           },
           {
             "domain": "valuations",
@@ -11255,7 +11255,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1088449
+            "bytes": 1089319
           },
           {
             "domain": "valuations",
@@ -11359,7 +11359,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 248793
+            "bytes": 248849
           },
           {
             "domain": "valuations",
@@ -11431,7 +11431,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1087453
+            "bytes": 1088323
           },
           {
             "domain": "valuations",
@@ -11503,7 +11503,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 353838
+            "bytes": 353894
           },
           {
             "domain": "valuations",
@@ -11511,7 +11511,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 146899
+            "bytes": 146950
           },
           {
             "domain": "valuations",
@@ -11519,7 +11519,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond_future.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 159965
+            "bytes": 160016
           },
           {
             "domain": "valuations",
@@ -11527,7 +11527,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 78042
+            "bytes": 80813
           },
           {
             "domain": "valuations",
@@ -11559,7 +11559,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 465842
+            "bytes": 466432
           },
           {
             "domain": "valuations",
@@ -11567,7 +11567,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 466845
+            "bytes": 467441
           },
           {
             "domain": "valuations",
@@ -11575,7 +11575,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 83239
+            "bytes": 83244
           },
           {
             "domain": "valuations",
@@ -11687,7 +11687,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1187974
+            "bytes": 1189066
           },
           {
             "domain": "valuations",
@@ -11879,7 +11879,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1090057
+            "bytes": 1090927
           },
           {
             "domain": "valuations",
@@ -11959,7 +11959,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/merton_mc_result.schema.json",
             "type_name": "MertonMcResult",
             "kind": "output",
-            "bytes": 112008
+            "bytes": 112044
           },
           {
             "domain": "valuations",
@@ -11983,7 +11983,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/oas_result.schema.json",
             "type_name": "OasResult",
             "kind": "output",
-            "bytes": 1413
+            "bytes": 1500
           },
           {
             "domain": "valuations",
@@ -12055,7 +12055,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/standard_deal_family.schema.json",
             "type_name": "StandardDealFamily",
             "kind": "output",
-            "bytes": 307610
+            "bytes": 307666
           },
           {
             "domain": "valuations",

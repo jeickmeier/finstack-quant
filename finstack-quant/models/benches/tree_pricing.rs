@@ -21,7 +21,7 @@ use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTree
 use finstack_quant_models::trees::kink_smoothing::smoothed_min;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
 use finstack_quant_models::trees::tree_framework::{
-    CallCap, CallExercise, NodeClaim, NodeState, TreeValuator,
+    CallCap, CallExercise, LatticeSpread, NodeClaim, NodeState, TreeValuator,
 };
 use finstack_quant_models::trees::two_factor_rates_credit::{
     NodeCoupon, RatesCreditCalibrationTargets, RatesCreditConfig, RatesCreditPathState,
@@ -430,7 +430,7 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
         assert_eq!(t1.rate_variance_retention().clamped_nodes, 0);
         assert_eq!(t1.time_grid().expect("time grid").len(), 51);
         let rf_zcb = t1
-            .price_with_node_coupons(0.0, &ZeroCouponValuator, &[])
+            .price_with_node_coupons(LatticeSpread::continuous(0.0), &ZeroCouponValuator, &[])
             .expect("2F risk-free ZCB");
         assert!(
             (rf_zcb - FIVE_YEAR_DF).abs() < 1e-8,
@@ -498,7 +498,7 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             tree.calibrate(&targets).expect("2F calibrate");
 
             let rf_zcb = tree
-                .price_with_node_coupons(0.0, &ZeroCouponValuator, &[])
+                .price_with_node_coupons(LatticeSpread::continuous(0.0), &ZeroCouponValuator, &[])
                 .expect("2F risk-free ZCB");
             assert!((rf_zcb - FIVE_YEAR_DF).abs() < 1e-8);
 
@@ -515,13 +515,13 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
                 callable_valuator.claims[step].cap = Some(PAR_CAP);
             }
             let straight_pv = tree
-                .price_with_node_coupons(50.0, &straight_valuator, &[])
+                .price_with_node_coupons(LatticeSpread::continuous(50.0), &straight_valuator, &[])
                 .expect("2F scheduled payments");
             let p1 = tree
-                .price_with_node_coupons(50.0, &callable_valuator, &[])
+                .price_with_node_coupons(LatticeSpread::continuous(50.0), &callable_valuator, &[])
                 .expect("2F capped payments");
             let p2 = tree
-                .price_with_node_coupons(50.0, &callable_valuator, &[])
+                .price_with_node_coupons(LatticeSpread::continuous(50.0), &callable_valuator, &[])
                 .expect("2F callable repeat");
             // Log-linear 6% schedule, 50 bp continuously compounded spread.
             assert!((straight_pv - 1.039_287_844_011_344_9).abs() < 1e-8);
@@ -530,8 +530,12 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
 
             b.iter(|| {
                 black_box(
-                    tree.price_with_node_coupons(black_box(50.0), &callable_valuator, &[])
-                        .expect("bench: 2F price"),
+                    tree.price_with_node_coupons(
+                        LatticeSpread::continuous(black_box(50.0)),
+                        &callable_valuator,
+                        &[],
+                    )
+                    .expect("bench: 2F price"),
                 )
             });
         });
@@ -570,14 +574,14 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
         valuator.claims[30].cashflow = 0.049_520_437_169_980_89;
         valuator.claims[40].cashflow = 0.049_520_437_169_980_89;
         let p_no_coupons = tree
-            .price_with_node_coupons(50.0, &valuator, &[])
+            .price_with_node_coupons(LatticeSpread::continuous(50.0), &valuator, &[])
             .expect("2F no node coupons");
         assert!((p_no_coupons - 0.977_243_687_028_423_2).abs() < 1e-8);
         let p1 = tree
-            .price_with_node_coupons(50.0, &valuator, &coupons)
+            .price_with_node_coupons(LatticeSpread::continuous(50.0), &valuator, &coupons)
             .expect("2F node coupons");
         let p2 = tree
-            .price_with_node_coupons(50.0, &valuator, &coupons)
+            .price_with_node_coupons(LatticeSpread::continuous(50.0), &valuator, &coupons)
             .expect("2F node coupons repeat");
         assert!(
             p1.is_finite() && p1 > 0.5 && p1 < 1.2,
@@ -617,7 +621,7 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
         };
         let folded_det = det_tree
             .price_with_node_coupons(
-                50.0,
+                LatticeSpread::continuous(50.0),
                 &Schedule::new(det_steps, 0.0, true),
                 std::slice::from_ref(&det_coupon),
             )
@@ -628,7 +632,7 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
         direct.claims[pay_step].cashflow = 0.052_828_705_606_674_25;
         assert!((folded_det - 0.048_889_111_832_310_44).abs() < 1e-8);
         let direct_det = det_tree
-            .price_with_node_coupons(50.0, &direct, &[])
+            .price_with_node_coupons(LatticeSpread::continuous(50.0), &direct, &[])
             .expect("2F zero-vol direct");
         assert!(
             (folded_det - direct_det).abs() < 1e-8 && folded_det > 0.0,
@@ -637,8 +641,12 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
 
         b.iter(|| {
             black_box(
-                tree.price_with_node_coupons(black_box(50.0), &valuator, black_box(&coupons))
-                    .expect("bench: 2F node coupons"),
+                tree.price_with_node_coupons(
+                    LatticeSpread::continuous(black_box(50.0)),
+                    &valuator,
+                    black_box(&coupons),
+                )
+                .expect("bench: 2F node coupons"),
             )
         });
     });

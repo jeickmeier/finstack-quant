@@ -1270,6 +1270,7 @@ fn institutional_portfolio(
             notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             issue_date: base,
             maturity: maturity_5y(),
+            quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
             discount_curve_id: "USD-OIS".into(),
             credit_curve_id: None,
             conversion: conversion_spec,

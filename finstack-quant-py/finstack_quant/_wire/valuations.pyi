@@ -2313,7 +2313,8 @@ class OasResultDict(TypedDict):
     """
     oas: float
     """
-    Option-adjusted spread (decimal; `0.01` = 100 bp).
+    Option-adjusted spread (decimal; `0.01` = 100 bp) on the deal's
+    `quote_compounding`, unless `model_config.oas_quote_compounding` is set.
     """
     price_std_error: float
     """
@@ -4082,7 +4083,8 @@ class MertonMcResultDict(TypedDict):
     """
     effective_spread_bp: NotRequired[float | None]
     """
-    Effective spread in basis points against the same no-default payments.
+    Effective spread in basis points against the same no-default payments,
+    in the bond's `quote_compounding`.
     Null when the benchmark is unavailable.
     """
     expected_loss: NotRequired[float | None]

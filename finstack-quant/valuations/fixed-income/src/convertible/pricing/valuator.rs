@@ -47,11 +47,17 @@ pub(super) struct ConvertibleBondValuator {
     pub(super) rf_step_dfs: Vec<f64>,
     /// Conditional survival factors; all continuation claims require survival.
     pub(super) survival_factors: Vec<f64>,
+    /// Per-step credit discount of the cash part of the claim
+    /// ([`ConvertibleModel::credit_discount`]).
+    pub(super) credit_step_dfs: Vec<f64>,
     /// Whether the bond carries dividend protection (`AdjustPrice` or
     /// `AdjustRatio`). When set, the conversion ratio accretes at the
     /// dividend yield: `ratio(t) = ratio_0 * exp(q * t)`; see
     /// [`ConvertibleBondValuator::conversion_value`].
     pub(super) dividend_protected: bool,
+    /// Whether rights exercisable today are live. The OAS search withholds
+    /// them to price the bond held through today.
+    pub(super) exercise_today: bool,
 }
 
 /// Where conversion is permitted on the tree, resolved from the policy.
@@ -74,7 +80,7 @@ impl ConvertibleBondValuator {
     ///
     /// `model` decides how a payment moved onto the lattice grid keeps its
     /// present value: by survival and recovery on the defaultable-equity
-    /// lattice, by the credit spread on the Tsiveriotis-Fernandes one.
+    /// lattice, by the credit spread on the others.
     pub(super) fn new(
         bond: &ConvertibleBond,
         inputs: &PricingInputs,
@@ -110,24 +116,19 @@ impl ConvertibleBondValuator {
         }
 
         let rf_curve = market_context.get_discount(bond.discount_curve_id.as_str())?;
-        let hazard = bond
-            .credit_curve_id
-            .as_ref()
-            .map(|id| market_context.get_hazard(id.as_str()))
-            .transpose()?;
+        let hazard = model.hazard(bond, market_context)?;
         let survival_between = |start: Date, end: Date| {
             super::engine::conditional_survival(hazard.as_deref(), start, end)
         };
-        // Credit discount of a cash payment between two dates: survival on
-        // the defaultable-equity lattice, the spread factor
-        // `survival^(1 - recovery)` on the Tsiveriotis-Fernandes one.
-        let loss_given_default = 1.0 - bond.recovery_rate.unwrap_or(0.0);
-        let credit_discount = |start: Date, end: Date| -> Result<f64> {
-            let survival = survival_between(start, end)?;
-            Ok(match model {
-                ConvertibleModel::DefaultableEquity => survival,
-                ConvertibleModel::TsiveriotisFernandes => survival.powf(loss_given_default),
-            })
+        let credit_discount = |start: Date, end: Date| {
+            let recovery_rate = bond.recovery_rate.unwrap_or(0.0);
+            model.credit_discount(
+                rf_curve.as_ref(),
+                hazard.as_deref(),
+                recovery_rate,
+                start,
+                end,
+            )
         };
         let mut coupon_map: FxHashMap<usize, f64> = FxHashMap::default();
         let mut principal_map: FxHashMap<usize, f64> = FxHashMap::default();
@@ -351,12 +352,21 @@ impl ConvertibleBondValuator {
 
         let mut rf_step_dfs = Vec::with_capacity(steps);
         let mut survival_factors = Vec::with_capacity(steps);
+        let mut credit_step_dfs = Vec::with_capacity(steps);
         let mut recovery_by_step = Vec::with_capacity(steps);
         for dates in step_dates.windows(2) {
             let start = dates[0];
             let end = dates[1];
             rf_step_dfs.push(rf_curve.df_between_dates(start, end)?);
             survival_factors.push(survival_between(start, end)?);
+            let credit_df = credit_discount(start, end)?;
+            if !(credit_df > 0.0 && credit_df.is_finite()) {
+                return Err(Error::Validation(format!(
+                    "convertible tree requires a positive credit discount factor per step, \
+                     got {credit_df}"
+                )));
+            }
+            credit_step_dfs.push(credit_df);
             // Split default integration at actual principal events. In
             // particular, never average in an amortization or PIK event that
             // has not yet happened.
@@ -425,7 +435,9 @@ impl ConvertibleBondValuator {
                 .map(|trigger| SoftCallProbability::new(trigger, conversion_price, volatility)),
             rf_step_dfs,
             survival_factors,
+            credit_step_dfs,
             dividend_protected: bond.conversion.dividend_adjustment.is_protected(),
+            exercise_today: true,
         })
     }
 
@@ -459,6 +471,9 @@ impl ConvertibleBondValuator {
     /// structures) is not modeled; before the mandatory step the holder simply
     /// carries the continuation value.
     pub(super) fn conversion_allowed(&self, step: usize, node_spot: f64) -> bool {
+        if step == 0 && !self.exercise_today && !self.conversion_is_mandatory() {
+            return false;
+        }
         match self.conversion_window {
             ConversionWindow::Always => true,
             ConversionWindow::Steps { start, end } => step >= start && step <= end,
@@ -575,11 +590,17 @@ impl ConvertibleBondValuator {
 
     /// Get call price at a given step (if callable)
     pub(super) fn call_price_at_step(&self, step: usize) -> Option<f64> {
+        if step == 0 && !self.exercise_today {
+            return None;
+        }
         self.call_map.get(&step).copied()
     }
 
     /// Get put price at a given step (if puttable)
     pub(super) fn put_price_at_step(&self, step: usize) -> Option<f64> {
+        if step == 0 && !self.exercise_today {
+            return None;
+        }
         self.put_map.get(&step).copied()
     }
 

@@ -7432,7 +7432,10 @@ export interface MarketQuoteOverrides {
    */
   quoted_japanese_simple_yield?: number | null;
   /**
-   * Quoted OAS (option-adjusted spread) in decimal.
+   * Quoted OAS (option-adjusted spread) in decimal: the whole spread over the
+   * risk-free curve after the instrument's options. A credit curve adds nothing
+   * to it. It has the instrument's `quote_compounding`, unless
+   * `model_config.oas_quote_compounding` is set.
    */
   quoted_oas?: number | null;
   /**
@@ -7664,13 +7667,17 @@ export interface ModelConfig {
    */
   mc_target_ci_half_width?: number | null;
   /**
-   * Quote compounding convention for OAS inputs and outputs.
+   * Compounding of the OAS, when it differs from the instrument's other
+   * spread quotes. Unset, the OAS uses the instrument's `quote_compounding`;
+   * agency MBS and structured-credit tranches, which state none, use semiannual.
    *
-   * The OAS is added to each short rate on this basis: a semiannual
+   * The OAS is added to the risk-free rate on its compounding: a semiannual
    * (`{"periodic": 2}`) OAS discounts at `1 + (z + oas) / 2` per half
-   * year, the bond-equivalent convention of the Bloomberg OAS screen.
+   * year. Must be `"continuous"` or periodic. The Bloomberg OAS screen shows
+   * a semiannual curve for a euro bond too, whose Z-spread is annual, so set
+   * this to `{"periodic": 2}` to compare such a bond with it.
    */
-  oas_quote_compounding?: Compounding;
+  oas_quote_compounding?: Compounding | null;
   /**
    * Instantaneous correlation between the short-rate and hazard-rate
    * shocks on the rates-credit lattice, in `[-1, 1]`.
@@ -9331,8 +9338,8 @@ export interface Bond {
    */
   notional: Money;
   /**
-   * Quote compounding of the z-spread (spread pricing, quote inversion
-   * and CS01), stated independently of the coupon frequency (record
+   * Quote compounding of the z-spread and OAS (spread pricing, quote
+   * inversion and CS01), stated independently of the coupon frequency (record
    * CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
    */
   quote_compounding: Compounding;
@@ -11363,7 +11370,7 @@ export interface TermLoan {
    */
   prepayment_application_order?: PrepaymentApplicationOrder;
   /**
-   * Quote compounding of the discount margin and z-spread (pricing,
+   * Quote compounding of the discount margin, z-spread and OAS (pricing,
    * quote inversion and CS01), stated independently of `frequency`
    * (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
    */
@@ -12692,6 +12699,13 @@ export interface ConvertibleBond {
    * Principal amount.
    */
   notional: Money;
+  /**
+   * Quote compounding of the OAS, stated independently of the coupon
+   * frequency. Required: there is no default. US issues are usually
+   * semiannual (`{"periodic": 2}`) and European ones annual
+   * (`{"periodic": 1}`).
+   */
+  quote_compounding: Compounding;
   /**
    * Fraction of outstanding principal paid immediately on default, in
    * `[0, 1]`; includes capitalized PIK and excludes prior amortization.

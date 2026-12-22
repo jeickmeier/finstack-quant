@@ -102,11 +102,11 @@
     ]
   },
   "merton": {
-    "source": "NumPy 2.5.1 PCG64 XSL-RR replay, FNV-1a(PIK-1, FF, base) seed 5301652489531685887, streams 0..63 with antithetic signs and reflected Box-Muller. 61 uniform ACT/365F steps merged with QuantLib 1.43 US settlement modified-following semiannual coupon dates produce 70 intervals. GBM assets USD 100 at 4% drift, 25% volatility, terminal barrier USD 60. Independent 52-digit Decimal PV of ten 4% PIK periods on USD 100, or 40% recovery after nine periods. Discount to 2024-01-15 at continuous 4% ACT/365F from 2029-01-16. Standard error is across antithetic pairs in USD per 100. Effective spread in basis points follows from the terminal-only payment ratio. Loss, shortfall and sample dispersion are fractions. Absolute USD 1e-11 and 1e-14 on fractions allow summation rounding.",
+    "source": "NumPy 2.5.1 PCG64 XSL-RR replay, FNV-1a(PIK-1, FF, base) seed 5301652489531685887, streams 0..63 with antithetic signs and reflected Box-Muller. 61 uniform ACT/365F steps merged with QuantLib 1.43 US settlement modified-following semiannual coupon dates produce 70 intervals. GBM assets USD 100 at 4% drift, 25% volatility, terminal barrier USD 60. Independent 52-digit Decimal PV of ten 4% PIK periods on USD 100, or 40% recovery after nine periods. Discount to 2024-01-15 at continuous 4% ACT/365F from 2029-01-16. Standard error is across antithetic pairs in USD per 100. Effective spread in basis points compounds semiannually, the bond's quote basis, and follows from the terminal-only payment ratio: 2[(PV/redemption)^(-1/2T) - DF^(-1/2T)] with T = 1828/365 years. Loss, shortfall and sample dispersion are fractions. Absolute USD 1e-11 and 1e-14 on fractions allow summation rounding.",
     "default_path_ids": [0, 14, 19, 23, 25, 37, 50, 57, 89, 91, 92, 104, 107, 117, 121],
     "default_rate": 0.1171875,
     "standard_error": 1.9894900649036836,
-    "effective_spread_bp": 149.45011017887218,
+    "effective_spread_bp": 153.04028774263461,
     "recovery_pv": 46.59704398727728,
     "redemption": 148.02442849183444,
     "discount_factor": 0.8184616255661084,
@@ -115,5 +115,16 @@
     "expected_loss": 0.07211538461538462,
     "expected_shortfall_95": 0.7455527037964368,
     "path_pv_dispersion_fraction": 0.2407444896927741
+  },
+  "term_loan_outcomes": {
+    "source": "Standard-library Python program that follows the loan day by day over 356 days from settlement: a 0.02 hazard rate, a 0.22 yearly chance of a par call and, in the last 730 days, a further 0.9 yearly chance. Chances and the spread are decimals. Times are years of 365 days from trade, 9 days before settlement. The option-adjusted spread is continuously compounded over a flat 5% and reproduces the quote from the promised cash and the calls, with no default. Figures are rounded to 1e-12.",
+    "measures": {
+      "oas": 0.068904694315,
+      "call_probability": 0.911420294130,
+      "default_probability": 0.007120325745,
+      "maturity_probability": 0.081459380126,
+      "expected_call_time": 0.325739200965,
+      "expected_life": 0.380673821479
+    }
   }
 }

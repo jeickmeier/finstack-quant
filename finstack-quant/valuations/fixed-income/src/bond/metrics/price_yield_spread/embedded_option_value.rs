@@ -55,16 +55,20 @@ use crate::bond::metrics::reprice_selected;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_valuations_core::pricer::ModelKey;
 
-/// OAS (decimal) the option-value measures pin: the computed `Oas` metric,
-/// else the OAS solved from the bond's quote, else zero.
-pub(super) fn resolve_oas_decimal(
-    bond: &Bond,
+/// The bond that the option-value measures reprice: a quoted bond held at its
+/// OAS, and a bond without a quote as its curves value it.
+pub(super) fn held_at_oas(
+    bond: Bond,
     context: &MetricContext,
-) -> finstack_quant_core::Result<f64> {
-    if let Some(oas) = context.computed.get(&MetricId::Oas) {
-        return Ok(*oas);
-    }
-    Ok(super::oas::oas_decimal_from_quote_overrides(bond, context)?.unwrap_or(0.0))
+) -> finstack_quant_core::Result<Bond> {
+    let oas = match context.computed.get(&MetricId::Oas) {
+        Some(oas) => Some(*oas),
+        None => super::oas::oas_decimal_from_quote_overrides(&bond, context)?,
+    };
+    Ok(match oas {
+        Some(oas) => crate::bond::metrics::oas_pinned(bond, oas),
+        None => bond,
+    })
 }
 
 /// Remove only the exercise rights, preserving the spread and model inputs.
@@ -74,7 +78,7 @@ pub(super) fn straight_bond(mut bond: Bond) -> Bond {
     bond
 }
 
-/// Holder value of the exercise rights of an OAS-pinned bond: its price minus
+/// Holder value of the exercise rights of a [`held_at_oas`] bond: its price minus
 /// the price of the same bond with the call/put schedule and return floor
 /// removed, both under `model` at the context date.
 pub(super) fn holder_option_value(
@@ -130,13 +134,8 @@ impl MetricCalculator for EmbeddedOptionValueCalculator {
             return Ok(0.0);
         }
 
-        let oas_decimal = resolve_oas_decimal(&bond, context)?;
         let model = crate::bond::metrics::active_model(context, &bond);
-        holder_option_value(
-            context,
-            crate::bond::metrics::oas_pinned(bond, oas_decimal),
-            model,
-        )
+        holder_option_value(context, held_at_oas(bond, context)?, model)
     }
 }
 
@@ -208,6 +207,9 @@ mod tests {
                     finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig {
                         hw1f_sigma: Some(0.01),
                         hw1f_mean_reversion: Some(0.03),
+                        oas_quote_compounding: Some(
+                            finstack_quant_core::math::Compounding::Continuous,
+                        ),
                         ..Default::default()
                     },
                 ..Default::default()
@@ -437,6 +439,9 @@ mod tests {
             .with_quoted_oas(0.0025)
             .with_hw1f_sigma(0.0)
             .with_hazard_sigma(0.0);
+        bond.instrument_pricing_overrides
+            .model_config
+            .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
         let market = create_test_market()
             .insert(
                 HazardCurve::builder("USD-CREDIT")
@@ -448,10 +453,10 @@ mod tests {
                     .expect("valid hazard curve"),
             )
             .expect("insert market curve");
-        // Deterministic limit. Independent analytic pricing at the par call
-        // with 2% constant hazard, continuous recovery of 40% of principal
-        // and a 25 bp spread on the log-linear OIS factors.
+        // Deterministic limit. Independent pricing of the promised cash, to the
+        // par call and to maturity, at a 25 bp spread on the log-linear OIS
+        // factors. The spread is the whole OAS, so the hazard curve adds nothing.
         let actual = standalone_eov(bond, market);
-        assert!((actual - -10.883_184_326_674_204).abs() < 1e-8, "{actual}");
+        assert!((actual - -44.118_932_419_208_704).abs() < 1e-8, "{actual}");
     }
 }

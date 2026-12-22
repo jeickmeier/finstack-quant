@@ -146,7 +146,7 @@ fn test_dm_callable_without_price_rejects() {
     assert!(
         error
             .to_string()
-            .contains("DiscountMargin requires quoted_clean_price_pct"),
+            .contains("requires quoted_clean_price_pct for callable loans"),
         "{error}"
     );
 }
@@ -207,10 +207,14 @@ fn flat_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
         .expect("insert market curve")
 }
 
-/// Non-callable floating loan with a clean price and standard T+2 settlement.
-fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
+/// Non-callable floating loan issued on 1 January 2025 with a clean price.
+fn quoted_loan(
+    maturity: finstack_quant_core::dates::Date,
+    clean_px: f64,
+    amortization: AmortizationSpec,
+    settlement_days: u32,
+) -> TermLoan {
     let as_of = date!(2025 - 01 - 01);
-    let maturity = date!(2028 - 01 - 01);
     let overrides = InstrumentPricingOverrides {
         market_quotes: MarketQuoteOverrides {
             quoted_clean_price_pct: Some(clean_px),
@@ -218,7 +222,7 @@ fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
         },
         ..Default::default()
     };
-    let loan = TermLoan::builder()
+    TermLoan::builder()
         .id("TL-DM-PAR-PIN".into())
         .currency(Currency::USD)
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
@@ -227,7 +231,7 @@ fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
         .rate(RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR".into(),
             forward_curve_id: CurveId::from("USD-SOFR"),
-            spread_bp: Decimal::from(spread_bp),
+            spread_bp: Decimal::from(250),
             gearing: Decimal::from(1),
             gearing_includes_spread: true,
             index_floor_bp: None,
@@ -251,7 +255,8 @@ fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
         .calendar_id_opt(None)
         .stub(StubKind::None)
         .discount_curve_id(CurveId::from("USD-OIS"))
-        .amortization(AmortizationSpec::None)
+        .amortization(amortization)
+        .settlement_days(settlement_days)
         .coupon_type(CouponType::Cash)
         .upfront_fee_opt(None)
         .ddtl_opt(None)
@@ -259,18 +264,20 @@ fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
         .instrument_pricing_overrides(overrides)
         .attributes(Default::default())
         .build()
-        .expect("floating loan construction should succeed");
+        .expect("floating loan construction should succeed")
+}
 
-    let market = flat_market(as_of);
+fn margins(loan: &TermLoan, metrics: &[MetricId]) -> Vec<f64> {
+    let as_of = date!(2025 - 01 - 01);
     let result = loan
         .price_with_metrics(
-            &market,
+            &flat_market(as_of),
             as_of,
-            &[MetricId::DiscountMargin],
+            metrics,
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("DM metric should converge on the flat market");
-    result.measures["discount_margin"]
+        .expect("margins should converge on the flat market");
+    metrics.iter().map(|id| result.measures[id]).collect()
 }
 
 /// Independent quarterly spread inversion on the dated ACT/360 cashflows,
@@ -284,7 +291,116 @@ fn discount_margin_matches_independent_clean_quotes() {
         (100.0, 0.025_130_611_032),
         (102.0, 0.017_855_225_008),
     ] {
-        let dm = solve_dm_at_clean_price(250, quote);
+        let loan = quoted_loan(date!(2028 - 01 - 01), quote, AmortizationSpec::None, 2);
+        let dm = margins(&loan, &[MetricId::DiscountMargin])[0];
         assert!((dm - reference).abs() < 1e-9, "quote={quote}, dm={dm}");
+    }
+}
+
+/// The same independent inversion on a six-year loan, repaid at par plus
+/// accrued interest exactly three or four years after settlement.
+#[test]
+fn assumed_life_margins_match_independent_cashflows() {
+    let quarterly = AmortizationSpec::PercentOfOriginalPerPeriod {
+        fraction: Decimal::new(25, 3),
+    };
+    for (name, amortization, settlement_days, quote, to_maturity, dm3y, dm4y) in [
+        (
+            "bullet",
+            AmortizationSpec::None,
+            2,
+            98.0,
+            0.029_361_158_918,
+            0.032_691_896_003,
+            0.031_015_687_882,
+        ),
+        (
+            "bullet at par",
+            AmortizationSpec::None,
+            2,
+            100.0,
+            0.025_243_380_964,
+            0.025_246_833_629,
+            0.025_243_217_936,
+        ),
+        (
+            "2.5% a quarter",
+            quarterly.clone(),
+            2,
+            98.0,
+            0.030_862_658_566,
+            0.033_839_717_041,
+            0.032_274_561_321,
+        ),
+        (
+            "bullet settled on 12 February, repaid halfway through a coupon period",
+            AmortizationSpec::None,
+            30,
+            98.0,
+            0.029_414_621_772,
+            0.032_688_903_724,
+            0.031_012_700_445,
+        ),
+        // Three years after settlement is Sunday 2 January 2028. The instalment
+        // due on the Saturday is paid on the Monday, so it is still owed.
+        (
+            "2.5% a quarter, repaid between an instalment's due and payment dates",
+            quarterly,
+            1,
+            98.0,
+            0.030_859_951_329,
+            0.033_840_185_850,
+            0.032_272_578_952,
+        ),
+    ] {
+        let loan = quoted_loan(date!(2031 - 01 - 01), quote, amortization, settlement_days);
+        let solved = margins(
+            &loan,
+            &[MetricId::DiscountMargin, MetricId::Dm3y, MetricId::Dm4y],
+        );
+        for (solved, reference) in solved.iter().zip([to_maturity, dm3y, dm4y]) {
+            assert!((solved - reference).abs() < 1e-9, "{name}: {solved}");
+        }
+    }
+}
+
+#[test]
+fn an_assumed_life_past_maturity_is_unavailable() {
+    let as_of = date!(2025 - 01 - 01);
+    let loan = quoted_loan(date!(2028 - 01 - 01), 98.0, AmortizationSpec::None, 2);
+    let error = loan
+        .price_with_metrics(
+            &flat_market(as_of),
+            as_of,
+            &[MetricId::Dm3y],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect_err("the exit is two days after maturity")
+        .to_string();
+    assert!(
+        error.contains("3 years after settlement, on 2028-01-03, falls after maturity"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_fixed_rate_loan_has_no_assumed_life_margin() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut loan = quoted_loan(date!(2031 - 01 - 01), 98.0, AmortizationSpec::None, 2);
+    loan.rate = RateSpec::Fixed { rate: 0.07 };
+    for metric in [MetricId::DiscountMargin, MetricId::Dm3y, MetricId::Dm4y] {
+        let error = loan
+            .price_with_metrics(
+                &flat_market(as_of),
+                as_of,
+                &[metric],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .expect_err("a fixed coupon has no margin")
+            .to_string();
+        assert!(
+            error.contains("only defined for floating-rate loans"),
+            "{error}"
+        );
     }
 }

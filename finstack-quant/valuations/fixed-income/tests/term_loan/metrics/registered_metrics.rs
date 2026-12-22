@@ -255,6 +255,9 @@ fn oas_and_eov_match_independent_callable_loan_values() {
 
     let as_of = date!(2025 - 01 - 01);
     let mut loan = term_loan(None, true);
+    loan.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let market = market();
     let pricer = TermLoanTreePricer;
     let oas_bp = pricer
@@ -285,6 +288,8 @@ fn oas_and_eov_match_independent_callable_loan_values() {
         .expect("callable at quoted OAS")
         .amount();
     let mut straight = term_loan(None, false);
+    straight.instrument_pricing_overrides.model_config =
+        loan.instrument_pricing_overrides.model_config;
     straight
         .instrument_pricing_overrides
         .market_quotes

@@ -1171,6 +1171,9 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
 
     /// Return the selected hazard model's decomposition of promised cash and default recovery.
     ///
+    /// `None` means that the hazard model's price carries no default loss, as at a
+    /// quoted OAS, so each row's value is its discounted cashflow.
+    ///
     /// # Arguments
     ///
     /// * `market` - The same projection, discount and issuer hazard snapshot used by the pricer.
@@ -1185,7 +1188,8 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         market: &MarketContext,
         as_of: Date,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
-    ) -> finstack_quant_core::Result<crate::instruments::cashflow_export::CreditAttribution> {
+    ) -> finstack_quant_core::Result<Option<crate::instruments::cashflow_export::CreditAttribution>>
+    {
         let _ = (market, as_of, schedule);
         Err(finstack_quant_core::Error::Validation(format!(
             "{} has no model-specific credit cashflow decomposition",

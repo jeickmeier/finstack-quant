@@ -223,8 +223,7 @@
     and affects the exercise threshold. Redemption uses
     the contractual terms. Resolve curve roles explicitly.
     Require the bond owner's admitted OAS quote compounding
-    (continuous or supported semiannual periodic, with
-    narrower model-specific restrictions). Keep OAS quote
+    (continuous or periodic, under every model since 2026-12-22). Keep OAS quote
     compounding separate from base tree discount compounding.
     [BDT](../models-numerical/bdt-lognormal-curve-fit.md),
     [BK](../models-numerical/black-karasinski-trinomial.md),

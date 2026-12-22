@@ -4,8 +4,10 @@
 //! The USD 100m bullet pays 6% Act/360 on unadjusted quarters from Jan 1,
 //! 2024 to Jan 1, 2034. Cash settles NYSE modified following. The 3% flat
 //! continuous Act/365F curve determines the model quotes and its equivalent
-//! quarterly Act/360 yield. Spread durations use a one-basis-point widening
-//! from the spread implied by each dirty quote.
+//! quarterly Act/360 yield. Spreads compound quarterly, the CLO profile's
+//! quote basis: the program adds them to each payment's quarterly zero rate. Spread
+//! durations use a one-basis-point widening from the spread implied by each
+//! dirty quote.
 
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
 use finstack_quant_core::dates::DayCount;
@@ -95,12 +97,12 @@ fn production_structured_metrics_spread_duration_uses_quoted_value() {
     )
     .expect("quoted metrics");
     assert!(
-        (metrics.cs01 + 53_379.902_510_418).abs() < 1e-6,
+        (metrics.cs01 + 52_068.599_889_190).abs() < 1e-6,
         "{}",
         metrics.cs01
     );
     assert!(
-        (metrics.spread_duration - 7.117_320_334_722).abs() < 1e-10,
+        (metrics.spread_duration - 6.942_479_985_225).abs() < 1e-10,
         "{}",
         metrics.spread_duration
     );
@@ -123,10 +125,78 @@ fn production_structured_metrics_clean_quote_adds_accrued_once() {
         )
         .expect("canonical clean quote accepted");
     assert!(
-        (result.measures["z_spread"] - 0.031_344_910_795_51).abs() < 1e-9,
+        (result.measures["z_spread"] - 0.031_704_942_744_898).abs() < 1e-9,
         "registry={}",
         result.measures["z_spread"]
     );
+}
+
+/// The bullet's Z-spread and OAS at a clean price of 95 on a sloped curve, with
+/// no rate or credit simulation. Both follow the deal's quote compounding, and
+/// the OAS override moves the OAS alone. An independent program pays the 40
+/// coupons on the same dates, adds the spread to the zero rate of each payment
+/// on its own compounding and bisects.
+#[test]
+fn production_structured_metrics_spreads_use_the_deal_quote_compounding() {
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_valuations_structured_credit::structured_credit::{OasConfig, tranche_oas};
+
+    let (mut deal, _) = deal_and_market();
+    let as_of = deal.closing_date;
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(as_of)
+                .knots([(0.0, 1.0), (2.0, 0.96), (12.0, 0.56)])
+                .day_count(DayCount::Act365F)
+                .interp(InterpStyle::LogLinear)
+                .extrapolation(ExtrapolationPolicy::Extend)
+                .build()
+                .expect("sloped curve"),
+        )
+        .expect("insert market curve");
+    let config = OasConfig {
+        stochastic_rates: false,
+        stochastic_credit: false,
+        ..Default::default()
+    };
+    let tranche_id = deal.tranches.tranches[0].id.as_str().to_owned();
+    assert_eq!(deal.quote_compounding, Compounding::QUARTERLY);
+    const SEMI_ANNUAL: f64 = 0.022_366_842_831_689;
+    const CONTINUOUS: f64 = 0.021_746_564_447_564;
+    const QUARTERLY: f64 = 0.022_054_511_174_146;
+    for (quote, oas_override, z_spread, oas) in [
+        (Compounding::SEMI_ANNUAL, None, SEMI_ANNUAL, SEMI_ANNUAL),
+        (Compounding::QUARTERLY, None, QUARTERLY, QUARTERLY),
+        (Compounding::Continuous, None, CONTINUOUS, CONTINUOUS),
+        (
+            Compounding::SEMI_ANNUAL,
+            Some(Compounding::Continuous),
+            SEMI_ANNUAL,
+            CONTINUOUS,
+        ),
+    ] {
+        deal.quote_compounding = quote;
+        deal.instrument_pricing_overrides
+            .model_config
+            .oas_quote_compounding = oas_override;
+        let summary = tranche_metrics(&deal, &tranche_id, &market, as_of, Some(95.0), &[])
+            .expect("tranche metrics");
+        assert!(
+            (summary.z_spread_bp / 1e4 - z_spread).abs() <= 1e-9,
+            "{quote:?}: {}",
+            summary.z_spread_bp
+        );
+        let result =
+            tranche_oas(&deal, &tranche_id, &market, as_of, 95.0, &config).expect("tranche OAS");
+        assert!(
+            (result.oas - oas).abs() <= 1e-7,
+            "{quote:?} {oas_override:?}: {}",
+            result.oas
+        );
+        assert!((result.model_price - 95.0).abs() < 1e-4);
+    }
 }
 
 #[test]
@@ -145,8 +215,8 @@ fn production_structured_metrics_settlement_crosses_coupon_once() {
         tranche_metrics(&deal, tranche_id, &market, as_of, Some(clean), &[]).expect("summary");
     assert!(metrics.z_spread_bp.abs() < 1e-6, "{}", metrics.z_spread_bp);
     assert!((metrics.target_price_pct.expect("positive current face") - clean).abs() < 1e-10);
-    assert!((metrics.cs01 + 96_085.499_447_426).abs() < 1e-6);
-    assert!((metrics.spread_duration - 7.605_690_081_598).abs() < 1e-10);
+    assert!((metrics.cs01 + 95_366.685_535_621).abs() < 1e-6);
+    assert!((metrics.spread_duration - 7.548_792_049_419).abs() < 1e-10);
     let result =
         tranche_metrics(&deal, tranche_id, &market, as_of, None, &[]).expect("mandatory metrics");
     assert!((result.accrued - accrued).abs() < 1e-6);

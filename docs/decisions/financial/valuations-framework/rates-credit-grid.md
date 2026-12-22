@@ -156,9 +156,10 @@ dispatch remain with their owning records.
     recovery callers where they claim these interval economics. Keep
     bond path-dependent replay and other product payoffs in their
     owners. Carry the exact active sources, phases, grid and fit
-    diagnostics. Stochastic joint pricing uses Continuous OAS;
-    deterministic alternatives require the owner's explicit admitted
-    basis. Reprice applied discount, recovery and coupon folds for
+    diagnostics. Stochastic and deterministic joint pricing take the
+    OAS on the owner's admitted basis and add it to each node's rate
+    (amended 2026-12-22,
+    [bond record 12](../valuations-bonds/12-spread-quotes.md)). Reprice applied discount, recovery and coupon folds for
     each OAS trial or relevant shock. Refit affected sources and model
     inputs as required; preserve checked errors and the product's
     accepted price-residual gate. Terminal nodes have no outgoing

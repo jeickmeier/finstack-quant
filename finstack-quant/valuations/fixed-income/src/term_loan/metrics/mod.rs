@@ -12,13 +12,20 @@
 //! - **YTM** (Yield-to-Maturity): IRR to final maturity
 //! - **YTC** (Yield-to-Call): IRR to first call date
 //! - **YTW** (Yield-to-Worst): Minimum yield across all call dates and maturity
-//! - **YT2Y/3Y/4Y**: IRR to fixed 2/3/4-year horizons
+//! - **YT2Y/3Y/4Y**: Yield to a par repayment 2, 3 or 4 years after settlement
 //! - **All-In Rate**: Effective borrower cost including fees
 //! - **OID EIR Amortization**: Effective interest rate amortization schedule
 //!
 //! ## Spread Metrics
 //!
 //! - **Discount Margin**: Additive spread for floating-rate loans to match price
+//! - **DM3Y/4Y**: The same margin to a par repayment 3 or 4 years after settlement
+//! - **OAS**: Whole spread over the risk-free curve after removing the borrower's call
+//!
+//! ## How the loan ends
+//!
+//! - **Call, Default and Maturity Probability**: Chance of each on the pricing tree
+//! - **Expected Call Time and Life**: Years to a call, and to whichever end is first
 //!
 //! ## Risk Metrics
 //!
@@ -69,6 +76,7 @@ mod default_risk;
 mod discount_margin;
 pub(crate) mod irr_helpers;
 mod oas;
+mod outcomes;
 mod register;
 mod risk_view;
 mod ytm;
@@ -77,7 +85,8 @@ mod ytw;
 
 pub(crate) use discount_margin::DiscountMarginCalculator;
 pub(crate) use oas::OasCalculator;
+pub(crate) use outcomes::OutcomeCalculator;
 pub(crate) use register::register_term_loan_metrics;
 pub(crate) use ytm::YtmCalculator;
-pub(crate) use ytn::{Yt2yCalculator, Yt3yCalculator, Yt4yCalculator};
+pub(crate) use ytn::AssumedLifeYieldCalculator;
 pub(crate) use ytw::YtwCalculator;

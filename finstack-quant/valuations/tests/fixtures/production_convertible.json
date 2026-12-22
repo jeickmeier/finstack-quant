@@ -25,6 +25,9 @@
           "ratio": 0.001
         },
         "credit_curve_id": null,
+        "quote_compounding": {
+          "periodic": 2
+        },
         "discount_curve_id": "USD-OIS",
         "cashflow_spec": {
           "fixed": {

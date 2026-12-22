@@ -52,7 +52,8 @@
    buyer claim that can still follow the scheduled maturity path
    has scheduled YTM.
 
-   For `yt2y`, `yt3y` and `yt4y`, elect a hypothetical full
+   For `yt2y`, `yt3y` and `yt4y`, and for the margins `dm3y` and
+   `dm4y` of item 4, elect a hypothetical full
    clean-par redemption on the exact settlement-relative
    Gregorian two-, three- or four-year date, with an explicitly
    chosen eligible adjustment rule and phase where applicable.
@@ -135,11 +136,22 @@
    observed DM is identifiable as supplied. Using it in a
    price or risk experiment requires the admitted cash strip.
    A fixed-rate loan's eligible settlement Z and a live
-   callable loan's continuous tree OAS have their own laws.
+   callable loan's tree OAS have their own laws.
    A reported OAS fit must run the actual selected model and
    registry on the OFI-08 original-origin buyer claim.
    [Shared loan DM and XIRR](06-loan-quotes-eir.md),
    [model OAS and buyer fit](08-term-loan-pricing.md).
+
+   Amended 2026-12-21 (owner). `dm3y` and `dm4y` are the
+   `discount_margin` solve on the cash to the three- and four-year
+   exits of item 2, with the same quote, curve and compounding.
+   The exit is the exact calendar date after settlement, with no
+   business-day roll, and pays remaining principal, principal due but
+   not yet paid and accrued cash interest.
+
+   Amended 2026-12-22 (owner). `oas` is the option-adjusted margin of
+   a loan: the whole spread after removing the borrower's call. No
+   separate option-adjusted discount margin is reported.
 
 5. **Elect the model risk center and hold its spread.** Choose
    an admitted unspread raw model, an expressly authored model
@@ -158,8 +170,8 @@
    cash/contract, phases, fixing/credit state, quantity and
    quote provenance. Remove a quote short-circuit only in
    private comparable reprice views. Hold the fitted/authored
-   spread and its law for all shocks and for the no-discretion
-   comparison. Rebuild only the affected prepared state. An
+   spread and its law for all shocks. For the no-discretion
+   comparison hold the OAS (record 08, item 8). Rebuild only the affected prepared state. An
    observed mark held fixed is a distinct reporting basis.
    Rate DV01 uses declared actual typed discount, projection
    and named reference-curve roles on their source-native

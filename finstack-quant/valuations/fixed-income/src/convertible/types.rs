@@ -127,6 +127,11 @@ pub struct ConvertibleBond {
     /// Maturity date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
+    /// Quote compounding of the OAS, stated independently of the coupon
+    /// frequency. Required: there is no default. US issues are usually
+    /// semiannual (`{"periodic": 2}`) and European ones annual
+    /// (`{"periodic": 1}`).
+    pub quote_compounding: finstack_quant_core::math::Compounding,
     /// Discount curve identifier for the debt component (risk-free or funding).
     pub discount_curve_id: CurveId,
     /// Issuer hazard curve identifier. Absence specifies no default risk.
@@ -250,6 +255,16 @@ pub struct ConvertibleGreeks {
 }
 
 impl ConvertibleBond {
+    /// Compounding of the convertible's OAS: `oas_quote_compounding` when set, else the
+    /// convertible's own `quote_compounding`.
+    pub(crate) fn oas_compounding(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::math::Compounding> {
+        self.instrument_pricing_overrides
+            .model_config
+            .oas_compounding(self.quote_compounding)
+    }
+
     fn validate(&self) -> finstack_quant_core::Result<()> {
         use finstack_quant_core::validation;
 
@@ -547,6 +562,7 @@ impl ConvertibleBond {
             .notional(Money::from((1_000_000_i64, Currency::USD)))
             .issue_date(date!(2024 - 01 - 15))
             .maturity(date!(2029 - 01 - 15))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id(CurveId::new("USD-IG"))
             .credit_curve_id_opt(Some(CurveId::new("USD-CREDIT-BBB")))
             .recovery_rate_opt(Some(0.0))
@@ -615,6 +631,7 @@ impl ConvertibleBond {
             .notional(Money::from((1_000_000_i64, Currency::USD)))
             .issue_date(issue)
             .maturity(maturity)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id(CurveId::new("USD-IG"))
             .credit_curve_id_opt(Some(CurveId::new("USD-CREDIT-BBB")))
             .recovery_rate_opt(Some(0.0))

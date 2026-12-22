@@ -453,6 +453,7 @@ mod tests {
             .notional(Money::new(NOTIONAL, Currency::USD).expect("notional"))
             .issue_date(AS_OF)
             .maturity(date!(2029 - 12 - 31))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .conversion(ConversionSpec {
                 ratio: Some(RATIO),

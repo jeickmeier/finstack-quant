@@ -102,7 +102,9 @@ fn price_and_oas(bond: &Bond) -> (f64, f64) {
 
 #[test]
 fn bdt_callable_price_and_oas_are_unchanged() {
-    let (price, oas) = price_and_oas(&callable_bond(100.0, bdt_config()));
+    let mut config = bdt_config();
+    config["oas_quote_compounding"] = "continuous".into();
+    let (price, oas) = price_and_oas(&callable_bond(100.0, config));
     // The Saturday 2028-01-01 call settles Monday 2028-01-03 at USD 1,000,000,
     // beside that day's coupon. Independent BDT lattice whose step count comes
     // from the same alignment search run on the settlement date: 233 steps

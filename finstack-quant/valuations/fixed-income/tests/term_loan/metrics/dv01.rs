@@ -190,6 +190,9 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         .build()
         .unwrap();
 
+    loan.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve");

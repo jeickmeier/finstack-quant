@@ -220,6 +220,7 @@ def test_typed_specs_are_accepted_by_pool_asset_and_the_deal_prices() -> None:
         .first_payment_date(datetime.date(2024, 2, 15))
         .maturity(MATURITY)
         .frequency(Tenor.monthly())
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.20))

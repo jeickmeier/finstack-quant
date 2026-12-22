@@ -6,6 +6,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -36,7 +37,8 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
         .insert(disc)
         .expect("insert market curve");
 
-    // Discounted quote so both spreads are clearly non-zero.
+    // Discounted quote so both spreads are clearly non-zero. Both references
+    // are continuous.
     let quote = 92.0_f64;
     let mut mbs = AgencyMbsPassthrough::builder()
         .id(InstrumentId::new("TEST-MBS-OASMETRIC"))
@@ -60,6 +62,9 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
     mbs.instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = Some(quote);
+    mbs.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(Compounding::Continuous);
 
     // Offline bisection on a fixed 100 PSA cashflow schedule gives
     // this deterministic spread for a USD 920,000 target
@@ -73,6 +78,7 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
             .instrument_pricing_overrides
             .model_config
             .mc_seed(&mbs.id),
+        oas_compounding: Compounding::Continuous,
     };
     let mc_oas = calculate_mc_oas(&mbs, quote, &market, as_of, &config).expect("mc oas");
 
@@ -156,6 +162,7 @@ fn oas_metric_reads_hull_white_parameters_from_model_config() {
                 .instrument_pricing_overrides
                 .model_config
                 .mc_seed(&mbs.id),
+            oas_compounding: Compounding::SEMI_ANNUAL,
         },
     )
     .expect("direct");

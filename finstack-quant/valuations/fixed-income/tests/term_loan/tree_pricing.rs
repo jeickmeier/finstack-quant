@@ -591,9 +591,9 @@ fn quoted_oas_discounts_off_grid_cashflows_at_event_time() {
     loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.02);
     let market = base_market(as_of);
     // Independent DCF of the twenty quarterly 6% Act/360 coupons plus
-    // par, with modified-following payments. Continuous rates are 5%
-    // to settlement and 7% from Jan 2 onward. USD, within one dollar.
-    let expected = 9_550_704.364_809_91;
+    // par, with modified-following payments. The continuous rate is
+    // 5%, plus a quarterly 200 bp from Jan 2 onward. USD, within one dollar.
+    let expected = 9_563_166.457_865;
     let actual = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer
         .price_callable(&loan, &market, as_of)
         .expect("tree OAS PV")
@@ -663,7 +663,9 @@ fn off_cycle_immediate_par_call_includes_accrued() {
 
 /// Settlement values at a non-zero quoted OAS on both the short-rate lattice
 /// and the rates-credit lattice: the OAS reaches the valuator and the
-/// induction unchanged. Prices are pinned per libm.
+/// induction unchanged. Prices are pinned per libm. On the rates-credit lattice
+/// the OAS replaces the 3% default losses: an independent rollback of the
+/// promised cash at 5% plus a continuous 75 bp gives 10,090,821.879782.
 #[test]
 fn term_loan_tree_prices_are_bit_pinned() {
     use finstack_quant_core::market_data::term_structures::HazardCurve;
@@ -673,6 +675,9 @@ fn term_loan_tree_prices_are_bit_pinned() {
 
     let mut loan = build_callable_loan(as_of);
     loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.0075);
+    loan.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let short_rate = pricer
         .price_callable(&loan, &base_market(as_of), as_of)
         .unwrap()
@@ -700,7 +705,7 @@ fn term_loan_tree_prices_are_bit_pinned() {
     let got = [short_rate.to_bits(), rates_credit.to_bits()];
     // Single-step non-smearing placement pinned across macOS and Linux libm (<= 32 ULPs tolerance).
     // The short-rate value includes the level-wide call correction.
-    const PINNED: [u64; 2] = [4_711_601_901_462_419_541, 4_711_280_112_189_332_247];
+    const PINNED: [u64; 2] = [4_711_601_901_462_419_541, 4_711_679_079_347_596_481];
     assert!(
         got[0].abs_diff(PINNED[0]) <= 32 && got[1].abs_diff(PINNED[1]) <= 32,
         "term loan tree prices moved off the pinned single-step baseline: short_rate={short_rate} rates_credit={rates_credit} bits={got:?}"

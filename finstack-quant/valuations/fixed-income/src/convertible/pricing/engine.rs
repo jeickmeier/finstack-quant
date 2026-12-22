@@ -5,7 +5,9 @@ use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
+use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::PriceId;
 use finstack_quant_core::{Error, Result};
@@ -23,7 +25,7 @@ use super::valuator::ConvertibleBondValuator;
 use finstack_quant_valuations_core::pricer::ModelKey;
 
 /// Credit model of the convertible lattice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ConvertibleModel {
     /// Jump-to-default equity lattice with recovery of principal
     /// ([`ModelKey::Tree`]).
@@ -31,6 +33,17 @@ pub(crate) enum ConvertibleModel {
     /// Tsiveriotis-Fernandes blended discounting
     /// ([`ModelKey::TsiveriotisFernandes`]).
     TsiveriotisFernandes,
+    /// One constant spread on the cash part of the claim, the convertible's OAS.
+    /// It uses the Tsiveriotis-Fernandes lattice and reads no hazard curve or
+    /// recovery. The OAS metric prices with it; no pricing model selects it.
+    FlatSpread {
+        /// Spread as a decimal on `compounding`.
+        spread: f64,
+        /// Compounding of the spread, added to the risk-free rate on that basis.
+        compounding: Compounding,
+        /// Settlement date of the quote, from which the spread applies.
+        from: Date,
+    },
 }
 
 impl ConvertibleModel {
@@ -46,6 +59,57 @@ impl ConvertibleModel {
                 "convertible bonds price with the tree or tsiveriotis_fernandes model, got {other}"
             ))),
         }
+    }
+
+    /// Issuer hazard curve the model reads, if any.
+    pub(super) fn hazard(
+        self,
+        bond: &ConvertibleBond,
+        market: &MarketContext,
+    ) -> Result<Option<std::sync::Arc<HazardCurve>>> {
+        match self {
+            Self::FlatSpread { .. } => Ok(None),
+            Self::DefaultableEquity | Self::TsiveriotisFernandes => bond
+                .credit_curve_id
+                .as_ref()
+                .map(|id| market.get_hazard(id.as_str()))
+                .transpose(),
+        }
+    }
+
+    /// Credit discount of promised cash from `end` to `start`: survival on the
+    /// defaultable-equity lattice, `survival^(1 - recovery)` under
+    /// Tsiveriotis-Fernandes, and the constant spread under a flat one.
+    ///
+    /// A periodic spread is added to the risk-free rate between the two dates,
+    /// so `risk_free` sets its continuous equivalent.
+    pub(super) fn credit_discount(
+        self,
+        risk_free: &dyn Discounting,
+        hazard: Option<&HazardCurve>,
+        recovery_rate: f64,
+        start: Date,
+        end: Date,
+    ) -> Result<f64> {
+        Ok(match self {
+            Self::DefaultableEquity => conditional_survival(hazard, start, end)?,
+            Self::TsiveriotisFernandes => {
+                conditional_survival(hazard, start, end)?.powf(1.0 - recovery_rate)
+            }
+            Self::FlatSpread {
+                spread,
+                compounding,
+                from,
+            } => {
+                let (start, end) = (start.max(from), end.max(from));
+                let years = (end - start).whole_days() as f64 / 365.0;
+                if years == 0.0 {
+                    return Ok(1.0);
+                }
+                let rate = -risk_free.df_between_dates(start, end)?.ln() / years;
+                (-compounding.continuous_spread_shift(rate, spread)? * years).exp()
+            }
+        })
     }
 }
 
@@ -140,7 +204,7 @@ pub(super) fn mandatory_variable_value(face: f64, lower: f64, upper: f64, spot: 
 /// Returns a validation error when `S(start)` is not positive, or when the
 /// curve cannot evaluate either date.
 pub(super) fn conditional_survival(
-    hazard: Option<&finstack_quant_core::market_data::term_structures::HazardCurve>,
+    hazard: Option<&HazardCurve>,
     start: Date,
     end: Date,
 ) -> Result<f64> {
@@ -364,19 +428,19 @@ struct CashFactors {
     /// Risk-free discount factor to the payment date.
     df: f64,
     /// Credit weight of promised cash: survival on the defaultable-equity
-    /// lattice, the spread factor on the Tsiveriotis-Fernandes one. The value
-    /// today of one unit of promised cash is `df * credit`.
+    /// lattice, the spread factor on the others. The value today of one unit of
+    /// promised cash is `df * credit`.
     credit: f64,
     /// Extra value today per unit of principal from recovery on default; zero
-    /// under Tsiveriotis-Fernandes, where recovery is inside the spread.
+    /// where recovery is inside the spread.
     recovery: f64,
 }
 
 /// Discount one unit of cash from `date` to `as_of` under `model`.
 ///
 /// The defaultable-equity model weights the payment by survival and pays
-/// recovery on default. Tsiveriotis-Fernandes discounts it at the credit
-/// spread, `survival^(1 - recovery)`, with no separate recovery leg.
+/// recovery on default. The others discount it at the credit spread, with no
+/// separate recovery leg; see [`ConvertibleModel::credit_discount`].
 fn cash_factors(
     model: ConvertibleModel,
     bond: &ConvertibleBond,
@@ -384,27 +448,26 @@ fn cash_factors(
     as_of: Date,
     date: Date,
 ) -> Result<CashFactors> {
-    let df = market
-        .get_discount(bond.discount_curve_id.as_str())?
-        .df_between_dates(as_of, date)?;
-    let hazard = bond
-        .credit_curve_id
-        .as_ref()
-        .map(|id| market.get_hazard(id.as_str()))
-        .transpose()?;
-    let survival = conditional_survival(hazard.as_deref(), as_of, date)?;
+    let risk_free = market.get_discount(bond.discount_curve_id.as_str())?;
+    let df = risk_free.df_between_dates(as_of, date)?;
+    let hazard = model.hazard(bond, market)?;
     let recovery_rate = bond.recovery_rate.unwrap_or(0.0);
-    Ok(match model {
-        ConvertibleModel::DefaultableEquity => CashFactors {
-            df,
-            credit: survival,
-            recovery: recovery_rate * crate::rates_credit::continuous_frp_weight(df, survival)?,
-        },
-        ConvertibleModel::TsiveriotisFernandes => CashFactors {
-            df,
-            credit: survival.powf(1.0 - recovery_rate),
-            recovery: 0.0,
-        },
+    let credit = model.credit_discount(
+        risk_free.as_ref(),
+        hazard.as_deref(),
+        recovery_rate,
+        as_of,
+        date,
+    )?;
+    let recovery = if model == ConvertibleModel::DefaultableEquity {
+        recovery_rate * crate::rates_credit::continuous_frp_weight(df, credit)?
+    } else {
+        0.0
+    };
+    Ok(CashFactors {
+        df,
+        credit,
+        recovery,
     })
 }
 
@@ -546,6 +609,7 @@ fn price_convertible_bond_with_inputs(
     inputs: &PricingInputs,
     as_of: Date,
     model: ConvertibleModel,
+    exercise_today: bool,
 ) -> Result<Money> {
     if let Some(value) = resolved_value(bond, market_context, as_of, model)? {
         return Ok(value);
@@ -621,7 +685,9 @@ fn price_convertible_bond_with_inputs(
 
     let steps = tree_steps(bond)?;
 
-    let valuator = ConvertibleBondValuator::new(bond, inputs, steps, as_of, market_context, model)?;
+    let mut valuator =
+        ConvertibleBondValuator::new(bond, inputs, steps, as_of, market_context, model)?;
+    valuator.exercise_today = exercise_today;
 
     let lattice_inputs = CreditTreeMarketInputs {
         spot: inputs.spot,
@@ -634,7 +700,6 @@ fn price_convertible_bond_with_inputs(
         steps,
         time_to_maturity: inputs.time_to_maturity,
         model,
-        recovery_rate: bond.recovery_rate.unwrap_or(0.0),
     }
     .price(lattice_inputs)?;
 
@@ -680,13 +745,30 @@ pub(crate) fn price_convertible_bond_with_model(
     as_of: Date,
     model: ConvertibleModel,
 ) -> Result<Money> {
+    price_convertible_bond_held(bond, market, as_of, model, true)
+}
+
+/// [`price_convertible_bond_with_model`] with the rights exercisable today live
+/// or withheld.
+///
+/// With `exercise_today` false the value is that of a holder who keeps the bond
+/// through today: today's call, put and optional conversion are ignored, and a
+/// mandatory conversion still happens. The OAS search solves on that value,
+/// which has no flat region at the call, put or conversion value.
+pub(crate) fn price_convertible_bond_held(
+    bond: &ConvertibleBond,
+    market: &MarketContext,
+    as_of: Date,
+    model: ConvertibleModel,
+    exercise_today: bool,
+) -> Result<Money> {
     bond.validate_for_pricing()?;
     tree_steps(bond)?;
     if let Some(value) = resolved_value(bond, market, as_of, model)? {
         return Ok(value);
     }
     let inputs = prepare_for_pricing(bond, market, as_of)?;
-    price_convertible_bond_with_inputs(bond, market, &inputs, as_of, model)
+    price_convertible_bond_with_inputs(bond, market, &inputs, as_of, model, exercise_today)
 }
 
 /// Value the straight cash component on the canonical convertible tree grid.
@@ -726,7 +808,6 @@ pub(crate) fn price_bond_floor(
         steps,
         time_to_maturity: inputs.time_to_maturity,
         model,
-        recovery_rate: bond.recovery_rate.unwrap_or(0.0),
     }
     .bond_floor()
 }
@@ -816,7 +897,7 @@ pub(crate) fn calculate_convertible_greeks_with_model(
     // The base price is computed inline to avoid a second prepare_for_pricing call
     // (which would duplicate cashflow schedule build and market data resolution).
     let inputs = prepare_for_pricing(bond, market, as_of)?;
-    let base_price = price_convertible_bond_with_inputs(bond, market, &inputs, as_of, model)?;
+    let base_price = price_convertible_bond_with_inputs(bond, market, &inputs, as_of, model, true)?;
 
     let mut greeks = ConvertibleGreeks {
         price: base_price.amount(),

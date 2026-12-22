@@ -517,6 +517,9 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
         .with_quoted_clean_price_pct(103.0)
         .with_hw1f_sigma(0.02)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
 
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
@@ -593,6 +596,7 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
         },
         "model_config": {
             "tree_steps": 80,
+            "oas_quote_compounding": "continuous",
             "tree_model": "black_derman_toy",
             "bdt_sigma": 0.20
         }
@@ -671,6 +675,9 @@ fn embedded_option_vega_in_usd_per_vol_point_for_callable_and_straight_bonds() {
         .with_quoted_oas(0.003)
         .with_hw1f_sigma(0.02)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
 
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
@@ -759,6 +766,7 @@ fn test_callable_bond_oas_and_vega_use_explicit_bdt_tree_path() {
         },
         "model_config": {
             "tree_steps": 40,
+            "oas_quote_compounding": "continuous",
             "tree_model": "black_derman_toy",
             "bdt_sigma": 0.20
         }
@@ -843,6 +851,7 @@ fn callable_bond_vega_reports_usd_per_point_for_both_requested_bumps() {
         },
         "model_config": {
             "tree_steps": 40,
+            "oas_quote_compounding": "continuous",
             "tree_model": "black_derman_toy",
             "bdt_sigma": 0.20
         }
@@ -910,6 +919,7 @@ fn test_callable_bdt_oas_recovers_settlement_date_clean_price() {
     bond.instrument_pricing_overrides = serde_json::from_value(serde_json::json!({
         "model_config": {
             "tree_steps": 80,
+            "oas_quote_compounding": "continuous",
             "tree_model": "black_derman_toy",
             "bdt_sigma": 0.20
         }

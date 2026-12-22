@@ -107,17 +107,12 @@ fn test_term_loan_yields_to_horizons() {
         .insert(disc_curve)
         .expect("insert market curve");
 
-    // Compute YT2Y, YT3Y, YT4Y and YTM for ordering checks
+    // A four-year horizon from settlement is two days past maturity.
     let result = loan
         .price_with_metrics(
             &market,
             as_of,
-            &[
-                MetricId::Ytm,
-                MetricId::Yt2y,
-                MetricId::Yt3y,
-                MetricId::Yt4y,
-            ],
+            &[MetricId::Ytm, MetricId::Yt2y, MetricId::Yt3y],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
@@ -125,13 +120,12 @@ fn test_term_loan_yields_to_horizons() {
     let ytm = *result.measures.get("ytm").unwrap();
     let yt2y = *result.measures.get("yt2y").unwrap();
     let yt3y = *result.measures.get("yt3y").unwrap();
-    let yt4y = *result.measures.get("yt4y").unwrap();
 
     // Independent ACT/360 cashflow IRRs from Jan 3 settlement on
-    // the 5% continuous curve, redeeming at par on each horizon.
-    assert!((yt2y - 0.042_775_841_776).abs() < 1e-9, "{yt2y}");
-    assert!((yt3y - 0.048_436_596_572).abs() < 1e-9, "{yt3y}");
-    assert!((yt4y - 0.051_271_096_376).abs() < 1e-9, "{yt4y}");
+    // the 5% continuous curve, redeeming at par plus two days of accrued
+    // interest on Jan 3 two and three years later.
+    assert!((yt2y - 0.042_823_850_846).abs() < 1e-9, "{yt2y}");
+    assert!((yt3y - 0.048_455_977_298).abs() < 1e-9, "{yt3y}");
     assert!((ytm - 0.051_271_096_376).abs() < 1e-9, "{ytm}");
 }
 

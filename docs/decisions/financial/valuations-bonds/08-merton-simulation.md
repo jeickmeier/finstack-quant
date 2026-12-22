@@ -5,6 +5,13 @@
 **Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, stochastic convergence, market and host qualification pending.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
+> **Amended 2026-12-22 (owner: spreads use their market compounding).** The
+> effective spread of item 10 has the bond's own `quote_compounding`, not a
+> continuous one, so it compares with the bond's Z-spread. Replace `exp(−s τ_i)` by
+> `(1 + z/m)^(m τ_i) / (1 + (z + s)/m)^(m τ_i)` for `m` periods a year, where `z` is
+> the zero rate to the payment on the same basis. The Rust-only engine for a bond
+> described by its coupon alone uses semiannual.
+
 ## Accepted decision for checked structural bond simulation and outputs
 
 1. **Elect the exact structural model and separate discount basis.**
@@ -325,7 +332,7 @@ Survivors repay accreted principal. DF inputs use log-linear interpolation with 
 
 Dirty price is mean PV/initial face×100; clean subtracts contractual accrued. Expected loss is `1−meanPV/risk_free_PV` (zero if denominator nonpositive); baseline follows PIK schedule but treats Toggle as Cash. Unexpected loss is physical-path PV sample standard deviation/face. `expected_shortfall_95` is mean of the lowest `ceil(5%·physical_paths)` PVs as percent of face, not a tail loss. Average PIK fraction counts coupon periods with any PIK, not capitalized amount fraction. Terminal notional averages survivors; when none survive it returns initial face. Default time/recovery average defaulters, otherwise zero. Standard error uses antithetic pair means and is in price percentage points.
 
-Effective spread Newton-solves a nonnegative continuous spread on the risk-free baseline, finite-difference derivative at 1 bp, 50 iterations and residual `1e−10·face`. Nonpositive targets, nonpositive maturity or price above baseline return zero; a tiny derivative or iteration exhaustion returns the last iterate without convergence error.
+Effective spread Newton-solves a nonnegative spread, on the bond's quote compounding, over the risk-free baseline, finite-difference derivative at 1 bp, 50 iterations and residual `1e−10·face`. Nonpositive targets, nonpositive maturity or price above baseline return zero; a tiny derivative or iteration exhaustion returns the last iterate without convergence error.
 
 ## Evidence and qualification
 

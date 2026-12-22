@@ -418,6 +418,7 @@ impl BondValuator {
             step_discount_factors,
             recovery_rate,
             call_friction_cents,
+            exercise_today: true,
         })
     }
 }

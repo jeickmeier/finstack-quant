@@ -7,16 +7,21 @@ mod cashflow_accrual_owner;
 
 use super::bond_valuator::BondValuator;
 use super::config::{TreeModelChoice, TreePricerConfig, resolve_rates_credit_config};
-use super::lsmc::{BondLsmcConfig, price_bond_lsmc};
+use super::lsmc::{BondLsmcConfig, price_bond_lsmc, price_bond_lsmc_held_today};
 use crate::bond::Bond;
-use crate::rates_credit::build_daily_bond_rates_credit_targets;
+use crate::rates_credit::{
+    CreditFactor, build_daily_bond_rates_credit_targets, report_spread_factor,
+};
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::HazardCurve;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
 use finstack_quant_models::trees::short_rate_tree::TreeCalibrationResult;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
+use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
 use std::borrow::Cow;
 
@@ -60,8 +65,8 @@ pub(crate) struct TreePricer {
 pub(crate) enum BondTreeModel {
     /// Short-rate tree with no default factor.
     RatesOnly,
-    /// Joint short-rate and hazard-rate tree.
-    RatesCredit,
+    /// Joint tree of the short rate and a credit factor.
+    RatesCredit(CreditFactor),
 }
 
 /// Direct tree price plus diagnostics from the same stochastic run, when one
@@ -81,15 +86,22 @@ impl TreePriceOutcome {
 }
 
 impl TreePricer {
+    /// Lower a return floor into calls, unless the simulation evaluates it on
+    /// each path. `hazard` is the bond's curve under the rates-credit model.
     fn pricing_bond_for_return_floor<'a>(
         &self,
         bond: &'a Bond,
         market_context: &MarketContext,
         as_of: Date,
+        hazard: Option<&HazardCurve>,
     ) -> Result<Cow<'a, Bond>> {
         let model = &bond.instrument_pricing_overrides.model_config;
-        let stochastic_rates_credit = self.model == BondTreeModel::RatesCredit
-            && (model.hw1f_sigma.unwrap_or(0.0) > 0.0 || model.hazard_sigma.unwrap_or(0.0) > 0.0);
+        // With full recovery a hazard volatility moves no spread.
+        let moves_spread = self.model != BondTreeModel::RatesCredit(CreditFactor::Spread)
+            || hazard.is_some_and(|curve| curve.recovery_rate() < 1.0);
+        let stochastic_rates_credit = hazard.is_some()
+            && (model.hw1f_sigma.unwrap_or(0.0) > 0.0
+                || (model.hazard_sigma.unwrap_or(0.0) > 0.0 && moves_spread));
         if bond.return_floor.is_some() && !stochastic_rates_credit {
             Ok(Cow::Owned(
                 bond.effective_for_pricing(market_context, as_of)?,
@@ -260,8 +272,7 @@ impl TreePricer {
     fn resolve_required_hazard_curve(
         bond: &Bond,
         market_context: &MarketContext,
-    ) -> Result<std::sync::Arc<finstack_quant_core::market_data::term_structures::HazardCurve>>
-    {
+    ) -> Result<std::sync::Arc<HazardCurve>> {
         match bond.credit_curve_id.as_ref() {
             None => Err(finstack_quant_core::Error::Validation(format!(
                 "Bond '{}' requires credit_curve_id under the rates_credit model",
@@ -385,19 +396,24 @@ impl TreePricer {
     ///
     /// * `config` - Tree, OAS, and Monte Carlo configuration used by the
     ///   joint short-rate and hazard-rate model.
+    /// * `factor` - What the second factor is, and so what the priced spread
+    ///   means. [`CreditFactor::Spread`] takes an OAS, the whole spread over the
+    ///   risk-free curve, on the bond's OAS compounding.
+    ///   [`CreditFactor::Default`] takes a continuously compounded spread on top
+    ///   of the hazard curve's default losses.
     ///
     /// # Returns
     ///
     /// A pricer that requires the bond to identify a hazard curve through
     /// `credit_curve_id` and values embedded rights in the joint model.
-    pub(crate) fn rates_credit(config: TreePricerConfig) -> Self {
+    pub(crate) fn rates_credit(config: TreePricerConfig, factor: CreditFactor) -> Self {
         Self {
             config,
-            model: BondTreeModel::RatesCredit,
+            model: BondTreeModel::RatesCredit(factor),
         }
     }
 
-    /// Price a bond with the configured tree at a fixed OAS in basis points.
+    /// Price a bond with the configured tree at a fixed spread in basis points.
     #[cfg(test)]
     pub(crate) fn price_at_oas(
         &self,
@@ -432,7 +448,19 @@ impl TreePricer {
         as_of: Date,
     ) -> Result<OasPricer<'a>> {
         self.validate_selected_model_capabilities(bond)?;
-        let effective_bond = self.pricing_bond_for_return_floor(bond, market_context, as_of)?;
+        let (hazard_curve, credit_factor) = match self.model {
+            BondTreeModel::RatesOnly => (None, CreditFactor::Default),
+            BondTreeModel::RatesCredit(factor) => (
+                Some(Self::resolve_required_hazard_curve(bond, market_context)?),
+                factor,
+            ),
+        };
+        let effective_bond = self.pricing_bond_for_return_floor(
+            bond,
+            market_context,
+            as_of,
+            hazard_curve.as_deref(),
+        )?;
         let bond = effective_bond.as_ref();
         let tree_discount_curve_id = self
             .config
@@ -447,18 +475,19 @@ impl TreePricer {
             b.discount_curve_id = tree_discount_curve_id.clone();
             Cow::Owned(b)
         };
-        let hazard_curve = match self.model {
-            BondTreeModel::RatesOnly => None,
-            BondTreeModel::RatesCredit => {
-                Some(Self::resolve_required_hazard_curve(bond, market_context)?)
-            }
+        let quote_compounding = match self.model {
+            // A spread on top of the hazard curve is never a quote.
+            BondTreeModel::RatesCredit(CreditFactor::Default) => Compounding::Continuous,
+            _ => bond.oas_compounding()?,
         };
         let pricer = |model| OasPricer {
             market: market_context,
             as_of,
             currency: bond.notional.currency(),
-            quote_compounding: self.config.oas_quote_compounding,
+            quote_compounding,
+            credit_factor,
             model,
+            exercise_today: true,
         };
 
         if as_of >= bond.maturity && hazard_curve.is_none() {
@@ -496,7 +525,7 @@ impl TreePricer {
             else {
                 return Ok(pricer(PreparedTree::Zero));
             };
-            let targets = build_daily_bond_rates_credit_targets(
+            let mut targets = build_daily_bond_rates_credit_targets(
                 discount_curve.as_ref(),
                 hc.as_ref(),
                 as_of,
@@ -504,18 +533,20 @@ impl TreePricer {
                 self.config.tree_steps,
             )?;
             let effective_steps = targets.times.len() - 1;
-            let cfg =
+            let mut cfg =
                 resolve_rates_credit_config(&bond.instrument_pricing_overrides, effective_steps)?;
+            let spread_in_factor = credit_factor.configure(&mut cfg, &mut targets);
             let mut tree = RatesCreditTree::new(cfg);
             tree.calibrate(&targets)?;
             if Self::uses_path_dependent_lsmc(&tree, &tree_bond)
                 || Self::uses_sampled_bullet(&tree, &tree_bond)
             {
-                return Ok(pricer(PreparedTree::RatesCreditLsmc(
+                return Ok(pricer(PreparedTree::RatesCreditLsmc {
                     tree,
-                    Box::new(schedule),
-                    Box::new(tree_bond.into_owned()),
-                )));
+                    schedule: Box::new(schedule),
+                    bond: Box::new(tree_bond.into_owned()),
+                    spread_in_factor,
+                }));
             }
             let valuator = BondValuator::new_with_time_steps_and_day_count(
                 tree_bond.into_owned(),
@@ -658,8 +689,15 @@ enum PreparedTree {
     /// Deterministic short rate: the discount curve plus OAS.
     Deterministic(BondValuator),
     /// Joint rates-credit tree priced by path-dependent LSMC.
-    RatesCreditLsmc(RatesCreditTree, Box<CashFlowSchedule>, Box<Bond>),
-    /// Joint rates-credit lattice with backward induction.
+    RatesCreditLsmc {
+        tree: RatesCreditTree,
+        schedule: Box<CashFlowSchedule>,
+        bond: Box<Bond>,
+        /// Part of the OAS carried by the second factor ([`CreditFactor::configure`]).
+        spread_in_factor: f64,
+    },
+    /// Joint rates-credit lattice with backward induction. Neither factor moves,
+    /// so the second one carries no spread.
     RatesCredit(RatesCreditTree, BondValuator),
     /// Hull-White trinomial tree through the bond's mandatory dates.
     HullWhite(HullWhiteTree, BondValuator),
@@ -670,7 +708,7 @@ enum PreparedTree {
     },
 }
 
-/// A bond with its tree model calibrated once, revalued at any OAS.
+/// A bond with its tree model calibrated once, revalued at any spread.
 ///
 /// Built by [`TreePricer::prepare`]; the OAS metric's root search reprices
 /// through one instance instead of recalibrating per trial.
@@ -678,44 +716,82 @@ pub(crate) struct OasPricer<'a> {
     market: &'a MarketContext,
     as_of: Date,
     currency: finstack_quant_core::currency::Currency,
-    quote_compounding: finstack_quant_core::math::Compounding,
+    quote_compounding: Compounding,
+    /// Use of the second factor under the rates-credit model.
+    credit_factor: CreditFactor,
     model: PreparedTree,
+    /// Whether rights exercisable today are live; see [`Self::set_exercise_today`].
+    exercise_today: bool,
 }
 
 impl OasPricer<'_> {
-    /// Value the bond at a quoted OAS.
+    fn valuator_mut(&mut self) -> Option<&mut BondValuator> {
+        match &mut self.model {
+            PreparedTree::Zero | PreparedTree::RatesCreditLsmc { .. } => None,
+            PreparedTree::Deterministic(valuator)
+            | PreparedTree::RatesCredit(_, valuator)
+            | PreparedTree::HullWhite(_, valuator)
+            | PreparedTree::ShortRate { valuator, .. } => Some(valuator),
+        }
+    }
+
+    /// Whether a call or put can be exercised on the first step.
+    pub(crate) fn has_exercise_today(&mut self) -> bool {
+        if let PreparedTree::RatesCreditLsmc { bond, .. } = &self.model {
+            return TreePricer::has_exercise_on(bond, self.as_of);
+        }
+        self.valuator_mut().is_some_and(|valuator| {
+            [&valuator.call_vec, &valuator.put_vec]
+                .into_iter()
+                .any(|rights| rights.first().is_some_and(Option::is_some))
+        })
+    }
+
+    /// Withhold (`false`) or restore (`true`) the rights exercisable today.
+    ///
+    /// Without them the price is that of a holder who keeps the bond through
+    /// today, which has no flat region at the call or put price.
+    pub(crate) fn set_exercise_today(&mut self, live: bool) {
+        self.exercise_today = live;
+        if let Some(valuator) = self.valuator_mut() {
+            valuator.exercise_today = live;
+        }
+    }
+
+    /// Value the bond at a spread.
     ///
     /// # Arguments
     ///
-    /// * `oas_bp` - OAS in basis points on the configured quote compounding.
-    ///   It is added to each lattice node's short rate on that basis, so a
-    ///   semiannual OAS discounts at `1 + (z + oas) / 2` per half year.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for a periodic OAS quote on the stochastic
-    /// rates-credit lattice or its LSMC variant, which apply the spread as a
-    /// single continuous shift.
+    /// * `oas_bp` - Spread in basis points. It is the bond's OAS on its own
+    ///   compounding, except under [`CreditFactor::Default`],
+    ///   where it is continuous and comes on top of the default losses. It is
+    ///   added to each lattice node's short rate on that basis, so a semiannual
+    ///   OAS discounts at `1 + (z + oas) / 2` per half year.
     pub(crate) fn price(&self, oas_bp: f64) -> Result<TreePriceOutcome> {
         let compounding = self.quote_compounding;
-        let continuous_only = |model: &str| -> Result<f64> {
-            if compounding == finstack_quant_core::math::Compounding::Continuous {
-                Ok(oas_bp)
-            } else {
-                Err(Error::Validation(format!(
-                    "a {compounding} OAS quote is not supported by the {model} model; \
-                     quote the OAS as continuous or use a rates-only short-rate tree"
-                )))
-            }
-        };
         let amount = match &self.model {
             PreparedTree::Zero => 0.0,
             PreparedTree::Deterministic(valuator) => {
                 valuator.price_deterministic_discount_curve(oas_bp, compounding)?
             }
-            PreparedTree::RatesCreditLsmc(tree, schedule, bond) => {
-                let config = BondLsmcConfig::for_bond(bond, continuous_only("rates-credit LSMC")?)?;
-                let lsmc = price_bond_lsmc(tree, bond, self.market, self.as_of, &config, schedule)?;
+            PreparedTree::RatesCreditLsmc {
+                tree,
+                schedule,
+                bond,
+                spread_in_factor,
+            } => {
+                let oas = LatticeSpread {
+                    bp: oas_bp,
+                    compounding,
+                    in_factor: *spread_in_factor,
+                };
+                let config = BondLsmcConfig::for_bond(bond, oas, self.credit_factor)?;
+                let simulate = if self.exercise_today {
+                    price_bond_lsmc
+                } else {
+                    price_bond_lsmc_held_today
+                };
+                let lsmc = simulate(tree, bond, self.market, self.as_of, &config, schedule)?;
                 return Ok(TreePriceOutcome {
                     amount: lsmc.estimate.mean.amount(),
                     lsmc: Some(lsmc),
@@ -734,6 +810,9 @@ impl OasPricer<'_> {
         finstack_quant_models::capture::update_tree(|data| {
             data.currency = Some(self.currency.to_string());
             data.basis = Some("dirty_position".into());
+            if self.credit_factor == CreditFactor::Spread {
+                report_spread_factor(data, |_| Some(1.0));
+            }
         });
         Ok(TreePriceOutcome::deterministic(amount))
     }
@@ -797,7 +876,7 @@ mod tests {
         let issue = time::macros::date!(2024 - 03 - 01);
         let maturity = time::macros::date!(2025 - 03 - 01); // Saturday
         let as_of = maturity;
-        let bullet = Bond::builder()
+        let mut bullet = Bond::builder()
             .id("ROLLED_MATURITY_TREE".into())
             .notional(Money::from((100_i64, Currency::USD)))
             .issue_date(issue)
@@ -816,6 +895,10 @@ mod tests {
             .attributes(Attributes::new())
             .build()
             .expect("rolled-maturity test bond");
+        bullet
+            .instrument_pricing_overrides
+            .model_config
+            .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
         let discount = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])

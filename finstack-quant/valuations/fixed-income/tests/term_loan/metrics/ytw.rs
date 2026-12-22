@@ -532,26 +532,23 @@ fn test_ytw_maturity_leg_includes_rolled_final_payment_for_callable_loan() {
 }
 
 #[test]
-fn test_yt2y_capped_at_weekend_maturity_equals_ytm() {
-    // Two-year horizon lies past maturity, so YT2Y is the hold-to-maturity
-    // yield and must keep the final payment rolled to Monday.
+fn a_horizon_yield_past_maturity_is_unavailable() {
     let as_of = date!(2028 - 06 - 14);
     let loan = weekend_maturity_loan(BusinessDayConvention::ModifiedFollowing);
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve");
-    let result = loan
+    let error = loan
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Ytm, MetricId::Yt2y],
+            &[MetricId::Yt2y],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("pricing should succeed");
-    let ytm = *result.measures.get("ytm").expect("ytm");
-    let yt2y = *result.measures.get("yt2y").expect("yt2y");
+        .expect_err("the exit is six months after maturity")
+        .to_string();
     assert!(
-        (yt2y - ytm).abs() < 1e-12,
-        "YT2Y capped at maturity must equal YTM: yt2y={yt2y}, ytm={ytm}"
+        error.contains("2 years after settlement, on 2030-06-16, falls after maturity"),
+        "{error}"
     );
 }

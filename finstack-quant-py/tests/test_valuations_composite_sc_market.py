@@ -335,6 +335,7 @@ def test_structured_credit_getters_and_dict_inputs() -> None:
         .first_payment_date(deal.first_payment_date)
         .maturity(deal.maturity)
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .discount_curve_id(deal.discount_curve_id)
         .market_conditions(deal.to_dict()["market_conditions"])
         .build()

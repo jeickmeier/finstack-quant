@@ -6,11 +6,11 @@
     "description": "Synthetic ABS structured credit fixture with deterministic waterfall scalar outputs. Two-step calibration: USD-SOFR-DISC bootstrapped from synthetic SOFR OIS quotes, SOFR-3M bootstrapped from synthetic 3M-Term-SOFR IRS quotes against the calibrated discount curve. The auxiliary SOFR-1M forward curve is preserved verbatim in prior_market. Self-test contract: re-running calibration + waterfall pricing must reproduce the recorded values within solver tolerance.",
     "valuation_date": "2026-04-30",
     "source": "formula",
-    "source_detail": "2026-12-18: regression pin with market dirty price quote of USD 11,000,000.0 (z_spread = 0.09788166525773517, forward-difference cs01 = -2286.1046492960304 alongside npv, expected_loss, and central dv01). 2026-09-09 input reconciliation: BOND1 defaulted on 2026-04-01 with USD 8m defaulted par and USD 1m unreceived recovery claim due 2027-01-01; USD 7m historical loss is already reflected in tranche balances (equity 0, senior USD 43m).",
+    "source_detail": "2026-12-22: z_spread and cs01 moved to the deal's semiannual quote compounding, solved outside the engine from the projected cash and discount factors; the same solve on a continuous spread reproduces the previous pins. 2026-12-18: regression pin with market dirty price quote of USD 11,000,000.0 (z_spread = 0.1024290220254167, forward-difference cs01 = -2132.068344192722 alongside npv, expected_loss, and central dv01). 2026-09-09 input reconciliation: BOND1 defaulted on 2026-04-01 with USD 8m defaulted par and USD 1m unreceived recovery claim due 2027-01-01; USD 7m historical loss is already reflected in tranche balances (equity 0, senior USD 43m).",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-01",
     "last_reviewed_by": "jeickmeier",
-    "last_reviewed_on": "2026-12-18",
+    "last_reviewed_on": "2026-12-22",
     "review_interval_months": 6,
     "regen_command": "",
     "screenshots": []
@@ -1106,6 +1106,9 @@
           ]
         },
         "closing_date": "2024-01-01",
+        "quote_compounding": {
+          "periodic": 2
+        },
         "first_payment_date": "2024-04-01",
         "maturity": "2034-01-01",
         "frequency": {
@@ -1164,14 +1167,14 @@
     "npv": 13606281.817845272,
     "expected_loss": 30684624.07830653,
     "dv01": -257.1965704765171,
-    "cs01": -2286.1046492960304,
-    "z_spread": 0.09788166525773517
+    "cs01": -2132.068344192722,
+    "z_spread": 0.1024290220254167
   },
   "tolerances": {
     "z_spread": {
       "abs": 1e-10,
       "rel": 5e-09,
-      "tolerance_reason": "Independently solved continuous Z-spread (Act365F) matching the USD 11,000,000.0 market dirty quote on the parameter-driven waterfall ledger."
+      "tolerance_reason": "Independently solved semiannual Z-spread (Act365F) matching the USD 11,000,000.0 market dirty quote on the parameter-driven waterfall ledger."
     },
     "npv": {
       "abs": 1e-09,

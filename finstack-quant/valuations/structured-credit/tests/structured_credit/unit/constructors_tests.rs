@@ -4,6 +4,7 @@ use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_structured_credit::structured_credit::{
     AssetPool, CreditModelConfig, DealFees, DealType, PoolAsset, StructuredCredit, Tranche,
@@ -131,33 +132,38 @@ fn per_type_constructors_set_expected_assumptions() {
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "ABS".into(), pool: p(), tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Abs,
             Tenor::monthly(),
+            Compounding::SEMI_ANNUAL,
             0.001_682_142_552_740,
         ),
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "CLO".into(), pool: AssetPool { deal_type: DealType::Clo, ..p() }, tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Clo,
             Tenor::quarterly(),
+            Compounding::QUARTERLY,
             0.001_682_142_552_740,
         ),
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Cmbs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "CMBS".into(), pool: AssetPool { deal_type: DealType::Cmbs, ..p() }, tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Cmbs,
             Tenor::monthly(),
+            Compounding::SEMI_ANNUAL,
             0.000_417_624_589_193,
         ),
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Rmbs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "RMBS".into(), pool: AssetPool { deal_type: DealType::Rmbs, ..p() }, tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Rmbs,
             Tenor::monthly(),
+            Compounding::SEMI_ANNUAL,
             0.000_501_380_294_002,
         ),
     ];
 
-    for (sc, deal_type, expected_frequency, expected_mdr) in cases {
+    for (sc, deal_type, expected_frequency, expected_compounding, expected_mdr) in cases {
         let sc = sc.expect("valid structured-credit dates");
 
         assert_eq!(sc.deal_type, deal_type);
         assert_eq!(sc.frequency, expected_frequency);
+        assert_eq!(sc.quote_compounding, expected_compounding);
         assert!((sc.credit_model.default_spec.mdr(1).unwrap() - expected_mdr).abs() < 1e-12);
     }
 }

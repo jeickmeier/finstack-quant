@@ -31,6 +31,8 @@ mod g_spread;
 mod japanese_simple_yield;
 mod moosmuller_ytm;
 mod oas;
+mod oas_live_option;
+mod oas_whole_spread;
 mod prices;
 mod quote_engine;
 mod quote_set;

@@ -3,9 +3,9 @@ use crate::bond::pricing::time_basis::{BondModelSchedule, merton_grid};
 use crate::{BarrierCrossing, MertonMcConfig, PikMode};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::math::stats::{self, exact};
+use finstack_quant_core::math::{Compounding, MAX_WORKSPACE_BYTES, z_spread_discount_factor};
 use finstack_quant_core::money::Money;
 use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType};
 use finstack_quant_models::credit::{
@@ -239,11 +239,14 @@ pub(crate) struct MertonBondTerms<'a> {
     pub(crate) coupons: Vec<(f64, f64, f64)>,
     /// Accrued interest at the valuation date in currency units.
     pub(crate) accrued: f64,
+    /// Compounding of the reported effective spread.
+    pub(crate) quote_compounding: Compounding,
 }
 
-/// Discounted no-default coupon and redemption amounts on the simulation clock.
+/// No-default coupons and redemption on the simulation clock, as
+/// `(time, discount factor, amount)`, with their present value.
 struct Benchmark {
-    payments: Vec<(f64, f64)>,
+    payments: Vec<(f64, f64, f64)>,
     pv: f64,
 }
 
@@ -350,7 +353,9 @@ impl MertonMcEngine {
     /// using `config.cashflow_dfs` when available, falling back to
     /// `exp(-discount_rate * t)`. The same factors discount the no-default
     /// benchmark. Without explicit benchmark elections for toggle coupons,
-    /// expected loss, tail loss and effective spread are unavailable.
+    /// expected loss, tail loss and effective spread are unavailable. The
+    /// effective spread is semiannual here; a bond uses its own
+    /// `quote_compounding`.
     ///
     /// Per-coupon PIK behavior is controlled by `config.pik_schedule`:
     /// - `PikMode::Cash` → coupon paid in cash
@@ -416,6 +421,7 @@ impl MertonMcEngine {
             maturity_years,
             coupons,
             accrued: notional * coupon_rate * elapsed,
+            quote_compounding: Compounding::SEMI_ANNUAL,
         };
         Self::price_terms(&terms, config, run, discount_rate)
     }
@@ -1098,7 +1104,7 @@ impl MertonMcEngine {
                 let pv = exact::rational(reference.pv)?;
                 let relative = exact::rational_to_f64(&((&pv - exact::rational(mean_pv)?) / pv))?;
                 let tail = Self::tail_loss_95(&mut path_pvs, reference.pv, notional)?;
-                let spread = Self::solve_effective_spread(terms, mean_pv, &reference);
+                let spread = Self::solve_effective_spread(terms, mean_pv, &reference)?;
                 (Some(relative), Some(tail), Some(spread))
             } else {
                 (None, None, None)
@@ -1264,13 +1270,13 @@ impl MertonMcEngine {
                 mode => (mode, n * coupon_rate * accrual),
             };
             match mode {
-                PikMode::Cash => payments.push((t, coupon * df(t))),
+                PikMode::Cash => payments.push((t, df(t), coupon)),
                 PikMode::Pik => n += coupon,
                 PikMode::Split {
                     cash_fraction,
                     pik_fraction,
                 } => {
-                    payments.push((t, coupon * cash_fraction * df(t)));
+                    payments.push((t, df(t), coupon * cash_fraction));
                     n += coupon * pik_fraction;
                 }
                 PikMode::Toggle { .. } => {
@@ -1280,8 +1286,11 @@ impl MertonMcEngine {
                 }
             }
         }
-        payments.push((terms.maturity_years, n * df(terms.maturity_years)));
-        let pv = payments.iter().map(|(_, pv)| pv).sum::<f64>();
+        payments.push((terms.maturity_years, df(terms.maturity_years), n));
+        let pv = payments
+            .iter()
+            .map(|&(_, df, amount)| amount * df)
+            .sum::<f64>();
         if !pv.is_finite() {
             return Err(finstack_quant_core::Error::Internal(
                 "Merton benchmark PV is non-finite".into(),
@@ -1290,38 +1299,40 @@ impl MertonMcEngine {
         Ok((pv > 0.0).then_some(Benchmark { payments, pv }))
     }
 
-    /// Fit the continuous spread in bp to the frozen no-default payments.
+    /// Fit the spread in bp, in the terms' quote compounding, to the frozen
+    /// no-default payments.
     fn solve_effective_spread(
         terms: &MertonBondTerms<'_>,
         target_pv: f64,
         reference: &Benchmark,
-    ) -> f64 {
+    ) -> Result<f64> {
         let (notional, maturity_years) = (terms.notional, terms.maturity_years);
         if target_pv <= 0.0 || maturity_years <= 0.0 {
-            return 0.0;
+            return Ok(0.0);
         }
-        let pv_at = |s: f64| {
+        let pv_at = |s: f64| -> Result<f64> {
             reference
                 .payments
                 .iter()
-                .map(|&(t, pv)| pv * (-s * t).exp())
-                .sum::<f64>()
+                .try_fold(0.0, |pv, &(t, df, amount)| {
+                    Ok(pv + amount * z_spread_discount_factor(df, t, s, terms.quote_compounding)?)
+                })
         };
         let rf_pv = reference.pv;
         if target_pv >= rf_pv {
-            return 0.0;
+            return Ok(0.0);
         }
 
         // Newton-Raphson with ZCB-approximation initial guess
         let mut s = (rf_pv / target_pv).ln() / maturity_years;
         let bump = 1e-4;
         for _ in 0..50 {
-            let pv = pv_at(s);
+            let pv = pv_at(s)?;
             let f = pv - target_pv;
             if f.abs() < 1e-10 * notional {
                 break;
             }
-            let pv_up = pv_at(s + bump);
+            let pv_up = pv_at(s + bump)?;
             let dpv = (pv_up - pv) / bump;
             if dpv.abs() < 1e-15 {
                 break;
@@ -1331,7 +1342,7 @@ impl MertonMcEngine {
                 s = 0.0;
             }
         }
-        s * 10_000.0
+        Ok(s * 10_000.0)
     }
 }
 

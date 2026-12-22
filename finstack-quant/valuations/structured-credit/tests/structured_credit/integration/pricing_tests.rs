@@ -354,7 +354,7 @@ fn test_structured_credit_full_metric_suite() {
     );
     // Same offline projection on quarterly dates with 20% CPR, 2% CDR
     // and 60% recovery after 12 months. Bisection at the dirty par target
-    // gives the annual yield and continuous spread. WAL weights principal
+    // gives the annual yield and quarterly spread. WAL weights principal
     // only. Allow 0.01 bp for the yield solver, USD 1e-6 for values and
     // 1e-10 for remaining rates, durations and life in years.
     for (key, expected, tolerance) in [
@@ -364,10 +364,10 @@ fn test_structured_credit_full_metric_suite() {
         ("wal", 2.375_577_641_785_521_4, 1e-10),
         ("duration_mac", 2.228_855_237_628_971, 1e-10),
         ("duration_mod", 2.228_513_575_581_769_3, 1e-10),
-        ("z_spread", -0.012_759_253_192_963_171, 1e-10),
-        ("cs01", -1_817.945_456_777_699_3, 1e-6),
-        ("cs01::TEST_CLO", -1_817.945_456_777_699_3, 1e-6),
-        ("spread_duration", 2.252_286_370_656_804_6, 1e-10),
+        ("z_spread", -0.012_866_953_320_012_5, 1e-10),
+        ("cs01", -1_805.586_443_356_543, 1e-6),
+        ("cs01::TEST_CLO", -1_805.586_443_356_543, 1e-6),
+        ("spread_duration", 2.236_974_559_524_376_6, 1e-10),
         ("ytm", 0.027_615_168_056_664_644, 1e-6),
         ("wam", 3.626_712_328_767_123_2, 1e-10),
         ("cpr", 0.20, 1e-10),

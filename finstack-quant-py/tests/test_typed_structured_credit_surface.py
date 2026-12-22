@@ -21,6 +21,7 @@ from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSp
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
     AssetPool,
@@ -154,6 +155,7 @@ def _clo() -> StructuredCredit:
         .first_payment_date(datetime.date(2024, 4, 1))
         .maturity(MATURITY)
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.10))
@@ -191,6 +193,7 @@ def test_pool_assets_and_hedge_swaps_take_rows_not_a_json_array_string() -> None
         .first_payment_date(datetime.date(2024, 4, 1))
         .maturity(MATURITY)
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .discount_curve_id("USD-OIS")
         .hedge_swaps([json.loads(hedge.to_json())])
         .build()
@@ -410,6 +413,7 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
         .first_payment_date(datetime.date(2024, 2, 1))
         .maturity(MATURITY)
         .frequency(Tenor.monthly())
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
         .credit_model(whole)
@@ -528,6 +532,7 @@ def test_waterfall_introspection_and_custom_waterfall_round_trip() -> None:
         .first_payment_date(datetime.date(2024, 4, 1))
         .maturity(MATURITY)
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
         .waterfall(waterfall)
@@ -674,6 +679,7 @@ def test_attachment_points_are_derived_from_balances() -> None:
         .first_payment_date(datetime.date(2024, 4, 1))
         .maturity(MATURITY)
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.10))
@@ -819,6 +825,7 @@ def _typed_deal_from_golden(spec: dict) -> StructuredCredit:
         .first_payment_date(_date(spec["first_payment_date"]))
         .maturity(_date(spec["maturity"]))
         .frequency(_tenor(spec["frequency"]))
+        .quote_compounding(Compounding.periodic(spec["quote_compounding"]["periodic"]))
         .discount_curve_id(spec["discount_curve_id"])
         .calendar_id(spec["calendar_id"])
         .business_day_convention(spec["business_day_convention"])

@@ -702,6 +702,7 @@ def _deal_with_hedges(hedges: Any) -> StructuredCredit:
         .first_payment_date(dt.date(2024, 4, 1))
         .maturity(dt.date(2034, 1, 1))
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .discount_curve_id("USD-OIS")
         .hedge_swaps(hedges)
         .build()

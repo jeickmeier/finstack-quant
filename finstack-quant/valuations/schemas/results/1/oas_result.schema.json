@@ -29,7 +29,7 @@
       "type": "integer"
     },
     "oas": {
-      "description": "Option-adjusted spread (decimal; `0.01` = 100 bp).",
+      "description": "Option-adjusted spread (decimal; `0.01` = 100 bp) on the deal's\n`quote_compounding`, unless `model_config.oas_quote_compounding` is set.",
       "format": "double",
       "type": "number"
     },

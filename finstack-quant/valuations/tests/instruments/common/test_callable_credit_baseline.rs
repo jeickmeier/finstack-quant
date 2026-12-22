@@ -186,7 +186,7 @@ fn callable_credit_bond_pv_baseline() {
 // fitted floored hazards, 40% continuous recovery and ACT/360 quarterly
 // payments. The PVs include settlement carry back to Jan 1.
 #[test]
-fn callable_credit_term_loan_pv_and_oas_baseline() {
+fn callable_credit_term_loan_pv_baseline() {
     let loan = callable_credit_loan();
     let market = market();
     let pricer = TermLoanTreePricer;
@@ -205,19 +205,98 @@ fn callable_credit_term_loan_pv_and_oas_baseline() {
         "callable credit-risky term-loan PV moved: actual={pv:.10}, \
          baseline={expected:.10}"
     );
+}
 
-    // Fixed settlement quote in percent of USD 10M face. OAS targets are solved
-    // independently by bisecting `loan_value(oas)` in `callable_credit_reference.py`
-    // (including accrued interest and effective-dated call schedule from 2027-01-01).
-    for (clean_px, expected_bp) in [
-        (98.622_148_774_827_56, -1.193_346_438_110_861_2),
-        (99.0, -14.821_080_152_525_92),
-        (98.5, 3.175_626_208_560_093),
+/// Whole spread over the risk-free curve of the same loan when both rates and
+/// its spread move: 1% a year for rates and `(1 - 40%) * 2%` for the spread.
+/// An independent two-factor program lets the spread go negative and pays the
+/// promised cash in full. The spread adds to each node's quarterly rate, as the
+/// loan's own quotes do. It reproduces the PV above when given the default
+/// model instead. On 96 steps no call falls between a weekend due date and the
+/// payment on the next business day.
+#[test]
+fn callable_credit_term_loan_oas_is_the_whole_spread() {
+    let market = market();
+    for (correlation, quotes) in [
+        (
+            None,
+            [
+                (95.0, 304.675_513_432),
+                (99.0, 186.514_208_746),
+                (101.0, 123.813_879_989),
+            ],
+        ),
+        (
+            Some(-0.4),
+            [
+                (95.0, 312.291_144_072),
+                (99.0, 199.588_543_834),
+                (101.0, 139.159_354_439),
+            ],
+        ),
     ] {
-        let oas_bp = pricer
-            .calculate_oas(&loan, &market, as_of(), clean_px)
-            .unwrap();
-        assert!((oas_bp - expected_bp).abs() < 1e-6, "{clean_px}: {oas_bp}");
+        let mut loan = callable_credit_loan();
+        let model = &mut loan.instrument_pricing_overrides.model_config;
+        model.hazard_sigma = Some(0.02);
+        model.rate_credit_correlation = correlation;
+        model.tree_steps = Some(96);
+        for (clean_px, expected_bp) in quotes {
+            let oas_bp = TermLoanTreePricer
+                .calculate_oas(&loan, &market, as_of(), clean_px)
+                .unwrap();
+            assert!(
+                (oas_bp - expected_bp).abs() < 1e-5,
+                "{correlation:?} {clean_px}: {oas_bp}"
+            );
+        }
+    }
+}
+
+/// A quoted loan's credit risk stays on the hazard curve. Its OAS already pays
+/// for default, so holding the OAS while the curve moves would give zero. A
+/// price and the OAS solved from it are the same quote and the same risk.
+#[test]
+fn credit_risk_of_a_quoted_loan_moves_with_its_hazard_curve() {
+    use finstack_quant_valuations::instruments::Instrument;
+    use finstack_quant_valuations::metrics::MetricId;
+
+    let market = replayable_market();
+    let ids = [
+        MetricId::Oas,
+        MetricId::Cs01,
+        MetricId::Recovery01,
+        MetricId::JumpToDefault,
+        MetricId::Dv01,
+        MetricId::EmbeddedOptionValue,
+    ];
+    let measures = |loan: &TermLoan| {
+        let result = loan
+            .price_with_metrics(
+                &market,
+                as_of(),
+                &ids,
+                crate::instruments::test_support::credit::pricing_options(),
+            )
+            .expect("quoted loan risk");
+        ids.each_ref().map(|id| result.measures[id])
+    };
+
+    let mut by_price = callable_credit_loan();
+    let overrides = &mut by_price.instrument_pricing_overrides;
+    overrides.model_config.hazard_sigma = Some(0.02);
+    overrides.model_config.tree_steps = Some(40);
+    overrides.market_quotes.quoted_clean_price_pct = Some(99.0);
+    let from_price = measures(&by_price);
+
+    let mut by_oas = by_price.clone();
+    let quotes = &mut by_oas.instrument_pricing_overrides.market_quotes;
+    quotes.quoted_clean_price_pct = None;
+    quotes.quoted_oas = Some(from_price[0]);
+    let from_oas = measures(&by_oas);
+
+    assert!(from_price[1] < -1_000.0, "cs01 {}", from_price[1]);
+    for ((id, a), b) in ids.iter().zip(from_price).zip(from_oas) {
+        assert!((a - b).abs() < 1e-6 * a.abs().max(1.0), "{id}: {a} vs {b}");
     }
 }
 

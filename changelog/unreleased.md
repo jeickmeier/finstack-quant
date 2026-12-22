@@ -126,6 +126,69 @@
 - **Rust:** `CallCap::friction` is replaced by `CallCap::exercise`, a `CallExercise::Threshold` or
   `CallExercise::Rate(CallRate)`.
 
+### Call metrics for term loans, and OAS when an option is live today
+
+- **OAS of a loan, bond or convertible with an option exercisable today was wrong when quoted at
+  the strike.** The price is flat there, so the solver could stop anywhere: a sample loan quoted at
+  100.00 returned -1000 bp, with an option value of -70.6 points and a DV01 of zero. The solve now
+  leaves out that day's right, and fails when the right would be exercised at once. `dv01`, `cs01`,
+  `embedded_option_value` and other metrics that hold the OAS change with it.
+- **OAS with `call_friction_cents`** is the largest one that reproduces the quote to 5 cents per
+  100. The price jumps where the borrower starts to call, and the previous search could return
+  different answers for neighbouring quotes or fail.
+- **New term-loan metrics:** `dm3y` and `dm4y`, the discount margin to a par repayment three or four
+  years after settlement; `call_probability`, `default_probability` and `maturity_probability`;
+  `expected_call_time` and `expected_life`. On a callable loan the last five fail unless
+  `hazard_sigma` or `hw1f_sigma` is set.
+- **Behaviour change:** `oas` and `quoted_oas` of a loan with a `credit_curve_id`, and of a bond on
+  `hazard_rate` or `rates_credit`, are now the whole spread over the risk-free curve after the
+  options, as the market quotes it. They were only the part of it that the hazard curve did not
+  explain, so a security in line with its curve showed an OAS near zero. On `rates_credit` the
+  spread moves with volatility `(1 - recovery) * hazard_sigma`. A `quoted_oas` saved under the old
+  meaning now gives a higher price. `embedded_option_value` holds the new OAS. `dv01`, `cs01`,
+  `recovery01`, carry and the probabilities still use the default model at the quoted price.
+  Securities priced without a credit curve do not change.
+- **Bonds quoted by OAS on a credit model** export their promised cashflows, without survival
+  probabilities or recovery amounts.
+- **Behaviour change:** an OAS now has the security's own `quote_compounding`, as its Z-spread does,
+  so it is semiannual on US bonds, annual on most European ones and usually quarterly on loans. It
+  was continuous unless `model_config.oas_quote_compounding` was set, and always continuous on
+  loans, convertibles and the `rates_credit` simulation. At a 4% rate a 200 bp continuous OAS now
+  reads 205 bp semiannual. A `quoted_oas` saved without a compounding setting gives a slightly
+  higher price. Set `oas_quote_compounding` to `"continuous"` for the old numbers; it is now
+  optional, and every model takes any periodic value. Bloomberg's OAS screen shows a semiannual
+  curve for a euro bond too, so set `{"periodic": 2}` to compare one with it.
+- **Behaviour change:** no quoted spread is continuous by default any more. The OAS of an agency MBS
+  and the Z-spread of an agency CMO are semiannual. A structured-credit note's `z_spread`, discount
+  margin, OAS, `cs01`, spread duration and spread convexity use the deal's `quote_compounding`. On a
+  flat 3% curve a 200 bp continuous note spread reads 204 bp semiannual and 202 bp quarterly. A
+  Merton simulation's `effective_spread_bp` uses the bond's `quote_compounding`.
+  `model_config.oas_quote_compounding`, which the MBS and the notes ignored, now changes their OAS
+  alone.
+- **`StructuredCredit` requires `quote_compounding`** (Rust, Python, WASM and JSON). `new_standard`
+  sets quarterly on a CLO and semiannual on the other types, for US securities. Set
+  `{"periodic": 1}` on a European deal, or `"continuous"` for the old numbers. Add the field to
+  stored deals.
+- **`ConvertibleBond` requires `quote_compounding`** (Rust, Python, WASM and JSON), which its `oas`
+  uses.
+- **Rust:** `RatesCreditTree::price_with_node_coupons` and `price_with_outcomes` take a
+  `LatticeSpread`, a spread with its compounding, instead of basis points.
+- **Behaviour change:** a convertible's `oas` is now one constant spread on its cash claims, with the
+  shares at the risk-free rate. It was a shift of the hazard curve with a `credit_curve_id` and of
+  the whole discount curve, shares included, without one. A quote now has the same OAS with or
+  without a credit curve and under `tree` and `tsiveriotis_fernandes`. A quote below the value of
+  the shares has none and is an error.
+- **Behaviour change:** `yt2y`, `yt3y` and `yt4y` count from settlement, not the valuation date, and
+  are unavailable when the repayment falls after maturity. They were capped at maturity before.
+  A repayment on a weekend now includes principal due but not yet paid.
+- **A call on a weekend let the borrower skip an instalment due that weekend.** When principal fell
+  due on a non-business day and was paid on the next one, a call in between paid neither the
+  instalment nor its par value. A callable amortizing loan was priced too low on the tree, by 0.2
+  points for one repaying 0.25% a quarter, and `ytc` and `ytw` could turn negative. The call now
+  pays the instalment at par.
+- **Rust:** `RatesCreditTree::price_with_outcomes` returns the price with `ClaimOutcomes`, how and
+  when the claim ends.
+
 ### Library fixes found by the notebook review
 
 - **Variance-swap replication** (equity and FX) splits the option strip at

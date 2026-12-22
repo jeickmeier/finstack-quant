@@ -282,7 +282,7 @@ fn price_moves_smoothly_with_oas_through_the_call_price() {
             Some(f64::from(oas_bp) / 10_000.0);
         price(&loan, &market)
     };
-    let scan: Vec<f64> = (0..=400).map(&mut at).collect();
+    let scan: Vec<f64> = (200..=600).map(&mut at).collect();
     assert!(scan[0] > 10_000_000.0 && scan[400] < 10_000_000.0);
     for pair in scan.windows(2) {
         let fall = pair[0] - pair[1];

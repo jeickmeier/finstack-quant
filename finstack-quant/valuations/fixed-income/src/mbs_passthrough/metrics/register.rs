@@ -105,7 +105,8 @@ impl MetricCalculator for EffectiveConvexityCalculator {
 /// `hw1f_sigma`, supplied together; without them the engine uses κ = 5% and
 /// σ = 1%. These are user inputs: the metric does not calibrate them to
 /// swaptions. `model_config.mc_paths` sets the path count (default 512) and
-/// `model_config.mc_seed(&id)` the seed.
+/// `model_config.mc_seed(&id)` the seed. The OAS is semiannual unless
+/// `model_config.oas_quote_compounding` is set.
 pub(crate) struct OasCalculator;
 
 impl MetricCalculator for OasCalculator {

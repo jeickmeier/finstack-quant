@@ -61,7 +61,7 @@ fn reprice_on(
 /// offsets most of the gain: at 250bp flat spreads and 40% recovery, a 5%
 /// five-year bond on $1mm has 8.03, and a premium bond's figure is negative. A
 /// hand-built curve has no quotes to hold and is an error. A quoted bond is
-/// held at its calibrated OAS, as CS01 is.
+/// held at the spread that makes the default model match its quote, as for CS01.
 pub(super) struct BondRecovery01Calculator;
 
 impl MetricCalculator for BondRecovery01Calculator {

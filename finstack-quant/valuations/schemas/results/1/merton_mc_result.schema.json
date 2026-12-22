@@ -2540,7 +2540,7 @@
       "type": "number"
     },
     "effective_spread_bp": {
-      "description": "Effective spread in basis points against the same no-default payments.\nNull when the benchmark is unavailable.",
+      "description": "Effective spread in basis points against the same no-default payments,\nin the bond's `quote_compounding`.\nNull when the benchmark is unavailable.",
       "format": "double",
       "type": [
         "number",

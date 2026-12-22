@@ -7,6 +7,7 @@ from typing import Any, Literal
 import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -452,6 +453,23 @@ class ConvertibleBond(_FactoryOnly):
         """
         ...
     @property
+    def quote_compounding(self) -> Compounding:
+        """
+        Quote compounding of the OAS.
+
+        Stated independently of the coupon frequency, never derived from it.
+
+        Returns
+        -------
+        Compounding
+            Typed compounding convention for the bond's OAS.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
     def discount_curve_id(self) -> str:
         """
         Discount curve identifier for the debt component.
@@ -712,7 +730,8 @@ class ConvertibleBondBuilder(_FactoryOnly):
 
     Builders are consumed by ``build()``; create a new builder per
     instrument. Required fields: ``id``, ``notional``, ``issue_date``,
-    ``maturity``, ``discount_curve_id``, ``conversion``, ``cashflow_spec``.
+    ``maturity``, ``quote_compounding``, ``discount_curve_id``,
+    ``conversion``, ``cashflow_spec``.
 
     Examples
     --------
@@ -726,6 +745,7 @@ class ConvertibleBondBuilder(_FactoryOnly):
     ...     .notional(Money(1_000.0, Currency("USD")))
     ...     .issue_date("2024-01-15")
     ...     .maturity("2029-01-15")
+    ...     .quote_compounding("semi_annual")
     ...     .discount_curve_id("USD-OIS")
     ...     .conversion(
     ...         ConversionSpec(ratio=20.0, policy="voluntary", anti_dilution="full_ratchet", dividend_adjustment="none")
@@ -817,6 +837,29 @@ class ConvertibleBondBuilder(_FactoryOnly):
         ------
         ValueError
             If the builder was already consumed by ``build()`` or the date cannot be interpreted.
+        """
+        ...
+    def quote_compounding(self, value: Compounding | str) -> ConvertibleBondBuilder:
+        """
+        Set the quote compounding of the OAS (required).
+
+        Parameters
+        ----------
+        value : Compounding | str
+            :class:`Compounding` instance or label (``"continuous"``,
+            ``"semi_annual"``, ``"quarterly"``, ``"monthly"`` or
+            ``"periodic(n)"``). US issues are usually ``"semi_annual"`` and
+            European ones ``"periodic(1)"``.
+
+        Returns
+        -------
+        ConvertibleBondBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the label is unknown or the builder was already consumed by ``build()``.
         """
         ...
     def discount_curve_id(self, value: str) -> ConvertibleBondBuilder:

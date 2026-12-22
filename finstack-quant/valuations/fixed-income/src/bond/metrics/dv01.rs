@@ -617,12 +617,7 @@ impl BondRateView {
     ) -> finstack_quant_core::Result<f64> {
         if let Some(prepared) = context.ext::<Arc<PreparedHazardBond>>() {
             let bond = context.instrument_as::<Bond>()?;
-            let oas = bond
-                .instrument_pricing_overrides
-                .market_quotes
-                .quoted_oas
-                .unwrap_or(0.0);
-            return prepared.price_with_oas(market, oas);
+            return prepared.price_with_spread(market, bond.curve_fit_spread.unwrap_or(0.0));
         }
         let Some(view) = context.ext::<Self>() else {
             return context.reprice_raw(market, context.as_of);
@@ -1191,7 +1186,8 @@ fn direct_rate_dv01(
 /// When no price driver is present the behaviour is identical to
 /// `UnifiedDv01Calculator` with `triangular_key_rate` config. When a price
 /// driver is present the bond is first converted to a spread-pinned clone
-/// (Z-spread for plain bonds, OAS for callables, hazard-shifted for credit)
+/// (Z-spread for plain bonds, OAS for callables, a spread on the default model for
+/// credit)
 /// so that curve bumps in the key-rate loop move the PV rather than returning
 /// the fixed quoted price.
 pub(crate) struct BondBucketedDv01Calculator;

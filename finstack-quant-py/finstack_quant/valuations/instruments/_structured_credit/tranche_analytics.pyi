@@ -93,6 +93,9 @@ class OasResult(_FactoryOnly):
         """
         Option-adjusted spread, as an annual decimal (``0.01`` = 100 bp).
 
+        It has the deal's ``quote_compounding`` unless the deal's
+        ``model_config`` sets ``oas_quote_compounding``.
+
         Returns
         -------
         float
@@ -1172,6 +1175,10 @@ def tranche_oas(
     config: OasConfig | None = None,
 ) -> OasResult:
     """Compute option-adjusted spread for a tranche. Returns an ``OasResult``.
+
+    The spread has the deal's ``quote_compounding``, as the tranche's z-spread
+    and discount margin do. Set ``oas_quote_compounding`` in the deal's
+    ``model_config`` to change the OAS alone.
 
     Parameters
     ----------

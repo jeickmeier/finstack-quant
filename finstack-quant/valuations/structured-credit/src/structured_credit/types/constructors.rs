@@ -11,6 +11,7 @@ use crate::structured_credit::assumptions::embedded_registry;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::dates::{Date, DateExt, DayCount, Tenor};
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
 
@@ -21,6 +22,7 @@ use finstack_quant_valuations_core::instruments::Instrument;
 pub(super) struct DealConfig {
     pub first_payment_date: Date,
     pub frequency: Tenor,
+    pub quote_compounding: Compounding,
     pub prepayment_spec: PrepaymentModelSpec,
     pub default_spec: DefaultModelSpec,
     pub recovery_spec: RecoveryModelSpec,
@@ -63,7 +65,8 @@ pub(super) struct InstrumentParams<'a> {
 }
 
 /// The deal families [`StructuredCredit::new_standard`] accepts, each with the
-/// registry profile that supplies its frequency and credit assumptions.
+/// registry profile that supplies its frequency, quote compounding and credit
+/// assumptions.
 const STANDARD_FAMILIES: [(DealType, &str); 4] = [
     (DealType::Abs, "abs_auto_standard"),
     (DealType::Clo, "clo_standard"),
@@ -217,6 +220,7 @@ impl StructuredCredit {
             first_payment_date: config.first_payment_date.min(params.maturity),
             maturity: params.maturity,
             quote_settlement_date: None,
+            quote_compounding: config.quote_compounding,
             frequency: config.frequency,
             calendar_id: None,
             business_day_convention: None,
@@ -260,7 +264,9 @@ impl StructuredCredit {
     }
 
     /// Create a validated deal of a standard deal type with its registry
-    /// defaults and an optional payment calendar.
+    /// defaults and an optional payment calendar. The profiles are US ones:
+    /// a CLO quotes its spreads quarterly and the other types semiannually. Set
+    /// `quote_compounding` on the deal for another market.
     ///
     /// Selects the registry profile, constructs the deal once, applies
     /// `params.calendar_id`, then runs [`Instrument::validate_for_pricing`].
@@ -344,6 +350,7 @@ fn deal_config_from_registry(
     Ok(DealConfig {
         first_payment_date: closing_date.add_months(months as i32)?,
         frequency: defaults.frequency,
+        quote_compounding: defaults.quote_compounding,
         prepayment_spec: defaults.prepayment_spec,
         default_spec: defaults.default_spec,
         recovery_spec: defaults.recovery_spec,
