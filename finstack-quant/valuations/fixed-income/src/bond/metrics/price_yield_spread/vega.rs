@@ -177,6 +177,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: covered by mise run rust-test --slow"]
     fn rates_credit_vega_preserves_model_configuration_on_straight_leg() {
         let as_of = date!(2025 - 01 - 01);
         let mut bond = Bond::fixed(
@@ -330,6 +331,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: covered by mise run rust-test --slow"]
     fn rates_credit_vega_survives_a_saturated_rate_marginal() {
         let (mut bond, market, as_of) = saturated_rate_case();
         // The requested 0.999999 point step leaves a positive 1e-8

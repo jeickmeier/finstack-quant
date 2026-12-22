@@ -55,7 +55,6 @@ def test_rust_coverage_selects_its_budget_without_changing_test_selection(
     env.update({
         "PATH": f"{tmp_path}{os.pathsep}{env.get('PATH', '')}",
         "FQ_TEST_CARGO_CALLS": str(calls),
-        "NEXTEST_PROFILE": "ci",
         "CI": "true",
         "usage_coverage": str(coverage).lower(),
         "usage_slow": str(slow).lower(),
@@ -74,7 +73,7 @@ def test_rust_coverage_selects_its_budget_without_changing_test_selection(
     test_calls = [line.split("\t") for line in calls.read_text().splitlines() if "nextest" in line]
     assert len(test_calls) == 1
     profile, command = test_calls[0]
-    assert profile == ("coverage" if coverage else "ci")
+    assert profile == ("coverage" if coverage else "default")
     assert command.startswith("llvm-cov nextest" if coverage else "nextest run")
     assert "--workspace --exclude finstack-quant-py --tests" in command
     assert ("--run-ignored only" in command) == slow

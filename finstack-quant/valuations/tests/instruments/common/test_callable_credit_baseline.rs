@@ -152,6 +152,7 @@ fn apply_baseline_regime(
 // The deterministic reference uses the discounted coupons and recovery integral.
 
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn callable_credit_bond_pv_baseline() {
     use finstack_quant_valuations::pricer::ModelKey;
     use finstack_quant_valuations::results::ValuationDetails;
@@ -223,6 +224,7 @@ fn callable_credit_term_loan_pv_and_oas_baseline() {
 /// The joint rates-credit model reaches all four factor-volatility regimes by
 /// changing only `ModelConfig`.
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn all_four_regimes_are_selected_by_model_config_alone() {
     use finstack_quant_valuations::instruments::Instrument;
 
@@ -353,6 +355,7 @@ fn legacy_vol_channel_is_rejected_on_the_credit_path() {
 /// The default one-point bump at 1% would switch off an axis of the
 /// stochastic model. That request must fail explicitly.
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn baseline_vega_rejects_a_change_of_stochastic_axes() {
     use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::metrics::MetricId;
@@ -374,6 +377,7 @@ fn baseline_vega_rejects_a_change_of_stochastic_axes() {
 /// and 2.5%, with a straight value of 1,003,777.74 on both sides. Cash
 /// vega is per vol point. Bounds sum the component six-SE budgets.
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn two_factor_vega_and_holder_option_value_match_reference_cash() {
     use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::metrics::MetricId;
@@ -404,6 +408,7 @@ fn two_factor_vega_and_holder_option_value_match_reference_cash() {
 
 /// Quote-space CS01 requires the calibrated hazard curve and its replay recipe.
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn risk_metrics_share_the_resolved_model_inputs() {
     use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::metrics::MetricId;
@@ -440,6 +445,7 @@ fn risk_metrics_share_the_resolved_model_inputs() {
 /// Removing the call schedule recovers the straight credit-risky value under
 /// the same resolved model inputs.
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn removing_calls_recovers_the_straight_credit_risky_value() {
     use finstack_quant_valuations::instruments::Instrument;
 

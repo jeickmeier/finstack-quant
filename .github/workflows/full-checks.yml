@@ -335,7 +335,7 @@ jobs:
         run: mise run wasm-test --doctest
 
   # ============================================
-  # Slow Rust — the ignored and slow tests, outside nextest's `ci` profile.
+  # Slow Rust — the ignored slow tests, under nextest's `slow` profile.
   # Under `fast-tests-in-full-tier` it saves the Rust cache of checks.yml's
   # Test Rust, which builds the same test binaries.
   # ============================================

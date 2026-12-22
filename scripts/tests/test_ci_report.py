@@ -19,7 +19,7 @@ def test_rust_report_discovers_fresh_coverage_profile(
 ) -> None:
     """A coverage run must not report an older uninstrumented test result."""
     monkeypatch.setenv("CARGO_TARGET_DIR", str(tmp_path))
-    stale = tmp_path / "nextest/ci/junit.xml"
+    stale = tmp_path / "nextest/default/junit.xml"
     fresh = tmp_path / coverage_dir / "junit.xml"
     for path, timestamp in [(stale, 1), (fresh, 2)]:
         path.parent.mkdir(parents=True)

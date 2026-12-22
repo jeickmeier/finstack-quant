@@ -33,11 +33,10 @@ release practice is in [`../../CONTRIBUTING.md`](../../CONTRIBUTING.md).
 
 CI does not reimplement the build. Almost every job provisions the pinned
 toolchain with `jdx/mise-action` and then runs a canonical `mise` task, so
-those jobs run exactly the commands you can run locally. The exception is the
-per-test profile; reproduce the fast tier with
-`NEXTEST_PROFILE=ci mise run rust-test`. The ignored slow suite (`mise run rust-test --slow`)
-runs under nextest's `slow` profile, locally and in CI, which kills a test at
-10 minutes instead of 60 s. Toolchain versions live in
+those jobs run exactly the commands you can run locally, with the same nextest
+profiles (`.config/nextest.toml`). The ignored slow suite (`mise run rust-test --slow`)
+runs under nextest's `slow` profile, which kills a test at 15 minutes instead
+of 60 s. Toolchain versions live in
 [`../../mise.toml`](../../mise.toml); nothing here pins a compiler.
 
 ## Workflows
@@ -70,20 +69,17 @@ fails the run on its own:
 - **Generated artifacts** (`gen-check`) builds the `gen_*`,
   and `gen_registry_snapshot` binaries (`--bins`) and
   restores Test Rust's Rust cache read-only.
-- **Test Rust** (`rust-test`) runs under `NEXTEST_PROFILE=ci`. **Test Rust**,
+- **Test Rust** (`rust-test`) runs under nextest's default profile. **Test Rust**,
   **Test Python** (`python-test`) and **Test WASM** (`wasm-test`) write Job
   Summaries with `scripts/ci/ci_report.py`.
 - **Test Python** then runs `python-examples`: every example notebook, executed
   on a copy against the extension the tests built.
 
 The tier's budget is under 15 minutes wall clock on a warm `master` cache. The
-`ci` nextest profile (`.config/nextest.toml`) reports a test as slow at 20 s
-and normally kills it at 60 s. The callable-credit
-(`test_callable_credit_baseline`), callable-floater
-(`test_callable_floating_resets`) and bond rates-credit vega test modules have
-a three-minute cap per test so they run at full path counts in the PR gate. The Rust job has a 45-minute limit that includes cold
-provisioning and builds.
-New tests that need more than 60 s belong in the slow suite: mark them
+default nextest profile (`.config/nextest.toml`) reports a test as slow at 20 s
+and kills it at 60 s, with no per-test exceptions. The Rust job has a 45-minute
+limit that includes cold provisioning and builds.
+Tests that need more than 60 s belong in the slow suite: mark them
 `#[ignore = "slow: <reason>"]`, and `mise run rust-test --slow` runs it, as
 does the full tier. The task sends CCM exporter output to a temporary directory
 by default and removes it when the run finishes; caller-supplied export paths
@@ -129,8 +125,8 @@ one step of `mise run all --full`:
 
 - **Rust coverage** (`rust-test --coverage`) and **Python coverage**
   (`python-test --coverage`) are CI-only; they upload `coverage/rust/lcov.info`
-  and `coverage/python/coverage.xml`. Rust coverage uses an optimized Cargo
-  `coverage` profile with dev assertions. Nextest runs the same non-ignored
+  and `coverage/python/coverage.xml`. Rust coverage instruments the standard
+  `dev` build with `cargo llvm-cov nextest`. Nextest runs the same non-ignored
   tests as the fast tier, with a 10-minute per-test cap instead of 60 seconds.
   The coverage job has a 120-minute limit for the build, tests, and LCOV export.
 - **SonarQube** (`SonarSource/sonarqube-scan-action`) runs on `master` only,
@@ -143,8 +139,8 @@ one step of `mise run all --full`:
   `cargo +nightly doc` JSON build shared by `check_public_api_input_docs.py`
   and `check_single_path.py`; `wasm-test --doctest` reuses the WASM web package
   built by `all-doc` (`FQ_SKIP_BUILD=1`).
-- **Test ignored Rust suite** (`rust-test --slow`) runs outside the `ci`
-  nextest profile's per-test cap; **Test slow Python suite**
+- **Test ignored Rust suite** (`rust-test --slow`) runs under the `slow`
+  nextest profile's 15-minute per-test cap; **Test slow Python suite**
   (`python-test --slow`) runs the golden pricing comparisons and Monte Carlo.
 
 Rust coverage and Documentation own the `coverage-rust` and `docs` rust-cache

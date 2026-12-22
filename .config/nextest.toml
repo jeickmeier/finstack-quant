@@ -1,7 +1,8 @@
 [profile.default]
 # Report any test over 20 s as SLOW and kill it at 60 s (3 x 20 s): a hung test
-# fails and the run moves on instead of blocking. The suite wall time is bounded
-# by its longest test, so a new one over 20 s should be split or looked at.
+# fails and the run moves on instead of blocking. A test that needs more than
+# 60 s belongs in the slow suite: mark it
+# `#[ignore = "slow: covered by mise run rust-test --slow"]`.
 slow-timeout = { period = "20s", terminate-after = 3 }
 # Match the `--no-fail-fast` the mise rust-test-* tasks pass.
 fail-fast = false
@@ -11,29 +12,19 @@ path = "junit.xml"
 store-success-output = false
 store-failure-output = true
 
-[profile.ci]
-# Report a test as SLOW at 20 s and normally kill it at 60 s.
-slow-timeout = { period = "20s", terminate-after = 3 }
-fail-fast = false
-
-[[profile.ci.overrides]]
-# The callable-credit, callable-floater and rates-credit vega suites reprice
-# stochastic lattices on the production grids; individual cases take 50-150 s
-# under full-suite CPU load. Keep them in the PR gate without reducing paths or
-# repricings, and bound each case at 3 min.
-filter = '(package(finstack-quant-valuations) & test(/^instruments::common::(test_callable_credit_baseline|test_callable_floating_resets)::/)) | (package(finstack-quant-valuations-fixed-income) & test(/^bond::metrics::price_yield_spread::vega::tests::/))'
-slow-timeout = { period = "20s", terminate-after = 9 }
-
-[profile.ci.junit]
-path = "junit.xml"
-store-success-output = false
-store-failure-output = true
-
 [profile.coverage]
 # Instrumentation slows the fast suite substantially. Keep its test selection,
-# but bound each instrumented test at 10 min rather than the 60 s PR budget.
+# but bound each instrumented test at 10 min rather than 60 s.
 slow-timeout = { period = "60s", terminate-after = 10 }
 fail-fast = false
+
+[[profile.coverage.overrides]]
+# Reserve the runner's CPUs for these CPU-heavy repricings so they do not
+# contend with concurrently scheduled tests under LLVM instrumentation.
+# Preserve production inputs and bound each instrumented case at 15 min.
+filter = '(package(finstack-quant-valuations) & test(/^instruments::common::(test_callable_credit_baseline|test_callable_floating_resets)::/)) | (package(finstack-quant-valuations-fixed-income) & test(/^bond::metrics::price_yield_spread::vega::tests::/))'
+slow-timeout = { period = "60s", terminate-after = 15 }
+threads-required = "num-cpus"
 
 [profile.coverage.junit]
 path = "junit.xml"
@@ -41,30 +32,10 @@ store-success-output = false
 store-failure-output = true
 
 [profile.slow]
-# The `#[ignore]` slow suite (`--slow` on the mise rust-test* tasks): tests too
-# long for the 60 s PR-gate budget. Report SLOW at 60 s and kill at 10 min
-# (10 x 60 s), so a hung test still fails and the run moves on.
-slow-timeout = { period = "60s", terminate-after = 10 }
+# The `#[ignore]` slow suite (`--slow` on the mise rust-test* tasks). Report
+# SLOW at 60 s and kill at 15 min (15 x 60 s), so a hung test still fails.
+slow-timeout = { period = "60s", terminate-after = 15 }
 fail-fast = false
-
-[[profile.slow.overrides]]
-# These path batches use the default Rayon pool, which consumes the machine's
-# logical CPUs. Account for those workers instead of scheduling other tests
-# against the same CPUs. Keep their sample counts and ten-minute caps intact.
-filter = 'test(/monte_carlo::discretization::rough_heston::tests::mc_atm_price_matches_fourier_pricer$/) | test(/stochastic_recovery_large_pool_converges_to_lhp$/)'
-threads-required = "num-cpus"
-
-[[profile.slow.overrides]]
-# This fixed-seed acceptance test evaluates four 262k-path LSMC configurations.
-# Keep its statistical sample size and give the nightly runner 15 minutes.
-filter = 'test(/bermudan_lsmc_grid_and_seed_acceptance$/)'
-slow-timeout = { period = "60s", terminate-after = 15 }
-
-[[profile.slow.overrides]]
-# The Bloomberg swaption risk ticket recalibrates the curve for each quoted
-# DV01 bucket. Bound this shard separately from the other pricing fixtures.
-filter = 'package(finstack-quant-valuations) & test(=golden::pricing::golden_pricing_fixtures_swaption_bloomberg)'
-slow-timeout = { period = "60s", terminate-after = 15 }
 
 [profile.slow.junit]
 path = "junit.xml"

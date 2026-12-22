@@ -7,8 +7,7 @@ name: Checks
 # tests on all three surfaces, the example notebooks, and the supply-chain
 # audit run in parallel after prime-cache. Budget: under 15 minutes wall clock
 # on a warm master cache. No coverage, doctests or slow tests; full-checks.yml runs those.
-# The per-test time cap is CI-only and reproduces with
-# `NEXTEST_PROFILE=ci mise run rust-test`. pr.yml runs it for every pull request,
+# Every job runs the same mise task as a local run. pr.yml runs it for every pull request,
 # nightly.yml every night on master (saving the caches pull requests restore),
 # and release.yml as a gate for a tagged release. nightly.yml sets
 # `fast-tests-in-full-tier`, which skips Test Rust and Test Python: the same
@@ -246,7 +245,7 @@ jobs:
 
   # ============================================
   # Test Rust — uninstrumented cargo nextest lib and integration tests under
-  # the `ci` profile, which reports tests slow at 20 s and normally kills at 60 s.
+  # nextest's default profile, which reports tests slow at 20 s and kills at 60 s.
   # Skipped under `fast-tests-in-full-tier`: Rust coverage in full-checks.yml
   # runs the same tests, and the ignored Rust suite there saves this job's cache.
   # ============================================
@@ -262,7 +261,6 @@ jobs:
       CARGO_BUILD_JOBS: 4
       CARGO_INCREMENTAL: 0
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C debuginfo=0 -C strip=symbols"
-      NEXTEST_PROFILE: ci
 
     steps:
       - name: Checkout repository

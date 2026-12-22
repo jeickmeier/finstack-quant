@@ -212,6 +212,7 @@ fn check_frn_prices(
 }
 
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn frn_pv_reflects_term_sofr_payment_timing() {
     // SOFR and Federal Reserve dates, ACT/360 coupons.
     // The 20 payments precede their T+2 index maturities by 1 to 6 days.
@@ -289,6 +290,7 @@ fn floored_frn_gains_value_under_rate_vol() {
 /// dates in each scenario, reversing the correlation should put the two
 /// values on opposite sides of the independent-factors price.
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn correlation_moves_floating_pv() {
     let bond = floating_credit_bond();
     let independent = price(&bond, Some(0.012), Some(0.02), None);
@@ -317,6 +319,7 @@ fn correlation_moves_floating_pv() {
 /// A call date strictly inside a future floating coupon period retains the
 /// simulated fixing state and is exercisable under stochastic rates.
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn mid_period_call_prices_with_stochastic_rates() {
     let mut bond = floating_credit_bond();
     bond.call_put = Some(CallPutSchedule {
@@ -485,6 +488,7 @@ fn floating_loan_oas_solves_under_stochastic_rates() {
 /// public config alone — including the correlated regime, whose coupons,
 /// discounting, and survival all interact on the lattice.
 #[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
 fn callable_floater_prices_in_all_regimes() {
     let mut bond = floating_credit_bond();
     // A live call struck at par-ish, on coupon dates only.

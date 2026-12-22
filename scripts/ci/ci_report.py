@@ -734,7 +734,6 @@ def _resolve_default_rust_junit() -> Path | None:
         target_root / "nextest" / "coverage" / "junit.xml",
         target_root / "llvm-cov-target" / "nextest" / "coverage" / "junit.xml",
         target_root / "llvm-cov-target" / "nextest" / "slow" / "junit.xml",
-        target_root / "nextest" / "ci" / "junit.xml",
         target_root / "nextest" / "default" / "junit.xml",
     ]
     existing = [candidate for candidate in candidates if candidate.is_file()]
