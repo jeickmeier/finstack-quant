@@ -18,6 +18,14 @@ store-failure-output = true
 slow-timeout = { period = "60s", terminate-after = 10 }
 fail-fast = false
 
+[[profile.coverage.overrides]]
+# Reserve the runner's CPUs for these CPU-heavy repricings so they do not
+# contend with concurrently scheduled tests under LLVM instrumentation.
+# Preserve production inputs and bound each instrumented case at 15 min.
+filter = '(package(finstack-quant-valuations) & test(/^instruments::common::(test_callable_credit_baseline|test_callable_floating_resets)::/)) | (package(finstack-quant-valuations-fixed-income) & test(/^bond::metrics::price_yield_spread::vega::tests::/))'
+slow-timeout = { period = "60s", terminate-after = 15 }
+threads-required = "num-cpus"
+
 [profile.coverage.junit]
 path = "junit.xml"
 store-success-output = false
