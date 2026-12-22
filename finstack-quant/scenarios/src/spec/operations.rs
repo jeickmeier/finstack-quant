@@ -527,22 +527,21 @@ pub enum OperationSpec {
 
     /// Shock prepay-default correlation for structured credit instruments.
     ///
-    /// Applies a parallel shift to the correlation between prepayment and
-    /// default rates. This is typically negative (higher prepayment = lower
-    /// defaults due to selection effects).
+    /// The structured-credit pricer drives prepayments and defaults with one
+    /// shared factor and does not read this correlation, so the shock cannot
+    /// change a value. Applying it fails before anything is changed when the
+    /// inventory holds a deal or note with a correlation structure, for a zero
+    /// shock too. An inventory without one gives a warning.
     ///
     /// # Arguments
     /// - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)
-    ///
-    /// # Clamping
-    /// Prepay-default correlation is clamped to [-0.99, 0.99].
     ///
     /// # Example
     /// ```rust
     /// use finstack_quant_scenarios::OperationSpec;
     ///
     /// let op = OperationSpec::PrepayDefaultCorrelationPts {
-    ///     delta_pts: 0.10, // +0.10 decimal correlation (less negative)
+    ///     delta_pts: 0.10, // +0.10 decimal correlation
     /// };
     /// ```
     PrepayDefaultCorrelationPts {

@@ -71,6 +71,18 @@
   100 nominal 95% intervals missed the exact price; now 3 do. The one-year
   bond measured was close to correct before.
 
+### Prepay-default correlation shocks fail instead of doing nothing
+
+- **`prepay_default_correlation_pts`** scenario operations now raise an error
+  (`ValueError` in Python) when the instruments include a structured-credit
+  deal or note with a correlation structure. The pricer moves prepayments and
+  defaults with one shared factor and does not read
+  `prepay_default_correlation`, so the report counted the shock as applied
+  while every value stayed the same. The check runs before the scenario changes
+  anything.
+- **The stored coefficient still has no effect on prices.** The RMBS, CLO, CMBS
+  and ABS presets set it, and a deal is worth the same at any value.
+
 ### Gamma and higher Greeks from the PDE option models
 
 - **Equity options priced with `pde_crank_nicolson_1d` or `pde_adi_2d`** now

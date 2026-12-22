@@ -2135,7 +2135,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Shock prepay-default correlation for structured credit instruments.\n\nApplies a parallel shift to the correlation between prepayment and\ndefault rates. This is typically negative (higher prepayment = lower\ndefaults due to selection effects).\n\n# Arguments\n- `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)\n\n# Clamping\nPrepay-default correlation is clamped to [-0.99, 0.99].\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::PrepayDefaultCorrelationPts {\n    delta_pts: 0.10, // +0.10 decimal correlation (less negative)\n};\n```",
+          "description": "Shock prepay-default correlation for structured credit instruments.\n\nThe structured-credit pricer drives prepayments and defaults with one\nshared factor and does not read this correlation, so the shock cannot\nchange a value. Applying it fails before anything is changed when the\ninventory holds a deal or note with a correlation structure, for a zero\nshock too. An inventory without one gives a warning.\n\n# Arguments\n- `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::PrepayDefaultCorrelationPts {\n    delta_pts: 0.10, // +0.10 decimal correlation\n};\n```",
           "properties": {
             "delta_pts": {
               "description": "Additive shock in decimal correlation (`0.02` = +0.02).",

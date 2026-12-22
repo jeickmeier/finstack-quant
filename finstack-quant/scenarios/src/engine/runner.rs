@@ -6,6 +6,7 @@ use super::effects::{
     should_parallel_replace_curves,
 };
 use super::hierarchy::{ExpansionOutcome, expand_hierarchy_operations, verify_active_target};
+use super::instrument_shocks::check_prepay_default_shock;
 use super::types::ApplicationResult;
 use super::*;
 use crate::error::Result;
@@ -381,7 +382,10 @@ impl ScenarioEngine {
     /// Returns a validation error when `spec` contains instrument-scoped
     /// operations (instrument price or spread shocks, asset or prepay-default
     /// correlation shocks) and `ctx.instruments` is `None`; this check runs
-    /// after spec validation and before any mutation. Returns validation
+    /// after spec validation and before any mutation. A prepay-default
+    /// correlation shock with a structured-credit deal or note that carries a
+    /// correlation is likewise rejected before any mutation, because the
+    /// pricer does not read that correlation. Returns validation
     /// errors for an invalid spec, unsupported operation data, hierarchy
     /// expansion failures, missing or wrong-kind active market objects, or
     /// hierarchy-targeted operations without an attached hierarchy. A
@@ -407,6 +411,9 @@ impl ScenarioEngine {
         spec.validate()?;
         if spec.mutates_instruments() && ctx.instruments.is_none() {
             return Err(crate::error::Error::validation(MISSING_INSTRUMENTS));
+        }
+        if let Some(instruments) = ctx.instruments.as_deref() {
+            check_prepay_default_shock(&spec.operations, instruments)?;
         }
         check_statement_targets(spec, ctx)?;
 

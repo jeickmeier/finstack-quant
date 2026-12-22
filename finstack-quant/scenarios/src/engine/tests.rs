@@ -571,32 +571,8 @@ fn correlation_shocks_update_inventory_and_report_clamping() {
     use finstack_quant_valuations::instruments::{
         Instrument, fixed_income::structured_credit::StructuredCredit,
     };
-    for (operation, expected_asset, expected_prepay, clamped) in [
-        (
-            OperationSpec::AssetCorrelationPts { delta_pts: 0.05 },
-            0.25,
-            -0.30,
-            false,
-        ),
-        (
-            OperationSpec::AssetCorrelationPts { delta_pts: 0.90 },
-            0.99,
-            -0.30,
-            true,
-        ),
-        (
-            OperationSpec::PrepayDefaultCorrelationPts { delta_pts: 0.10 },
-            0.20,
-            -0.20,
-            false,
-        ),
-        (
-            OperationSpec::PrepayDefaultCorrelationPts { delta_pts: -0.90 },
-            0.20,
-            -0.99,
-            true,
-        ),
-    ] {
+    for (delta_pts, expected_asset, clamped) in [(0.05, 0.25, false), (0.90, 0.99, true)] {
+        let operation = OperationSpec::AssetCorrelationPts { delta_pts };
         let mut instrument = StructuredCredit::example().expect("example");
         instrument.credit_model.correlation_structure =
             Some(CorrelationStructure::flat(0.20, -0.30).expect("valid correlations"));
@@ -608,11 +584,6 @@ fn correlation_shocks_update_inventory_and_report_clamping() {
             instruments: Some(&mut inventory),
             calendar: None,
             as_of: date!(2025 - 01 - 01),
-        };
-        let (OperationSpec::AssetCorrelationPts { delta_pts }
-        | OperationSpec::PrepayDefaultCorrelationPts { delta_pts }) = operation
-        else {
-            panic!("fixture lists correlation operations only");
         };
         let report = ScenarioEngine::default()
             .apply(&single_op_spec("correlation", operation), &mut ctx)
@@ -647,8 +618,89 @@ fn correlation_shocks_update_inventory_and_report_clamping() {
             .as_ref()
             .expect("correlations");
         assert!((correlations.asset_correlation() - expected_asset).abs() < 1e-12);
-        assert!((correlations.prepay_default_correlation() - expected_prepay).abs() < 1e-12);
+        assert_eq!(correlations.prepay_default_correlation(), -0.30);
     }
+}
+
+/// Prepayments and defaults share one factor, so this shock could not change a
+/// value. It must fail for every deal and note that carries a correlation, a
+/// zero shock included, and before an earlier operation has touched anything.
+#[test]
+fn prepay_default_correlation_shock_fails_before_any_mutation() {
+    use finstack_quant_models::credit::pool::CorrelationStructure;
+    use finstack_quant_valuations::instruments::{
+        Instrument,
+        fixed_income::structured_credit::{StructuredCredit, StructuredCreditTranche},
+    };
+    let correlation = CorrelationStructure::flat(0.20, -0.30).expect("valid correlations");
+    let mut deal = StructuredCredit::example().expect("example");
+    deal.credit_model.correlation_structure = Some(correlation.clone());
+    let mut note = StructuredCreditTranche::example().expect("example note");
+    note.set_correlation(correlation.clone());
+    let targets: [(&str, Box<dyn Instrument>); 2] = [
+        (deal.id.as_str(), Box::new(deal.clone())),
+        (note.id(), Box::new(note.clone())),
+    ];
+    for (id, target) in targets {
+        for delta_pts in [0.10, 0.0] {
+            let mut inventory = vec![target.clone_box()];
+            let mut market = MarketContext::new();
+            let mut ctx = ExecutionContext {
+                market: &mut market,
+                model: None,
+                instruments: Some(&mut inventory),
+                calendar: None,
+                as_of: date!(2025 - 01 - 01),
+            };
+            let mut spec = single_op_spec(
+                "correlation",
+                OperationSpec::AssetCorrelationPts { delta_pts: 0.05 },
+            );
+            spec.operations
+                .push(OperationSpec::PrepayDefaultCorrelationPts { delta_pts });
+            let error = ScenarioEngine::default()
+                .apply(&spec, &mut ctx)
+                .expect_err("the pricer does not read this correlation")
+                .to_string();
+            assert!(
+                error.contains("prepay_default_correlation_pts") && error.contains(id),
+                "{error}"
+            );
+            let held = inventory[0].as_any();
+            let held = held
+                .downcast_ref::<StructuredCredit>()
+                .or_else(|| {
+                    held.downcast_ref::<StructuredCreditTranche>()
+                        .map(StructuredCreditTranche::deal)
+                })
+                .and_then(|deal| deal.credit_model.correlation_structure.as_ref());
+            assert_eq!(held, Some(&correlation), "the asset shock was not applied");
+        }
+    }
+}
+
+#[test]
+fn prepay_default_correlation_shock_without_a_target_only_warns() {
+    let mut inventory = Vec::new();
+    let mut market = MarketContext::new();
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut inventory),
+        calendar: None,
+        as_of: date!(2025 - 01 - 01),
+    };
+    let report = ScenarioEngine::default()
+        .apply(
+            &single_op_spec(
+                "correlation",
+                OperationSpec::PrepayDefaultCorrelationPts { delta_pts: 0.10 },
+            ),
+            &mut ctx,
+        )
+        .expect("nothing to shock");
+    assert_eq!(report.operations_applied, 0);
+    assert_eq!(report.warnings, vec![Warning::CorrelationShockNoMatch]);
 }
 
 #[test]

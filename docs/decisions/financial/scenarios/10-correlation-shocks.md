@@ -74,6 +74,17 @@
   change has row sum and eigenvalue `−.20`. Every coefficient
   lies in range and the matrix fails exact PSD admission.
 
+## Implementation update, 2026-12-22
+
+`PrepayDefaultCorrelationPts` now fails, as clause 5 requires of a shared-factor
+configuration. The structured-credit pricer moves prepayments and defaults with
+one factor and does not read `prepay_default_correlation`, so the shock used to
+count as applied while no value changed. `ScenarioEngine::apply` checks the
+inventory before its first mutation. It returns a validation error naming the
+first deal or note that carries a correlation structure, for a zero shock and
+for a matrix too. An inventory without one still gives
+`CorrelationShockNoMatch`. The rest of this record's reconciliation is open.
+
 ## Observed choice and rationale at the audit revision
 
 Observed choice: apply additive decimal correlation changes, with bounds enforced by clipping rather than rejection. Surface base correlations and portfolio-model correlations are separate targets with different clipping intervals and semantics. A change of `0.01` is one correlation percentage point; the scenario spec allows finite changes in [-2,2].
