@@ -181,6 +181,18 @@
 - Constrained fits otherwise move in their last digits. Fits without
   constraints, and fits whose constraints do not bind, are unchanged.
 
+### Exact node shocks apply a repeated pillar once
+
+- **Curve, commodity and volatility-index node shocks in `exact` mode** now
+  treat two tenors on one pillar, such as `12M` and `1Y`, the way
+  `interpolate` mode does and the field's documentation states. Equal sizes
+  are one shock. Before, they added up: +10 bp named twice moved the pillar
+  20 bp, and a commodity +10% named twice moved it 21%.
+- **Different sizes on one pillar are an error** (`ValueError` in Python) that
+  names both tenors. Before, they added up without a warning.
+- **Par-CDS shocks** accept a repeated tenor of equal size. Before, the
+  recalibration rejected it as a duplicate target.
+
 ### Labelled tables for transition, generator and covariance matrices
 
 - **New error:** `TransitionMatrix(...)`, `TransitionMatrix.from_labeled`,
