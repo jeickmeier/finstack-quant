@@ -245,7 +245,7 @@ impl FutureOptionTerms {
                     option_type: self.option_type,
                 };
                 params.validate()?;
-                // The dated option owns the work target; the raw LR tree takes a literal odd count.
+                // The dated option owns the work target; the raw LR tree takes a literal count.
                 let lattice = crate::instruments::pricing::equity_lattice::aligned_lattice_nodes(
                     model_config,
                     default_steps,

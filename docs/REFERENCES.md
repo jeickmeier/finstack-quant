@@ -1134,7 +1134,9 @@ and implementation and validation evidence.
 - Leisen and Reimer, section 4, use odd step counts and
   Peizer–Pratt inversion for strike-centered constructions.
   [Record 001](decisions/financial/models-numerical/equity-binomial-construction.md#accepted-decision-for-checked-crr-and-leisenreimer-lattices)
-  selects method 2 and checked complementary-weight arithmetic.
+  selects method 2 for odd counts and checked complementary-weight
+  arithmetic. Even counts, outside the paper, invert the binomial
+  tail exactly.
   The paper distinguishes European convergence analysis from
   its early-exercise results.
   [Binomial Models for Option Valuation](https://wiwi.uni-bonn.de/sfb303/papers/1995/b/bonnsfb309.pdf)

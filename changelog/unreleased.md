@@ -17,6 +17,32 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### American and Bermudan option theta and gamma with dated events
+
+- **Equity and commodity options on the tree model** no longer change tree
+  method from one valuation date to the next when a cash dividend or an
+  exercise date must fall on a tree node.
+  The pricer used a Leisen-Reimer tree when the days to expiry (reduced by the
+  event dates) needed an odd step count and a Cox-Ross-Rubinstein tree when
+  they needed an even one, so one-day theta compared two methods. Against
+  QuantLib finite differences, for American options with four quarterly
+  dividends (120 cases), the worst theta error falls from 90% to 2%. With one
+  dividend halfway to expiry (36 cases), the worst gamma error falls from 29%
+  to 0.3%.
+- **What remains is grid error** at the default 201 steps. It shows where
+  theta is small: up to 25% (0.001 a share) with a dividend halfway to expiry,
+  and more in relative terms at 8% to 12% volatility, where this change has no
+  effect. `tree_steps=1001` cuts the halfway case to 2%.
+- **Prices move** on the dates that used Cox-Ross-Rubinstein, by up to about
+  0.02 on a 100 stock. Other dates, and American options without cash
+  dividends, do not change.
+- **`BinomialTree::new`** (Rust) takes even step counts and no longer rejects
+  them. Even counts invert the binomial distribution exactly, so a European
+  price equals Black-Scholes. `AlignedLattice` loses its `method` field.
+- **New in Rust:** `core::math::special_functions::log_beta_quantile` returns
+  the log of a Beta quantile for a log probability, including tails too small
+  for `beta_quantile`.
+
 ### Cashflow corrections from the December 21 quant review
 
 Values below are the pinned test values that moved, old to new. Each new value

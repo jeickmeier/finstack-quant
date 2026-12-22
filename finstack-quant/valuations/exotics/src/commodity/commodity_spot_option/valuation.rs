@@ -6,7 +6,7 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::trees::binomial_tree::{BinomialMethod, BinomialTree, LatticeExercise};
+use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
 use finstack_quant_models::types::OptionMarketParams;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations_core::impl_instrument_base;
@@ -159,11 +159,8 @@ impl Instrument for CommoditySpotOption {
                 } else {
                     LatticeExercise::Bermudan(&rights)
                 };
-                let tree = match lattice.method {
-                    BinomialMethod::LeisenReimer => BinomialTree::new(lattice.steps),
-                    BinomialMethod::Crr => BinomialTree::crr(lattice.steps),
-                };
-                let premium = tree.price_at_nodes(&params, exercise, &[])?;
+                let premium =
+                    BinomialTree::new(lattice.steps).price_at_nodes(&params, exercise, &[])?;
                 finstack_quant_models::capture::update_tree(|tree| {
                     tree.quantity = Some(self.quantity * self.multiplier);
                     tree.currency = Some(self.underlying.currency.to_string());

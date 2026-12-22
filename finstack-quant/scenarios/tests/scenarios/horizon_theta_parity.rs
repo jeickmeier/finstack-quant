@@ -546,7 +546,7 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
         "swaption_2d_floor_6m: time roll carry {floor_carry} != theta {floor_theta}"
     );
 
-    // 10. Bermudan EquityOption whose remaining dates require even-step CRR alignment.
+    // 10. Bermudan EquityOption whose remaining dates need an even step count.
     let mut berm = EquityOption::example().expect("equity option");
     berm.strike = 100.0;
     berm.exercise_style = ExerciseStyle::Bermudan;
