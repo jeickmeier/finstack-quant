@@ -14,7 +14,8 @@ pub struct MertonMcRun {
     /// Number of independent estimators; antithetic sampling simulates two
     /// paths per estimator.
     pub num_paths: usize,
-    /// Root RNG seed; every estimator draws from its own stream of it.
+    /// Root RNG seed; estimator `p` draws from stream
+    /// [`path_stream(p)`](finstack_quant_core::math::random::path_stream) of it.
     pub seed: u64,
     /// Whether each estimator pairs its path with the sign-flipped mirror.
     pub antithetic: bool,

@@ -7963,13 +7963,13 @@
       "calibration": null,
       "cashflow_dfs": null
     },
-    "clean_price_pct": 112.41536861930643,
-    "expected_loss": 0.07211538461538458,
-    "expected_shortfall_95": 0.7455527037964363,
-    "path_pv_dispersion_fraction": 0.24074448969277398,
+    "clean_price_pct": 111.83290556946548,
+    "expected_loss": 0.07692307692307693,
+    "expected_shortfall_95": 0.7455527037964368,
+    "path_pv_dispersion_fraction": 0.24753721867510217,
     "num_paths": 64,
     "num_simulated_paths": 128,
-    "default_rate": 0.1171875,
+    "default_rate": 0.125,
     "calibrated_config": {
       "merton": {
         "asset_value": 100.0,

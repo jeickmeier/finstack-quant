@@ -62,6 +62,15 @@
 - **In Rust,** `RangeAccrualTerms::effective_bounds()` returns the resolved band
   and replaces `effective_lower_bound(spot)` and `effective_upper_bound(spot)`.
 
+### Sampling error of Merton Monte Carlo bonds
+
+- **Prices change:** seeded Merton Monte Carlo bond prices and the measures
+  taken from them. Paths took neighbouring random streams, whose first draws
+  are correlated, so the reported standard error was too small for bonds close
+  to maturity. For a one-month bond near its barrier with 100,000 paths, 57 of
+  100 nominal 95% intervals missed the exact price; now 3 do. The one-year
+  bond measured was close to correct before.
+
 ### Labelled tables for transition, generator and covariance matrices
 
 - **New error:** `TransitionMatrix(...)`, `TransitionMatrix.from_labeled`,

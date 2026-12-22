@@ -11,6 +11,18 @@
 > `(1 + z/m)^(m τ_i) / (1 + (z + s)/m)^(m τ_i)` for `m` periods a year, where `z` is
 > the zero rate to the payment on the same basis. The Rust-only engine for a bond
 > described by its coupon alone uses semiannual.
+>
+> **Amended 2026-12-22 (owner: independent path streams).** In item 7 the PCG64
+> stream of the zero-based group ID `g` is `path_stream(g)`, the SplitMix64 output
+> for state `g`, not `g` itself. The map is one-to-one, so every group keeps its
+> own stream. The first draws of PCG streams with neighbouring selectors are
+> correlated, so groups numbered directly were not independent and the standard
+> error of item 8 was too small. Measured on a one-month bond with a terminal
+> barrier at 97% of the assets, 100,000 groups and 100 seeds: nominal 95%
+> intervals missed the closed-form price for 57 seeds, and now miss for 3. All
+> seeded results change. A nested action comparison keeps its own consecutive
+> per-election streams; with the root seed it is refused if any of them is a
+> group's stream.
 
 ## Accepted decision for checked structural bond simulation and outputs
 
@@ -320,7 +332,7 @@
 
 ### Algorithm and controls
 
-Use `ceil(T·steps_per_year)`, at least one step, with `dt=T/n`; embedded defaults are 5,000 independent estimators, antithetic on, 12 steps/year. PCG64 streams are indexed by seed and estimator. Per path draw all Gaussian steps, bridge uniforms and coupon-toggle uniforms. Antithetic legs negate Gaussians and complement bridge uniforms; toggle uniforms are reused.
+Use `ceil(T·steps_per_year)`, at least one step, with `dt=T/n`; embedded defaults are 5,000 independent estimators, antithetic on, 12 steps/year. PCG64 streams are indexed by seed and the SplitMix64-mixed estimator number (since 2026-12-22). Per path draw all Gaussian steps, bridge uniforms and coupon-toggle uniforms. Antithetic legs negate Gaussians and complement bridge uniforms; toggle uniforms are reused.
 
 Evolve `V_next=V exp[(r_model−payout−σ²/2)dt+σ√dt Z]`. The drift uses `config.merton.risk_free_rate`, not the separate `discount_rate` argument (some surrounding docstrings say otherwise). Terminal default occurs only at final step if `V<B`. First-passage uses growing barrier `B exp(g t)`; endpoint crossing defaults, or Brownian-bridge probability `exp(−2 log(V_prev/B_prev) log(V/B)/(σ²dt))` when both log distances are positive. Constructor default is bridge for first-passage and discrete for terminal. Recovery is paid at the detecting step end on then-current notional; dynamic recovery overrides flat recovery. Default is checked before coupon processing, so intrastep coupon/default ordering is an approximation.
 
