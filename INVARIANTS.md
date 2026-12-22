@@ -4443,10 +4443,12 @@ correlation and estimates European calls from bounded puts and grid parity.
 [Accepted rough Bergomi contract](docs/decisions/financial/models-monte-carlo/14-rough-bergomi.md#accepted-decision-for-checked-rough-bergomi-spot-and-pricing).
 
 Rough Heston uses the actual grid and full Gamma-normalized Volterra
-history with the newest-cell Gaussian residual. Its discrete variance
-projects by positive part, and the checked log-spot step uses left-node
-variance and the actual Brownian drive. Direct European estimation
-reports fixed-grid sampling uncertainty within its qualified moment domain.
+history. Its next variance is the sum of two non-negative draws that match
+the conditional mean and variance, with implicit mean reversion. The log-spot
+step uses the trapezoidal variance and divides out the exact exponential mean,
+so the forward is exact on every admitted grid. Positive correlation requires
+a grid on which that mean is finite. Direct European estimation reports
+sampling uncertainty only.
 [Accepted rough Heston contract](docs/decisions/financial/models-monte-carlo/15-rough-heston.md#accepted-decision-for-checked-rough-heston-paths-and-pricing).
 
 Rough Cheyette uses a model-owned base amplitude, a separate signed

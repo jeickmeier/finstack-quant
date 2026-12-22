@@ -84,8 +84,8 @@
 - **What remains is time-step error.** It is largest at small Hurst exponents
   and for out-of-the-money calls. With a Hurst exponent of 0.05 and 100 steps,
   a 110 call on a 100 stock is 1.9% too high (0.016) and a 120 call 8.6% too
-  high (0.019). With a Hurst exponent of 0.1 or 0.2, strikes from 80 to 120 are
-  within 0.6%.
+  high (0.019). Doubling the steps only cuts the 120 call to 5.5%. With a Hurst
+  exponent of 0.1 or 0.2, strikes from 80 to 120 are within 0.6%.
 - **New error:** with positive correlation, a grid too coarse for the spot to
   have a finite mean is rejected and the message asks for more time steps.
 

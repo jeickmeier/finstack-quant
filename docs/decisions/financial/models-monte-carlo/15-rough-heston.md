@@ -234,11 +234,11 @@ It departs from that code on purpose:
 - A non-positive conditional mean gives exact zero variance. HQE floors the
   variance at `1e-10`.
 
-The scheme converges at about first order. The remaining bias is largest for
-small `H` and out-of-the-money calls. At 100 steps case A below overprices the
-110 call by 1.9% (0.016 on spot 100) and the 120 call by 8.6% (0.019, standard
-error 0.002). At 200 steps the 120 call is 5.5% too high. Cases B and D stay
-within 0.6% at strikes from 80 to 120.
+The remaining bias is largest for small `H` and out-of-the-money calls. At
+100 steps case A below overprices the 110 call by 1.9% (0.016 on spot 100) and
+the 120 call by 8.6% (0.019, standard error 0.002). More steps remove it
+slowly: at 200 steps the 120 call is 5.5% too high and the 110 call has not
+measurably improved. Cases B and D stay within 0.6% at strikes from 80 to 120.
 
 ## Independent examples and qualification
 
@@ -270,10 +270,10 @@ method this record accepted before 2026-12-22 (six runs).
 Bayer and Breneis publish the largest implied-volatility error of HQE over 16
 log strikes from -0.1 to 0.05, for `H=.1`, `T=1`, `kappa=.3`,
 `theta=.0667`, `v0=.02`, `sigma_v=.3` and `rho=-.7`. They report 8.12%,
-4.59%, 2.24%, 1.16% and 0.73% on 4, 8, 16, 32 and 64 steps. The same measure for
-this step with explicit mean reversion is 8.55%, 4.67%, 2.32%, 1.10% and
-0.51%, with standard errors up to 0.15%. This is evidence of similar
-accuracy, not of an identical scheme.
+4.59%, 2.24%, 1.16% and 0.73% on 4, 8, 16, 32 and 64 steps. The same measure
+for this step is 6.88%, 3.85%, 1.97%, 0.99% and 0.51%, with standard errors up
+to 0.10%, so it halves with each doubling of steps. This is evidence of
+similar accuracy, not of an identical scheme.
 
 ## Evidence
 

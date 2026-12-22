@@ -367,9 +367,9 @@ fn mc_atm_price_matches_independent_riccati_prices_on_the_default_grid() {
 
     // Fractional Adams, 800 steps, and Lewis inversion with 160 Legendre
     // nodes in NumPy; halving the steps moves each price by less than 6e-6.
-    // Zero rates, spot and strike 100. The 2% band holds the scheme's own
-    // bias (-0.9% to -0.2% over 24 independent runs of 100,000 paths) and
-    // three sampling errors.
+    // The half-year price is from 2048 steps and 96 nodes. Zero rates, spot
+    // and strike 100. The 2% band holds the scheme's own bias (-0.9% to +0.1%
+    // in independent NumPy runs) and three sampling errors.
     for (hurst, kappa, theta, vol_of_vol, rho, v0, expiry, reference) in [
         (0.05, 1e-6, 0.0256, 0.40, -0.65, 0.0256, 1.0, 4.54711795),
         (0.10, 0.3, 0.04, 0.30, -0.70, 0.04, 1.0, 6.92385092),
