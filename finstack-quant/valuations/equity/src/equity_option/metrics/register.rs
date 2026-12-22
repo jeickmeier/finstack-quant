@@ -1,5 +1,6 @@
 //! Metric registration and calculators.
 
+use super::pde_grid::spot_greeks;
 use crate::equity_option::EquityOption;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
@@ -36,9 +37,6 @@ pub(super) fn spot_bump_decimal(
 pub(crate) fn register_equity_option_metrics(
     registry: &mut MetricRegistry,
 ) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
-    use finstack_quant_valuations_core::metrics::sensitivities::cross_factor::{
-        CrossFactorCalculator, make_spot_bumper, make_vol_bumper,
-    };
     use finstack_quant_valuations_core::pricer::InstrumentType;
 
     finstack_quant_valuations_core::register_metrics! {
@@ -61,7 +59,7 @@ pub(crate) fn register_equity_option_metrics(
             (Speed, SpeedCalculator),
             // Custom metric: Dividend risk (dividend yield sensitivity per 1bp)
             (Dividend01, super::dividend_risk::DividendRiskCalculator),
-            (CrossGammaSpotVol, CrossFactorCalculator::new(make_spot_bumper, make_vol_bumper)),
+            (CrossGammaSpotVol, super::pde_grid::CrossGammaCalculator),
         ]
     }
     Ok(())
@@ -76,11 +74,12 @@ impl MetricCalculator for EquitySecondOrderGreek {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         use finstack_quant_models::types::ExerciseStyle;
         use finstack_quant_valuations_core::instruments::OptionGreekKind;
-        use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::{
-            GenericFdVanna, GenericFdVolga,
-        };
         use finstack_quant_valuations_core::pricer::ModelKey;
 
+        let kind = match self {
+            Self::Vanna => OptionGreekKind::Vanna,
+            Self::Volga => OptionGreekKind::Volga,
+        };
         let option: &EquityOption = context.instrument_as()?;
         if option
             .exercise
@@ -95,10 +94,6 @@ impl MetricCalculator for EquitySecondOrderGreek {
                 .is_none_or(|m| m == ModelKey::Black76)
         {
             let bumps = bump_config::resolve_greek_bumps(context)?;
-            let kind = match self {
-                Self::Vanna => OptionGreekKind::Vanna,
-                Self::Volga => OptionGreekKind::Volga,
-            };
             let inst = std::sync::Arc::clone(&context.instrument);
             if let Some(option) = inst.as_any().downcast_ref::<EquityOption>()
                 && let Some(value) =
@@ -109,10 +104,7 @@ impl MetricCalculator for EquitySecondOrderGreek {
                 return Ok(value);
             }
         }
-        match self {
-            Self::Vanna => GenericFdVanna.calculate(context),
-            Self::Volga => GenericFdVolga.calculate(context),
-        }
+        super::selected_model::selected_equity_greek(kind, context)
     }
 }
 
@@ -139,14 +131,14 @@ impl MetricCalculator for ImpliedVolCalculator {
 ///
 /// Speed ≈ (Gamma(S+h) - Gamma(S-h)) / (2h)
 ///
-/// Where Gamma(S) is computed at current spot, and Gamma(S±h) at bumped spots.
+/// The PDE models read each gamma from its own solved grid. Every other model
+/// takes it from reprices at S, S±h and S±2h.
 pub(crate) struct SpeedCalculator;
 
 impl MetricCalculator for SpeedCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let option: &EquityOption = context.instrument_as()?;
         let as_of = context.as_of;
-        let base_pv = context.reprice_instrument_raw(option, &context.curves, as_of)?;
 
         let t = option.day_count.year_fraction(
             as_of,
@@ -166,15 +158,23 @@ impl MetricCalculator for SpeedCalculator {
         let bump_fraction = spot_bump_decimal(context, option, current_spot)?;
         let spot_bump = current_spot * bump_fraction;
 
+        let up = bump_scalar_price(&context.curves, &option.spot_id, bump_fraction)?;
+        let down = bump_scalar_price(&context.curves, &option.spot_id, -bump_fraction)?;
+        if let (Some(up), Some(down)) = (
+            spot_greeks(context, option, &up, as_of)?,
+            spot_greeks(context, option, &down, as_of)?,
+        ) {
+            return Ok((up.gamma - down.gamma) / (2.0 * spot_bump));
+        }
+
+        let base_pv = context.reprice_instrument_raw(option, &context.curves, as_of)?;
         let curves_up_up =
             bump_scalar_price(&context.curves, &option.spot_id, 2.0 * bump_fraction)?;
         let pv_up_up = context.reprice_instrument_raw(option, &curves_up_up, as_of)?;
-        let curves_up = bump_scalar_price(&context.curves, &option.spot_id, bump_fraction)?;
-        let pv_up = context.reprice_instrument_raw(option, &curves_up, as_of)?;
+        let pv_up = context.reprice_instrument_raw(option, &up, as_of)?;
         let gamma_up = (pv_up_up - 2.0 * pv_up + base_pv) / (spot_bump * spot_bump);
 
-        let curves_down = bump_scalar_price(&context.curves, &option.spot_id, -bump_fraction)?;
-        let pv_down = context.reprice_instrument_raw(option, &curves_down, as_of)?;
+        let pv_down = context.reprice_instrument_raw(option, &down, as_of)?;
         let curves_down_down =
             bump_scalar_price(&context.curves, &option.spot_id, -2.0 * bump_fraction)?;
         let pv_down_down = context.reprice_instrument_raw(option, &curves_down_down, as_of)?;

@@ -135,6 +135,42 @@ second-order convergence for the Feller-violating reference. The upper
 variance edge remains linear. High-carry call and put regressions compare
 the default mesh to the Heston Fourier price.
 
+## Implementation update on 2026-12-22
+
+Section 6 asks for grid geometry to be retained across a risk stencil. The
+adapters did not do so: each reprice built its own grid, and the change in
+interpolation and strike-position error, divided by the squared spot bump,
+reached 65% of gamma for a five-year option at 20% volatility and 23% for a
+ten-year Heston option with the spot at the strike.
+
+- **Delta and gamma** are derivatives of the prepared valuation itself, read
+  from its solved grid as record 011 of the numerical package defines them, at
+  the initial spot and, for Heston, the initial variance. The configured spot
+  bump no longer enters them.
+- **Speed, charm and color** difference those deltas and gammas at bumped spots
+  and at the next calendar day. The bump sizes are unchanged.
+- **Vanna, volga and the spot-volatility cross gamma** of the one-dimensional
+  model solve the up, base and down volatilities on the grid of the up
+  volatility. Heston does not read the Black volatility and reports structural
+  zero, as before.
+- **Prices, vega, theta, rho and dividend risk** are unchanged. They are first
+  differences. Vega, theta and rho were within about 0.5% of closed form in the
+  same measurements; dividend risk was not measured.
+
+Against closed-form Black-Scholes at 20% and 40% volatility, maturities from 18
+days to ten years and spots from 90 to 110, the worst gamma error is 0.13% and
+the worst delta error 0.0006. Volga is within 0.4% of its largest value there,
+against 7% to 99% before, and within 2% at 2% volatility. In four Heston cases
+of five and ten years, with the spot at the strike or 3% above it, the worst
+gamma error against Fourier integration is 0.15% and the worst delta error
+0.0006. The repriced delta was up to 0.0004 off, so this one is slightly less
+accurate; its error falls by four when the grid is doubled. American delta and gamma agree with a
+smoothed binomial tree extrapolated from 4,001 steps to 0.0005 and 0.00005 in
+three cases.
+
+A zero-volatility option and an observed exercise have no grid and keep the
+repriced stencil, as does a caller's replacement for either pricer.
+
 The original observations below refer to the 2026-11-05 audit baseline.
 
 ## Observed behavior

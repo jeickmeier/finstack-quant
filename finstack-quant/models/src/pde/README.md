@@ -77,8 +77,9 @@ through `Solver1DBuilder::american` / `bermudan`.
 | `from_points(Vec<f64>)` | Caller-supplied; rejects non-monotonic input |
 
 Accessors: `n`, `n_interior` (= `n - 2`), `points`, `h_left(i)`, `h_right(i)`,
-`x_min`, `x_max`, `interpolate(values, x)`. `interpolate` clamps to the boundary
-value outside the domain rather than extrapolating.
+`x_min`, `x_max`, `interpolate(values, x)`, `derivatives(values, x)`.
+`interpolate` clamps to the boundary value outside the domain rather than
+extrapolating; `derivatives` returns an error there.
 
 The sinh map is
 `x(ξ) = center + d·sinh(a_min + ξ(a_max − a_min))` with `d = intensity·(x_max − x_min)`
@@ -248,8 +249,18 @@ checks the obstacle length and values before solving.
 `interpolate(x)` is linear. Coordinates are the problem's, not the
 instrument's: under the log-spot bridges `x = ln S`.
 
-The solution exposes no Greeks. All three PDE pricers return PV only and let
-the metric layer produce Greeks by bump-and-revalue.
+`derivatives(x)` returns `u_x` and `u_xx` in the same coordinate: each node
+takes the derivatives of the parabola through its nearest three nodes, and a
+query between nodes blends the two estimates linearly. A log-spot problem turns
+them into `delta = u_x / S` and `gamma = (u_xx − u_x) / S²`. For a 2D solution,
+apply `Grid1D::derivatives` to the grid line of the fixed coordinate.
+
+Do not difference reprices for a second-order Greek. The price error depends on
+where the strike and the query fall between the nodes, and a reprice usually
+moves the nodes; dividing that change by the squared bump can exceed the Greek
+itself. Either read the derivatives of one solution or keep one grid for the
+whole stencil. The two equity option pricers do so. The barrier option pricer
+returns PV only and its Greeks come from reprices.
 
 ## 2D solver (Modified Craig-Sneyd ADI)
 

@@ -71,6 +71,25 @@
   100 nominal 95% intervals missed the exact price; now 3 do. The one-year
   bond measured was close to correct before.
 
+### Gamma and higher Greeks from the PDE option models
+
+- **Equity options priced with `pde_crank_nicolson_1d` or `pde_adi_2d`** now
+  read delta and gamma from the solved grid. They were differences of
+  reprices, and every reprice built a different grid. For a call struck at 100
+  with 20% volatility, the worst gamma error over spots from 90 to 110 falls
+  from 10% to 0.02% at one year and from 65% to 0.04% at five years. The Heston
+  model was up to 23% wrong for ten-year options with the spot at the strike;
+  it is now within 0.2% in the four cases measured.
+- **Speed, charm and color** use those deltas and gammas. On the
+  one-dimensional model, vanna, volga and the spot-volatility cross gamma keep
+  one grid for all three volatilities. At 20% and 40% volatility, volga was
+  off by 7% to 99% of its largest value and is now within 0.4%.
+- **Prices, vega, theta and rho do not change**, and no default model is
+  affected. The spot bump setting no longer changes delta or gamma of these two
+  models.
+- **`Grid1D::derivatives` and `PdeSolution::derivatives`** (Rust) return the
+  first two derivatives of a solution at any point of its domain.
+
 ### Labelled tables for transition, generator and covariance matrices
 
 - **New error:** `TransitionMatrix(...)`, `TransitionMatrix.from_labeled`,
