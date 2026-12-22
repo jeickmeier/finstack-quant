@@ -217,7 +217,7 @@ fn aggregate_bucket(
         let dec_s = dec.scale();
         if let Some(slot) = slots[..len].iter_mut().find(|(c, _, _)| *c == ccy) {
             let Some((next_m, next_s)) = add_scaled_i128(slot.1, slot.2, dec_m, dec_s) else {
-                return aggregate_bucket_exact_fallback(bucket);
+                return aggregate_bucket_wide(bucket);
             };
             slot.1 = next_m;
             slot.2 = next_s;
@@ -232,7 +232,7 @@ fn aggregate_bucket(
     let mut totals = IndexMap::with_capacity(len);
     for &(ccy, mantissa, scale) in &slots[..len] {
         let Some(money) = scaled_money(mantissa, scale, ccy) else {
-            return aggregate_bucket_exact_fallback(bucket);
+            return aggregate_bucket_wide(bucket);
         };
         totals.insert(ccy, money);
     }
@@ -257,7 +257,7 @@ fn aggregate_bucket_many_currencies(
         if let Some(existing) = accum.get_mut(&ccy) {
             let Some((next_m, next_s)) = add_scaled_i128(existing.0, existing.1, dec_m, dec_s)
             else {
-                return aggregate_bucket_exact_fallback(full_bucket);
+                return aggregate_bucket_wide(full_bucket);
             };
             *existing = (next_m, next_s);
         } else {
@@ -267,7 +267,7 @@ fn aggregate_bucket_many_currencies(
     let mut totals = IndexMap::with_capacity(accum.len());
     for (ccy, (mantissa, scale)) in accum {
         let Some(money) = scaled_money(mantissa, scale, ccy) else {
-            return aggregate_bucket_exact_fallback(full_bucket);
+            return aggregate_bucket_wide(full_bucket);
         };
         totals.insert(ccy, money);
     }
@@ -276,7 +276,7 @@ fn aggregate_bucket_many_currencies(
 
 #[cold]
 #[inline(never)]
-fn aggregate_bucket_exact_fallback(
+fn aggregate_bucket_wide(
     bucket: &[(Date, Money)],
 ) -> finstack_quant_core::Result<IndexMap<Currency, Money>> {
     let mut grouped: IndexMap<Currency, Vec<Money>> = IndexMap::new();
@@ -285,9 +285,7 @@ fn aggregate_bucket_exact_fallback(
     }
     grouped
         .into_iter()
-        .map(|(currency, amounts)| {
-            Ok((currency, Money::zero(currency).checked_sum_exact(amounts)?))
-        })
+        .map(|(currency, amounts)| Ok((currency, Money::zero(currency).checked_sum(amounts)?)))
         .collect()
 }
 
@@ -432,9 +430,10 @@ pub fn aggregate_by_period(
 ///
 /// - Empty input returns `Ok(0 target)`.
 /// - All flows must match `target` currency; otherwise returns `Error::CurrencyMismatch`.
-/// - Sums [`Money`] values with exact checked `Decimal` addition via
-///   [`Money::checked_sum_exact`]; no per-flow ISO-4217 rounding is applied during
-///   accumulation.
+/// - Adds [`Money`] values exactly and rounds the total at most once, via
+///   [`Money::checked_sum`]: a total that fits in Decimal's 28-29 digits is exact,
+///   otherwise only digits below the currency's minor unit are rounded. No
+///   ISO-4217 rounding is applied.
 ///
 /// # Arguments
 ///
@@ -448,8 +447,8 @@ pub fn aggregate_by_period(
 /// # Errors
 ///
 /// Returns `CurrencyMismatch` if any flow currency differs from `target`, or an
-/// arithmetic overflow error if the exact final `Decimal` total exceeds the
-/// representable range.
+/// arithmetic overflow error if the total cannot keep every digit down to the
+/// currency's minor unit.
 ///
 /// # Examples
 ///
@@ -498,7 +497,7 @@ pub fn aggregate_cashflows_checked(
         let dec = amount.amount_decimal();
         let Some((next_m, next_s)) = add_scaled_i128(acc_m, acc_s, dec.mantissa(), dec.scale())
         else {
-            return Money::zero(target).checked_sum_exact(flows.iter().map(|(_, m)| *m));
+            return Money::zero(target).checked_sum(flows.iter().map(|(_, m)| *m));
         };
         acc_m = next_m;
         acc_s = next_s;
@@ -506,7 +505,7 @@ pub fn aggregate_cashflows_checked(
     if let Some(money) = scaled_money(acc_m, acc_s, target) {
         return Ok(money);
     }
-    Money::zero(target).checked_sum_exact(flows.iter().map(|(_, m)| *m))
+    Money::zero(target).checked_sum(flows.iter().map(|(_, m)| *m))
 }
 
 /// Calendar-year non-principal / principal / PV totals for one reporting year.

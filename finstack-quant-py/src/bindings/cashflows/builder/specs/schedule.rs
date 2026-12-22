@@ -105,7 +105,6 @@ schedule_params_presets! {
     quarterly_act360,
     semiannual_30360,
     annual_actact,
-    usd_sofr_swap,
     usd_corporate_bond,
     eur_estr_swap,
     eur_gov_bond,

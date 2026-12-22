@@ -111,17 +111,15 @@ fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
         }),
     };
     let idx_367 = AccrualIndex::build(&sched_bad_cal, &cfg_367)
-        .expect("build MUST succeed for inactive 367-day ex-coupon");
-    assert_eq!(
-        assert_accrual_bit_exact(&sched_bad_cal, &cfg_367, d(2024, Month::December, 1)).amount(),
-        0.0
-    );
-    let err_367 =
-        assert_accrual_error_exact(&sched_bad_cal, &idx_367, &cfg_367, d(2025, Month::April, 1));
-    assert!(
-        err_367.contains("366"),
-        "expected 366 limit in error: {err_367}"
-    );
+        .expect("build MUST defer the 367-day ex-coupon error");
+    // Before the first coupon starts the rule already decides who receives it.
+    for as_of in [d(2024, Month::December, 1), d(2025, Month::April, 1)] {
+        let err_367 = assert_accrual_error_exact(&sched_bad_cal, &idx_367, &cfg_367, as_of);
+        assert!(
+            err_367.contains("366"),
+            "expected 366 limit in error: {err_367}"
+        );
+    }
 
     // (c) Invalid ExCouponRule: unknown ex_coupon.calendar_id.
     let cfg_bad_ex_cal = AccrualConfig {
@@ -149,9 +147,9 @@ fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
     );
 
     // (d) Short 3-day coupon [Jun 28, Jul 1):
-    //     - days_before_coupon = 7 -> first_ex (Jun 24) < start (Jun 28) -> Err when active
-    //     - days_before_coupon = 3 -> exact boundary first_ex (Jun 28) == start (Jun 28) -> Err when active!
-    //     - days_before_coupon = 2 -> first_ex (Jun 29) > start (Jun 28) -> Ok (negative ex-coupon on Jun 29)!
+    //     - days_before_coupon = 7 -> first_ex (Jun 24) < start: the whole 10 is detached from Jun 24
+    //     - days_before_coupon = 3 -> first_ex (Jun 28) == start: detached from the start
+    //     - days_before_coupon = 2 -> first_ex (Jun 29) > start: detached with 2 of 3 days left
     let sched_short = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(
@@ -204,36 +202,34 @@ fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
     )
     .expect("short coupon schedule");
 
-    for bad_ex_days in [7_u32, 3_u32] {
-        let cfg_bad = AccrualConfig {
+    for (days, before_start) in [(7_u32, -10.0), (3_u32, 0.0)] {
+        let cfg = AccrualConfig {
             ex_coupon: Some(ExCouponRule {
-                days_before_coupon: bad_ex_days,
+                days_before_coupon: days,
                 calendar_id: None,
             }),
         };
-        let idx_short = AccrualIndex::build(&sched_short, &cfg_bad)
-            .expect("build MUST defer short-coupon ex error");
         assert!(
-            assert_accrual_bit_exact(&sched_short, &cfg_bad, d(2025, Month::April, 1)).amount()
-                > 0.0
+            assert_accrual_bit_exact(&sched_short, &cfg, d(2025, Month::April, 1)).amount() > 0.0
         );
-        assert_eq!(
-            assert_accrual_bit_exact(&sched_short, &cfg_bad, d(2025, Month::July, 1)).amount(),
-            0.0
-        );
-        let err_short = assert_accrual_error_exact(
-            &sched_short,
-            &idx_short,
-            &cfg_bad,
-            d(2025, Month::June, 29),
-        );
-        assert!(
-            err_short.contains("2025-06-28"),
-            "days={bad_ex_days}: expected coupon start in error: {err_short}"
-        );
+        // Two of three days remain on June 29 and one on June 30.
+        for (as_of, expected) in [
+            (d(2025, Month::June, 23), 0.0),
+            (d(2025, Month::June, 27), before_start),
+            (d(2025, Month::June, 28), -10.0),
+            (d(2025, Month::June, 29), -6.666666666666667),
+            (d(2025, Month::June, 30), -3.3333333333333335),
+            (d(2025, Month::July, 1), 0.0),
+        ] {
+            let accrued = assert_accrual_bit_exact(&sched_short, &cfg, as_of).amount();
+            assert!(
+                (accrued - expected).abs() < 1e-12,
+                "days={days} on {as_of}: expected {expected}, got {accrued}"
+            );
+        }
     }
 
-    // Exact valid boundary: days_before_coupon = 2 -> first_ex = Jun 29 > start (Jun 28) -> Ok!
+    // days_before_coupon = 2 -> first_ex = Jun 29 > start (Jun 28).
     let cfg_2d = AccrualConfig {
         ex_coupon: Some(ExCouponRule {
             days_before_coupon: 2,

@@ -213,7 +213,8 @@ fn prepayment_order_applies_identically_before_on_and_after_issue() {
             assert_eq!(
                 repayments,
                 [
-                    (date, CFKind::PrePayment, usd(20)),
+                    // The cap does not bind, so the supplied cash settles as is.
+                    (date, CFKind::PrePayment, usd(30)),
                     (date!(2025 - 07 - 15), CFKind::Amortization, usd(first)),
                     (maturity, CFKind::Amortization, usd(second)),
                     (maturity, CFKind::Notional, usd(balloon)),
@@ -805,6 +806,33 @@ fn weekend_maturity_redemption_matches_final_coupon_date() {
 }
 
 // Principal Event Sign Conventions
+
+/// 100 is outstanding. A cap that does not bind leaves a 3% premium alone.
+#[test]
+fn a_cap_that_does_not_bind_keeps_a_premium() {
+    use time::macros::date;
+
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let day = date!(2025 - 06 - 15);
+    for (repaid, cash) in [(-60, 63), (-100, 103)] {
+        let schedule = CashFlowSchedule::builder()
+            .principal(usd(100), date!(2025 - 01 - 15), date!(2026 - 01 - 15))
+            .add_principal_event(PrincipalEventSpec {
+                cap_to_outstanding: true,
+                settlement_cash: Some(usd(cash)),
+                ..PrincipalEventSpec::new(day, day, usd(repaid), CFKind::PrePayment)
+            })
+            .build(None)
+            .unwrap();
+        let row = schedule
+            .get_flows()
+            .iter()
+            .find(|flow| flow.get_kind() == CFKind::PrePayment)
+            .unwrap();
+        assert_eq!(row.get_amount(), usd(cash));
+        assert_eq!(row.get_principal_delta(), Some(usd(repaid)));
+    }
+}
 
 #[test]
 fn capped_repayments_resolve_signed_cash_on_both_sides_of_issue() {

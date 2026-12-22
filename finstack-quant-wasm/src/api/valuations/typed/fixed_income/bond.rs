@@ -215,8 +215,10 @@ impl JsBond {
     /// @param params - `FloatingBondParams` (plain object or JSON text), every key
     /// required: `id`; `notional` - Money wire object
     /// `{ amount: "1000000", currency: "USD" }` (decimal string amount), the
-    /// coupon and redemption currency; `forward_curve_id` - index projection curve
-    /// (e.g. `"USD-SOFR-3M"`); `spread_bp` - exact basis-point spread over
+    /// coupon and redemption currency; `forward_curve_id` - projection curve and
+    /// rate index, a term index (e.g. `"USD-SOFR-3M"`) or an overnight index
+    /// (e.g. `"USD-SOFR"`, compounded in arrears with no lookback on the
+    /// registry's day count and fixing calendar); `spread_bp` - exact basis-point spread over
     /// the index, as a decimal string such as `"25.125"`;
     /// `issue_date` / `maturity` - ISO-8601 dates; `frequency` - coupon tenor
     /// object (e.g. `{ count: 3, unit: "months" }`); `day_count` - accrual day

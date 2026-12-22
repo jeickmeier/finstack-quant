@@ -34,7 +34,10 @@ pub struct FloatingBondParams {
     pub id: InstrumentId,
     /// Principal amount; its currency is the coupon and redemption currency.
     pub notional: Money,
-    /// Forward (projection) curve of the coupon index, e.g. `USD-SOFR-3M`.
+    /// Forward (projection) curve and rate index of the coupon: a term index
+    /// such as `USD-SOFR-3M`, or an overnight index such as `USD-SOFR`. A
+    /// registered overnight index accrues daily with the registry's method, day
+    /// count and fixing calendar (compounded in arrears, no lookback).
     pub forward_curve_id: CurveId,
     /// Exact spread over the index in basis points (200 = 2%).
     #[serde(with = "finstack_quant_core::wire::decimal")]

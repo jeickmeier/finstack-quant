@@ -15,7 +15,9 @@
 //! - `financial_tolerance(notional)`: For money amounts
 
 use crate::helpers::financial_tolerance;
-use finstack_quant_cashflows::builder::{AmortizationSpec, CashFlowSchedule, PrincipalExchange};
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, CashFlowSchedule, FloatingLegCompounding, PrincipalExchange,
+};
 use finstack_quant_cashflows::builder::{
     CouponType, FeeSpec, FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec,
     OvernightIndexConstraintApplication,
@@ -1200,7 +1202,7 @@ fn lagged_redemption_matches_final_coupon_on_weekend_maturity() {
             index_tenor: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
             overnight_basis: None,
             index_day_count: None,
         },

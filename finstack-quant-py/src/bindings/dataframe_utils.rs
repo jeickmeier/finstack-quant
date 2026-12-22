@@ -463,6 +463,12 @@ pub(crate) fn integer<'a, 'py, T: FromPyObject<'a, 'py>>(
     obj.extract::<T>().map_err(Into::into)
 }
 
+pub(crate) fn optional_integer<'a, 'py, T: FromPyObject<'a, 'py>>(
+    obj: &'a Bound<'py, PyAny>,
+) -> PyResult<Option<T>> {
+    (!obj.is_none()).then(|| integer(obj)).transpose()
+}
+
 /// Read an exact integer before choosing its storage width or converting to Decimal.
 /// The caller handles Boolean values before entering this path.
 pub(crate) fn index_integer<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyInt>>> {
@@ -506,7 +512,9 @@ pub(crate) fn extract_real_f64(obj: &Bound<'_, PyAny>, label: &str) -> PyResult<
     if is_bool_scalar(obj) {
         return Err(type_error(format!("{label} must be numeric, not bool")));
     }
+    // Money converts through `float()`, which would drop its currency.
     if is_text_or_bytes(obj)
+        || obj.is_instance_of::<crate::bindings::core::money::PyMoney>()
         || obj.is_instance_of::<PyComplex>()
         || obj.get_type().name().is_ok_and(|name| {
             matches!(
@@ -533,6 +541,11 @@ pub(crate) fn real(obj: &Bound<'_, PyAny>) -> PyResult<f64> {
 
 pub(crate) fn optional_real(obj: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
     (!obj.is_none()).then(|| real(obj)).transpose()
+}
+
+/// PyO3 vector converter with the scalar rules of [`real`] for every element.
+pub(crate) fn reals(obj: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
+    extract_f64_vec(obj, "values")
 }
 
 /// Get a sequence iterator without silently iterating text or mapping keys.

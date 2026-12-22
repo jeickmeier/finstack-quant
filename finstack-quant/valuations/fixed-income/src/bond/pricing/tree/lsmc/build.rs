@@ -26,17 +26,12 @@ pub(super) fn required_date(value: Option<Date>, label: &str) -> Result<Date> {
 }
 
 pub(super) fn contractual_reset_date(start: Date, spec: &FloatingCouponSpec) -> Result<Date> {
-    let calendar_id = spec
-        .rate_spec
-        .fixing_calendar_id
-        .as_deref()
-        .unwrap_or(&spec.schedule.calendar_id);
     finstack_quant_cashflows::builder::term_reset_date(
         spec.rate_spec.index_id.as_str(),
         start,
         spec.rate_spec.reset_lag_days,
         Some(spec.schedule.business_day_convention),
-        Some(calendar_id),
+        Some(spec.rate_spec.get_fixing_calendar_id()?),
     )
 }
 
@@ -53,17 +48,11 @@ pub(super) fn build_overnight_coupon(
     let method = spec.rate_spec.compounding.ok_or_else(|| {
         Error::Internal("bond hazard LSMC overnight replay has no compounding method".into())
     })?;
-    let day_count = spec
-        .rate_spec
-        .overnight_basis
-        .unwrap_or(spec.schedule.day_count);
-    let day_count_basis = finstack_quant_cashflows::builder::overnight_day_count_basis(day_count)?;
-    let calendar_id = spec
-        .rate_spec
-        .fixing_calendar_id
-        .as_deref()
-        .unwrap_or(&spec.schedule.calendar_id);
-    let calendar = calendar_by_id_strict(calendar_id)?;
+    let day_count_basis = finstack_quant_cashflows::builder::overnight_index_basis(
+        spec.rate_spec.index_id.as_str(),
+        spec.rate_spec.overnight_basis,
+    )?;
+    let calendar = calendar_by_id_strict(spec.rate_spec.get_fixing_calendar_id()?)?;
     let observations = OvernightObservationSchedule::compile(start, end, method, calendar)?;
 
     let constraints = OvernightRateConstraints {
@@ -141,9 +130,10 @@ pub(super) fn build_overnight_coupon(
         else {
             continue;
         };
-        let weight_end_step = exact_grid_step(times, as_of, observation.weight_end)?;
+        // A fixing is first needed once the coupon reaches the days it covers.
+        let accrual_end_step = exact_grid_step(times, as_of, observation.accrual_end)?;
         max_history_steps =
-            max_history_steps.max(weight_end_step.saturating_sub(source.observation_step));
+            max_history_steps.max(accrual_end_step.saturating_sub(source.observation_step));
     }
 
     Ok((

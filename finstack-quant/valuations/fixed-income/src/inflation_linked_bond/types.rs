@@ -362,20 +362,43 @@ impl InflationLinkedBond {
     /// Shared by validation, the real schedule and the projected schedule so
     /// every view sees the same periods.
     fn periods(&self) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
-        finstack_quant_cashflows::builder::build_periods(
-            finstack_quant_cashflows::builder::BuildPeriodsParams {
-                start: self.issue_date,
-                end: self.maturity,
-                frequency: self.frequency,
-                stub: self.stub,
-                business_day_convention: self.business_day_convention,
-                calendar_id: self.schedule_calendar_id(),
-                end_of_month: false,
-                day_count: self.day_count,
-                payment_lag_days: 0,
-                reset_lag_days: None,
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
+        finstack_quant_cashflows::builder::build_periods(self.period_params())
+    }
+
+    fn period_params(&self) -> finstack_quant_cashflows::builder::BuildPeriodsParams<'_> {
+        finstack_quant_cashflows::builder::BuildPeriodsParams {
+            start: self.issue_date,
+            end: self.maturity,
+            frequency: self.frequency,
+            stub: self.stub,
+            business_day_convention: self.business_day_convention,
+            calendar_id: self.schedule_calendar_id(),
+            end_of_month: false,
+            day_count: self.day_count,
+            payment_lag_days: 0,
+            reset_lag_days: None,
+            adjust_accrual_dates: false,
+            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
+        }
+    }
+
+    /// Years from `as_of` to the contractual maturity on the bond's day count.
+    /// ACT/ACT (ICMA) counts the bond's own coupons.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Start date, on or after issue for ACT/ACT (ICMA).
+    fn years_to_maturity(&self, as_of: Date) -> Result<f64> {
+        use crate::bond::pricing::quote_conversions::IcmaClock;
+        if self.day_count == DayCount::ActActIsma {
+            return IcmaClock::new(self.period_params())?.years(as_of, self.maturity);
+        }
+        self.day_count.year_fraction(
+            as_of,
+            self.maturity,
+            finstack_quant_core::dates::DayCountContext {
+                frequency: Some(self.frequency),
+                ..Default::default()
             },
         )
     }
@@ -525,10 +548,14 @@ impl InflationLinkedBond {
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
         as_of: Date,
     ) -> Result<Vec<(Date, f64, Money)>> {
-        use crate::bond::pricing::quote_conversions::{act365l_flow_times, flow_times};
+        use crate::bond::pricing::quote_conversions::{IcmaClock, act365l_flow_times, flow_times};
         let flows = Self::real_flows_from(schedule, as_of);
-        if self.day_count != DayCount::Act365L {
-            return flow_times(self.day_count, self.frequency, &flows, as_of);
+        match self.day_count {
+            DayCount::Act365L => {}
+            DayCount::ActActIsma => {
+                return IcmaClock::new(self.period_params())?.flow_times(&flows, as_of);
+            }
+            day_count => return flow_times(day_count, &flows, as_of),
         }
         let coupons = schedule
             .get_flows()
@@ -660,21 +687,7 @@ impl InflationLinkedBond {
         //   df = (1 + y/f)^(-f*t)  then  r_ann = df^(-1/t) - 1
         //
         // For annual frequency, Periodic(1) == Annual, so no correction is applied.
-        let ref_period = finstack_quant_cashflows::builder::icma_reference_period(
-            self.day_count,
-            self.frequency,
-            [self.maturity],
-            as_of,
-        );
-        let t = finstack_quant_cashflows::builder::icma_year_fraction(
-            self.day_count,
-            Some(self.frequency),
-            ref_period,
-            as_of,
-            self.maturity,
-        )
-        .unwrap_or(1.0)
-        .max(1e-6); // guard against zero / expired bond
+        let t = self.years_to_maturity(as_of).unwrap_or(1.0).max(1e-6); // guard against zero / expired bond
 
         let n_f = self.frequency.payments_per_year()?.max(1.0);
         // ILB coupon frequencies are always an integer number of periods per

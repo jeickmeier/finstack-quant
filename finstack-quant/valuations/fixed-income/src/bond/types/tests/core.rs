@@ -1075,6 +1075,169 @@ fn bond_floating_gbp_uses_uk_gilt_t1_not_t2() {
     );
 }
 
+/// One month of published SOFR across the September 2024 rate cut, checked
+/// against the New York Fed's own SOFR Index: 1.15863372 on 2024-09-16 and
+/// 1.16337223 on 2024-10-16. One fixing (5.38%) would pay 4,483.33.
+#[test]
+fn bond_floating_overnight_index_compounds_the_published_daily_rates() {
+    use finstack_quant_cashflows::builder::FloatingLegCompounding;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use time::macros::date;
+
+    let (issue, maturity) = (date!(2024 - 09 - 16), date!(2024 - 10 - 16));
+    let bond = Bond::floating(crate::bond::FloatingBondParams {
+        id: "FRN-SOFR".into(),
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp: 0.into(),
+        issue_date: issue,
+        maturity,
+        frequency: Tenor::monthly(),
+        quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+        day_count: DayCount::Act360,
+        discount_curve_id: "USD-OIS".into(),
+    })
+    .expect("overnight FRN");
+    let CashflowSpec::Floating(spec) = &bond.cashflow_spec else {
+        panic!("expected floating spec");
+    };
+    assert_eq!(
+        spec.rate_spec.compounding,
+        Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 })
+    );
+    assert_eq!(spec.rate_spec.overnight_basis, Some(DayCount::Act360));
+    assert_eq!(spec.rate_spec.fixing_calendar_id.as_deref(), Some("sofr"));
+
+    // SOFR did not publish on Columbus Day, 2024-10-14.
+    let sofr = vec![
+        (date!(2024 - 09 - 16), 0.0538),
+        (date!(2024 - 09 - 17), 0.0538),
+        (date!(2024 - 09 - 18), 0.0533),
+        (date!(2024 - 09 - 19), 0.0482),
+        (date!(2024 - 09 - 20), 0.0483),
+        (date!(2024 - 09 - 23), 0.0483),
+        (date!(2024 - 09 - 24), 0.0484),
+        (date!(2024 - 09 - 25), 0.0484),
+        (date!(2024 - 09 - 26), 0.0483),
+        (date!(2024 - 09 - 27), 0.0484),
+        (date!(2024 - 09 - 30), 0.0496),
+        (date!(2024 - 10 - 01), 0.0505),
+        (date!(2024 - 10 - 02), 0.0492),
+        (date!(2024 - 10 - 03), 0.0485),
+        (date!(2024 - 10 - 04), 0.0483),
+        (date!(2024 - 10 - 07), 0.0483),
+        (date!(2024 - 10 - 08), 0.0484),
+        (date!(2024 - 10 - 09), 0.0483),
+        (date!(2024 - 10 - 10), 0.0482),
+        (date!(2024 - 10 - 11), 0.0481),
+        (date!(2024 - 10 - 15), 0.0486),
+    ];
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        sofr,
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("published fixings");
+    // The last print, for 2024-10-15, was published on the maturity date.
+    let as_of = date!(2024 - 10 - 17);
+    let market = MarketContext::new()
+        .insert(ForwardCurve::flat("USD-SOFR", as_of, 0.048, DayCount::Act360).expect("curve"))
+        .expect("market")
+        .insert_series(fixings);
+    let schedule = bond
+        .full_cashflow_schedule(&market, as_of)
+        .expect("observed schedule");
+    let coupon = schedule
+        .get_flows()
+        .iter()
+        .find(|cf| cf.get_kind() == CFKind::Floating)
+        .expect("coupon");
+    assert_eq!(coupon.get_date(), maturity);
+    // The index is published to eight places, worth up to a cent here.
+    assert!(
+        (coupon.get_amount().amount() - 4_089.739_4).abs() < 0.01,
+        "{coupon:?}"
+    );
+}
+
+#[test]
+fn bond_floating_overnight_terms_follow_the_index_registry() {
+    let (issue, maturity) = floating_test_dates();
+    let rate_spec = |currency, index: &str, day_count| {
+        let bond = Bond::floating(crate::bond::FloatingBondParams {
+            id: "FRN-TERMS".into(),
+            notional: Money::from((1_000_000_i64, currency)),
+            forward_curve_id: index.into(),
+            spread_bp: 100.into(),
+            issue_date: issue,
+            maturity,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count,
+            discount_curve_id: index.into(),
+        })
+        .expect("FRN");
+        match bond.cashflow_spec {
+            CashflowSpec::Floating(spec) => spec.rate_spec,
+            other => panic!("expected floating spec, got {other:?}"),
+        }
+    };
+    let sonia = rate_spec(Currency::GBP, "GBP-SONIA", DayCount::Act365F);
+    assert!(
+        sonia
+            .compounding
+            .is_some_and(|method| method.is_overnight())
+    );
+    assert_eq!(sonia.overnight_basis, Some(DayCount::Act365F));
+
+    let term = rate_spec(Currency::USD, "USD-SOFR-3M", DayCount::Act360);
+    assert_eq!(term.compounding, None);
+    assert_eq!(term.overnight_basis, None);
+    assert_eq!(term.fixing_calendar_id, None);
+}
+
+/// The builder rejects an overnight index without an overnight method, so the
+/// constructor must supply one for every overnight index in the registry.
+#[test]
+fn every_registered_overnight_index_builds_a_floating_schedule() {
+    let (issue, maturity) = floating_test_dates();
+    for index in [
+        "USD-SOFR",
+        "USD-SOFR-OIS",
+        "USD-OIS",
+        "USD-ISDA-OIS",
+        "USD-FEDFUNDS",
+        "GBP-SONIA",
+        "EUR-ESTR",
+        "JPY-TONA",
+        "CHF-SARON",
+        "CAD-CORRA",
+    ] {
+        let day_count = DayCount::Act360;
+        let spec = CashflowSpec::floating(index, 0.0, Tenor::quarterly(), day_count, None)
+            .expect("floating spec");
+        let CashflowSpec::Floating(coupon) = spec else {
+            panic!("expected floating spec");
+        };
+        let market = MarketContext::new()
+            .insert(ForwardCurve::flat(index, issue, 0.03, day_count).expect("curve"))
+            .expect("market");
+        let mut builder = CashFlowSchedule::builder();
+        let _ = builder
+            .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+            .floating_cf(coupon);
+        let schedule = builder
+            .build(Some(&market))
+            .unwrap_or_else(|error| panic!("{index}: {error}"));
+        assert_eq!(schedule.coupons().count(), 20, "{index}");
+    }
+}
+
 #[test]
 fn bond_floating_unmapped_currency_requires_convention() {
     let (issue, maturity) = floating_test_dates();

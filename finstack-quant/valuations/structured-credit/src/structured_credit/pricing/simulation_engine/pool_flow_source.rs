@@ -1,3 +1,4 @@
+use super::orchestration::model_age;
 use super::pool_flows::{
     AssetSeasonedRates, PeriodDefaultOutcome, PoolFlowRates, PoolFlows, RatedPoolFlowRequest,
     SpecialServicingFees, calculate_pool_flows_with_rates,
@@ -12,6 +13,7 @@ use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::seed::derive_stream_id;
 #[cfg(test)]
 use finstack_quant_models::monte_carlo::traits::RandomStream;
+use std::ops::Range;
 use std::sync::Arc;
 
 use finstack_quant_cashflows::builder::DefaultModelSpec;
@@ -31,9 +33,22 @@ pub(crate) struct PoolFlowRequest<'a, 's> {
     /// Unadjusted contractual end; payment may roll before maturity.
     pub(super) accrual_end: Date,
     pub(super) prev_date: Date,
-    pub(super) seasoning_months: u32,
+    /// Pool age in whole model months at the start and end of the period. The
+    /// period runs over curve months `start + 1` to `end`.
+    pub(super) seasoning: Range<u32>,
     pub(super) months_per_period: f64,
     pub(super) context: &'a MarketContext,
+}
+
+impl PoolFlowRequest<'_, '_> {
+    /// The deal model's recovery rate for defaults of this period: the flat
+    /// rate, or the severity vector at the pool's month of default.
+    pub(super) fn deal_recovery_rate(&self) -> Result<f64> {
+        self.instrument
+            .credit_model
+            .recovery_spec
+            .recovery_rate(self.seasoning.end.max(1))
+    }
 }
 
 /// Compound a conditional prepayment or default rate in log-survival space.
@@ -47,41 +62,30 @@ pub(super) fn period_mortality(rate: f64, intervals: f64) -> f64 {
     -(intervals * (-rate).ln_1p()).exp_m1()
 }
 
-/// Monthly-equivalent rate averaged over the months of one payment period.
+/// Monthly-equivalent rate averaged over the curve months of one payment period.
 ///
-/// Seasoning-ramped curves (PSA/SDA) change month to month, so for
-/// non-monthly payment frequencies sampling only the END-of-period month and
-/// compounding it across the whole period overstates ramp-phase speeds (the
-/// end-of-period rate is the highest within the period on an upward ramp).
-/// Instead, compound the per-month survival across every month the period
-/// covers and convert back to a monthly-equivalent rate; the downstream
-/// `period_mortality` in `calculate_pool_flows_with_rates` then
-/// recovers the exact multi-month period rate.
+/// Seasoning-ramped curves (PSA/SDA) change month to month, so sampling only
+/// the end-of-period month and compounding it across the whole period
+/// overstates ramp-phase speeds. Compounding the survival of every month the
+/// period covers and converting back to a monthly rate lets the downstream
+/// [`period_mortality`] recover the exact multi-month period rate.
 ///
-/// Falls back to the end-of-period sample for monthly periods (where it is
-/// exact) and for non-integer month counts (irregular stubs).
+/// A stub too short to complete a curve month reads the month it falls in.
 ///
 /// # Arguments
 ///
-/// * `seasoning_end` - Pool seasoning in months at the END of the period.
-/// * `months_per_period` - Number of months the payment period spans.
-/// * `rate_at` - Monthly rate (SMM or MDR, decimal) at a seasoning month.
+/// * `seasoning` - Age in whole model months at the start and end of the period.
+/// * `rate_at` - Monthly rate (SMM or MDR, decimal) at a curve month, from 1.
 pub(super) fn period_averaged_monthly_rate(
-    seasoning_end: u32,
-    months_per_period: f64,
+    seasoning: Range<u32>,
     rate_at: impl Fn(u32) -> Result<f64>,
 ) -> Result<f64> {
-    let k = months_per_period.round();
-    if k <= 1.0 || (months_per_period - k).abs() > 1e-9 {
-        return rate_at(seasoning_end.max(1));
-    }
-    let k = k as u32;
+    let end = seasoning.end.max(seasoning.start + 1);
     let mut log_survival = 0.0;
-    for m in 0..k {
-        let seasoning = seasoning_end.saturating_sub(k - 1 - m).max(1);
-        log_survival += (-rate_at(seasoning)?.clamp(0.0, 1.0)).ln_1p();
+    for month in seasoning.start + 1..=end {
+        log_survival += (-rate_at(month)?.clamp(0.0, 1.0)).ln_1p();
     }
-    Ok(-(log_survival / f64::from(k)).exp_m1())
+    Ok(-(log_survival / f64::from(end - seasoning.start)).exp_m1())
 }
 
 /// Performing pool balance as a fraction of the ORIGINAL (cut-off) pool
@@ -124,24 +128,17 @@ fn asset_seasoned_rates(request: &PoolFlowRequest<'_, '_>) -> Result<AssetSeason
     };
     for (i, anchor) in dates.iter().enumerate() {
         let Some(anchor) = anchor else { continue };
-        let seasoning = if *anchor < request.pay_date {
-            anchor.months_until(request.pay_date)?
-        } else {
-            0
-        };
+        let seasoning = model_age(request.instrument, *anchor, request.prev_date)?
+            ..model_age(request.instrument, *anchor, request.accrual_end)?;
         if prepay_seasoned {
-            rates.smm[i] = Some(period_averaged_monthly_rate(
-                seasoning,
-                request.months_per_period,
-                |seasoning| model.prepayment_spec.smm(seasoning),
-            )?);
+            rates.smm[i] = Some(period_averaged_monthly_rate(seasoning.clone(), |month| {
+                model.prepayment_spec.smm(month)
+            })?);
         }
         if default_seasoned {
-            rates.mdr[i] = Some(period_averaged_monthly_rate(
-                seasoning,
-                request.months_per_period,
-                |seasoning| model.default_spec.mdr(seasoning),
-            )?);
+            rates.mdr[i] = Some(period_averaged_monthly_rate(seasoning, |month| {
+                model.default_spec.mdr(month)
+            })?);
         }
     }
     Ok(rates)
@@ -172,98 +169,101 @@ pub(super) struct BasePeriodRates {
 ///   months, period length and simulation state (performing and delinquent
 ///   balances) that the default curves are stated against.
 pub(super) fn base_period_rates(request: &PoolFlowRequest<'_, '_>) -> Result<BasePeriodRates> {
-    let smm = period_averaged_monthly_rate(
-        request.seasoning_months,
-        request.months_per_period,
-        |seasoning| {
-            request
-                .instrument
-                .credit_model
-                .prepayment_spec
-                .smm(seasoning)
-        },
-    )?;
-    let survival = surviving_balance_fraction(request.state);
-    // A cumulative-loss or timing curve states the CHARGE-OFFS by month
-    // of the pool's life. With a delinquency model the default rate is
-    // the entry into the first bucket, which charges off only after
-    // rolling through every bucket, so the entry is sized from the
-    // curve `k` months ahead (`k` = buckets) grossed up by the probability
-    // that an entry is eventually charged off (not cured or modified), on
-    // the performing balance the entry applies to. That keeps the curve's
-    // lifetime charge-offs; the timing is exact when each bucket fully
-    // rolls, cures or is modified every month, and a `stay` share delays
-    // part of the charge-off past the curve's month.
-    let curve_lookahead = request
-        .instrument
-        .credit_model
-        .delinquency
-        .as_ref()
-        .filter(|_| {
-            matches!(
-                request.instrument.credit_model.default_spec,
-                finstack_quant_cashflows::builder::DefaultModelSpec::CumulativeLoss { .. }
-                    | finstack_quant_cashflows::builder::DefaultModelSpec::Timing { .. }
-            )
-        })
-        .map(|model| {
-            let delinquent: f64 = request
-                .state
-                .pool_state
-                .delinquent
-                .iter()
-                .map(|buckets| super::delinquency::delinquent_balance(buckets))
-                .sum();
-            let outstanding = request.state.pool_outstanding.amount();
-            let performing_gross_up = if outstanding - delinquent > 0.0 {
-                outstanding / (outstanding - delinquent)
-            } else {
-                1.0
-            };
-            let roll_through = model.charge_off_probability();
-            let months_to_charge_off = u32::try_from(model.buckets()).unwrap_or(u32::MAX);
-            (
-                months_to_charge_off,
-                performing_gross_up / roll_through.max(f64::MIN_POSITIVE),
-            )
-        });
-    // The curve's charge-offs in the first `k` months of the projection
-    // can only come from loans already in the pipeline at the start; a
-    // pool without seeded buckets has none, so the first entry also
-    // carries those months and the lifetime loss is preserved (the
-    // charge-offs land `k` months later than the curve states them).
-    let first_month_seasoning = request
-        .seasoning_months
-        .saturating_sub(request.months_per_period.round().max(1.0) as u32 - 1);
-    let catch_up = !request.state.has_simulated_period;
-    let mdr = period_averaged_monthly_rate(
-        request.seasoning_months,
-        request.months_per_period,
-        |seasoning| {
-            let spec = &request.instrument.credit_model.default_spec;
-            match curve_lookahead {
-                Some((ahead, gross_up)) => {
-                    let target = seasoning.saturating_add(ahead);
-                    let from = if catch_up && seasoning == first_month_seasoning {
-                        seasoning
-                    } else {
-                        target
-                    };
-                    let mut rate = 0.0;
-                    for month in from..=target {
-                        rate += spec.mdr_with_survival(month, survival)?;
-                    }
-                    Ok((rate * gross_up).min(1.0))
-                }
-                None => spec.mdr_with_survival(seasoning, survival),
-            }
-        },
-    )?;
+    let (smm, mdr) = pool_period_rates(request)?;
     Ok(BasePeriodRates {
         smm,
         mdr,
         asset: asset_seasoned_rates(request)?,
     })
+}
+
+/// Pool-level monthly-equivalent `(SMM, MDR)` of the deal's credit model for
+/// one payment period, read at the pool's own seasoning.
+///
+/// # Arguments
+///
+/// * `request` - Period being projected; see [`base_period_rates`].
+pub(super) fn pool_period_rates(request: &PoolFlowRequest<'_, '_>) -> Result<(f64, f64)> {
+    let model = &request.instrument.credit_model;
+    let smm = period_averaged_monthly_rate(request.seasoning.clone(), |month| {
+        model.prepayment_spec.smm(month)
+    })?;
+    let mdr = match &model.default_spec {
+        spec @ (DefaultModelSpec::CumulativeLoss { .. } | DefaultModelSpec::Timing { .. }) => {
+            target_default_rate(request, spec)?
+        }
+        spec => period_averaged_monthly_rate(request.seasoning.clone(), |month| spec.mdr(month))?,
+    };
+    Ok((smm, mdr))
+}
+
+/// Monthly-equivalent default rate that posts a cumulative-loss or timing
+/// curve's increments due in the period.
+///
+/// The curve states defaults by month as a share of the ORIGINAL balance. Each
+/// month's increment is divided by the balance the earlier months of the
+/// period left, so the compounded period rate defaults exactly the sum of the
+/// increments. A stub posts the increments of the curve months it completes,
+/// each once and in full.
+///
+/// With a delinquency model the default rate is the entry into the first
+/// bucket, which charges off only after rolling through every bucket, so the
+/// entry is sized from the curve `k` months ahead (`k` = buckets) grossed up by
+/// the probability that an entry is eventually charged off (not cured or
+/// modified), on the performing balance the entry applies to. That keeps the
+/// curve's lifetime charge-offs; the timing is exact when each bucket fully
+/// rolls, cures or is modified every month, and a `stay` share delays part of
+/// the charge-off past the curve's month.
+fn target_default_rate(request: &PoolFlowRequest<'_, '_>, spec: &DefaultModelSpec) -> Result<f64> {
+    let delinquency = request.instrument.credit_model.delinquency.as_ref();
+    let (months_to_charge_off, gross_up) = delinquency.map_or((0, 1.0), |model| {
+        let delinquent: f64 = request
+            .state
+            .pool_state
+            .delinquent
+            .iter()
+            .map(|buckets| super::delinquency::delinquent_balance(buckets))
+            .sum();
+        let outstanding = request.state.pool_outstanding.amount();
+        let performing_gross_up = if outstanding - delinquent > 0.0 {
+            outstanding / (outstanding - delinquent)
+        } else {
+            1.0
+        };
+        let roll_through = model.charge_off_probability();
+        (
+            u32::try_from(model.buckets()).unwrap_or(u32::MAX),
+            performing_gross_up / roll_through.max(f64::MIN_POSITIVE),
+        )
+    });
+    let first_month = request.seasoning.start + 1;
+    let mut survival = surviving_balance_fraction(request.state);
+    let mut log_survival = 0.0;
+    for month in first_month..=request.seasoning.end {
+        let last_due = month.saturating_add(months_to_charge_off);
+        // The curve's charge-offs in the first `k` months of the projection
+        // can only come from loans already in the pipeline at the start; a
+        // pool without seeded buckets has none, so the first entry also
+        // carries those months and the lifetime loss is preserved (the
+        // charge-offs land `k` months later than the curve states them).
+        let first_due = if month == first_month && !request.state.has_simulated_period {
+            month
+        } else {
+            last_due
+        };
+        let mut rate = 0.0;
+        for due in first_due..=last_due {
+            rate += spec.mdr_with_survival(due, survival)?;
+        }
+        let rate = (rate * gross_up).min(1.0);
+        log_survival += (-rate).ln_1p();
+        survival *= 1.0 - rate;
+        if delinquency.is_some() && survival <= 0.0 {
+            // Every performing loan has entered the pipeline.
+            break;
+        }
+    }
+    Ok(-(log_survival / request.months_per_period).exp_m1())
 }
 
 /// Deterministic pool-flow source using the instrument's base credit model.
@@ -272,6 +272,7 @@ pub(crate) struct DeterministicPoolFlowSource;
 impl PoolFlowSource for DeterministicPoolFlowSource {
     fn calculate_pool_flows(&mut self, request: PoolFlowRequest<'_, '_>) -> Result<PoolFlows> {
         let base = base_period_rates(&request)?;
+        let recovery_rate = request.deal_recovery_rate()?;
         calculate_pool_flows_with_rates(RatedPoolFlowRequest {
             state: request.state,
             pay_date: request.pay_date,
@@ -282,11 +283,7 @@ impl PoolFlowSource for DeterministicPoolFlowSource {
             rates: PoolFlowRates {
                 smm: base.smm,
                 mdr: base.mdr,
-                recovery_rate: request
-                    .instrument
-                    .credit_model
-                    .recovery_spec
-                    .recovery_rate(request.seasoning_months.max(1))?,
+                recovery_rate,
             },
             asset_rates: base.asset,
             copula_outcome: None,
@@ -399,11 +396,7 @@ impl OasPathFlowSource {
         let mut shock = PeriodPoolShock::pool_wide(
             (base.smm * smm_mult).clamp(0.0, SCENARIO_RATE_CLAMP),
             (base.mdr * mdr_mult).clamp(0.0, SCENARIO_RATE_CLAMP),
-            request
-                .instrument
-                .credit_model
-                .recovery_spec
-                .recovery_rate(request.seasoning_months.max(1))?,
+            request.deal_recovery_rate()?,
         );
         shock.systematic_z = self.credit_z.unwrap_or(0.0);
         let asset = base
@@ -1013,7 +1006,7 @@ mod recovery_tests {
                         pay_date: date!(2024 - 04 - 01),
                         accrual_end: date!(2024 - 04 - 01),
                         prev_date: date!(2024 - 01 - 01),
-                        seasoning_months: 0,
+                        seasoning: 0..3,
                         months_per_period: 3.0,
                         context: &MarketContext::new(),
                     })

@@ -14,7 +14,7 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{
-    is_dataframe_like, is_missing_cell, materialize_arrow_input, table_column_to_pylist,
+    is_dataframe_like, is_missing_cell, materialize_arrow_input, reals, table_column_to_pylist,
 };
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{date_money_to_py, decimal_from_any, parse_label};
@@ -152,7 +152,8 @@ fn optional_json_field<T: serde::de::DeserializeOwned + Send>(
 
 /// Extract typed [`CashFlowRow`] values from a DataFrame or Arrow table with
 /// required columns ``date, amount, currency, kind, accrual_factor`` and
-/// optional ``reset_date, rate, accrual, principal_delta, principal_date``.
+/// optional ``reset_date, rate, accrual, principal_delta, principal_date,
+/// settlement_source``.
 fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
     let obj = &materialize_arrow_input(obj)?;
     let missing = |name: &str| {
@@ -172,6 +173,7 @@ fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
     let accruals = table_column_to_pylist(obj, "accrual")?;
     let deltas = table_column_to_pylist(obj, "principal_delta")?;
     let principal_dates = table_column_to_pylist(obj, "principal_date")?;
+    let sources = table_column_to_pylist(obj, "settlement_source")?;
     let rows = dates.len();
     let optional = [
         ("reset_date", resets.as_ref().map(Vec::len)),
@@ -179,6 +181,7 @@ fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
         ("accrual", accruals.as_ref().map(Vec::len)),
         ("principal_delta", deltas.as_ref().map(Vec::len)),
         ("principal_date", principal_dates.as_ref().map(Vec::len)),
+        ("settlement_source", sources.as_ref().map(Vec::len)),
     ];
     let required = [
         ("amount", amounts.len()),
@@ -227,6 +230,7 @@ fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
             accrual: optional_json_field(&accruals, i, "CashFlowAccrual")?,
             principal_delta: optional_json_field(&deltas, i, "principal_delta")?,
             principal_date,
+            settlement_source: optional_json_field(&sources, i, "settlement_source")?,
         });
     }
     Ok(out)
@@ -368,7 +372,10 @@ impl PyCashFlowSchedule {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.calendar_year_ladder")]
     #[pyo3(text_signature = "($self, pvs)")]
-    fn calendar_year_ladder(&self, pvs: Vec<f64>) -> PyResult<PyArrowTable> {
+    fn calendar_year_ladder(
+        &self,
+        #[pyo3(from_py_with = reals)] pvs: Vec<f64>,
+    ) -> PyResult<PyArrowTable> {
         let table = self
             .inner
             .calendar_year_ladder_table(&pvs)

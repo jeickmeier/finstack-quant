@@ -1,6 +1,7 @@
 //! Weighted average cost metric for revolving credit facilities.
 
-use crate::revolving_credit::RevolvingCredit;
+use crate::revolving_credit::{RevolvingCredit, schedule_projection};
+use finstack_quant_cashflows::builder::FloatingRateSpec;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -17,7 +18,7 @@ use super::{drawn_at, undrawn_at};
 ///
 /// **Note**: This is an approximation that assumes constant balances and flat fees.
 /// Floating facilities are projected at the time-weighted average of the index
-/// forward over the remaining payment periods (one point per period), so the
+/// forward over the remaining resets (one point per fixing), so the
 /// curve's term structure enters only through that average. It ignores:
 /// - Intra-period event effects
 /// - Fee tiering (uses current utilization only)
@@ -32,20 +33,13 @@ impl MetricCalculator for ApproxWeightedAverageCostCalculator {
 
         let base_rate = match &facility.rate {
             finstack_quant_cashflows::builder::RateSpec::Fixed { rate } => {
-                crate::revolving_credit::schedule_projection::fixed_rate_at(
-                    facility,
-                    *rate,
-                    context.as_of,
-                )
+                schedule_projection::fixed_rate_at(facility, *rate, context.as_of)
             }
             finstack_quant_cashflows::builder::RateSpec::Floating(spec) => {
                 let fwd = context.curves.get_forward(spec.forward_curve_id.as_str())?;
-                let index_rate = average_forward_rate(&fwd, facility, context.as_of)?;
-                let params = crate::revolving_credit::schedule_projection::floating_params_at(
-                    facility,
-                    spec,
-                    context.as_of,
-                )?;
+                let index_rate = average_forward_rate(&fwd, facility, spec, context.as_of)?;
+                let params =
+                    schedule_projection::floating_params_at(facility, spec, context.as_of)?;
                 finstack_quant_cashflows::builder::calculate_floating_rate(index_rate, &params)
             }
         };
@@ -92,35 +86,51 @@ impl MetricCalculator for ApproxWeightedAverageCostCalculator {
     }
 }
 
-/// Time-weighted average of the contractual index rate over remaining payment
-/// periods. Each sample uses the later of valuation and accrual start on the
-/// curve clock, annualized on the full contractual coupon; remaining calendar
-/// time supplies its weight. Matured facilities have no remaining interest cost.
+/// Time-weighted average of the contractual index rate over the remaining life.
+///
+/// A term index is sampled once per reset, for the time that fixing is in force.
+/// An overnight index is annualized on each full contractual coupon. Remaining
+/// calendar time supplies the weights. Matured facilities have no remaining
+/// interest cost.
 fn average_forward_rate(
     forward: &ForwardCurve,
     facility: &RevolvingCredit,
+    spec: &FloatingRateSpec,
     as_of: Date,
 ) -> finstack_quant_core::Result<f64> {
     if as_of >= facility.maturity {
         return Ok(0.0);
     }
-    let periods = crate::revolving_credit::schedule_projection::build_payment_periods(facility)?;
+    let periods = schedule_projection::build_payment_periods(facility)?;
     let (mut weighted, mut weight) = (0.0, 0.0);
-    for period in periods.iter().filter(|period| period.accrual_end > as_of) {
-        let remaining_start = period.accrual_start.max(as_of);
-        let dt = DayCount::Act365F.year_fraction(
-            remaining_start,
-            period.accrual_end,
-            DayCountContext::default(),
-        )?;
-        let rate = finstack_quant_cashflows::builder::project_index_rate(
-            forward,
-            period.accrual_start,
-            period.accrual_end,
-            period.accrual_year_fraction,
-        )?;
+    let mut sample = |start: Date, end: Date, rate: f64| -> finstack_quant_core::Result<()> {
+        let dt =
+            DayCount::Act365F.year_fraction(start.max(as_of), end, DayCountContext::default())?;
         weighted += rate * dt;
         weight += dt;
+        Ok(())
+    };
+    if schedule_projection::resolved_overnight_compounding(spec)?.is_some() {
+        for period in periods.iter().filter(|period| period.accrual_end > as_of) {
+            let rate = finstack_quant_cashflows::builder::project_index_rate(
+                forward,
+                period.accrual_start,
+                period.accrual_end,
+                period.accrual_year_fraction,
+            )?;
+            sample(period.accrual_start, period.accrual_end, rate)?;
+        }
+    } else {
+        let resets = schedule_projection::build_reset_dates(facility)?.unwrap_or_default();
+        for (index, &start) in resets.iter().enumerate() {
+            let end = resets.get(index + 1).copied().unwrap_or(facility.maturity);
+            if end > as_of {
+                let rate = schedule_projection::project_term_index(
+                    facility, spec, forward, &periods, &resets, start,
+                )?;
+                sample(start, end, rate)?;
+            }
+        }
     }
     Ok(if weight > 0.0 { weighted / weight } else { 0.0 })
 }
@@ -139,13 +149,19 @@ mod tests {
     fn average_rate_preserves_economics_across_curve_clocks() {
         let start = date!(2025 - 01 - 02);
         let end = date!(2025 - 07 - 02);
+        let spec: FloatingRateSpec = serde_json::from_value(serde_json::json!({
+            "index_id": "TERM",
+            "forward_curve_id": "TERM", "spread_bp": "0",
+            "reset_frequency": {"count": 3, "unit": "months"}, "reset_lag_days": 0
+        }))
+        .expect("term specification");
         let facility = RevolvingCredit::builder()
             .id("RC-COST-BASIS".into())
             .commitment(Money::from((1_000_000_i64, Currency::USD)))
             .drawn(Money::from((1_000_000_i64, Currency::USD)))
             .issue_date(start)
             .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.04 })
+            .rate(RateSpec::Floating(spec.clone()))
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -178,13 +194,14 @@ mod tests {
                 None,
             )
             .expect("forward curve");
-            let projected = average_forward_rate(&curve, &facility, as_of).expect("average rate");
+            let projected =
+                average_forward_rate(&curve, &facility, &spec, as_of).expect("average rate");
             assert!(
                 (projected - 0.04).abs() < 1e-14,
                 "{day_count:?}: {projected}"
             );
             assert_eq!(
-                average_forward_rate(&curve, &facility, end).expect("matured"),
+                average_forward_rate(&curve, &facility, &spec, end).expect("matured"),
                 0.0
             );
         }

@@ -1,5 +1,5 @@
 //! Exact intermediate sums shared by period aggregation and principal replay.
-//! Callers use Money::checked_sum_exact when the widened coefficient overflows.
+//! Callers use a wide `Money` sum when the widened coefficient overflows.
 
 use finstack_quant_core::{currency::Currency, money::Money};
 use rust_decimal::Decimal;

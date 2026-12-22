@@ -71,7 +71,7 @@
     },
     "far_pillar": {
       "$ref": "#/$defs/Pillar",
-      "description": "Far-leg maturity pillar; near leg is the convention spot date."
+      "description": "Far-leg maturity pillar; near leg is the convention spot date.\n\nAn explicit date is the nominal maturity, before any business-day roll:\ncoupon periods count back from it, and payments and the final exchange\nroll to joint business days."
     },
     "id": {
       "$ref": "#/$defs/QuoteId",

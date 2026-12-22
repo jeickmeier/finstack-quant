@@ -66,10 +66,10 @@ test('sculptDebt preserves opt-in capitalization when replayed from signed terms
   assert.deepEqual(pik.principal_delta, first.capitalized_interest);
   assert.equal(Number(pik.amount.amount), 0);
   assert.deepEqual(result.amortization.sculpted.items[0], [
-    // Exact signed posting on binary64 sized principal 391.7061170979726,
-    // 7% annual coupon and decimal service 15.384615384615383.
+    // Binary64 sized principal 391.7061170979726, 7% annual coupon and decimal
+    // service 15.384615384615383 leave 12.034812812242699, posted to 12 places.
     '2026-01-01',
-    { amount: '-12.034812812242699', currency: 'USD' },
+    { amount: '-12.034812812243', currency: 'USD' },
   ]);
   const builder = cashflows.CashFlowSchedule.builder();
   const replay = builder
@@ -102,9 +102,14 @@ test('sculptDebt defers the entire fractional coupon at balance precision', () =
   assert.deepEqual(pik.principal_delta, periods[1].capitalized_interest);
 });
 
-test('sculptDebt rejects fee shortfalls even when interest capitalization is allowed', () => {
-  assert.throws(
-    () => cashflows.sculptDebt({ ...requests.capitalizing, periodic_fee_bp: '1000' }),
-    (error) => error.kind === 'validation' && /fee|coupon|capitaliz/i.test(error.message)
-  );
+// The first year's 20 / 1.3 of debt service pays a 10% fee on at most 153.846.
+test('sculptDebt sizes to the cash fees when interest capitalization is allowed', () => {
+  const result = cashflows.sculptDebt({ ...requests.capitalizing, periodic_fee_bp: '1000' });
+  const near = (money, expected) =>
+    assert.ok(Math.abs(Number(money.amount) - expected) < 1e-11, `${money.amount} vs ${expected}`);
+  near(result.sized_principal, 153.84615384615384);
+  near(result.periods[0].fees, 15.384615384615385);
+  near(result.periods[0].interest, 0);
+  near(result.periods[0].capitalized_interest, 10.76923076923077);
+  near(result.periods[0].scheduled_principal, 0);
 });

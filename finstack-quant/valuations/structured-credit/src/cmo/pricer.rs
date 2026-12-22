@@ -297,6 +297,7 @@ fn create_assumed_collateral(cmo: &AgencyCmo, as_of: Date) -> Result<AgencyMbsPa
         .guarantee_fee_bp(guarantee_fee)
         .wam_months(wam)
         .issue_date(cmo.issue_date)
+        .issue_loan_age_months(cmo.generated_collateral_age()?)
         .maturity(maturity)
         .prepayment_spec(PrepaymentModelSpec::psa(defaults.speed_multiplier))
         .discount_curve_id(cmo.discount_curve_id.clone())

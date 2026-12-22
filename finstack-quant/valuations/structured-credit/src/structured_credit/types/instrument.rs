@@ -50,6 +50,9 @@ impl StructuredCredit {
         context: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        use crate::structured_credit::pricing::simulation_engine::period_helpers::{
+            collateral_reset, project_term_index,
+        };
         use finstack_quant_cashflows::fixings::ProjectedFixing;
         use finstack_quant_core::dates::{DayCount, DayCountContext};
         use std::collections::{BTreeMap, BTreeSet};
@@ -141,7 +144,6 @@ impl StructuredCredit {
 
         // 4. Floating pool assets and reinvestment assumptions (unadjusted pool
         //    proxy). Only emit dates not already covered by canonical sources.
-        let weekends_only = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")?;
         let mut pool_term_keys: BTreeSet<(String, Date)> = BTreeSet::new();
         let mut pool_specs: Vec<(&str, DayCount, i32)> = resolved
             .pool
@@ -167,23 +169,17 @@ impl StructuredCredit {
             let fwd = context.get_forward(fwd_id)?;
             let series_id = fixing_series_id(fwd_id);
             for period in &prepared.periods {
-                let fixing_date = period
-                    .accrual_start
-                    .add_business_days(-reset_lag_days, weekends_only)?;
-                if fixing_date < fwd.base_date() {
+                let (fixing_date, published) =
+                    collateral_reset(fwd_id, context, period.accrual_start, reset_lag_days, as_of)?;
+                if published {
                     continue;
                 }
                 let key = (series_id.clone(), fixing_date);
                 if canonical_keys.contains(&key) || !pool_term_keys.insert(key) {
                     continue;
                 }
-                let rate = crate::structured_credit::pricing::simulation_engine::period_helpers::term_rate_for_period(
-                    fwd.as_ref(),
-                    context,
-                    period.accrual_start,
-                    day_count,
-                    reset_lag_days,
-                )?;
+                let rate =
+                    project_term_index(fwd.as_ref(), fixing_date, period.accrual_start, day_count)?;
                 observations.push(ProjectedFixing {
                     series_id: series_id.clone(),
                     date: fixing_date,

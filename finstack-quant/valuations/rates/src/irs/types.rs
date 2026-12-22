@@ -72,7 +72,7 @@ impl IrsLegConventions {
             float_day_count: conv.day_count,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
             payment_calendar_id: Some(conv.market_calendar_id.clone().into()),
-            fixing_calendar_id: Some(conv.market_calendar_id.clone().into()),
+            fixing_calendar_id: Some(conv.fixing_calendar_id.clone().into()),
             stub: StubKind::ShortFront,
             reset_lag_days: conv.default_reset_lag_days,
             payment_lag_days: conv.default_payment_lag_days,
@@ -861,6 +861,11 @@ mod tests {
             !matches!(swap.float_leg.compounding, FloatingLegCompounding::Simple),
             "overnight RFR swaps must not silently default to simple compounding"
         );
+        // Payments follow the New York calendar. SOFR is not published on every
+        // New York business day: Good Friday 2026 is one exception.
+        assert_eq!(swap.fixed_leg.calendar_id.as_deref(), Some("usny"));
+        assert_eq!(swap.float_leg.calendar_id.as_deref(), Some("usny"));
+        assert_eq!(swap.float_leg.fixing_calendar_id.as_deref(), Some("sofr"));
     }
     #[test]
     fn single_curve_ois_does_not_require_a_forward_curve_dependency() {

@@ -1,6 +1,6 @@
 //! Tabular export and row-oriented ingestion for [`CashFlowSchedule`].
 
-use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
+use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams, SettlementSource};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, TenorUnit};
 use finstack_quant_core::money::Money;
@@ -37,6 +37,8 @@ pub struct CashFlowRow {
     pub principal_delta: Option<Money>,
     /// Optional economic balance date on which `principal_delta` takes effect.
     pub principal_date: Option<Date>,
+    /// Optional observation provenance of a derivative settlement.
+    pub settlement_source: Option<SettlementSource>,
 }
 
 impl CashFlowSchedule {
@@ -71,6 +73,7 @@ impl CashFlowSchedule {
                 accrual: row.accrual.clone(),
                 principal_delta: row.principal_delta,
                 principal_date: row.principal_date,
+                settlement_source: row.settlement_source.clone().map(Box::new),
                 ..CashFlowParams::new(
                     row.date,
                     row.reset_date,
@@ -88,9 +91,9 @@ impl CashFlowSchedule {
     /// Export the schedule flows as a columnar [`TableEnvelope`].
     ///
     /// Civil dates use [`TableColumnData::Date`] / [`TableColumnData::NullableDate`].
-    /// Structured optional fields (`accrual` and `principal_delta`) are serialized as
-    /// nullable JSON wire text so tabular round-trips preserve full metadata across
-    /// flat table consumers.
+    /// Structured optional fields (`accrual`, `principal_delta` and
+    /// `settlement_source`) are serialized as nullable JSON wire text so tabular
+    /// round-trips preserve full metadata across flat table consumers.
     ///
     /// # Arguments
     ///
@@ -115,6 +118,7 @@ impl CashFlowSchedule {
         let mut accruals: Vec<Option<String>> = Vec::with_capacity(n);
         let mut principal_deltas: Vec<Option<String>> = Vec::with_capacity(n);
         let mut principal_dates: Vec<Option<Date>> = Vec::with_capacity(n);
+        let mut settlement_sources: Vec<Option<String>> = Vec::with_capacity(n);
 
         for flow in flows {
             let amount = flow.get_amount();
@@ -133,6 +137,14 @@ impl CashFlowSchedule {
             );
             principal_deltas.push(flow.get_principal_delta().map(encode_money_json));
             principal_dates.push(flow.get_balance_date());
+            settlement_sources.push(
+                flow.get_settlement_source()
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(|err| {
+                        Error::Validation(format!("settlement source JSON encode: {err}"))
+                    })?,
+            );
         }
 
         let outstanding = if include_outstanding {
@@ -141,7 +153,7 @@ impl CashFlowSchedule {
             None
         };
 
-        let mut columns = Vec::with_capacity(if include_outstanding { 11 } else { 10 });
+        let mut columns = Vec::with_capacity(if include_outstanding { 12 } else { 11 });
         columns.push(TableColumn::new("date", TableColumnData::Date(dates)));
         columns.push(TableColumn::new(
             "reset_date",
@@ -175,6 +187,10 @@ impl CashFlowSchedule {
         columns.push(TableColumn::new(
             "principal_date",
             TableColumnData::NullableDate(principal_dates),
+        ));
+        columns.push(TableColumn::new(
+            "settlement_source",
+            TableColumnData::NullableString(settlement_sources),
         ));
         if let Some(balances) = outstanding {
             columns.push(TableColumn::new(

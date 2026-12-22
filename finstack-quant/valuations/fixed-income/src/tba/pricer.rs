@@ -136,6 +136,8 @@ pub(crate) fn create_assumed_pool(tba: &AgencyTba) -> Result<AgencyMbsPassthroug
         .guarantee_fee_bp(guarantee_fee)
         .wam_months(term_months)
         .issue_date(issue_date)
+        // The generic pool is a new issue: its remaining term is the full TBA term.
+        .issue_loan_age_months(0)
         .maturity(maturity)
         .prepayment_spec(
             tba.prepayment_spec

@@ -218,6 +218,7 @@ pub enum PoolType {
 ///     .guarantee_fee_bp(25.0)
 ///     .wam_months(348)
 ///     .issue_date(Date::from_calendar_date(2022, Month::January, 1).unwrap())
+///     .issue_loan_age_months(0)
 ///     .maturity(Date::from_calendar_date(2052, Month::January, 1).unwrap())
 ///     .prepayment_spec(PrepaymentModelSpec::psa(1.0))
 ///     .discount_curve_id(CurveId::new("USD-OIS"))
@@ -269,12 +270,21 @@ pub struct AgencyMbsPassthrough {
     #[serde(default)]
     pub guarantee_fee_bp: f64,
     /// Remaining weighted average maturity in months as of the valuation
-    /// date (current WAM, not the original term). Pool age (WALA) for
-    /// seasoning ramps is derived separately from `issue_date`.
+    /// date (current WAM, not the original term). Loan age for seasoning
+    /// ramps comes separately from `issue_loan_age_months` and `issue_date`.
     pub wam_months: u32,
     /// Issue date of the pool.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub issue_date: Date,
+    /// Weighted average loan age in whole months at the start of the issue
+    /// month. It places the pool on the PSA/CDR ramp: the issue month's accrual
+    /// reads PSA month `issue_loan_age_months + 1`, and each later accrual month
+    /// one more.
+    ///
+    /// Take it from the pool's disclosed loan age (WALA), less the calendar
+    /// months since the issue month. Use `0` for loans that begin amortizing in
+    /// the issue month. Required: without it a seasoned pool would price as new.
+    pub issue_loan_age_months: u32,
     /// End date of the latest accrual period whose delayed P&I payment has
     /// settled and is already reflected in `current_face`.
     ///
@@ -352,6 +362,7 @@ impl AgencyMbsPassthrough {
             .wam_months(348)
             .issue_date(date!(2022 - 01 - 01))
             .last_paid_accrual_end_opt(None)
+            .issue_loan_age_months(0)
             .maturity(date!(2052 - 01 - 01))
             .prepayment_spec(PrepaymentModelSpec::psa(1.0))
             .discount_curve_id(CurveId::new("USD-OIS"))
@@ -423,12 +434,14 @@ impl AgencyMbsPassthrough {
         )
     }
 
-    /// Pool age (WALA) on a date: calendar months from the issue month to the
-    /// date's month.
+    /// Weighted average loan age (WALA) on a date, in whole months:
+    /// [`Self::issue_loan_age_months`] plus the calendar months from the issue
+    /// month to the date's month.
     ///
-    /// A pool issued in October 2024 is 3 months old anywhere in January 2025,
-    /// whatever the issue day, so each accrual month advances the age by
-    /// exactly one. Dates in or before the issue month give 0.
+    /// Loans that were new when pooled in October 2024 are 3 months old anywhere
+    /// in January 2025, whatever the issue day, so each accrual month advances
+    /// the age by exactly one. A date before the issue month reads the age at
+    /// issue.
     ///
     /// # Arguments
     ///
@@ -437,7 +450,8 @@ impl AgencyMbsPassthrough {
         let months = (as_of.year() - self.issue_date.year()) * 12
             + i32::from(u8::from(as_of.month()))
             - i32::from(u8::from(self.issue_date.month()));
-        u32::try_from(months).unwrap_or(0)
+        self.issue_loan_age_months
+            .saturating_add(u32::try_from(months).unwrap_or(0))
     }
 
     /// SMM (single monthly mortality) at the pool age on `date`.
@@ -446,8 +460,8 @@ impl AgencyMbsPassthrough {
     ///
     /// * `date` - Date whose pool age ([`Self::seasoning_months`]) drives the
     ///   PSA/CDR seasoning ramp. For an accrual month pass its exclusive end
-    ///   (the first day of the next month): the month that starts on the
-    ///   issue date then reads PSA month 1, the next month 2.
+    ///   (the first day of the next month): the issue month then reads PSA
+    ///   month 1 for loans that are new at issue, and the next month 2.
     ///
     /// # Errors
     ///

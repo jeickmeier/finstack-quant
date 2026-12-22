@@ -87,6 +87,7 @@ pub(crate) fn settlement_date(bond: &Bond, as_of: Date) -> Result<Date> {
 /// Contains pre-computed values needed by metrics that interpret market quotes:
 /// - `quote_date`: The date at which the quote is interpreted (settlement date)
 /// - `accrued_at_quote_date`: Accrued interest in currency at the quote date
+/// - the principal a price per 100 applies to at the quote date
 ///
 /// # Usage
 ///
@@ -100,6 +101,11 @@ pub(crate) struct QuoteDateContext {
     pub(crate) quote_date: Date,
     /// Accrued interest (in currency) computed at `quote_date`.
     pub(crate) accrued_at_quote_date: f64,
+    /// Principal (in currency) a buyer settling on `quote_date` is still owed:
+    /// the unit of par of a price per 100. Amortization paid by then is out and
+    /// capitalized interest is in. `None` when the cash schedule tracks no
+    /// principal.
+    quote_face: Option<f64>,
 }
 
 impl QuoteDateContext {
@@ -115,19 +121,32 @@ impl QuoteDateContext {
     ///
     /// A `QuoteDateContext` with the quote date and accrued interest.
     pub(crate) fn new(bond: &Bond, curves: &MarketContext, as_of: Date) -> Result<Self> {
-        let quote_date = settlement_date(bond, as_of)?;
+        Self::from_schedule(bond, &bond.full_cashflow_schedule(curves, as_of)?, as_of)
+    }
 
-        let schedule = bond.full_cashflow_schedule(curves, as_of)?;
+    fn from_schedule(bond: &Bond, schedule: &CashFlowSchedule, as_of: Date) -> Result<Self> {
+        let quote_date = settlement_date(bond, as_of)?;
         let accrued_at_quote_date = finstack_quant_cashflows::accrual::accrued_interest_amount(
-            &schedule,
+            schedule,
             quote_date,
             &bond.accrual_config(),
         )?
         .amount();
-
+        let quote_face = if schedule.get_meta().untracked_principal {
+            None
+        } else {
+            // Cash dates, not economic ones: a redemption rolled past the quote
+            // date still belongs to the buyer.
+            Some(finstack_quant_cashflows::builder::outstanding_on(
+                &recovery_principal_path(schedule)?,
+                quote_date,
+                schedule.get_notional().initial.amount(),
+            ))
+        };
         Ok(Self {
             quote_date,
             accrued_at_quote_date,
+            quote_face,
         })
     }
 
@@ -138,18 +157,9 @@ impl QuoteDateContext {
         curves: &MarketContext,
         as_of: Date,
     ) -> Result<(Self, Vec<(Date, finstack_quant_core::money::Money)>)> {
-        let quote_date = settlement_date(bond, as_of)?;
         let schedule = bond.full_cashflow_schedule(curves, as_of)?;
-        let accrued_at_quote_date = finstack_quant_cashflows::accrual::accrued_interest_amount(
-            &schedule,
-            quote_date,
-            &bond.accrual_config(),
-        )?
-        .amount();
-        let ctx = Self {
-            quote_date,
-            accrued_at_quote_date,
-        };
+        let ctx = Self::from_schedule(bond, &schedule, as_of)?;
+        let quote_date = ctx.quote_date;
         let flows = if bond.custom_cashflows.is_some() {
             bond.pricing_dated_cashflows_at(curves, as_of, quote_date)?
         } else {
@@ -178,19 +188,62 @@ impl QuoteDateContext {
         )
     }
 
-    /// Compute dirty price in currency from a clean price quote (% of par).
+    /// Whole-position dirty amount of a clean price quoted per 100 of the
+    /// principal outstanding at the quote date.
     ///
     /// # Arguments
     ///
-    /// * `clean_price_pct` - Clean price as percentage of par (e.g., 99.5)
-    /// * `notional` - Bond notional in currency
+    /// * `clean_price_pct` - Clean price as percentage of outstanding principal
+    ///   (e.g., 99.5).
     ///
     /// # Returns
     ///
-    /// Dirty price in currency = (clean_pct × notional / 100) + accrued
-    #[inline]
-    pub(crate) fn dirty_from_clean_pct(&self, clean_price_pct: f64, notional: f64) -> f64 {
-        clean_price_pct * notional / 100.0 + self.accrued_at_quote_date
+    /// `clean_price_pct × outstanding / 100 + accrued`, in currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the cash schedule tracks no principal.
+    pub(crate) fn dirty_from_clean_pct(&self, clean_price_pct: f64) -> Result<f64> {
+        Ok(clean_price_pct * self.face()? / 100.0 + self.accrued_at_quote_date)
+    }
+
+    /// Clean price per 100 of a dirty amount, the inverse of
+    /// [`Self::dirty_from_clean_pct`].
+    ///
+    /// # Arguments
+    ///
+    /// * `dirty` - Whole-position dirty amount at the quote date, in currency.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Self::price_pct`].
+    pub(crate) fn clean_pct_from_dirty(&self, dirty: f64) -> Result<f64> {
+        self.price_pct(dirty - self.accrued_at_quote_date)
+    }
+
+    /// Price per 100 of the principal outstanding at the quote date.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount` - Whole-position clean or dirty amount at the quote date, in
+    ///   currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when no principal is outstanding or the cash
+    /// schedule tracks none.
+    pub(crate) fn price_pct(&self, amount: f64) -> Result<f64> {
+        finstack_quant_valuations_core::metrics::price_per_100(amount, self.face()?)
+    }
+
+    fn face(&self) -> Result<f64> {
+        self.quote_face.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "a bond price per 100 needs the principal outstanding at settlement, but the \
+                 cash schedule tracks no principal; use a dirty amount in currency"
+                    .into(),
+            )
+        })
     }
 
     /// Holder cashflows with coupon entitlement tested at the quote date.

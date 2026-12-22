@@ -440,10 +440,12 @@ pub struct CashflowRow {
     /// Day-count convention that turns the accrual period into `accrual_factor`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accrual_day_count: Option<finstack_quant_core::dates::DayCount>,
-    /// Outstanding principal at `accrual_start`, in row currency: the balance
-    /// the coupon accrues on when it is constant over the period. Absent when
-    /// the flow has no accrual period or the schedule has no issue date to
-    /// replay balances from.
+    /// Outstanding principal at `accrual_start`, in row currency, after any
+    /// principal effective on that date. This is the opening balance, not an
+    /// average: a draw or repayment later in the period does not change it, and
+    /// the coupon then differs from `accrual_notional * rate * accrual_factor`.
+    /// Absent when the flow has no accrual period or the schedule has no issue
+    /// date to replay balances from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accrual_notional: Option<f64>,
     /// Index rate (annualized decimal) before spread, gearing, caps and

@@ -12,7 +12,8 @@
 )]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum BondQuoteInput {
-    /// Clean price quoted as percentage of par (e.g., 99.5 = 99.5% of par).
+    /// Clean price as a percentage of the principal owed at the quote date
+    /// (e.g., 99.5 = 99.5% of par).
     CleanPricePct(f64),
     /// Dirty price in currency units.
     DirtyPriceCurrency(f64),

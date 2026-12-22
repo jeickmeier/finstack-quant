@@ -1,6 +1,6 @@
 # CASHFLOWS-006 — Term projection, fixing selection and rate constraints
 
-- Decision status: **Accepted — complete term-observation and rate-control package, 2026-11-08**.
+- Decision status: **Accepted — complete term-observation and rate-control package, 2026-11-08; clause 5's explicit fixing calendar superseded by the owner decision of 2026-12-22 ([amendment](#amendment-2026-12-22-default-fixing-calendar))**.
 - Implementation status: **Observed; reconciliation pending**, scoped below.
 - Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/numerical/source-selection examples and read-only projection/spec/host/consumer reviews are reported below; they do not qualify production execution, benchmark fit or product pricing models.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
@@ -8,6 +8,24 @@
 ## Choice and domain
 
 The observed implementation uses the forward curve's embedded-tenor quote at reset, with annualization converted to the coupon basis. That source formula is already superseded by accepted CORE-MARKET-02, below. The remaining package selects publication-qualified term observation, explicit supported controls and checked shared rate arithmetic. Projection and discounting remain separate financial roles; the observed implementation is retained separately from the accepted target.
+
+## Amendment 2026-12-22: default fixing calendar
+
+Owner decision, 2026-12-22: when a rate names no fixing calendar, the schedule
+builder and `RateSpec` both use the index's own. They used to disagree: the
+builder took the coupon's payment calendar and `RateSpec` took weekends only, so
+one rate could fix on two different days. This supersedes clause 5's requirement
+of an explicit fixing calendar and its ban on a weekends-only fallback, and the
+matching sentence in [CASHFLOWS-001](01-schedule-periods.md) clause 6.
+
+1. A named calendar always wins and still resolves strictly.
+2. Otherwise a registered index supplies its `fixing_calendar_id`.
+3. Otherwise the index is unregistered and fixes on weekdays.
+4. The coupon or facility calendar never supplies it.
+
+Loans, revolvers, term and floating bonds, earned interest and lattice replay
+read the same resolved calendar. Swap legs keep their own rule: a leg that names
+no fixing calendar uses its coupon calendar.
 
 ## Accepted decision: resolved term observations, exact rate controls and strict failures
 
@@ -73,7 +91,9 @@ or generated artifact changes here.
    Do not add a second term/overnight selector or reinterpret Simple as an
    arithmetic mean of source rates across a coupon.
 
-5. **Resolve fixing dates once from explicit reset/calendar authority.** When
+5. **Resolve fixing dates once from explicit reset/calendar authority**
+   (default calendar superseded by the
+   [2026-12-22 amendment](#amendment-2026-12-22-default-fixing-calendar)). When
    the owner uses001's actual-parent-start reset rule, require an explicit
    nonnegative business-day lag; positive lag requires its explicit fixing
    calendar. Zero lag is identity and does not need an unused calendar search;
@@ -271,7 +291,7 @@ Projection currently resolves a forward curve **before** choosing historical fix
 
 - Fixed rate only requires finiteness; the supplied period inputs are otherwise unused.
 - Floating rejects **any** explicit compounding value, including `Some(Simple)`; unset compounding is required.
-- Fixing calendar defaults to weekends-only, not a supplied payment calendar.
+- Fixing calendar defaults to the index's own, as in the builder (since 2026-12-22).
 - Reset **on or before** `as_of` requires an exact fixing; same-day projection is disallowed.
 - Future projection calls the same rate kernel. Configured FloatingRateFallback is not consumed by this method.
 

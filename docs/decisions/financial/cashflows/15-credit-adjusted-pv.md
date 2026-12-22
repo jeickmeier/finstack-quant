@@ -1,6 +1,6 @@
 # CASHFLOWS-015 — Product-owned credit valuation and qualified PV reporting
 
-- Decision status: **Accepted — complete product-owned credit valuation and qualified PV reporting package, 2026-11-09**.
+- Decision status: **Accepted — complete product-owned credit valuation and qualified PV reporting package, 2026-11-09; the exact-or-error totals of clauses 12 and 13 superseded by the owner decision of 2026-12-21 ([amendment](#amendment-2026-12-21-pv-totals-rounded-once))**.
 - Implementation status: **Observed; reconciliation pending**, scoped to cashflow PV aggregation and its actual valuation-export/host consumers.
 - Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/high-precision examples and read-only financial/source/consumer reviews are reported below; they do not qualify a complete credit price or cashflow decomposition.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
@@ -8,6 +8,15 @@
 ## Choice and domain
 
 The observed reporting kernel discounts settlement cash, assigns survival treatment by CFKind and estimates recovery from inferred FIFO funded principal at scheduled repayment dates. Its inputs do not establish whether cash is promised, already expected or dependent on survival/default, nor the recoverable claim or product payment rule. The accepted replacement below removes that generic credit valuation and preserves reporting of values supplied by actual valuation owners. No runtime changes are authorized here.
+
+## Amendment 2026-12-21: PV totals rounded once
+
+Owner decision, 2026-12-21: totals of admitted native PV Money, whole or per
+period, follow [014's amended rule](14-aggregation-and-life.md#amendment-2026-12-21-totals-rounded-once).
+Sum wide, round once below the minor unit when the exact total does not fit, and
+error if a minor-unit digit would be lost. This supersedes "exact-or-error final
+reporting sums" in clause 12 and the same rule inherited by clause 13. Each row's
+admitted PV is unchanged, and there is still no ISO rounding.
 
 ## Accepted decision: product-owned credit valuation and qualified PV reporting
 
@@ -122,7 +131,8 @@ model, recovery engine, row-contingency configuration or pricing registry.
     the export path. FX/reporting-currency conversion and scenarios retain
     their accepted owners and explicit inputs.
 
-12. **Retain exact admitted native PV Money.** Ordinary cash discounting follows
+12. **Retain exact admitted native PV Money** (exact-or-error totals superseded by
+    the [2026-12-21 amendment](#amendment-2026-12-21-pv-totals-rounded-once)). Ordinary cash discounting follows
     core016's shortest-text Decimal factor admission and bounded Money products;
     model-produced scalar PV reaches Money through core012's explicit checked
     admission. Preserve admitted Money without amount()->f64->Money round trips.
@@ -131,7 +141,8 @@ model, recovery engine, row-contingency configuration or pricing registry.
     totals, with exact-or-error final reporting sums and no implicit ISO rounding.
     Do not conflate model product rounding with exact nominal addition.
 
-13. **Keep one existing period-reporting operation.** Supply owner-qualified
+13. **Keep one existing period-reporting operation** (totals per the
+    [2026-12-21 amendment](#amendment-2026-12-21-pv-totals-rounded-once)). Supply owner-qualified
     dated native PV Money to aggregate_by_period under014's same complete
     PeriodPlan/calendar authority, sparse buckets and typed result rules.
     Those amounts are already values: do not discount or survival-weight them

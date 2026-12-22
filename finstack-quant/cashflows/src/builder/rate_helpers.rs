@@ -32,6 +32,7 @@
 
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings::{FIXING_PREFIX, require_fixing_value_exact};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -342,6 +343,13 @@ pub fn observed_index_fixing(
         as_of,
         published_today,
     )
+}
+
+/// Date whose published fixings a cash schedule valued at `as_of` realizes.
+pub(crate) fn fixing_cutoff(market: &MarketContext, as_of: Date) -> Date {
+    market
+        .get_fixings_known_through()
+        .map_or(as_of, |known| known.max(as_of))
 }
 
 /// Resolve an eligible exact-date fixing from a point-in-time market snapshot.

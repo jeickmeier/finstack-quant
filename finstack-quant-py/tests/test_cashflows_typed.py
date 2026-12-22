@@ -170,9 +170,9 @@ class TestBuilderSpecs:
     def test_schedule_params_presets(self) -> None:
         from finstack_quant.cashflows.builder import ScheduleParams
 
-        p = ScheduleParams.usd_sofr_swap()
-        assert p.calendar_id == "usny"
-        assert p.payment_lag_days == 2
+        p = ScheduleParams.gbp_sonia_swap()
+        assert p.calendar_id == "gblo"
+        assert p.payment_lag_days == 0
         assert p.adjust_accrual_dates is True
         q = ScheduleParams.quarterly_act360()
         assert q.calendar_id == "weekends_only"
@@ -182,7 +182,6 @@ class TestBuilderSpecs:
             "quarterly_act360",
             "semiannual_30360",
             "annual_actact",
-            "usd_sofr_swap",
             "usd_corporate_bond",
             "eur_estr_swap",
             "eur_gov_bond",
@@ -220,6 +219,9 @@ class TestBuilderSpecs:
         assert CouponType.CASH is not None
         assert CouponType.PIK is not None
         assert CouponType.split(Decimal("0.5"), Decimal("0.5")) is not None
+        for cash, pik in ((50, 50), ("0.5", "0.6"), ("-0.5", "1.5")):
+            with pytest.raises(ValueError, match="fraction"):
+                CouponType.split(cash, pik)
         assert RollRule.NONE != RollRule.IMM
         assert PrincipalExchange.NONE != PrincipalExchange.INITIAL_AND_FINAL
 
@@ -619,6 +621,7 @@ class TestBuilderSpecs:
                 reset_frequency=Tenor.parse("3M"),
                 index_floor_bp=Decimal("300"),
                 compounding=FloatingLegCompounding.compounded_in_arrears(0),
+                overnight_basis=DayCount.ACT_360,
                 **kwargs,
             )
             return (
@@ -660,6 +663,7 @@ class TestBuilderSpecs:
                             "reset_frequency": {"count": 3, "unit": "months"},
                             "index_floor_bp": "300",
                             "compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+                            "overnight_basis": "act_360",
                         },
                         "frequency": {"count": 3, "unit": "months"},
                         "day_count": "act_360",
@@ -1078,6 +1082,7 @@ class TestCashFlowSchedule:
             "accrual",
             "principal_delta",
             "principal_date",
+            "settlement_source",
         ]
         assert isinstance(df["date"].iloc[0], dt.date)
         pl_df = schedule.to_polars()
@@ -1988,6 +1993,92 @@ def test_from_flows_dataframe_preserves_exact_decimal() -> None:
     })
     rebuilt = CashFlowSchedule.from_flows(frame, Notional.par(1000.0, "USD"), DayCount.ACT_360)
     assert rebuilt.get_flows()[0].amount == Money.from_decimal(exact, "USD")
+
+
+def test_from_flows_dataframe_keeps_the_settlement_source() -> None:
+    from finstack_quant.cashflows.builder import CashFlowSchedule, Notional
+    from finstack_quant.core.cashflow import CashFlow
+    from finstack_quant.core.dates import DayCount
+
+    source = {
+        "id": "VAR-SPX",
+        "authority": {"source": "CBOE", "version": "v1", "basis": "raw"},
+        "cutoff": "2025-07-14",
+    }
+    settlement = CashFlow.from_json(
+        json.dumps({
+            "date": "2025-07-15",
+            "reset_date": None,
+            "amount": {"amount": "12345.67", "currency": "USD"},
+            "kind": "derivative_settlement",
+            "accrual_factor": 0.0,
+            "rate": None,
+            "settlement_source": source,
+        })
+    )
+    original = CashFlowSchedule.from_flows([settlement], Notional.par(1e6, "USD"), DayCount.ACT_360)
+    for frame in (original.to_pandas(), original.to_polars(), original.to_arrow()):
+        rebuilt = CashFlowSchedule.from_flows(
+            frame, original.get_notional(), original.get_day_count(), original.get_meta()
+        )
+        assert rebuilt.get_flows()[0].settlement_source == source
+
+
+def test_dict_requests_refuse_bps() -> None:
+    """A bare number in a dict cannot say whether its field takes a decimal or basis points."""
+    from finstack_quant.cashflows import build_cashflow_schedule
+    from finstack_quant.core.types import Bps
+
+    def request(rate: object) -> dict[str, object]:
+        return {
+            "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none"},
+            "issue_date": "2025-01-15",
+            "maturity": "2026-01-15",
+            "coupon_program": [
+                {
+                    "kind": "fixed",
+                    "spec": {
+                        "rate": rate,
+                        "frequency": {"count": 12, "unit": "months"},
+                        "day_count": "30_360",
+                        "business_day_convention": "unadjusted",
+                        "calendar_id": "weekends_only",
+                        "stub": "none",
+                    },
+                }
+            ],
+        }
+
+    with pytest.raises(TypeError, match="Bps is ambiguous"):
+        build_cashflow_schedule(request(Bps(600)))  # type: ignore[arg-type]
+    (coupon,) = build_cashflow_schedule(request("0.06")).coupons()  # type: ignore[arg-type]
+    assert coupon.amount.amount == pytest.approx(60_000.0, abs=1e-9)
+
+
+def test_numeric_arguments_refuse_money_and_booleans() -> None:
+    from finstack_quant.cashflows import builder as b
+    from finstack_quant.cashflows.accrual import ExCouponRule
+    from finstack_quant.cashflows.fixings import ProjectedFixing
+
+    five = Money(5, "USD")
+    for build in (
+        lambda: b.PrepaymentModelSpec.constant_cpr(True),
+        lambda: b.PrepaymentModelSpec.constant_cpr(five),
+        lambda: b.PrepaymentModelSpec.vector([0.1, five]),
+        lambda: b.DefaultModelSpec.constant_cdr(True),
+        lambda: b.DefaultModelSpec.constant_cdr(five),
+        lambda: b.RecoveryModelSpec(five, 6),
+        lambda: b.RecoveryModelSpec(0.4, True),
+        lambda: b.AmortizationSpec.weighted_schedule([1.0, five]),
+        lambda: b.AmortizationSpec.level_payment(amortization_periods=True),
+        lambda: b.FloatingLegCompounding.compounded_in_arrears(True),
+        lambda: b.FloatingLegCompounding.compounded_with_observation_shift(True),
+        lambda: b.FloatingLegCompounding.rate_cutoff(True),
+        lambda: ExCouponRule(True),
+        lambda: ProjectedFixing("FIXING:USD-SOFR", "2025-03-04", five),
+    ):
+        with pytest.raises(TypeError):
+            build()
 
 
 def test_recovery_rate_rejects_zero_seasoning() -> None:

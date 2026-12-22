@@ -7,7 +7,8 @@ use super::{
     DirtyPriceCalculator, DiscountMarginCalculator, EmbeddedOptionValueCalculator,
     EmbeddedOptionVegaCalculator, GSpreadCalculator, ISpreadCalculator,
     JapaneseSimpleYieldCalculator, MacaulayDurationCalculator, ModifiedDurationCalculator,
-    OasCalculator, YieldDv01Calculator, YtmCalculator, YtwCalculator, ZSpreadCalculator,
+    OasCalculator, PricePctCalculator, YieldDv01Calculator, YtmCalculator, YtwCalculator,
+    ZSpreadCalculator,
 };
 use crate::bond::pricing::quote_conversions::{WorkoutPath, YieldCompounding, street_flow_times};
 use finstack_quant_core::dates::Date;
@@ -230,8 +231,8 @@ pub(crate) fn register_bond_metrics(
             (Accrued, AccruedInterestCalculator),
             (DirtyPrice, DirtyPriceCalculator),
             (CleanPrice, CleanPriceCalculator),
-            (CleanPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Clean),
-            (DirtyPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Dirty),
+            (CleanPricePct, PricePctCalculator::Clean),
+            (DirtyPricePct, PricePctCalculator::Dirty),
             (Ytm, YtmCalculator::Bond(YieldCompounding::Street)),
             (OptionFreeYtm, YtmCalculator::OptionFree),
             (Ytw, YtwCalculator),

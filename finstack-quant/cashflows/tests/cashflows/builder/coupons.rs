@@ -31,6 +31,7 @@ fn overnight_coupon(
     spec.rate_spec.index_id = "TEST-ON".into();
     spec.rate_spec.forward_curve_id = "TEST-ON".into();
     spec.rate_spec.compounding = Some(method);
+    spec.rate_spec.overnight_basis = Some(DayCount::Act360);
     CashFlowSchedule::builder()
         .principal(
             Money::from_decimal(Decimal::from(1_000_000), Currency::USD),
@@ -498,4 +499,25 @@ fn term_reset_starts_one_one_uses_unit_component_accrual() {
     assert!((one_seg_rates[0] - reference).abs() < 1e-14);
     assert_eq!(two_seg_rates[0].to_bits(), one_seg_rates[0].to_bits());
     assert_eq!(two_seg_rates[1].to_bits(), one_seg_rates[0].to_bits());
+}
+
+#[test]
+fn a_split_coupon_needs_shares_that_sum_to_one() {
+    use rust_decimal_macros::dec;
+
+    let coupon = CouponType::split(dec!(0.6), dec!(0.4)).expect("valid shares");
+    assert_eq!(coupon.get_cash_fraction(), dec!(0.6));
+    assert_eq!(coupon.get_pik_fraction(), dec!(0.4));
+    for (cash, pik, message) in [
+        (dec!(0.6), dec!(0.5), "must sum to one"),
+        (dec!(1.25), dec!(-0.25), "must lie in [0, 1]"),
+        (
+            dec!(0.5),
+            dec!(0.4999999999999999999999999999),
+            "must sum to one",
+        ),
+    ] {
+        let error = CouponType::split(cash, pik).expect_err("invalid shares");
+        assert!(error.to_string().contains(message), "{error}");
+    }
 }

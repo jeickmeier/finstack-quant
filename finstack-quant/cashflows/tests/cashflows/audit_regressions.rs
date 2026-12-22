@@ -315,7 +315,8 @@ fn b14_overnight_principal_events_preserve_cumulative_rate_clock() {
         .remove("rate");
     v["coupon_program"][0]["spec"]["rate_spec"] = json!({
         "index_id":"RFR", "forward_curve_id":"RFR", "spread_bp":"0", "reset_frequency":{"count":3,"unit":"months"},
-        "reset_lag_days":0, "compounding":{"compounded_in_arrears":{"lookback_days":0}}
+        "reset_lag_days":0, "compounding":{"compounded_in_arrears":{"lookback_days":0}},
+        "overnight_basis":"act_360"
     });
     v["principal_events"] = json!([{
         "date":"2025-01-07", "payment_date":"2025-01-07", "kind":"amortization",
@@ -1021,10 +1022,10 @@ mod slice1_regressions {
             .amount_decimal();
         // The 181-day ACT/360 fraction has shortest decimal spelling
         // 0.5027777777777778. Offline Decimal allocation at 33.3% cash,
-        // with the principal stock posted to its 23 fractional digits.
+        // capitalized interest rounded half-even to 12 places, cash the rest.
         assert_eq!(total_cash_only, dec!(4577.76058934375020233195975));
-        assert_eq!(cash_part, dec!(1524.3942762514688173765426));
-        assert_eq!(pik_part, dec!(3053.36631309228138495541715));
+        assert_eq!(cash_part, dec!(1524.39427625146920233195975));
+        assert_eq!(pik_part, dec!(3053.366313092281));
         assert_ne!(cash_part, Decimal::ZERO);
         assert_ne!(pik_part, Decimal::ZERO);
     }

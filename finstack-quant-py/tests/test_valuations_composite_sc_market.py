@@ -397,6 +397,7 @@ def test_convention_registry_lookups_return_typed_records() -> None:
     xccy = registry.require_xccy("EUR/USD-XCCY")
     assert {xccy.base_currency, xccy.quote_currency} == {"EUR", "USD"}
     assert xccy.notional_exchange == {"mtm_resetting": {"resetting_side": "leg2"}}
+    assert xccy.payment_lag_days == 2
 
 
 def test_convention_registry_errors() -> None:

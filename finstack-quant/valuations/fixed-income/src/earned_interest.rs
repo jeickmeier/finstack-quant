@@ -3,7 +3,7 @@
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, FloatingRateParams, OvernightCoupon, OvernightIndexConstraintApplication,
     OvernightObservationSchedule, OvernightRateConstraints, calculate_floating_rate,
-    contractual_accrual, outstanding_on, overnight_day_count_basis,
+    contractual_accrual, outstanding_on, overnight_index_basis,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual};
 use finstack_quant_core::currency::Currency;
@@ -66,32 +66,26 @@ impl EarnedCoupons {
             let method = spec.compounding.ok_or_else(|| {
                 Error::Validation("overnight exercise parent has no observation convention".into())
             })?;
-            let calendar = calendar_by_id_strict(
-                spec.fixing_calendar_id
-                    .as_deref()
-                    .unwrap_or(&parent.spec.schedule.calendar_id),
-            )?;
-            let basis = overnight_day_count_basis(
-                spec.overnight_basis
-                    .unwrap_or(parent.spec.schedule.day_count),
-            )?;
+            let calendar = calendar_by_id_strict(spec.get_fixing_calendar_id()?)?;
+            let basis = overnight_index_basis(spec.index_id.as_str(), spec.overnight_basis)?;
             let observations = OvernightObservationSchedule::compile(
                 parent.accrual.get_start(),
                 parent.accrual.get_end(),
                 method,
                 calendar,
             )?;
-            let full_weight: f64 = observations
+            let full_weight: u32 = observations
                 .observations()
                 .iter()
-                .map(|day| f64::from(day.weight_days))
+                .map(|day| day.weight_days)
                 .sum();
-            if full_weight == 0.0 {
+            if full_weight == 0 {
                 return Err(Error::Validation(
                     "overnight coupon has no observation weight".into(),
                 ));
             }
-            let coupon_years_per_weight_day = parent.accrual.year_fraction()? / full_weight;
+            let coupon_years_per_weight_day =
+                parent.accrual.year_fraction()? / f64::from(full_weight);
             let rate = FloatingRateParams::try_from(spec)?;
             let constraints = OvernightRateConstraints {
                 application: spec.overnight_index_constraints,

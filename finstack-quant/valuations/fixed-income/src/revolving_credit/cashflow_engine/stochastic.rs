@@ -42,28 +42,30 @@ impl<'a> CashflowEngine<'a> {
         let (overnight_fwd, term_basis_curves) = match &self.facility.rate {
             RateSpec::Floating(spec) => {
                 let overnight =
-                    super::super::schedule_projection::resolved_overnight_compounding(spec)?
-                        .is_some();
-                match self.market {
-                    Some(market) if overnight => (
-                        Some(market.get_forward(spec.forward_curve_id.as_str())?),
+                    super::super::schedule_projection::resolved_overnight_compounding(spec)?;
+                match (self.market, overnight) {
+                    (Some(market), Some(compounding)) => (
+                        Some((
+                            market.get_forward(spec.forward_curve_id.as_str())?,
+                            compounding,
+                        )),
                         None,
                     ),
-                    Some(market) if path.bank_discounts.is_some() => (
+                    (Some(market), None) if path.bank_discounts.is_some() => (
                         None,
                         Some((
                             market.get_forward(spec.forward_curve_id.as_str())?,
                             market.get_discount(self.facility.discount_curve_id.as_str())?,
                         )),
                     ),
-                    None if path.bank_discounts.is_some() => {
+                    (None, _) if path.bank_discounts.is_some() => {
                         return Err(finstack_quant_core::Error::Validation(format!(
                             "Market context required to project the '{}' index over a \
                              stochastic short-rate path",
                             spec.forward_curve_id
                         )));
                     }
-                    Some(_) | None => (None, None),
+                    _ => (None, None),
                 }
             }
             RateSpec::Fixed { .. } => (None, None),
@@ -197,7 +199,7 @@ impl<'a> CashflowEngine<'a> {
                             self.facility,
                         )?;
                         first_fixing.get_or_insert(fixing_date);
-                        if let Some(fwd) = overnight_fwd.as_ref() {
+                        if let Some((fwd, compounding)) = overnight_fwd.as_ref() {
                             // Overnight index: compound the forward over the
                             // whole accrual period once; only the margin in
                             // force differs between sub-intervals.
@@ -209,19 +211,15 @@ impl<'a> CashflowEngine<'a> {
                                     rate
                                 }
                                 _ => {
-                                    let rate = super::super::schedule_projection::project_revolver_floating_rate(
-                                        super::super::schedule_projection::RevolverFloatingProjection {
+                                    let rate = super::super::schedule_projection::project_revolver_overnight_rate(
+                                        super::super::schedule_projection::RevolverOvernightProjection {
+                                            compounding: *compounding,
                                             published_today: self.market.is_some_and(|market|market.get_fixing_published(spec.index_id.as_str(),self.as_of)),
                                             accrual_start: period_start,
                                             accrual_end: period_end,
                                             as_of: self.as_of,
                                             spec,
                                             fwd: fwd.as_ref(),
-                                            day_count: self.day_count,
-                                            coupon_frequency: self.facility.frequency,
-                                            coupon_period: (period_start, period_end),
-                                            currency: ccy,
-                                            calendar_id: self.facility.calendar_id.as_deref(),
                                             margin_delta_bp,
                                             fixings: self.fixing_series,
                                         },
@@ -256,30 +254,28 @@ impl<'a> CashflowEngine<'a> {
                                     path.short_rate_path[observation_index(reset_effective)?];
                                 match term_basis_curves.as_ref() {
                                     Some((fwd, disc)) => {
-                                        let (obs_start, obs_end, obs_accrual) =
-                                            self.term_reset_window(period, reset_effective)?;
+                                        let contractual_index = self.term_index_rate(
+                                            spec,
+                                            fwd.as_ref(),
+                                            &self.payment_periods,
+                                            reset_effective,
+                                        )?;
                                         simulated
                                             + super::super::schedule_projection::index_basis_at(
                                                 reset_effective,
                                                 self.as_of,
-                                                fwd.as_ref(),
+                                                contractual_index,
                                                 disc.as_ref(),
-                                                obs_start,
-                                                obs_end,
-                                                obs_accrual,
                                             )?
                                     }
                                     None => match deterministic_fwd.as_ref() {
                                         Some(fwd) => {
-                                            let (obs_start, obs_end, obs_accrual) =
-                                                self.term_reset_window(period, reset_effective)?;
-                                            let contractual_index =
-                                                finstack_quant_cashflows::builder::project_index_rate(
-                                                    fwd.as_ref(),
-                                                    obs_start,
-                                                    obs_end,
-                                                    obs_accrual,
-                                                )?;
+                                            let contractual_index = self.term_index_rate(
+                                                spec,
+                                                fwd.as_ref(),
+                                                &self.payment_periods,
+                                                reset_effective,
+                                            )?;
                                             let reset_time = fwd.day_count().signed_year_fraction(
                                                 fwd.base_date(),
                                                 reset_effective,

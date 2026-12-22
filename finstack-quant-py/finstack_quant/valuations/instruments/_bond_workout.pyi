@@ -475,7 +475,7 @@ class BondWorkoutLadder(_FactoryOnly):
     @property
     def clean_price_pct(self) -> float:
         """
-        Clean price every row is solved at, as percent of the original notional.
+        Clean price every row is solved at, as percent of the principal owed at the quote date.
 
         The quoted clean price, or for a bond with no exercise rights and no quote
         the model price at the quote date.

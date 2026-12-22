@@ -14,7 +14,7 @@ use finstack_quant_cashflows::sculpting::{
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::TableColumnData;
@@ -27,7 +27,7 @@ use time::Month;
 use super::super::support::{
     annual_30360, assert_currency_mismatch, assert_input_not_found,
     assert_sculpt_table_matches_periods, assert_serde_err_contains, assert_validation_err_contains,
-    d, money_dec, quarterly_act360, usd,
+    d, flat_forward_market, money_dec, quarterly_act360, usd, usd_dec,
 };
 
 // ---------------------------------------------------------------------------
@@ -608,12 +608,12 @@ fn tier2_sculpt_cfads_alignment_exact_and_aggregate_boundaries() {
 }
 
 #[test]
-fn tier2_sculpt_brent_uplift_stress_with_balloon_dip_grace_and_tighter_cap() {
+fn tier2_sculpt_uplift_with_balloon_dip_grace_and_tighter_cap() {
     let issue = d(2025, Month::January, 1);
     let mat = d(2029, Month::January, 1);
 
-    // Y1 grace + moderate Y2 dip (90) + positive balloon (100) + BOTH MaxDebt & MinLlcr:
-    // because balloon PV does not scale with 1/lambda, closed-form guess fails 1e-9 -> BrentSolver executes!
+    // Y1 grace, a moderate Y2 dip (90), a balloon (100) and both MaxDebt and MinLlcr.
+    // The balloon's share of the size does not scale with the uplift.
     let base_req = SculptingRequest {
         issue_date: issue,
         maturity: mat,
@@ -807,14 +807,25 @@ fn tier2_sculpt_capitalizes_only_unpaid_interest_when_opted_in() {
         "USD",
     );
 
+    // The first year has 20 / 1.30 = 15.384615 to spend. Fees cannot capitalize,
+    // so a 10% fee limits the loan to 153.846154. The fee takes all the cash and
+    // the whole 7% coupon capitalizes.
     let mut fees = dip_false.clone();
     fees.periodic_fee_bp = dec!(1000);
-    assert!(sculpt_debt(&fees, None).is_err(), "fees cannot capitalize");
+    let fees = sculpt_debt(&fees, None).expect("sized to its fees");
+    let first = &fees.periods[0];
+    assert!((fees.sized_principal.amount() - 153.84615384615384).abs() < 1e-10);
+    assert!((first.fees.amount() - 15.384615384615385).abs() < 1e-10);
+    assert_eq!(first.interest, usd(0.0));
+    assert!((first.capitalized_interest.amount() - 10.769230769230768).abs() < 1e-10);
+    // Interest in the grace period cannot either: 15.384615 / 7% = 219.780220.
     dip_false.constraints.grace_end = Some(first_end);
-    assert!(
-        sculpt_debt(&dip_false, None).is_err(),
-        "interest-only grace cannot capitalize"
-    );
+    let grace = sculpt_debt(&dip_false, None).expect("sized to its grace interest");
+    let first = &grace.periods[0];
+    assert!((grace.sized_principal.amount() - 219.7802197802198).abs() < 1e-10);
+    assert!((first.interest.amount() - 15.384615384615385).abs() < 1e-10);
+    assert_eq!(first.capitalized_interest, usd(0.0));
+    assert_eq!(first.closing_balance, first.opening_balance);
 }
 
 #[test]
@@ -907,16 +918,74 @@ fn tier2_sculpt_full_deferral_into_a_balloon_preserves_the_coupon_limit() {
 
     req.constraints.target_balloon = Some(usd(100.0));
     req.cfads[0].1 = usd(0.0);
-    for (years, expected) in [(2, &[93.457_943_925_233_65, 100.0][..]), (1, &[100.0][..])] {
+    // Offline worksheet: each deferred 7% coupon is rounded half-even to 12
+    // places. No 12-place opening compounds to exactly 100 over two years: one
+    // unit in the last place moves the close from 99.999999999999 to
+    // 100.000000000001.
+    for (years, expected) in [
+        (2, &[dec!(93.457943925235), dec!(100.000000000001)][..]),
+        (1, &[dec!(100)][..]),
+    ] {
         req.cfads.truncate(years);
         req.maturity = req.cfads[years - 1].0;
         let result = sculpt_debt(&req, None).expect("fully capitalizing term");
         assert_eq!(result.sized_principal, result.unconstrained_principal);
-        assert_eq!(result.periods[years - 1].closing_balance, usd(100.0));
         assert_eq!(result.periods.len(), expected.len());
         for (p, &closing) in result.periods.iter().zip(expected) {
             assert_eq!(p.total_debt_service, usd(0.0));
-            assert!((p.closing_balance.amount() - closing).abs() < 1e-10);
+            assert_eq!(p.closing_balance.amount_decimal(), closing);
+        }
+    }
+}
+
+/// Five years of floating ACT/360 quarters with no cash at all. Rounded coupons
+/// cannot land on every balloon, so the solver must accept its own schedule and
+/// still close on the target to within that rounding.
+#[test]
+fn tier2_sculpt_floating_full_deferral_closes_on_the_balloon() {
+    let issue = d(2025, Month::January, 15);
+    let market = flat_forward_market(
+        "USD-SOFR-3M",
+        d(2025, Month::January, 10),
+        0.045,
+        DayCount::Act360,
+    );
+    let quarters: Vec<Date> = (1..=20)
+        .map(|k| issue.add_months(3 * k).expect("quarter end"))
+        .collect();
+    for spread_bp in [200, 700, 825, 1250, 2000] {
+        for target in [dec!(100), dec!(12345.67), dec!(1000000), dec!(750000000)] {
+            let mut req = base_sculpt_req();
+            req.issue_date = issue;
+            req.maturity = quarters[19];
+            req.schedule = quarterly_act360();
+            req.cfads = quarters.iter().map(|&day| (day, usd(0.0))).collect();
+            req.target_dscr = TargetDscrSpec::Constant { dscr: 1.0 };
+            req.constraints.non_negative_principal = false;
+            req.constraints.target_balloon = Some(usd_dec(target));
+            req.rate = serde_json::from_value(serde_json::json!({"floating": {
+                "index_id": "USD-SOFR-3M",
+                "forward_curve_id": "USD-SOFR-3M",
+                "spread_bp": spread_bp.to_string(),
+                "reset_frequency": {"count": 3, "unit": "months"},
+                "reset_lag_days": 2,
+            }}))
+            .expect("floating rate");
+            let result = sculpt_debt(&req, Some(&market)).expect("fully deferred loan");
+            assert_eq!(result.periods.len(), 20);
+            for period in &result.periods {
+                assert_eq!(period.total_debt_service, usd(0.0));
+                let pik = period.capitalized_interest.amount_decimal();
+                assert!(
+                    pik > Decimal::ZERO && pik.normalize().scale() <= 12,
+                    "{pik}"
+                );
+            }
+            let closing = result.periods[19].closing_balance.amount_decimal();
+            assert!(
+                (closing - target).abs() <= target * dec!(0.000000000001),
+                "{spread_bp} bp: {closing} vs {target}"
+            );
         }
     }
 }

@@ -1,9 +1,31 @@
 # VALUATIONS-FRAMEWORK-04 — Overnight realized/projected splice and coupon derivatives
 
-- Decision status: **Accepted — complete checked overnight projection and quote risk package, 2026-11-13**.
+- Decision status: **Accepted — complete checked overnight projection and quote risk package, 2026-11-13; the observation-shift rule in clause 3 superseded, and the cash rule for shifted coupons in clause 6 selected, by the owner decision of 2026-12-22 ([amendment](#amendment-2026-12-22-isda-observation-shift))**.
 - Implementation status: **Observed; reconciliation pending** across the overnight engines, product consumers, exports and hosts.
 - Validation status: Source, administrator and convention references inspected. Independent bounded examples checked; runtime, dated market and host qualification remain pending.
 - Audit date / source revision: 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
+
+## Amendment 2026-12-22: ISDA observation shift
+
+Owner decision, 2026-12-22: harmonize the observation shift to the ISDA rules, as
+[CASHFLOWS-007's amendment](../cashflows/07-overnight-compounding.md#amendment-2026-12-22-isda-observation-shift)
+sets out with its sources.
+
+1. **Clause 3.** The observation window runs from S-k to E-k with whole
+   calendar-day weights. The paired-block share for clipped blocks is superseded.
+   A coupon with an empty window is an error.
+2. **Clause 6.** A shifted coupon annualizes growth on the window and applies the
+   rate to its own fraction: cash is `N A(H/tau + s)`, not `N(H + sA)`. The two
+   are the same without a shift.
+3. **Consumers.** The projector returns `1 + rate x A` as its compound factor
+   under a shift, so interest rate, basis and cross-currency swaps, total return
+   swaps and caps all use the annualized rate. Quote derivatives divide by the
+   window's fraction.
+
+On USD 100 million, the July 2 to 5, 2019 example below pays 20,167.34; it used
+to pay 13,444.90. On USD 10 million, April 14 to 21, 2025 with a two-day shift
+pays 7,584.99; it used to pay 6,501.42. No index in the registry uses a shift, so
+calibrated curves and swaps built from conventions do not move.
 
 ## Accepted decision for checked overnight projection and quote risk
 
@@ -45,7 +67,10 @@
    publishing any partial result.
    [New York Fed SOFR methodology](https://www.newyorkfed.org/markets/reference-rates/additional-information-about-reference-rates).
 
-3. **Define the offset and cutoff literally.** Lookback moves
+3. **Define the offset and cutoff literally** (observation shift
+   superseded by the
+   [2026-12-22 amendment](#amendment-2026-12-22-isda-observation-shift)).
+   Lookback moves
    only the quote by `k` observation business days. Observation
    shift pairs each original full block with its shifted full
    block. Give a clipped overlap of `x` days the exact rational
@@ -213,7 +238,7 @@ The shared projector builds daily business-calendar observations for OIS, swap, 
 ### Algorithm and conventions
 
 1. Resolve the supplied fixing calendar strictly, or a currency default (USD usny, EUR target2, GBP gblo, JPY jpto, AUD auce, CAD cato, CHF chzh). Unsupported currencies need an explicit calendar. Accrual boundaries can be business-day adjusted independently by the caller.
-2. Step from accrual start to the next business day, capped at end. For lookback, move observation endpoints backward by the specified business days but retain unshifted accrual weights. Observation shift moves both observation and weight endpoints. Rate cutoff reuses the observation immediately before the cutoff window for its remaining factors. The final fixing date is the last observation start, with the relevant shift/cutoff applied.
+2. Step from accrual start to the next business day, capped at end. For lookback, move observation endpoints backward by the specified business days but retain unshifted accrual weights. Observation shift moves both observation and weight endpoints, and its window annualizes the rate. Rate cutoff reuses the observation immediately before the cutoff window for its remaining factors. The final fixing date is the last observation start, with the relevant shift/cutoff applied.
 3. An observation strictly before `as_of` requires an exact fixing; one on `as_of` is projected in this routine. A forward curve uses `rate_period(t0,t1) × (t1−t0)/index_accrual`, so the forward curve's day-count axis and index accrual can differ. Projection before the forward curve's base date fails. A discount curve uses `(DF(start)/DF(end)−1)/index_accrual` through its date-based ratio.
 4. With factor `f_i=1+(r_i+s_compounded)δ_i`, compute `P=∏f_i` and coupon rate `(P−1)/τ`. Every factor/product must remain positive and finite. The separate arithmetic spread is added as `N(P−1)+N s_arithmetic τ`; it is not compounded by this helper.
 5. Let `e_i` be one for projected observations and zero for historical observations. Initialize `(P,D,D2)=(1,0,0)` and update simultaneously: `D2←D2 f_i+2D δ_i e_i`, `D←D f_i+P δ_i e_i`, `P←P f_i`. Output derivatives are `D/τ` and `D2/τ`. Individual forward derivatives use prefix/suffix products, `δ_i e_i ∏_{j≠i}f_j/τ`, avoiding division by a small factor.

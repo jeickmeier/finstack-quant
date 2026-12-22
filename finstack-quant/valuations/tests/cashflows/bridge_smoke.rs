@@ -103,7 +103,7 @@ fn bridge_period_generation_works() {
 
 #[test]
 fn bridge_schema_serde_smoke() {
-    let params = ScheduleParams::usd_sofr_swap();
+    let params = ScheduleParams::eur_estr_swap();
     let json = serde_json::to_string(&params).expect("serialize schedule params");
     let roundtrip: ScheduleParams =
         serde_json::from_str(&json).expect("deserialize schedule params");

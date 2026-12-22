@@ -260,6 +260,11 @@ pub struct XccyConventions {
     pub settlement_days: u32,
     /// Coupon payment frequency for both legs.
     pub payment_frequency: Tenor,
+    /// Business days from each period end to the interest payment, for both
+    /// legs. Counted on the joint calendar of `base_calendar_id` and
+    /// `quote_calendar_id`, so both currencies pay interest on one date. It
+    /// replaces the payment lag of each leg's own index.
+    pub payment_lag_days: u32,
     /// Accrual day count convention.
     pub day_count: DayCount,
     /// Business day convention for schedule and settlement dates.
@@ -609,6 +614,7 @@ mod tests {
                 quote_index_id: IndexId::new("USD-SOFR-3M"),
                 settlement_days: 2,
                 payment_frequency: Tenor::quarterly(),
+                payment_lag_days: 2,
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
                 base_calendar_id: "target2".to_string(),

@@ -62,6 +62,9 @@ getters!(JsAgencyCmo, "AgencyCmo", |i| {
     /// Read the contract's collateral wam months.
     /// @returns Remaining collateral WAM in months (if no explicit collateral).
     collateral_wam_months as collateralWamMonths: "number | null" => json(i.collateral_wam_months),
+    /// Read the contract's collateral issue loan age months.
+    /// @returns Weighted average age of the collateral loans, in whole months, at the start of the deal's issue month. It places the generated pool on the PSA ramp. 0 means loans that begin amortizing in the issue month. Required when collateral is omitted; ignored when it is supplied.
+    collateral_issue_loan_age_months as collateralIssueLoanAgeMonths: "number | null" => json(i.collateral_issue_loan_age_months),
     /// Read the contract's discount curve id.
     /// @returns Discount curve identifier.
     discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
@@ -142,6 +145,11 @@ setters!(JsAgencyCmoBuilder, "AgencyCmoBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     collateral_wam_months as collateralWamMonths: "number | null" => opt_uint via collateral_wam_months_opt,
+    /// Set the contract's collateral issue loan age months.
+    /// @param value - Weighted average age of the collateral loans, in whole months, at the start of the deal's issue month. It places the generated pool on the PSA ramp. 0 means loans that begin amortizing in the issue month. Required when collateral is omitted; ignored when it is supplied.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    collateral_issue_loan_age_months as collateralIssueLoanAgeMonths: "number | null" => opt_uint via collateral_issue_loan_age_months_opt,
     /// Set the contract's discount curve id.
     /// @param value - Discount curve identifier.
     /// @returns The active builder.

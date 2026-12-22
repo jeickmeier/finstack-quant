@@ -1,9 +1,23 @@
 # VALUATIONS-BONDS-13: Asset-swap annuities, projection and market/par spread conventions
 
-**Decision status:** Accepted — complete checked bond asset-swap package, 2026-11-14.
+**Decision status:** Accepted — complete checked bond asset-swap package, 2026-11-14; clause 2's exclusion of amortizing and PIK bonds confirmed 2026-12-22 ([note](#note-2026-12-22-amortizing-and-pik-bonds)).
 **Implementation status:** Runtime and caller reconciliation pending. Observed behavior is recorded below.
 **Validation status:** Source, primary references and independent arithmetic reviewed. Market, runtime and host qualification pending.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
+
+## Note 2026-12-22: amortizing and PIK bonds
+
+Owner decision, 2026-12-22: asset swap spreads are refused for now on a bond that
+does not repay its face amount on one date, as clause 2 requires. The engine used
+to swap a bullet of the original face against these bonds. `asw_par` and
+`asw_market` are now an error when requested as metrics, and empty in a full
+quote set.
+
+The owner wants amortizing bonds supported later with an amortizing swap: one
+whose notional follows the bond's outstanding principal. That needs an accepted
+annuity, upfront and terminal exchange on a changing notional. It is
+[tracked as a follow-up](../FOLLOW_UPS.md#bond-valuations), not part of this
+record.
 
 ## Accepted decision for checked bond asset swaps and price inversion
 

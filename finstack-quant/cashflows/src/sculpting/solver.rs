@@ -6,8 +6,8 @@ use super::spec::{
 };
 use crate::builder::{
     AmortizationSpec, CashFlowBuilder, CashFlowSchedule, CouponType, FeeAccrualBasis, FeeBase,
-    FeeSpec, FixedCouponSpec, FloatingCouponSpec, ProjectedFeeSegment, ProjectedPeriodRate,
-    RateSpec, post_modelled_principal,
+    FeeSpec, FixedCouponSpec, FloatingCouponSpec, GENERATED_PRINCIPAL_SCALE, ProjectedFeeSegment,
+    ProjectedPeriodRate, RateSpec, generated_principal, post_modelled_principal,
 };
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::cashflow::CFKind;
@@ -15,7 +15,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::decimal::{f64_to_decimal, f64_to_decimal_model_value};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use rust_decimal::Decimal;
@@ -464,15 +463,29 @@ fn build_diagnostics_from_schedule(
     for (period, amount) in periods.iter().zip(amounts) {
         opening = diagnostics.push(period, opening, amount)?;
     }
-    // A fully deferred final coupon has no cash leg to absorb a sub-unit
-    // rounding residual. Preserve its exact posted balance and require the
-    // same target at both solver precision and currency settlement precision.
+    // Final periods that defer their whole coupon have no cash leg to absorb
+    // rounding, even when they pay a fee, and a rounded coupon cannot land on every target. Each one can
+    // miss by two posting units, or by binary64 precision for a floating coupon,
+    // and the miss compounds to maturity. Also require the same target at
+    // currency settlement precision.
+    let posting_unit = Decimal::new(1, GENERATED_PRINCIPAL_SCALE).as_f64();
+    let target = balloon.amount();
+    let tolerance: f64 = diagnostics
+        .periods
+        .iter()
+        .rev()
+        .take_while(|period| {
+            period.interest.amount_decimal().is_zero()
+                && period.scheduled_principal.amount_decimal().is_zero()
+        })
+        .map(|period| {
+            2.0 * posting_unit * target / period.closing_balance.amount() + f64::EPSILON * target
+        })
+        .sum();
+    let miss = (opening.amount_decimal() - balloon.amount_decimal()).abs();
     let scale = u32::from(balloon.currency().decimals());
     if opening != balloon
-        && !(diagnostics.periods.last().is_some_and(|period| {
-            period.capitalized_interest.amount_decimal() > Decimal::ZERO
-                && period.total_debt_service.amount_decimal().is_zero()
-        }) && opening.amount().to_bits() == balloon.amount().to_bits()
+        && !(miss.as_f64() <= tolerance
             && opening.amount_decimal().round_dp(scale) == balloon.amount_decimal().round_dp(scale))
     {
         return Err(Error::Validation(format!(
@@ -482,56 +495,112 @@ fn build_diagnostics_from_schedule(
     Ok(diagnostics)
 }
 
-/// Exact constrained backward capacity given uniform DSCR uplift `lambda >= 1.0`.
-///
-/// Computes the maximum initial principal `B_0` that satisfies:
-/// - `DSCR_i >= lambda * target_dscr_i` for every period `i`,
-/// - `P_i >= 0` when `non_negative_principal` is enabled,
-/// - `P_i == 0` during interest-only grace periods (`is_io`), and
-/// - closing balance reaches at least `target_balloon` (reconciled exactly in forward pass).
-fn backward_capacity(
-    periods: &[PreparedPeriod],
-    target_balloon: f64,
-    lambda: f64,
-    non_negative_principal: bool,
-) -> Result<f64> {
-    let mut b_next = target_balloon;
-    for p in periods.iter().rev() {
-        let available_ds = p.target_ds / lambda;
-        let cap_i = if p.cost_factor > 0.0 {
-            available_ds / p.cost_factor
+impl PreparedPeriod {
+    /// Cash due on each unit of opening balance. Interest is due in cash during
+    /// grace and whenever capitalization is not allowed. Fees always are.
+    fn cash_charge(&self, non_negative_principal: bool) -> f64 {
+        if non_negative_principal || self.is_io {
+            self.cost_factor
         } else {
-            f64::INFINITY
-        };
-        if non_negative_principal && target_balloon > cap_i + 1e-9 {
-            return Err(Error::Validation(format!(
-                "sculpt_debt: target_balloon ({target_balloon:.2}) exceeds interest coverage \
-                 capacity ({cap_i:.2}) on {}",
-                p.coupon.accrual_end
-            )));
+            self.cost_factor.min(self.fee_factor)
         }
-        let b_prev = if p.is_io {
-            if non_negative_principal {
-                b_next.min(cap_i)
-            } else {
-                b_next
-            }
-        } else {
-            let unconstrained = (b_next + available_ds) / (1.0 + p.cost_factor);
-            if non_negative_principal {
-                unconstrained.min(cap_i)
-            } else {
-                unconstrained
-            }
-        };
-        b_next = b_prev;
     }
-    Ok(b_next.max(0.0))
 }
 
-/// Work back from a balloon through the final periods with no cash service.
-/// Rounding their opening balances through f64 can otherwise leave the last
-/// installment larger than the entire available coupon.
+/// Smallest balance at each period start, then at maturity, that can still reach
+/// the balloon, and the smallest share of the target debt service that covers
+/// the cash charges on the way.
+///
+/// Without capitalization the balance never rises, so it stays at the balloon or
+/// above. With it, a smaller balance can grow into the balloon.
+fn smallest_balances(
+    periods: &[PreparedPeriod],
+    balloon: Money,
+    non_negative_principal: bool,
+) -> Result<(Vec<Money>, f64)> {
+    let mut balances = vec![balloon; periods.len() + 1];
+    let mut share = 0.0_f64;
+    for (i, p) in periods.iter().enumerate().rev() {
+        balances[i] = if non_negative_principal || p.is_io || p.coupon.rate < 0.0 {
+            balances[i + 1]
+        } else {
+            full_pik_opening(p, balances[i + 1])?
+        };
+        let charge = balances[i].amount() * p.cash_charge(non_negative_principal);
+        if charge > 0.0 {
+            if charge > p.target_ds + 1e-9 * p.target_ds.max(1.0) {
+                return Err(Error::Validation(format!(
+                    "sculpt_debt: target_balloon ({:.2}) needs {charge:.2} of cash service on \
+                     {}, above the {:.2} that the target coverage allows",
+                    balloon.amount(),
+                    p.coupon.accrual_end,
+                    p.target_ds
+                )));
+            }
+            share = share.max(charge / p.target_ds);
+        }
+    }
+    Ok((balances, share.min(1.0)))
+}
+
+/// Largest opening balance of each period, and the balloon after the last one,
+/// when `share` of every target debt service may be spent. Also returns the
+/// growth of the first balance per unit of `share`.
+///
+/// Each step takes the smaller of two linear functions of `share`, so the first
+/// balance is increasing, concave and piecewise linear in it.
+fn supported_balances(
+    periods: &[PreparedPeriod],
+    balloon: f64,
+    share: f64,
+    non_negative_principal: bool,
+) -> (Vec<f64>, f64) {
+    let mut balances = vec![balloon; periods.len() + 1];
+    let mut slope = 0.0;
+    for (i, p) in periods.iter().enumerate().rev() {
+        let available = p.target_ds * share;
+        let mut balance = balances[i + 1];
+        if !p.is_io {
+            balance = (balance + available) / (1.0 + p.cost_factor);
+            slope = (slope + p.target_ds) / (1.0 + p.cost_factor);
+        }
+        let charge = p.cash_charge(non_negative_principal);
+        if charge > 0.0 {
+            let (cap, cap_slope) = (available / charge, p.target_ds / charge);
+            if cap < balance || (cap <= balance && cap_slope < slope) {
+                (balance, slope) = (cap, cap_slope);
+            }
+        }
+        balances[i] = balance;
+    }
+    (balances, slope)
+}
+
+/// Smallest share of the target debt service, from `lowest` up, that supports
+/// `debt`. Newton steps on a concave piecewise-linear function approach the
+/// answer from below and reach it within one step per linear piece.
+fn service_share(
+    periods: &[PreparedPeriod],
+    balloon: f64,
+    debt: f64,
+    lowest: f64,
+    non_negative_principal: bool,
+) -> f64 {
+    let mut share = lowest;
+    while share < 1.0 {
+        let (balances, slope) = supported_balances(periods, balloon, share, non_negative_principal);
+        let next = share + (debt - balances[0]) / slope;
+        if balances[0] >= debt || next <= share {
+            break;
+        }
+        share = next.min(1.0);
+    }
+    share
+}
+
+/// Opening balance that reaches `closing` when the whole coupon is capitalized.
+/// Rounding the opening through f64 can otherwise leave the last installment
+/// larger than the entire available coupon.
 fn full_pik_opening(period: &PreparedPeriod, closing: Money) -> Result<Money> {
     let ccy = closing.currency();
     let unit_interest = period.coupon.interest(Money::from((1_i64, ccy)))?;
@@ -539,8 +608,9 @@ fn full_pik_opening(period: &PreparedPeriod, closing: Money) -> Result<Money> {
         .checked_add(unit_interest)
         .and_then(|factor| closing.amount_decimal().checked_div(factor))
         .ok_or_else(|| Error::Validation("sculpt_debt: invalid PIK growth factor".into()))?;
-    let opening = Money::from_decimal(amount, ccy);
-    let interest = Money::from_decimal(period.coupon.interest(opening)?, ccy);
+    // The builder capitalizes the rounded coupon, so solve for that amount.
+    let opening = Money::from_decimal(generated_principal(amount), ccy);
+    let interest = Money::from_decimal(generated_principal(period.coupon.interest(opening)?), ccy);
     // Floating components settle separately at the actual balance.
     if opening.checked_add(interest)? == closing {
         Ok(opening)
@@ -554,106 +624,97 @@ fn full_pik_opening(period: &PreparedPeriod, closing: Money) -> Result<Money> {
 fn forward_principals(
     periods: &[PreparedPeriod],
     sized: Money,
-    mut balloon: Money,
-    lambda: f64,
+    lowest: &[Money],
+    share: f64,
     non_negative_principal: bool,
 ) -> Result<(Money, AmortizationSpec)> {
     let mut items = Vec::with_capacity(periods.len());
-    let mut active = periods.len();
-    if balloon.amount_decimal().is_zero() {
-        // Repay the exact outstanding stock on the last funded date. A
-        // rounded installment would leave interest accruing on a residual.
-        active = periods
-            .iter()
-            .rposition(|p| p.target_ds > 0.0)
-            .map_or(0, |i| i + 1);
-    } else if !non_negative_principal {
-        for period in periods.iter().rev() {
-            if period.is_io || period.target_ds > 0.0 || period.coupon.rate < 0.0 {
-                break;
-            }
-            if period.fee_factor > 0.0 {
-                return Err(Error::Validation(format!(
-                    "sculpt_debt: cash cannot cover contractual fees on {}",
-                    period.coupon.accrual_end
-                )));
-            }
-            balloon = full_pik_opening(period, balloon)?;
-            active -= 1;
-        }
-    }
-    let initial = if active == 0 {
-        if sized.amount() + 1e-9 * sized.amount().max(1.0) < balloon.amount() {
-            return Err(Error::Validation(
-                "sculpt_debt: debt size cannot fund the balloon".into(),
-            ));
-        }
-        balloon
+    let balloon = lowest[periods.len()];
+    // Coupons after the last period with cash can only be deferred in full, and
+    // a loan without a balloon is repaid by then.
+    let active = periods
+        .iter()
+        .rposition(|p| {
+            p.target_ds > 0.0
+                || (!balloon.amount_decimal().is_zero() && (p.is_io || p.coupon.rate < 0.0))
+        })
+        .map_or(0, |i| i + 1);
+    let initial = if active == 0 || sized.amount_decimal() < lowest[0].amount_decimal() {
+        lowest[0]
     } else {
         sized
     };
+    let (upper, _) = supported_balances(periods, balloon.amount(), share, non_negative_principal);
+    // Binary64 can place the sized balance this far above the cash that repays it.
+    let sizing_error = f64::EPSILON * sized.amount() * periods.len() as f64;
     let mut balance = initial;
     let mut has_pik = false;
-    let has_balloon = !balloon.amount_decimal().is_zero();
     for (idx, period) in periods.iter().enumerate() {
-        let available = period.target_ds / lambda;
+        if period.is_io {
+            continue;
+        }
+        let available = period.target_ds * share;
         let opening = balance.amount();
         let cost = opening * period.cost_factor;
         let raw = available - cost;
-        let tolerance = 1e-9 * available.abs().max(cost.abs()).max(1.0);
-        if period.is_io {
-            if raw < -tolerance {
-                return Err(Error::Validation(format!(
-                    "sculpt_debt: grace period cannot cover cash interest and fees on {}",
-                    period.coupon.accrual_end
-                )));
-            }
-            continue;
-        }
-        let terminal = idx + 1 == active;
-        // In signed mode the balance may temporarily fall below the balloon
-        // when subsequent periods add PIK. Only the terminal target is binding.
-        let (limit, limit_amount) = if has_balloon && (terminal || non_negative_principal) {
-            let limit = if terminal && active < periods.len() {
-                // A final repayment before full deferral can dwarf the residual.
-                // Compound the remaining coupons on the balance actually posted.
-                balance.checked_sub(balloon)?
-            } else {
-                balance.checked_sum_exact([balloon.checked_neg()])?
-            };
-            (limit, limit.amount())
+        let tolerance = 1e-9 * available.max(cost.abs()).max(1.0) + sizing_error;
+        // Repay as cash allows, down to the balloon. Later coupons can need a
+        // lower balance, because unpaid interest will be added to it.
+        let floor = lowest[idx + 1];
+        let supported = upper[idx + 1];
+        let (closing, slack) = if idx + 1 == active || supported <= floor.amount() + sizing_error {
+            // Only this balance reaches the balloon.
+            (floor, tolerance)
+        } else if supported + sizing_error >= balloon.amount() {
+            (balloon, 2.0 * f64::EPSILON * available.max(opening))
         } else {
-            (balance, opening)
+            // Cash decides the installment unless it clearly repays too much.
+            let supported = generated_principal(f64_to_decimal_model_value(supported)?);
+            (
+                Money::from_decimal(supported, balance.currency()),
+                -tolerance,
+            )
         };
-        let due = if terminal {
-            if raw + tolerance < limit_amount
-                || (non_negative_principal && limit.amount_decimal() < Decimal::ZERO)
-            {
+        let limit = if idx + 1 == active && active < periods.len() {
+            // A final repayment before full deferral can dwarf the residual.
+            // Compound the remaining coupons on the balance actually posted.
+            balance.checked_sub(closing)?
+        } else {
+            balance.checked_sum_exact([closing.checked_neg()])?
+        };
+        let gross =
+            || -> Result<Decimal> { Ok(generated_principal(period.coupon.interest(balance)?)) };
+        let due = if idx >= active {
+            Money::from_decimal(-gross()?, balance.currency())
+        } else if raw + slack >= limit.amount() {
+            if limit.amount_decimal() >= Decimal::ZERO {
+                limit
+            } else if non_negative_principal {
                 return Err(Error::Validation(
-                    "sculpt_debt: terminal debt service exceeds available cash".into(),
+                    "sculpt_debt: balance fell below the target balloon".into(),
                 ));
+            } else {
+                // The coupon is the most that can be added in one period.
+                Money::from_decimal(limit.amount_decimal().max(-gross()?), balance.currency())
             }
-            limit
-        } else if raw >= limit_amount {
-            limit
+        } else if idx + 1 == active {
+            return Err(Error::Validation(
+                "sculpt_debt: terminal debt service exceeds available cash".into(),
+            ));
         } else if raw < 0.0 {
             if non_negative_principal {
                 continue;
             }
-            let cash_interest = available - opening * period.fee_factor;
-            if cash_interest < 0.0 {
-                return Err(Error::Validation(format!(
-                    "sculpt_debt: cash cannot cover contractual fees on {}",
-                    period.coupon.accrual_end
-                )));
-            }
+            let cash_interest = (available - opening * period.fee_factor).max(0.0);
             // Price the coupon with the builder's exact settlement arithmetic.
             // Rounding a blended f64 shortfall can leave phantom cash or overrun interest.
             let gross = period.coupon.interest(balance)?;
             let deferred = gross - f64_to_decimal_model_value(cash_interest)?;
-            Money::from_decimal(-deferred.max(Decimal::ZERO), balance.currency())
+            let deferred = generated_principal(deferred.max(Decimal::ZERO));
+            Money::from_decimal(-deferred, balance.currency())
         } else {
-            Money::from_decimal(f64_to_decimal_model_value(raw)?, balance.currency())
+            let installment = generated_principal(f64_to_decimal_model_value(raw)?);
+            Money::from_decimal(installment.min(limit.amount_decimal()), balance.currency())
         };
         if due.amount_decimal().is_zero() {
             continue;
@@ -723,8 +784,8 @@ fn compute_pv_cfads(
 /// # Errors
 ///
 /// Returns a validation error if dates, currencies, CFADS alignment, target
-/// DSCRs, constraints, or rate projections are invalid, or if `target_balloon`
-/// exceeds the CFADS-supported debt capacity.
+/// DSCRs, constraints, or rate projections are invalid, or if CFADS at the
+/// target coverage cannot carry `target_balloon` to maturity.
 pub fn sculpt_debt(
     request: &SculptingRequest,
     market: Option<&MarketContext>,
@@ -781,19 +842,16 @@ pub fn sculpt_debt(
         });
     }
 
-    let target_balloon = request
+    let balloon = request
         .constraints
         .target_balloon
-        .map_or(0.0, |m| m.amount());
+        .unwrap_or_else(|| Money::zero(request.currency));
+    let target_balloon = balloon.amount();
     let non_neg = request.constraints.non_negative_principal;
 
     // 1. Unconstrained DSCR-sculpted capacity
-    let unconstrained_f64 = backward_capacity(&periods, target_balloon, 1.0, non_neg)?;
-    if non_neg && unconstrained_f64 + 1e-9 < target_balloon {
-        return Err(Error::Validation(format!(
-            "sculpt_debt: target_balloon ({target_balloon:.2}) exceeds sculpted debt capacity ({unconstrained_f64:.2})"
-        )));
-    }
+    let (lowest, lowest_share) = smallest_balances(&periods, balloon, non_neg)?;
+    let unconstrained_f64 = supported_balances(&periods, target_balloon, 1.0, non_neg).0[0];
 
     // 2. Evaluate secondary constraints (max_debt, min_llcr)
     let pv_cfads = compute_pv_cfads(request, &periods, market)?;
@@ -813,53 +871,24 @@ pub fn sculpt_debt(
             binding = SculptingBindingConstraint::MinLlcr;
         }
     }
-    if non_neg && sized_f64 + 1e-9 < target_balloon {
+    if sized_f64 + 1e-9 * sized_f64.max(1.0) < lowest[0].amount() {
         return Err(Error::Validation(format!(
-            "sculpt_debt: target_balloon ({target_balloon:.2}) exceeds constrained debt size ({sized_f64:.2})"
+            "sculpt_debt: target_balloon ({target_balloon:.2}) exceeds what the constrained debt \
+             size ({sized_f64:.2}) can reach"
         )));
     }
 
-    // 3. Solve uniform DSCR uplift lambda >= 1.0 when max_debt or min_llcr binds
-    let lambda = if binding == SculptingBindingConstraint::Dscr || sized_f64 <= 0.0 {
+    // 3. Use the smallest share of target debt service that supports the capped
+    // size. A balloon keeps it at or above the share its cash charges need.
+    let share = if binding == SculptingBindingConstraint::Dscr {
         1.0
     } else {
-        let target = sized_f64;
-        // Closed-form guess; exact when target_balloon == 0 and no clamp changes
-        let guess = (unconstrained_f64 / target).max(1.0);
-        let cap_at_guess =
-            backward_capacity(&periods, target_balloon, guess, non_neg).unwrap_or(target);
-        if (cap_at_guess - target).abs() <= 1e-9 * target.max(1.0) {
-            guess
-        } else {
-            let solver = BrentSolver::new(1e-12, 200)?;
-            let upper = (guess * 100.0).max(1_000.0);
-            let half_width = (guess - 1.0).max(0.25);
-            solver.solve(
-                |lam| {
-                    let lam = lam.max(1.0);
-                    Ok(
-                        match backward_capacity(&periods, target_balloon, lam, non_neg) {
-                            Ok(cap) => cap - target,
-                            Err(_) => -target,
-                        },
-                    )
-                },
-                guess.clamp(1.0, upper),
-                1.0,
-                upper,
-                half_width,
-                25,
-            )?
-        }
+        service_share(&periods, target_balloon, sized_f64, lowest_share, non_neg)
     };
 
     let sized_money = Money::from_decimal(f64_to_decimal_model_value(sized_f64)?, request.currency);
-    let balloon = request
-        .constraints
-        .target_balloon
-        .unwrap_or_else(|| Money::zero(request.currency));
     let (sized_money, amortization) =
-        forward_principals(&periods, sized_money, balloon, lambda, non_neg)?;
+        forward_principals(&periods, sized_money, &lowest, share, non_neg)?;
     let schedule = plan.project_installments(
         sized_money,
         amortization.clone(),
@@ -896,7 +925,8 @@ pub fn sculpt_debt(
             )
         },
         binding_constraint: binding,
-        dscr_uplift_factor: lambda,
+        // A zero share means that no debt service falls due.
+        dscr_uplift_factor: if share > 0.0 { share.recip() } else { 1.0 },
         min_dscr,
         average_dscr,
         llcr,
@@ -1239,8 +1269,9 @@ mod tests {
     fn sculpt_debt_rejects_holiday_adjusted_maturity_outside_request_range() {
         let issue = d(2025, Month::January, 1);
         let maturity = d(2026, Month::January, 1);
-        let mut schedule = ScheduleParams::usd_sofr_swap();
-        schedule.frequency = Tenor::quarterly();
+        let mut schedule = ScheduleParams::quarterly_act360();
+        schedule.calendar_id = "usny".into();
+        schedule.adjust_accrual_dates = true;
 
         for fee_bp in [Decimal::ZERO, Decimal::from(25)] {
             let req = SculptingRequest {

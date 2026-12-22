@@ -13,6 +13,7 @@ use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::dates::periods::PyPeriod;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::reals;
 use crate::bindings::date_utils::dates_from_py;
 use crate::bindings::extract::extract_dated_flows;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
@@ -179,8 +180,8 @@ fn calendar_year_ladder(
     py: Python<'_>,
     dates: Vec<Bound<'_, PyAny>>,
     kinds: Vec<String>,
-    amounts: Vec<f64>,
-    pvs: Vec<f64>,
+    #[pyo3(from_py_with = reals)] amounts: Vec<f64>,
+    #[pyo3(from_py_with = reals)] pvs: Vec<f64>,
 ) -> PyResult<Vec<(i32, f64, f64, f64)>> {
     let dates = dates_from_py(&dates)?;
     py.detach(move || {

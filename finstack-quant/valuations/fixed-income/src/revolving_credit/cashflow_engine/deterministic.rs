@@ -394,14 +394,15 @@ impl<'a> CashflowEngine<'a> {
                                 spec,
                             )?;
 
-                        let coupon_rate = if overnight.is_some() {
+                        let coupon_rate = if let Some(compounding) = overnight {
                             let fwd = fwd_curve.as_ref().ok_or_else(|| {
                                 finstack_quant_core::Error::Validation(
                                     "forward curve required for floating rate".into(),
                                 )
                             })?;
-                            super::super::schedule_projection::project_revolver_floating_rate(
-                                super::super::schedule_projection::RevolverFloatingProjection {
+                            super::super::schedule_projection::project_revolver_overnight_rate(
+                                super::super::schedule_projection::RevolverOvernightProjection {
+                                    compounding,
                                     published_today: self.market.is_some_and(|market| {
                                         market.get_fixing_published(
                                             spec.index_id.as_str(),
@@ -413,11 +414,6 @@ impl<'a> CashflowEngine<'a> {
                                     as_of: self.as_of,
                                     spec,
                                     fwd: fwd.as_ref(),
-                                    day_count: self.day_count,
-                                    coupon_frequency: self.facility.frequency,
-                                    coupon_period: (period_start, period_end),
-                                    currency: ccy,
-                                    calendar_id: self.facility.calendar_id.as_deref(),
                                     margin_delta_bp,
                                     fixings: self.fixing_series,
                                 },
@@ -451,13 +447,11 @@ impl<'a> CashflowEngine<'a> {
                                     "forward curve required for floating rate".into(),
                                 )
                             })?;
-                            let (obs_start, obs_end, obs_accrual) =
-                                self.term_reset_window(period, reset_effective)?;
-                            let index_rate = finstack_quant_cashflows::builder::project_index_rate(
+                            let index_rate = self.term_index_rate(
+                                spec,
                                 fwd.as_ref(),
-                                obs_start,
-                                obs_end,
-                                obs_accrual,
+                                &phase1_periods,
+                                reset_effective,
                             )?;
                             projected_fixings.push(
                                 finstack_quant_cashflows::fixings::ProjectedFixing {
@@ -814,22 +808,14 @@ impl<'a> CashflowEngine<'a> {
                 }
                 let mut rate_spec = spec.clone();
                 rate_spec.spread_bp = base_spread;
-                if steps.is_empty() {
-                    let _ = builder.floating_cf(FloatingCouponSpec {
+                let _ = builder.floating_step_cf(
+                    FloatingCouponSpec {
                         coupon_type: CouponType::Cash,
                         rate_spec,
                         schedule: schedule_params,
-                    });
-                } else {
-                    let _ = builder.float_margin_steps(
-                        &steps,
-                        FloatingCouponSpec {
-                            coupon_type: CouponType::Cash,
-                            rate_spec,
-                            schedule: schedule_params,
-                        },
-                    );
-                }
+                    },
+                    steps,
+                );
             }
         }
 

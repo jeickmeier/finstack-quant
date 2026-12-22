@@ -58,7 +58,7 @@
     },
     {
       "additionalProperties": false,
-      "description": "Explicit schedule of remaining principal amounts after given economic dates.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date.\nEach pair stores `(date, remaining_principal_after_date)`.",
+      "description": "Explicit schedule of remaining principal amounts after given economic dates.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date\nby more than the principal prepaid so far. A prepayment reduces the next\npayments to a target, whatever [`PrepaymentApplicationOrder`] is selected.\nEach pair stores `(date, remaining_principal_after_date)`.",
       "properties": {
         "step_remaining": {
           "additionalProperties": false,
@@ -204,7 +204,7 @@
     },
     {
       "additionalProperties": false,
-      "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.",
+      "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.\nWhen it equals the coupon rounded half-even to 12 decimal places, the\nwhole coupon is deferred and no cash is left.",
       "properties": {
         "sculpted": {
           "additionalProperties": false,

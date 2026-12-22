@@ -393,6 +393,7 @@
       "calendarYearLadder",
       "couponTypeGetCashFraction",
       "couponTypeGetPikFraction",
+      "couponTypeSplit",
       "defaultModelSpecConstantCdr",
       "defaultModelSpecCumulativeDefaultFraction",
       "defaultModelSpecCumulativeLoss",
@@ -441,7 +442,6 @@
       "scheduleParamsQuarterlyAct360",
       "scheduleParamsSemiannual30360",
       "scheduleParamsUsdCorporateBond",
-      "scheduleParamsUsdSofrSwap",
       "scheduleParamsValidate",
       "schema",
       "sculptDebt"
@@ -533,6 +533,9 @@
     "kind": "function"
   },
   "cashflows.couponTypeGetPikFraction": {
+    "kind": "function"
+  },
+  "cashflows.couponTypeSplit": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecConstantCdr": {
@@ -677,9 +680,6 @@
     "kind": "function"
   },
   "cashflows.scheduleParamsUsdCorporateBond": {
-    "kind": "function"
-  },
-  "cashflows.scheduleParamsUsdSofrSwap": {
     "kind": "function"
   },
   "cashflows.scheduleParamsValidate": {
@@ -7825,6 +7825,7 @@
       "id",
       "instrumentPricingOverrides",
       "issueDate",
+      "issueLoanAgeMonths",
       "lastPaidAccrualEnd",
       "maturity",
       "metricPricingOverrides",
@@ -7856,6 +7857,7 @@
       "id",
       "instrumentPricingOverrides",
       "issueDate",
+      "issueLoanAgeMonths",
       "lastPaidAccrualEnd",
       "maturity",
       "metricPricingOverrides",
@@ -7944,6 +7946,7 @@
       "agency",
       "attributes",
       "collateral",
+      "collateralIssueLoanAgeMonths",
       "collateralWac",
       "collateralWamMonths",
       "dealName",
@@ -7968,6 +7971,7 @@
       "attributes",
       "build",
       "collateral",
+      "collateralIssueLoanAgeMonths",
       "collateralWac",
       "collateralWamMonths",
       "dealName",

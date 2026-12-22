@@ -58,6 +58,16 @@ fn usd(amount: f64) -> Money {
     Money::new(amount, Currency::USD).expect("valid USD money")
 }
 
+/// Quarterly SOFR leg paid two business days after each adjusted accrual end.
+fn quarterly_sofr_schedule() -> ScheduleParams {
+    ScheduleParams {
+        calendar_id: "usny".into(),
+        payment_lag_days: 2,
+        adjust_accrual_dates: true,
+        ..ScheduleParams::quarterly_act360()
+    }
+}
+
 fn sculpt_schedule(frequency: Tenor, day_count: DayCount) -> ScheduleParams {
     ScheduleParams {
         frequency,
@@ -230,7 +240,7 @@ fn make_fixings_portfolio(
                     .floating_cf(FloatingCouponSpec {
                         rate_spec: FloatingRateSpec::sofr(spread_bp),
                         coupon_type: CouponType::Cash,
-                        schedule: ScheduleParams::usd_sofr_swap(),
+                        schedule: quarterly_sofr_schedule(),
                     })
                     .build_as_of(market, old_date)
                     .expect("valid overnight schedule for fixing roll")
@@ -675,7 +685,7 @@ fn bench_fixings(c: &mut Criterion) {
             .floating_cf(FloatingCouponSpec {
                 rate_spec: FloatingRateSpec::sofr(dec!(100)),
                 coupon_type: CouponType::Cash,
-                schedule: ScheduleParams::usd_sofr_swap(),
+                schedule: quarterly_sofr_schedule(),
             })
             .build_as_of(&market, old_date)
             .expect("valid 10Y Q SOFR schedule");
@@ -732,7 +742,7 @@ fn bench_fixings(c: &mut Criterion) {
                 .floating_cf(FloatingCouponSpec {
                     rate_spec: FloatingRateSpec::sofr(dec!(100)),
                     coupon_type: CouponType::Cash,
-                    schedule: ScheduleParams::usd_sofr_swap(),
+                    schedule: quarterly_sofr_schedule(),
                 })
                 .build_as_of(&clean_market, old_date)
                 .expect("valid 10Y Q SOFR schedule");
@@ -1023,7 +1033,7 @@ fn bench_replay(c: &mut Criterion) {
                 .floating_cf(FloatingCouponSpec {
                     rate_spec: FloatingRateSpec::sofr(dec!(100)),
                     coupon_type: CouponType::Cash,
-                    schedule: ScheduleParams::usd_sofr_swap(),
+                    schedule: quarterly_sofr_schedule(),
                 })
                 .build(Some(market))
                 .expect("valid USD-SOFR 5Y schedule")

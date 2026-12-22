@@ -51,6 +51,7 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
         .guarantee_fee_bp(25.0)
         .wam_months(360)
         .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
+        .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
         .prepayment_spec(PrepaymentModelSpec::psa(1.0))
         .discount_curve_id(CurveId::new("USD-OIS"))

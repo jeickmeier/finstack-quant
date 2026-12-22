@@ -102,6 +102,9 @@ pub(crate) fn opt_serde_to_py<'py, T: Serialize + Sync>(
 //   fields reject).
 // - NumPy arrays and scalars serialize through `tolist`.
 //
+// `Bps` raises `TypeError`: a mapping does not say whether its field takes a
+// decimal rate or basis points, so either number could be wrong by 10,000.
+//
 // Anything else raises the standard `TypeError: Object of type ... is not
 // JSON serializable`.
 #[pyfunction]
@@ -192,6 +195,12 @@ pub(crate) fn json_default<'py>(
     );
     if is_python_decimal(obj)? {
         return Ok(obj.str()?.into_any());
+    }
+    if obj.is_instance_of::<crate::bindings::core::types::PyBps>() {
+        return Err(crate::errors::type_error(
+            "Bps is ambiguous in a dict or JSON input: pass the decimal rate, such as \
+             \"0.06\", or for a basis-point field the number of basis points, such as \"600\"",
+        ));
     }
     if is_polars_series(obj)? {
         return obj.call_method0("to_list");

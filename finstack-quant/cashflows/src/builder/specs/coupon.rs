@@ -30,9 +30,11 @@ pub enum CouponType {
     /// Entire coupon paid in cash.
     #[default]
     Cash,
-    /// Entire coupon capitalized into principal.
+    /// Entire coupon capitalized into principal, rounded once, half-even, to
+    /// 12 decimal places.
     Pik,
-    /// Coupon split between cash and PIK.
+    /// Coupon split between cash and PIK. The capitalized amount is rounded
+    /// once, half-even, to 12 decimal places and cash is the exact remainder.
     Split {
         /// Fraction of the coupon paid in cash, expressed as a decimal share in
         /// `[0, 1]`.
@@ -48,6 +50,40 @@ pub enum CouponType {
 }
 
 impl CouponType {
+    /// Construct a coupon paid partly in cash and partly capitalized.
+    ///
+    /// # Arguments
+    ///
+    /// * `cash_fraction` - Exact decimal share of the coupon paid in cash, in `[0, 1]`.
+    /// * `pik_fraction` - Exact decimal share added to principal, in `[0, 1]`.
+    ///   The two shares must sum to exactly one.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a share lies outside `[0, 1]` or the
+    /// shares do not sum to one.
+    pub fn split(
+        cash_fraction: Decimal,
+        pik_fraction: Decimal,
+    ) -> finstack_quant_core::Result<Self> {
+        let coupon = Self::Split {
+            cash_fraction,
+            pik_fraction,
+        };
+        coupon.validate()?;
+        Ok(coupon)
+    }
+
+    /// Check that the cash and PIK shares are fractions summing to one.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a share lies outside `[0, 1]` or the
+    /// shares do not sum to one.
+    pub fn validate(self) -> finstack_quant_core::Result<()> {
+        self.split_parts().map(|_| ())
+    }
+
     /// Return the decimal share paid in cash: one for cash, zero for PIK, and
     /// the quoted cash share for a split. Reading a quote does not validate it.
     pub fn get_cash_fraction(self) -> Decimal {
@@ -152,10 +188,11 @@ impl From<RawFixedCouponSpec> for FixedCouponSpec {
 /// | `simple` | One term fixing / forward over the period | EURIBOR, Term SOFR, legacy IBOR |
 /// | `simple_average` | `(Σ rᵢ·dᵢ) / D` of daily overnight fixings | Averaged overnight loans, Fed-Funds futures |
 /// | `compounded_in_arrears` | `[∏(1 + rᵢ·dᵢ/B) − 1]·B/D` | SOFR / SONIA / €STR / TONA OIS (lookback 0) |
-/// | `compounded_with_observation_shift` | as above, observations and weights shifted | ISDA 2021 observation shift |
+/// | `compounded_with_observation_shift` | as above, over a window ending before the period does | ISDA 2021 observation shift |
 /// | `compounded_with_rate_cutoff` | as above, last fixings frozen | ARRC lockout / SWPM "Rate Cut-Off Days" |
 ///
-/// Day counts are business days and must be non-negative.
+/// `dᵢ` and `D` are calendar days and `B` is the index's day-count basis. The
+/// lookback, shift and cut-off are business days and must be non-negative.
 ///
 /// # References
 ///
@@ -214,11 +251,16 @@ pub enum FloatingLegCompounding {
         lookback_days: u32,
     },
 
-    /// Compounded in arrears with ISDA 2021 observation shift: both the
-    /// observation dates and their day-count weights move back
-    /// (ISDA 2021 Definitions Section 4.5(c)).
+    /// Compounded in arrears with the ISDA 2021 observation shift.
+    ///
+    /// The observation window runs from `shift_days` business days before the
+    /// accrual start to `shift_days` business days before the accrual end. Each
+    /// fixing in it carries its own calendar days, and the window's calendar
+    /// days annualize the product (`D` in the table above). The rate then pays
+    /// on the accrual period's own day-count fraction. An accrual period whose
+    /// two ends count back to one date has no window and is an error.
     CompoundedWithObservationShift {
-        /// Business days to shift both observation dates and weights.
+        /// Business days to count back from each end of the accrual period.
         #[schemars(range(min = 0, max = 31))]
         shift_days: u32,
     },
@@ -344,9 +386,10 @@ impl OvernightIndexConstraintApplication {
 /// Historical fixings **are supported** via the `MarketContext`: store a
 /// `ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see
 /// `finstack_quant_core::market_data::fixings`) containing realized index
-/// observations. Observation dates strictly before the valuation cutoff then
-/// resolve from that series instead of the curve. The cutoff is the forward
-/// curve base date under `build` and the valuation date under `build_as_of`:
+/// observations. An observation published before the valuation cutoff then
+/// resolves from that series instead of the curve. The cutoff is the forward
+/// curve base date under `build` and the valuation date under `build_as_of`,
+/// or the market's fixings-known-through date when that is later:
 ///
 /// - **Overnight observations** (compounded/averaged paths) use exact-date
 ///   lookup on the index's fixing business days. Weekend and holiday carry
@@ -359,12 +402,13 @@ impl OvernightIndexConstraintApplication {
 ///   The fixing is the index rate only; gearing/spread/floors/caps apply on
 ///   top exactly as for projected rates.
 ///
-/// An observation exactly on the cutoff prefers a published same-day fixing
-/// when the series has one, otherwise projects on the curve clock.
+/// An observation published on the cutoff date itself is realized only when the
+/// market marks that index as published for the day
+/// (`MarketContext::with_published_fixings`); otherwise it projects from the
+/// curve, even if the series already holds a value for it.
 ///
 /// Published observations must be supplied exactly. Only pending observations
 /// use a projection curve; missing dependencies are reported as errors.
-///
 ///
 /// # Example
 ///
@@ -488,9 +532,12 @@ pub struct FloatingRateSpec {
     #[serde(default = "default_reset_lag")]
     pub reset_lag_days: i32,
 
-    /// Optional calendar for rate fixing (reset lag).
+    /// Calendar on which the reset lag is counted and overnight rates are
+    /// observed.
     ///
-    /// If not provided, defaults to the coupon schedule calendar.
+    /// When omitted, a registered index uses its own fixing calendar (`sofr`
+    /// for `USD-SOFR`) and any other index uses weekends only. The coupon
+    /// schedule's calendar never supplies it.
     #[serde(default)]
     pub fixing_calendar_id: Option<finstack_quant_core::types::CalendarId>,
 
@@ -498,23 +545,24 @@ pub struct FloatingRateSpec {
     ///
     /// An overnight variant (anything but `simple`) computes the period rate
     /// from daily overnight fixings. `simple` projects one term forward over
-    /// the period. `None` leaves the choice to the instrument: pricers that
-    /// know the index resolve it from the rate-index convention registry, and
-    /// the bare cashflow builder treats it as `simple`.
+    /// the period. `None` leaves the choice to the instrument: revolving credit
+    /// facilities resolve it from the rate-index convention registry. The
+    /// cashflow builder, and the bonds and term loans that use it, read `None`
+    /// as `simple` and reject both for a registered overnight index such as
+    /// `USD-SOFR`, because one fixing cannot set the rate of a whole period.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compounding: Option<FloatingLegCompounding>,
 
     /// Day-count basis for the overnight compounding denominator.
     ///
     /// This controls the annualization factor used when compounding daily
-    /// overnight fixings (e.g., 360 for SOFR/€STR/TONA, 365 for SONIA).
-    /// It is independent of the leg's accrual day count when set explicitly.
+    /// overnight fixings: 360 for SOFR and €STR, 365 for SONIA and TONA. It
+    /// belongs to the index and never comes from the coupon's accrual day count.
     ///
-    /// When `None` and `compounding` is an overnight variant, the coupon
-    /// `schedule.day_count` is used if it is `Act360` or `Act365F`. Other
-    /// coupon day counts (for example `Thirty360`) error unless an explicit
-    /// `Act360` or `Act365F` basis is supplied. Ignored when
-    /// `compounding` is not an overnight variant.
+    /// When `None` and `compounding` is an overnight variant, a registered index
+    /// supplies its own day count. An index that is not registered needs an
+    /// explicit `Act360` or `Act365F`. A value that contradicts the registered
+    /// index is an error. Ignored when `compounding` is not an overnight variant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overnight_basis: Option<DayCount>,
 
@@ -536,6 +584,21 @@ impl FloatingRateSpec {
     pub fn applies_daily_index_bounds(&self) -> bool {
         self.compounding.is_some_and(|method| method.is_overnight())
             && self.overnight_index_constraints == OvernightIndexConstraintApplication::Daily
+    }
+
+    /// Fixing calendar identifier in force: [`Self::fixing_calendar_id`] when
+    /// set, otherwise the registered index's own fixing calendar, otherwise
+    /// `weekends_only`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the index convention registry fails to load. The
+    /// identifier itself is not resolved here.
+    pub fn get_fixing_calendar_id(&self) -> finstack_quant_core::Result<&str> {
+        crate::builder::index_conventions::index_fixing_calendar_id(
+            self.index_id.as_str(),
+            self.fixing_calendar_id.as_deref(),
+        )
     }
 
     /// Validates the floating rate specification.
@@ -632,7 +695,7 @@ impl FloatingRateSpec {
     ///
     /// Index id `USD-SOFR`, daily compounding in arrears on
     /// an Act/360 basis, no reset lag (the ARRC convention places the lag on
-    /// payment, see [`super::ScheduleParams::usd_sofr_swap`]), `sofr` fixing
+    /// payment, set by the coupon schedule), `sofr` fixing
     /// calendar, unit gearing, no floors or caps. The fixing
     /// calendar follows Treasury repo value dates, including Good Friday
     /// closures, independently of the schedule's payment calendar.

@@ -165,6 +165,7 @@ fn fixture(index: usize) -> Fixture {
         .guarantee_fee_bp(25.0)
         .wam_months(months)
         .issue_date(issue)
+        .issue_loan_age_months(0)
         .maturity(
             accrual_start
                 .add_months(i32::try_from(months).expect("bounded WAM"))

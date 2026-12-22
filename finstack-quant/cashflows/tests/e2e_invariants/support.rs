@@ -8,7 +8,7 @@ use finstack_quant_cashflows::builder::{
     CashFlowMeta, CashFlowRow, CashFlowSchedule, Notional, RollRule, ScheduleParams,
 };
 use finstack_quant_cashflows::sculpting::SculptedPeriod;
-use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual};
+use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, SettlementSource};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -271,6 +271,9 @@ pub(super) fn rows_from_schedule_table(table: &TableEnvelope) -> Vec<CashFlowRow
     let TableColumnData::NullableDate(principal_dates) = col("principal_date") else {
         panic!("principal_date column type");
     };
+    let TableColumnData::NullableString(sources) = col("settlement_source") else {
+        panic!("settlement_source column type");
+    };
 
     (0..table.row_count)
         .map(|i| CashFlowRow {
@@ -288,6 +291,9 @@ pub(super) fn rows_from_schedule_table(table: &TableEnvelope) -> Vec<CashFlowRow
                 .as_deref()
                 .map(|s| serde_json::from_str::<Money>(s).expect("principal_delta JSON")),
             principal_date: principal_dates[i],
+            settlement_source: sources[i].as_deref().map(|s| {
+                serde_json::from_str::<SettlementSource>(s).expect("settlement_source JSON")
+            }),
         })
         .collect()
 }
@@ -387,6 +393,7 @@ pub(super) fn assert_schedule_table_columns_exact(
         "accrual",
         "principal_delta",
         "principal_date",
+        "settlement_source",
     ];
     if include_outstanding {
         expected.push("outstanding");

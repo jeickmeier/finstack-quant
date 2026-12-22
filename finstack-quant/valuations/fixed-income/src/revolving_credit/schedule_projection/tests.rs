@@ -230,19 +230,17 @@ fn overnight_index_uses_shared_compounding_engine() {
         finstack_quant_core::dates::DayCount::Act365F,
     )
     .expect("forward curve");
-    let revolver_rate = project_revolver_floating_rate(
-        RevolverFloatingProjection {
+    let revolver_rate = project_revolver_overnight_rate(
+        RevolverOvernightProjection {
+            compounding: resolved_overnight_compounding(&spec)
+                .expect("index resolution")
+                .expect("registered overnight index"),
             published_today: false,
             accrual_start: start,
             accrual_end: end,
             as_of: start,
             spec: &spec,
             fwd: &forward,
-            day_count: DayCount::Act360,
-            coupon_frequency: Tenor::quarterly(),
-            coupon_period: (start, end),
-            currency: Currency::USD,
-            calendar_id: None,
             margin_delta_bp: 0.0,
             fixings: None,
         },
@@ -255,7 +253,7 @@ fn overnight_index_uses_shared_compounding_engine() {
 }
 
 #[test]
-fn act365l_overnight_slices_keep_the_actual_annual_coupon_denominator() {
+fn overnight_index_rate_is_quoted_on_the_index_day_count() {
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use rust_decimal::Decimal;
     use time::macros::date;
@@ -285,24 +283,20 @@ fn act365l_overnight_slices_keep_the_actual_annual_coupon_denominator() {
     let forward = ForwardCurve::flat("USD-SOFR-OIS", coupon_start, 0.05, DayCount::Act365F)
         .expect("flat overnight curve");
     // Offline daily compounding over 92 and 274 days at 5% continuous
-    // ACT/365F. Use the full 366-day denominator on both ACT/365L slices.
+    // ACT/365F, quoted on SOFR's ACT/360 whatever the facility day count.
     for (start, end, margin_delta_bp, expected) in [
-        (coupon_start, split, 0.0, 0.050_454_249_389_666_944),
-        (split, coupon_end, 100.0, 0.061_089_796_934_117_806),
+        (coupon_start, split, 0.0, 0.049_627_130_547_213_15),
+        (split, coupon_end, 100.0, 0.060_252_259_279_460_13),
     ] {
-        let projected = project_revolver_floating_rate(
-            RevolverFloatingProjection {
+        let projected = project_revolver_overnight_rate(
+            RevolverOvernightProjection {
+                compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
                 published_today: false,
                 accrual_start: start,
                 accrual_end: end,
                 as_of: coupon_start,
                 spec: &spec,
                 fwd: &forward,
-                day_count: DayCount::Act365L,
-                coupon_frequency: Tenor::annual(),
-                coupon_period: (coupon_start, coupon_end),
-                currency: Currency::USD,
-                calendar_id: Some("weekends_only"),
                 margin_delta_bp,
                 fixings: None,
             },
@@ -432,19 +426,15 @@ fn overnight_index_floor_applies_daily_or_per_period() {
             overnight_basis: Some(DayCount::Act360),
             index_day_count: None,
         };
-        project_revolver_floating_rate(
-            RevolverFloatingProjection {
+        project_revolver_overnight_rate(
+            RevolverOvernightProjection {
+                compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
                 published_today: true,
                 accrual_start: start,
                 accrual_end: end,
                 as_of: end,
                 spec: &spec,
                 fwd: &forward,
-                day_count: DayCount::Act360,
-                coupon_frequency: Tenor::quarterly(),
-                coupon_period: (start, end),
-                currency: Currency::USD,
-                calendar_id: None,
                 margin_delta_bp: 0.0,
                 fixings: Some(&series),
             },

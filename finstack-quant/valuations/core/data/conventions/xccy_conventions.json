@@ -12,6 +12,7 @@
         "quote_index_id": "USD-SOFR-OIS",
         "settlement_days": 2,
         "payment_frequency": "3M",
+        "payment_lag_days": 2,
         "day_count": "act_360",
         "business_day_convention": "modified_following",
         "base_calendar_id": "target2",

@@ -113,10 +113,7 @@ impl TreePricer {
         {
             if let Some(spec) = bond.cashflow_spec.floating_coupon_spec() {
                 let calendar = finstack_quant_core::dates::calendar_by_id_strict(
-                    spec.rate_spec
-                        .fixing_calendar_id
-                        .as_deref()
-                        .unwrap_or(&spec.schedule.calendar_id),
+                    spec.rate_spec.get_fixing_calendar_id()?,
                 )?;
                 if spec
                     .rate_spec

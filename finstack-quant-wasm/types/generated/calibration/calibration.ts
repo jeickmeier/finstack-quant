@@ -571,6 +571,10 @@ export type MarketDatum =
       convention: XccyConventionId;
       /**
        * Far-leg maturity pillar; near leg is the convention spot date.
+       *
+       * An explicit date is the nominal maturity, before any business-day roll:
+       * coupon periods count back from it, and payments and the final exchange
+       * roll to joint business days.
        */
       far_pillar: Pillar;
       /**
@@ -2912,6 +2916,10 @@ export type MarketQuote =
       convention: XccyConventionId;
       /**
        * Far-leg maturity pillar; near leg is the convention spot date.
+       *
+       * An explicit date is the nominal maturity, before any business-day roll:
+       * coupon periods count back from it, and payments and the final exchange
+       * roll to joint business days.
        */
       far_pillar: Pillar;
       /**
@@ -4986,6 +4994,10 @@ export interface XccyQuote {
   convention: XccyConventionId;
   /**
    * Far-leg maturity pillar; near leg is the convention spot date.
+   *
+   * An explicit date is the nominal maturity, before any business-day roll:
+   * coupon periods count back from it, and payments and the final exchange
+   * roll to joint business days.
    */
   far_pillar: Pillar;
   /**

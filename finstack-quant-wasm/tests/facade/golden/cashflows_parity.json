@@ -3738,19 +3738,6 @@
     },
     {
       "frequency": {
-        "count": 3,
-        "unit": "months"
-      },
-      "day_count": "act_360",
-      "business_day_convention": "modified_following",
-      "calendar_id": "usny",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 2,
-      "adjust_accrual_dates": true
-    },
-    {
-      "frequency": {
         "count": 6,
         "unit": "months"
       },
@@ -3771,7 +3758,7 @@
       "calendar_id": "target2",
       "stub": "short_front",
       "end_of_month": false,
-      "payment_lag_days": 2,
+      "payment_lag_days": 1,
       "adjust_accrual_dates": true
     },
     {

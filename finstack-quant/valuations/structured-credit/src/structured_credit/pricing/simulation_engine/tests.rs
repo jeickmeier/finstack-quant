@@ -17,7 +17,7 @@ mod cases {
     use super::super::conservation::{par_acquired_at_price, recycle_reinvestment_principal};
     use super::super::period_helpers::{
         SimulationPeriod, collateral_asset_rate_for_period, current_collateral_wac,
-        term_rate_for_period,
+        project_term_index,
     };
 
     use super::super::pool_flows::{
@@ -562,6 +562,7 @@ mod cases {
                 reset_lag_days: 2,
             },
             0.0,
+            base,
         )
         .expect("unshifted rate");
         let shifted = collateral_asset_rate_for_period(
@@ -576,6 +577,7 @@ mod cases {
                 reset_lag_days: 2,
             },
             0.01,
+            base,
         )
         .expect("shifted rate");
 
@@ -599,6 +601,7 @@ mod cases {
                 reset_lag_days: 2,
             },
             -0.05,
+            base,
         )
         .expect("index-floored rate");
         assert!(
@@ -619,6 +622,7 @@ mod cases {
                 reset_lag_days: 2,
             },
             -0.50,
+            base,
         )
         .expect("floored rate");
         assert!(
@@ -646,57 +650,59 @@ mod cases {
                 .build()
                 .expect("forward curve should build");
         let start_date = Date::from_calendar_date(2025, Month::April, 1).expect("valid start date");
-        // Independent log-linear interpolation at Mar 28 and Jun 28
-        // (days 86 and 178 on Act/365F), quoted on 92 Act/360 days.
-        let expected = 0.051_235_595_486_410_28;
+        let fixing_date = Date::from_calendar_date(2025, Month::March, 28).expect("fixing date");
+        // Offline log-linear interpolation at the coupon start Apr 1 and its
+        // three-month maturity Jul 1 (days 90 and 181 on Act/365F), quoted on
+        // 91 Act/360 days. The index has no published conventions.
+        let expected = 0.052_855_625_965_262_37;
 
-        let actual = term_rate_for_period(
-            &curve,
-            &MarketContext::new(),
-            start_date,
-            DayCount::Act360,
-            2,
-        )
-        .expect("term projection should succeed");
+        let actual = project_term_index(&curve, fixing_date, start_date, DayCount::Act360)
+            .expect("term projection should succeed");
 
         assert!((actual - expected).abs() < 1e-14);
-        let curve_basis_rate = 0.051_947_200_979_277_09;
+        // The same growth annualized on the curve's Act/365F clock.
+        let curve_basis_rate = 0.053_589_731_881_446_57;
         assert!((actual - curve_basis_rate).abs() > 1e-5);
     }
 
+    /// A reset published before the valuation date needs its exact fixing: a
+    /// supplied series without it is an error, never a projection.
     #[test]
-    fn collateral_term_rate_rejects_period_straddling_curve_base() {
+    fn collateral_coupon_rejects_a_published_reset_missing_from_its_series() {
         let base = Date::from_calendar_date(2025, Month::January, 1).expect("valid base date");
-        let curve =
-            finstack_quant_core::market_data::term_structures::ForwardCurve::builder("USD-3M")
-                .base_date(base)
-                .day_count(DayCount::Act360)
-                .index_tenor(Tenor::quarterly())
-                .knots([
-                    (0.0, 1.0),
-                    (0.125, 0.996179192929547),
-                    (0.25, 0.992217938260244),
-                    (0.375, 0.988118029809016),
-                    (0.5, 0.983881318976687),
-                    (0.625, 0.979509713355454),
-                    (0.75, 0.975005175298418),
-                    (0.875, 0.970369720452687),
-                    (1.0, 0.965605416257566),
-                ])
-                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("forward curve should build");
-        let start_date =
-            Date::from_calendar_date(2024, Month::December, 1).expect("valid start date");
-        let error = term_rate_for_period(
-            &curve,
-            &MarketContext::new(),
-            start_date,
-            DayCount::Act360,
-            2,
+        let curve = ForwardCurve::builder("USD-3M")
+            .base_date(base)
+            .day_count(DayCount::Act360)
+            .index_tenor(Tenor::quarterly())
+            .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("forward curve should build");
+        let other_date = Date::from_calendar_date(2024, Month::August, 29).expect("fixing date");
+        let series = ScalarTimeSeries::new(
+            fixing_series_id("USD-3M"),
+            vec![(other_date, 0.041)],
+            None,
+            finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+            finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
         )
-        .expect_err("straddling term period should require a fixing");
+        .expect("fixing series");
+        let error = collateral_asset_rate_for_period(
+            &curve,
+            &MarketContext::new().insert_series(series),
+            Date::from_calendar_date(2024, Month::December, 1).expect("valid start date"),
+            period_helpers::CollateralCoupon {
+                fallback_all_in_rate: 0.071,
+                spread_bp: Some(125.0),
+                day_count: DayCount::Act360,
+                index_floor_rate: None,
+                reset_lag_days: 2,
+            },
+            0.0,
+            base,
+        )
+        .expect_err("a published reset should require its fixing");
 
         assert!(error.to_string().contains("FIXING:USD-3M"));
     }
@@ -728,6 +734,7 @@ mod cases {
                 reset_lag_days: 2,
             },
             0.0, // no OAS rate shift in this unit test,
+            base,
         )
         .expect("stored current coupon is authoritative for an already-reset period");
 
@@ -761,8 +768,21 @@ mod cases {
         .expect("fixing series");
         let context = MarketContext::new().insert_series(series);
 
-        let rate = term_rate_for_period(&curve, &context, accrual_start, DayCount::Act360, 2)
-            .expect("future accrual with historical fixing");
+        let rate = collateral_asset_rate_for_period(
+            &curve,
+            &context,
+            accrual_start,
+            period_helpers::CollateralCoupon {
+                fallback_all_in_rate: 0.071,
+                spread_bp: None,
+                day_count: DayCount::Act360,
+                index_floor_rate: None,
+                reset_lag_days: 2,
+            },
+            0.0,
+            curve_base,
+        )
+        .expect("future accrual with historical fixing");
         assert!((rate - 0.041).abs() < 1e-14);
     }
 
@@ -827,18 +847,18 @@ mod cases {
         let tranches = TrancheStructure::new(vec![tranche]).expect("tranche structure");
         let state = SimulationState::new(&pool, &tranches, base, base, 0).expect("state");
 
-        // The engine fixes collateral indices two business days before accrual start.
-        let rate_3m = term_rate_for_period(&curve_3m, &context, period_start, DayCount::Act360, 2)
+        let fixing_date = Date::from_calendar_date(2025, Month::March, 28).expect("fixing date");
+        let rate_3m = project_term_index(&curve_3m, fixing_date, period_start, DayCount::Act360)
             .expect("3M rate");
-        let rate_6m = term_rate_for_period(&curve_6m, &context, period_start, DayCount::Act360, 2)
+        let rate_6m = project_term_index(&curve_6m, fixing_date, period_start, DayCount::Act360)
             .expect("6M rate");
         let actual =
             current_collateral_wac(&state, &context, period_start).expect("collateral WAC");
-        // Log-linear resets on Mar 28, ending Jun 28 and Sep 28.
-        // Both quotes use Act/360. The loans have equal face value.
-        assert!((rate_3m - 0.032_802_031_174_170_465).abs() < 1e-14);
-        assert!((rate_6m - 0.074_306_570_235_152_54).abs() < 1e-14);
-        assert!((actual - 0.053_554_300_704_661_5).abs() < 1e-14);
+        // Offline log-linear projections from the Apr 1 coupon start to Jul 1
+        // and Oct 1. Both quotes use Act/360. The loans have equal face value.
+        assert!((rate_3m - 0.033_185_386_062_893_06).abs() < 1e-14);
+        assert!((rate_6m - 0.075_176_454_788_787_96).abs() < 1e-14);
+        assert!((actual - 0.054_180_920_425_840_51).abs() < 1e-14);
     }
 
     #[test]
@@ -847,7 +867,7 @@ mod cases {
         let period_start =
             Date::from_calendar_date(2025, Month::April, 1).expect("valid period start");
         let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("valid maturity");
-        let curve = ForwardCurve::builder("USD-3M")
+        let curve = ForwardCurve::builder("SOFR-3M")
             .base_date(base)
             .day_count(DayCount::Act360)
             .index_tenor(Tenor::quarterly())
@@ -864,7 +884,7 @@ mod cases {
             pool.assets.push(PoolAsset::floating_rate_loan(
                 id,
                 Money::from((100_i64, Currency::USD)),
-                "USD-3M",
+                "SOFR-3M",
                 0.0,
                 maturity,
                 DayCount::Act360,
@@ -884,18 +904,19 @@ mod cases {
         let tranches = TrancheStructure::new(vec![tranche]).expect("tranche structure");
         let state = SimulationState::new(&pool, &tranches, base, base, 0).expect("state");
 
-        let rate_lag_0 = term_rate_for_period(&curve, &context, period_start, DayCount::Act360, 0)
+        let march_25 = Date::from_calendar_date(2025, Month::March, 25).expect("fixing date");
+        let rate_lag_0 = project_term_index(&curve, period_start, period_start, DayCount::Act360)
             .expect("lag-0 rate");
-        let rate_lag_5 = term_rate_for_period(&curve, &context, period_start, DayCount::Act360, 5)
+        let rate_lag_5 = project_term_index(&curve, march_25, period_start, DayCount::Act360)
             .expect("lag-5 rate");
-        assert!((rate_lag_0 - rate_lag_5).abs() > 1e-6);
         let actual =
             current_collateral_wac(&state, &context, period_start).expect("collateral WAC");
-        // Equal-weight 3M resets on Apr 1 and Mar 25, independently
-        // interpolated on the same Act/360 curve.
-        assert!((rate_lag_0 - 0.033_185_386_062_893_465).abs() < 1e-14);
-        assert!((rate_lag_5 - 0.032_802_031_174_170_46).abs() < 1e-14);
-        assert!((actual - 0.032_993_708_618_531_96).abs() < 1e-14);
+        // Term SOFR fixes on Apr 1 and Mar 25 and settles two business days
+        // later: offline Act/360 projections over Apr 3 - Jul 3 and
+        // Mar 27 - Jun 27 on QuantLib's SOFR calendar, equally weighted.
+        assert!((rate_lag_0 - 0.033_955_187_641_598_88).abs() < 1e-14);
+        assert!((rate_lag_5 - 0.032_802_031_174_17).abs() < 1e-14);
+        assert!((actual - 0.033_378_609_407_884_44).abs() < 1e-14);
     }
 
     /// `AssetPool::wac` and the simulated `PeriodDiagnostics::wac` average
@@ -1514,7 +1535,7 @@ mod cases {
         let mut state = SimulationState::new(&pool, &tranches, closing, closing, 0).expect("state");
         // Monthly survival rounds to one, but compounding twelve months
         // produces roughly 48 cents of defaults on this balance.
-        let rate = period_averaged_monthly_rate(12, 12.0, |_| Ok(4e-17)).expect("monthly rate");
+        let rate = period_averaged_monthly_rate(0..12, |_| Ok(4e-17)).expect("monthly rate");
         let flows = calculate_pool_flows_with_rates(RatedPoolFlowRequest {
             state: &mut state,
             pay_date: pay,
@@ -1650,7 +1671,8 @@ mod cases {
                     pay_date: period.payment_date,
                     accrual_end: period.accrual_end,
                     prev_date: period.accrual_start,
-                    seasoning_months: u32::try_from(index + 1).expect("period"),
+                    seasoning: u32::try_from(index).expect("period")
+                        ..u32::try_from(index + 1).expect("period"),
                     months_per_period: 1.0,
                     context: &market,
                 })

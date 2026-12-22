@@ -509,6 +509,23 @@ pub fn contractual_accrual(
     }
 }
 
+/// Accrual of one full, unadjusted period on a coupon leg's regular grid.
+pub(crate) fn regular_accrual(
+    schedule: &ScheduleParams,
+    calendar: &dyn HolidayCalendar,
+    start: Date,
+    end: Date,
+) -> finstack_quant_core::Result<f64> {
+    let context = DayCountContext {
+        calendar: Some(calendar),
+        frequency: Some(schedule.frequency),
+        bus_basis: None,
+        coupon_period: Some((start, end)),
+        end_is_termination_date: Some(false),
+    };
+    contractual_accrual(schedule.day_count, (start, end), start, end, context)
+}
+
 fn enrich_period(
     mut period: SchedulePeriod,
     params: &BuildPeriodsParams<'_>,
@@ -676,7 +693,8 @@ pub fn build_periods(
 /// * `start` - First contractual accrual date of the facility or term-out phase.
 /// * `end` - Last contractual accrual date, including any accelerated maturity.
 ///
-/// Returns the ordered component starts for a distinct term reset cadence.
+/// Returns the ordered component starts for a distinct term reset cadence: every
+/// reset date on the facility's own roll day, and every coupon start.
 /// An overnight or single-reset coupon needs no separate grid.
 ///
 /// # Errors
@@ -700,10 +718,7 @@ pub fn term_reset_starts(
     let coupons = build_periods(BuildPeriodsParams::from_schedule(
         schedule, start, end, None,
     ))?;
-    let mut reset_schedule = schedule.clone();
-    reset_schedule.frequency = spec.reset_frequency;
-    let mut starts = Vec::new();
-    for coupon in coupons {
+    for coupon in &coupons {
         let start = coupon.accrual_start;
         if spec.reset_frequency.add_to_date(start, None, Unadjusted)?
             > schedule.frequency.add_to_date(start, None, Unadjusted)?
@@ -712,14 +727,24 @@ pub fn term_reset_starts(
                 "loan reset cadence must be at least as frequent as payments".into(),
             ));
         }
-        let resets = build_periods(BuildPeriodsParams::from_schedule(
-            &reset_schedule,
-            start,
-            coupon.accrual_end,
-            None,
-        ))?;
-        starts.extend(resets.into_iter().map(|period| period.accrual_start));
     }
+    // One grid across the whole facility keeps the contractual roll day. A grid
+    // per coupon would take it from a coupon end that February has shortened.
+    let mut reset_schedule = schedule.clone();
+    reset_schedule.frequency = spec.reset_frequency;
+    let resets = build_periods(BuildPeriodsParams::from_schedule(
+        &reset_schedule,
+        start,
+        end,
+        None,
+    ))?;
+    let mut starts: Vec<Date> = coupons
+        .iter()
+        .chain(&resets)
+        .map(|period| period.accrual_start)
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
     Ok(Some(starts))
 }
 

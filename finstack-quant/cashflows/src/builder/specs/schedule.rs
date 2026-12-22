@@ -119,9 +119,8 @@ pub struct ScheduleParams {
     /// - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
     ///   both accrual-period boundaries are rolled with `business_day_convention` before year
     ///   fractions and overnight observation windows are computed. The swap
-    ///   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-    ///   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-    ///   `true`.
+    ///   presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
+    ///   [`Self::jpy_tona_swap`]) set this to `true`.
     ///
     /// Serialized only when `true`, so existing wire payloads are unchanged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -279,44 +278,6 @@ impl ScheduleParams {
         )
     }
 
-    /// USD SOFR swap (quarterly, Act/360, Modified Following, USNY, T+2 payment lag).
-    ///
-    /// Follows ARRC SOFR conventions and ISDA 2021 definitions.
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters for a USD SOFR-style floating leg with USNY
-    /// calendar and two-business-day payment lag.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::usd_sofr_swap();
-    /// assert_eq!(params.frequency, Tenor::quarterly());
-    /// assert_eq!(params.day_count, DayCount::Act360);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::ModifiedFollowing);
-    /// assert_eq!(params.calendar_id, "usny");
-    /// assert_eq!(params.payment_lag_days, 2);
-    /// assert!(params.adjust_accrual_dates);
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#arrc-sofr-users-guide`
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
-    pub fn usd_sofr_swap() -> Self {
-        Self::swap_preset(
-            Tenor::quarterly(),
-            DayCount::Act360,
-            BusinessDayConvention::ModifiedFollowing,
-            "usny",
-            2,
-        )
-    }
-
     /// USD corporate bond (semi-annual, 30/360, Following, USNY).
     ///
     /// # Returns
@@ -349,15 +310,15 @@ impl ScheduleParams {
         )
     }
 
-    /// EUR ESTR swap (annual, Act/360, Modified Following, TARGET2, T+2 payment lag).
+    /// EUR ESTR swap (annual, Act/360, Modified Following, TARGET2, T+1 payment lag).
     ///
-    /// Payment lag is the **LCH** €STR OIS template (T+2), not a universal CCP
-    /// default. Follows ECB €STR compounding conventions for the day count.
+    /// Interest pays one business day after the period ends, as in the index
+    /// registry. Follows ECB €STR compounding conventions for the day count.
     ///
     /// # Returns
     ///
     /// Schedule parameters for a EUR €STR-style floating leg with TARGET2
-    /// calendar and the LCH two-business-day payment lag.
+    /// calendar and a one-business-day payment lag.
     ///
     /// # Examples
     ///
@@ -370,20 +331,20 @@ impl ScheduleParams {
     /// assert_eq!(params.day_count, DayCount::Act360);
     /// assert_eq!(params.business_day_convention, BusinessDayConvention::ModifiedFollowing);
     /// assert_eq!(params.calendar_id, "target2");
-    /// assert_eq!(params.payment_lag_days, 2);
+    /// assert_eq!(params.payment_lag_days, 1);
     /// ```
     ///
     /// # References
     ///
     /// - `docs/REFERENCES.md#ecb-estr-methodology`
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
+    /// - `docs/REFERENCES.md#arrc-sofr-frn-matrix`
     pub fn eur_estr_swap() -> Self {
         Self::swap_preset(
             Tenor::annual(),
             DayCount::Act360,
             BusinessDayConvention::ModifiedFollowing,
             "target2",
-            2,
+            1,
         )
     }
 
@@ -514,8 +475,8 @@ impl ScheduleParams {
     /// ```rust
     /// use finstack_quant_cashflows::builder::ScheduleParams;
     ///
-    /// assert!(ScheduleParams::usd_sofr_swap().validate().is_ok());
-    /// let mut bad = ScheduleParams::usd_sofr_swap();
+    /// assert!(ScheduleParams::usd_corporate_bond().validate().is_ok());
+    /// let mut bad = ScheduleParams::usd_corporate_bond();
     /// bad.calendar_id = "not-a-calendar".into();
     /// assert!(bad.validate().is_err());
     /// ```

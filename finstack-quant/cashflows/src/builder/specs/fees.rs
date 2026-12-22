@@ -110,6 +110,7 @@ pub enum FeeBase {
     /// Base on undrawn = max(limit - outstanding, 0).
     Undrawn {
         /// Total facility commitment used to compute the undrawn amount.
+        /// A schedule build rejects a negative commitment.
         commitment: Money,
     },
 }

@@ -14,6 +14,7 @@ use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::decimal_to_py;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{
     date_decimal_pairs, decimal_bps_from_any, decimal_from_any, decimal_opt_to_py,
@@ -39,7 +40,8 @@ wire_methods!(
     PyCouponType,
     CouponType,
     "CouponType",
-    module = "finstack_quant.cashflows.builder._specs.coupon"
+    module = "finstack_quant.cashflows.builder._specs.coupon",
+    validate
 );
 
 #[pymethods]
@@ -57,12 +59,12 @@ impl PyCouponType {
     #[staticmethod]
     #[pyo3(text_signature = "(cash_fraction, pik_fraction)")]
     fn split(cash_fraction: &Bound<'_, PyAny>, pik_fraction: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: CouponType::Split {
-                cash_fraction: decimal_from_any(cash_fraction)?,
-                pik_fraction: decimal_from_any(pik_fraction)?,
-            },
-        })
+        CouponType::split(
+            decimal_from_any(cash_fraction)?,
+            decimal_from_any(pik_fraction)?,
+        )
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
     }
 }
 
@@ -108,7 +110,7 @@ impl PyFloatingLegCompounding {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingLegCompounding.compounded_in_arrears")]
     #[staticmethod]
     #[pyo3(text_signature = "(lookback_days)")]
-    fn compounded_in_arrears(lookback_days: u32) -> Self {
+    fn compounded_in_arrears(#[pyo3(from_py_with = integer)] lookback_days: u32) -> Self {
         Self {
             inner: FloatingLegCompounding::CompoundedInArrears { lookback_days },
         }
@@ -117,7 +119,7 @@ impl PyFloatingLegCompounding {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingLegCompounding.compounded_with_observation_shift")]
     #[staticmethod]
     #[pyo3(text_signature = "(shift_days)")]
-    fn compounded_with_observation_shift(shift_days: u32) -> Self {
+    fn compounded_with_observation_shift(#[pyo3(from_py_with = integer)] shift_days: u32) -> Self {
         Self {
             inner: FloatingLegCompounding::CompoundedWithObservationShift { shift_days },
         }
@@ -144,7 +146,7 @@ impl PyFloatingLegCompounding {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingLegCompounding.rate_cutoff")]
     #[staticmethod]
     #[pyo3(text_signature = "(cutoff_days)")]
-    fn rate_cutoff(cutoff_days: u32) -> Self {
+    fn rate_cutoff(#[pyo3(from_py_with = integer)] cutoff_days: u32) -> Self {
         Self {
             inner: FloatingLegCompounding::rate_cutoff(cutoff_days),
         }

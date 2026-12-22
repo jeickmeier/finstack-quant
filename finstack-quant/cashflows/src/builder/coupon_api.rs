@@ -78,7 +78,10 @@ impl CashFlowBuilder {
         end: Date,
         spec: FloatingCouponSpec,
     ) -> &mut Self {
-        self.push_coupon_program(ProgramWindow::explicit(start, end), CouponSpec::Float(spec))
+        self.push_coupon_program(
+            ProgramWindow::explicit(start, end),
+            CouponSpec::Float(spec, Vec::new()),
+        )
     }
 
     /// Adds a fixed coupon specification.
@@ -200,7 +203,10 @@ impl CashFlowBuilder {
     /// ```
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
     pub fn floating_cf(&mut self, spec: FloatingCouponSpec) -> &mut Self {
-        self.push_coupon_program(ProgramWindow::full_horizon(), CouponSpec::Float(spec))
+        self.push_coupon_program(
+            ProgramWindow::full_horizon(),
+            CouponSpec::Float(spec, Vec::new()),
+        )
     }
 
     /// Adds a fee specification.
@@ -263,8 +269,8 @@ impl CashFlowBuilder {
     /// `split` as the coupon settlement type within that window. Subsequent
     /// calls add additional pieces. Windows may be disjoint or nested: where
     /// they nest, the innermost (narrowest) window's split applies whatever the
-    /// call order, and for identical windows the last call wins. Partially
-    /// overlapping windows are rejected by `build` with a validation error.
+    /// call order. Identical and partially overlapping windows are rejected by
+    /// `build` with a validation error.
     ///
     /// `start` and `end` also cut the coupon horizon, so an off-cycle date
     /// moves the coupon dates around it; see
@@ -425,6 +431,63 @@ impl CashFlowBuilder {
         self.push_coupon_program(ProgramWindow::full_horizon(), CouponSpec::StepUp(spec))
     }
 
+    /// Floating coupons on one full-horizon grid whose margin steps by period.
+    ///
+    /// The floating counterpart of [`step_up_cf`](Self::step_up_cf): each spread
+    /// applies from the first coupon period starting on or after its date, and no
+    /// coupon date moves. Use [`float_margin_steps`](Self::float_margin_steps)
+    /// when a step date must itself start a coupon.
+    ///
+    /// # Arguments
+    ///
+    /// * `base_spec` - Floating coupon specification for the whole horizon. Its
+    ///   `spread_bp` applies before the first step.
+    /// * `spread_steps` - `(effective-from date, spread_bp)` pairs in strictly
+    ///   increasing date order. `spread_bp` is the full margin over the index in
+    ///   basis points, not an increment.
+    ///
+    /// # Errors
+    ///
+    /// Records a validation error, returned by `build`, when step dates are not
+    /// strictly increasing.
+    pub fn floating_step_cf(
+        &mut self,
+        base_spec: FloatingCouponSpec,
+        spread_steps: Vec<(Date, Decimal)>,
+    ) -> &mut Self {
+        if !self.valid_step_dates("floating_step_cf", spread_steps.iter().map(|step| step.0)) {
+            return self;
+        }
+        self.push_coupon_program(
+            ProgramWindow::full_horizon(),
+            CouponSpec::Float(base_spec, spread_steps),
+        )
+    }
+
+    /// Change how coupons settle, by period, without moving a coupon date.
+    ///
+    /// Each settlement applies to every coupon leg from the first period starting
+    /// on or after its date, and replaces the leg's own `coupon_type` and any
+    /// payment window. Use
+    /// [`payment_split_program`](Self::payment_split_program) when a date must
+    /// itself start a coupon.
+    ///
+    /// # Arguments
+    ///
+    /// * `steps` - `(effective-from date, settlement)` pairs in strictly
+    ///   increasing date order.
+    ///
+    /// # Errors
+    ///
+    /// Records a validation error, returned by `build`, when step dates are not
+    /// strictly increasing.
+    pub fn coupon_type_steps(&mut self, steps: Vec<(Date, CouponType)>) -> &mut Self {
+        if self.valid_step_dates("coupon_type_steps", steps.iter().map(|step| step.0)) {
+            self.coupon_type_steps = steps;
+        }
+        self
+    }
+
     /// Floating coupons whose margin changes on dated, effective-from steps.
     ///
     /// `base_spec.rate_spec.spread_bp` applies from issue until the first
@@ -456,7 +519,8 @@ impl CashFlowBuilder {
     ///
     /// ```
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingRateSpec, ScheduleParams,
+    ///     CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
+    ///     FloatingRateSpec, ScheduleParams,
     /// };
     /// use finstack_quant_core::currency::Currency;
     /// use finstack_quant_core::dates::{Date, Tenor};
@@ -483,9 +547,9 @@ impl CashFlowBuilder {
     ///         overnight_index_constraints: Default::default(),
     ///         reset_frequency: Tenor::quarterly(),
     ///         index_tenor: None,
-    ///         reset_lag_days: 2,
+    ///         reset_lag_days: 0,
     ///         fixing_calendar_id: None,
-    ///         compounding: None,
+    ///         compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
     ///         overnight_basis: None,
     ///         index_day_count: None,
     ///     },
@@ -520,7 +584,7 @@ impl CashFlowBuilder {
             let end = WindowBound::Date(date);
             self.push_coupon_program(
                 ProgramWindow { start, end },
-                CouponSpec::Float(spec.clone()),
+                CouponSpec::Float(spec.clone(), Vec::new()),
             );
             start = end;
             spec.rate_spec.spread_bp = spread_bp;
@@ -530,7 +594,7 @@ impl CashFlowBuilder {
                 start,
                 end: WindowBound::Maturity,
             },
-            CouponSpec::Float(spec),
+            CouponSpec::Float(spec, Vec::new()),
         )
     }
 
@@ -560,8 +624,9 @@ impl CashFlowBuilder {
     /// use finstack_quant_core::money::Money;
     /// use finstack_quant_core::types::CurveId;
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec,
-    ///     OvernightIndexConstraintApplication, ScheduleParams,
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, FloatingCouponSpec,
+    ///     FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
+    ///     ScheduleParams,
     /// };
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -593,9 +658,9 @@ impl CashFlowBuilder {
     ///         overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
     ///         reset_frequency: Tenor::quarterly(),
     ///         index_tenor: None,
-    ///         reset_lag_days: 2,
+    ///         reset_lag_days: 0,
     ///         fixing_calendar_id: None,
-    ///         compounding: None,
+    ///         compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
     ///         overnight_basis: None,
     ///         index_day_count: None,
     ///     },
@@ -641,7 +706,7 @@ impl CashFlowBuilder {
                 start: WindowBound::Date(switch),
                 end: WindowBound::Maturity,
             },
-            CouponSpec::Float(floating),
+            CouponSpec::Float(floating, Vec::new()),
         );
         self
     }

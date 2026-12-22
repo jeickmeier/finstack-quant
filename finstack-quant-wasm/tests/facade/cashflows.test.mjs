@@ -121,6 +121,7 @@ const EXPORTED_KEYS = [
   'calendarYearLadder',
   'couponTypeGetCashFraction',
   'couponTypeGetPikFraction',
+  'couponTypeSplit',
   'defaultModelSpecConstantCdr',
   'defaultModelSpecCumulativeDefaultFraction',
   'defaultModelSpecCumulativeLoss',
@@ -169,7 +170,6 @@ const EXPORTED_KEYS = [
   'scheduleParamsQuarterlyAct360',
   'scheduleParamsSemiannual30360',
   'scheduleParamsUsdCorporateBond',
-  'scheduleParamsUsdSofrSwap',
   'scheduleParamsValidate',
   'schema',
   'sculptDebt',
@@ -188,6 +188,17 @@ test('coupon settlement getters expose exact quoted shares', () => {
   };
   assert.equal(cashflows.couponTypeGetCashFraction(exact), exact.split.cash_fraction);
   assert.equal(cashflows.couponTypeGetPikFraction(JSON.stringify(exact)), exact.split.pik_fraction);
+
+  assert.deepEqual(cashflows.couponTypeSplit('0.60', '0.4'), {
+    split: { cash_fraction: '0.6', pik_fraction: '0.4' },
+  });
+  for (const [cash, pik] of [
+    ['50', '50'],
+    ['0.5', '0.6'],
+    ['-0.5', '1.5'],
+  ]) {
+    assert.throws(() => cashflows.couponTypeSplit(cash, pik), { kind: 'validation' });
+  }
 
   const quoted = { split: { cash_fraction: '1.2500', pik_fraction: '-0.25' } };
   assert.equal(cashflows.couponTypeGetCashFraction(quoted), '1.25');
@@ -484,6 +495,7 @@ test('cashflows nonbinding overnight period cap preserves changing-balance inter
       reset_lag_days: 0,
       compounding: { compounded_in_arrears: { lookback_days: 0 } },
       overnight_index_constraints: 'period',
+      overnight_basis: 'act_360',
     },
   });
   spec.principal_events = [

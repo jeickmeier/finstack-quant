@@ -20,6 +20,9 @@ class CouponType(_FactoryOnly):
     ``PIK`` are singletons for the fieldless variants; :meth:`split`
     constructs the data-carrying ``Split`` variant.
 
+    Capitalized interest is rounded once, half-even, to 12 decimal places. A
+    split pays the exact remainder of the coupon in cash.
+
     Examples
     --------
     >>> from finstack_quant.cashflows.builder import CouponType
@@ -53,11 +56,12 @@ class CouponType(_FactoryOnly):
         Raises
         ------
         TypeError
-            If either percentage is not a ``Decimal``, ``float``, or
-            ``int``.
+            If either fraction is not a ``Decimal``, ``float``, ``int`` or
+            numeric ``str``.
         ValueError
-            If either percentage cannot be represented as a finite
-            ``Decimal``.
+            If either fraction cannot be represented as a finite
+            ``Decimal`` or lies outside ``[0, 1]``, or the fractions do not
+            sum to exactly one.
 
         Examples
         --------
@@ -336,7 +340,7 @@ class FloatingCouponSpec:
     ...     spread_bp=Decimal("200"),
     ...     reset_frequency=Tenor.parse("3M"),
     ... )
-    >>> spec = FloatingCouponSpec(rate_spec, ScheduleParams.usd_sofr_swap())
+    >>> spec = FloatingCouponSpec(rate_spec, ScheduleParams.quarterly_act360())
     >>> spec.rate_spec.forward_curve_id
     'USD-SOFR-3M'
     """
@@ -430,7 +434,7 @@ class FloatingCouponSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import FloatingCouponSpec, FloatingRateSpec, ScheduleParams
-        >>> isinstance(FloatingCouponSpec(FloatingRateSpec.sofr(50), ScheduleParams.usd_sofr_swap()).to_json(), str)
+        >>> isinstance(FloatingCouponSpec(FloatingRateSpec.sofr(50), ScheduleParams.quarterly_act360()).to_json(), str)
         True
         """
         ...
@@ -458,7 +462,7 @@ class FloatingCouponSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import FloatingCouponSpec, FloatingRateSpec, ScheduleParams
-        >>> value = FloatingCouponSpec(FloatingRateSpec.sofr(50), ScheduleParams.usd_sofr_swap())
+        >>> value = FloatingCouponSpec(FloatingRateSpec.sofr(50), ScheduleParams.quarterly_act360())
         >>> FloatingCouponSpec.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -577,21 +581,26 @@ class FloatingRateSpec:
             Nonnegative reset lag in business days (default ``2``, T-2
             convention). Negative values raise ``ValueError`` immediately.
         fixing_calendar_id : str, optional
-            Calendar for the reset lag; defaults to the coupon schedule
-            calendar when omitted.
+            Calendar on which the reset lag is counted and overnight rates are
+            observed. When omitted, a registered index uses its own fixing
+            calendar (``"sofr"`` for ``USD-SOFR``) and any other index uses
+            weekends only.
         compounding : FloatingLegCompounding | str | dict, optional
             How each period's fixings combine into the rate (the typed value
             or its wire form, ``"simple"`` or
-            ``{"compounded_in_arrears": {"lookback_days": 2}}``). Leave unset to
-            let a pricing instrument resolve it from the rate-index registry
-            (the bare cashflow builder then projects one term forward).
+            ``{"compounded_in_arrears": {"lookback_days": 2}}``). Unset, a
+            revolving credit facility resolves it from the rate-index registry.
+            The cashflow builder, bonds and term loans read unset as
+            ``"simple"`` and reject both for a registered overnight index such
+            as ``"USD-SOFR"``: one fixing cannot set a whole period's rate.
         overnight_basis : DayCount | str, optional
-            Day-count basis for the overnight compounding denominator. When
-            omitted for an overnight ``compounding`` method, the coupon
-            schedule's day count is used if it is Act/360 or Act/365F; any
-            other schedule day count makes :meth:`CashFlowBuilder.build` raise
-            ``ValueError`` unless an explicit Act/360 or Act/365F basis is
-            given. Ignored for non-overnight compounding.
+            Day-count basis on which the overnight index is quoted: Act/360 for
+            SOFR and €STR, Act/365F for SONIA and TONA. The coupon's own day
+            count never supplies it. When omitted for an overnight
+            ``compounding`` method, a registered index uses its own day count.
+            :meth:`CashFlowBuilder.build` raises ``ValueError`` if an
+            unregistered index has no basis, or if the basis contradicts a
+            registered index. Ignored for non-overnight compounding.
         index_day_count : DayCount | str, optional
             Annualization basis for the term benchmark. A registered index requires
             its published basis. Supply a basis for a custom index whose value period differs
@@ -712,16 +721,18 @@ class FloatingRateSpec:
             (annual decimal after daily index bounds), ``published``,
             ``growth_factor`` and ``accrued_return``. The last ``accrued_return``
             is the index part of the coupon return; spread, gearing, all-in
-            bounds and period-level index bounds are not included.
+            bounds and period-level index bounds are not included. Under an
+            observation shift the weight dates are the shifted days.
 
         Raises
         ------
         TypeError
             If a date or the market has the wrong type.
         ValueError
-            If the spec does not compound an overnight rate, has no
-            ``overnight_basis`` or ``fixing_calendar_id``, the dates are reversed,
-            or a published fixing is missing.
+            If the spec does not compound an overnight rate, names an unknown
+            ``fixing_calendar_id``, gives an ``overnight_basis`` that contradicts a
+            registered index or omits it for an unregistered one, the dates are
+            reversed, or a published fixing is missing.
         KeyError
             If a later fixing needs a forward curve the market does not hold.
 
@@ -911,7 +922,8 @@ class FloatingRateSpec:
         Returns
         -------
         str | None
-            Fixing calendar identifier, if set.
+            Fixing calendar identifier, or ``None`` when the index's own calendar
+            applies (weekends only for an unregistered index).
 
         Notes
         -----
@@ -943,8 +955,8 @@ class FloatingRateSpec:
         Returns
         -------
         DayCount | None
-            Overnight compounding day count, or ``None`` to use the coupon
-            schedule's day count (which must then be Act/360 or Act/365F).
+            Overnight compounding day count, or ``None`` to use the registered
+            index's own day count.
 
         Notes
         -----
@@ -1185,7 +1197,9 @@ class FloatingLegCompounding(_FactoryOnly):
         Parameters
         ----------
         shift_days : int
-            Number of business days to shift observations and weights (ISDA 2021).
+            Business days to count back from each end of the accrual period (ISDA
+            2021). The window's calendar days annualize the rate, which pays on the
+            accrual period's own day-count fraction.
 
         Returns
         -------

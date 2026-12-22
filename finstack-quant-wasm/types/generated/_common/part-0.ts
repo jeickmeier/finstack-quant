@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditCalibrationConfig, CreditCalibrationInputs, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditCalibrationConfig, CreditCalibrationInputs, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardRateAgreement, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -1707,10 +1707,11 @@ export type StubKind = "none" | "short_front" | "short_back" | "long_front" | "l
  * | `simple` | One term fixing / forward over the period | EURIBOR, Term SOFR, legacy IBOR |
  * | `simple_average` | `(Σ rᵢ·dᵢ) / D` of daily overnight fixings | Averaged overnight loans, Fed-Funds futures |
  * | `compounded_in_arrears` | `[∏(1 + rᵢ·dᵢ/B) − 1]·B/D` | SOFR / SONIA / €STR / TONA OIS (lookback 0) |
- * | `compounded_with_observation_shift` | as above, observations and weights shifted | ISDA 2021 observation shift |
+ * | `compounded_with_observation_shift` | as above, over a window ending before the period does | ISDA 2021 observation shift |
  * | `compounded_with_rate_cutoff` | as above, last fixings frozen | ARRC lockout / SWPM "Rate Cut-Off Days" |
  *
- * Day counts are business days and must be non-negative.
+ * `dᵢ` and `D` are calendar days and `B` is the index's day-count basis. The
+ * lookback, shift and cut-off are business days and must be non-negative.
  *
  * # References
  *
@@ -1735,7 +1736,7 @@ export type FloatingLegCompounding =
   | {
       compounded_with_observation_shift: {
         /**
-         * Business days to shift both observation dates and weights.
+         * Business days to count back from each end of the accrual period.
          */
         shift_days: number;
       };
@@ -2347,6 +2348,10 @@ export type ProceedsSource =
  * Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
  * cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
  * scheduled amortization installments.
+ *
+ * [`AmortizationSpec::StepRemaining`] fixes the balance after each date instead
+ * of the installments, so no order changes it: a prepayment always reduces the
+ * next payments.
  */
 export type PrepaymentApplicationOrder = "inverse_order" | "pro_rata" | "forward_order";
 /**
@@ -7151,6 +7156,14 @@ export interface AgencyCmo {
    */
   collateral?: AgencyMbsPassthrough | null;
   /**
+   * Weighted average age of the collateral loans, in whole months, at the
+   * start of the deal's issue month. It places the generated pool on the
+   * PSA ramp. Use `0` for loans that begin amortizing in the issue month.
+   * Required when `collateral` is omitted, because a seasoned pool would
+   * otherwise price as new. Ignored when `collateral` is supplied.
+   */
+  collateral_issue_loan_age_months?: number | null;
+  /**
    * Collateral WAC (if no explicit collateral)
    */
   collateral_wac?: number | null;
@@ -7291,6 +7304,17 @@ export interface AgencyMbsPassthrough {
    */
   issue_date: DateWire;
   /**
+   * Weighted average loan age in whole months at the start of the issue
+   * month. It places the pool on the PSA/CDR ramp: the issue month's accrual
+   * reads PSA month `issue_loan_age_months + 1`, and each later accrual month
+   * one more.
+   *
+   * Take it from the pool's disclosed loan age (WALA), less the calendar
+   * months since the issue month. Use `0` for loans that begin amortizing in
+   * the issue month. Required: without it a seasoned pool would price as new.
+   */
+  issue_loan_age_months: number;
+  /**
    * End date of the latest accrual period whose delayed P&I payment has
    * settled and is already reflected in `current_face`.
    *
@@ -7347,8 +7371,8 @@ export interface AgencyMbsPassthrough {
   wac: number;
   /**
    * Remaining weighted average maturity in months as of the valuation
-   * date (current WAM, not the original term). Pool age (WALA) for
-   * seasoning ramps is derived separately from `issue_date`.
+   * date (current WAM, not the original term). Loan age for seasoning
+   * ramps comes separately from `issue_loan_age_months` and `issue_date`.
    */
   wam_months: number;
 }
@@ -9004,9 +9028,11 @@ export interface PoolAsset {
   recovery_rate?: number | null;
   /**
    * Business days before each coupon period start on which the floating
-   * index fixes (positive T-minus on a weekends-only calendar; `2` for
-   * term-SOFR loans, `0` fixes on the period start). Required when
-   * `forward_curve_id` is set; must be absent on fixed-rate rows.
+   * index fixes (positive T-minus; `2` for term-SOFR loans, `0` fixes on
+   * the period start). Days count on the index's publication calendar, or
+   * on a weekends-only calendar for an index without published conventions.
+   * Required when `forward_curve_id` is set; must be absent on fixed-rate
+   * rows.
    */
   reset_lag_days?: number | null;
   /**
@@ -9389,9 +9415,8 @@ export interface FixedCouponSpec {
    * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
    *   both accrual-period boundaries are rolled with `business_day_convention` before year
    *   fractions and overnight observation windows are computed. The swap
-   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-   *   `true`.
+   *   presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
+   *   [`Self::jpy_tona_swap`]) set this to `true`.
    *
    * Serialized only when `true`, so existing wire payloads are unchanged.
    */
@@ -9478,9 +9503,8 @@ export interface FloatingCouponSpec {
    * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
    *   both accrual-period boundaries are rolled with `business_day_convention` before year
    *   fractions and overnight observation windows are computed. The swap
-   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-   *   `true`.
+   *   presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
+   *   [`Self::jpy_tona_swap`]) set this to `true`.
    *
    * Serialized only when `true`, so existing wire payloads are unchanged.
    */
@@ -9586,9 +9610,10 @@ export interface FloatingCouponSpec {
  * Historical fixings **are supported** via the `MarketContext`: store a
  * `ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see
  * `finstack_quant_core::market_data::fixings`) containing realized index
- * observations. Observation dates strictly before the valuation cutoff then
- * resolve from that series instead of the curve. The cutoff is the forward
- * curve base date under `build` and the valuation date under `build_as_of`:
+ * observations. An observation published before the valuation cutoff then
+ * resolves from that series instead of the curve. The cutoff is the forward
+ * curve base date under `build` and the valuation date under `build_as_of`,
+ * or the market's fixings-known-through date when that is later:
  *
  * - **Overnight observations** (compounded/averaged paths) use exact-date
  *   lookup on the index's fixing business days. Weekend and holiday carry
@@ -9601,8 +9626,10 @@ export interface FloatingCouponSpec {
  *   The fixing is the index rate only; gearing/spread/floors/caps apply on
  *   top exactly as for projected rates.
  *
- * An observation exactly on the cutoff prefers a published same-day fixing
- * when the series has one, otherwise projects on the curve clock.
+ * An observation published on the cutoff date itself is realized only when the
+ * market marks that index as published for the day
+ * (`MarketContext::with_published_fixings`); otherwise it projects from the
+ * curve, even if the series already holds a value for it.
  *
  * Published observations must be supplied exactly. Only pending observations
  * use a projection curve; missing dependencies are reported as errors.
@@ -9625,15 +9652,20 @@ export interface FloatingRateSpec {
    *
    * An overnight variant (anything but `simple`) computes the period rate
    * from daily overnight fixings. `simple` projects one term forward over
-   * the period. `None` leaves the choice to the instrument: pricers that
-   * know the index resolve it from the rate-index convention registry, and
-   * the bare cashflow builder treats it as `simple`.
+   * the period. `None` leaves the choice to the instrument: revolving credit
+   * facilities resolve it from the rate-index convention registry. The
+   * cashflow builder, and the bonds and term loans that use it, read `None`
+   * as `simple` and reject both for a registered overnight index such as
+   * `USD-SOFR`, because one fixing cannot set the rate of a whole period.
    */
   compounding?: FloatingLegCompounding | null;
   /**
-   * Optional calendar for rate fixing (reset lag).
+   * Calendar on which the reset lag is counted and overnight rates are
+   * observed.
    *
-   * If not provided, defaults to the coupon schedule calendar.
+   * When omitted, a registered index uses its own fixing calendar (`sofr`
+   * for `USD-SOFR`) and any other index uses weekends only. The coupon
+   * schedule's calendar never supplies it.
    */
   fixing_calendar_id?: Id | null;
   /**
@@ -9691,14 +9723,13 @@ export interface FloatingRateSpec {
    * Day-count basis for the overnight compounding denominator.
    *
    * This controls the annualization factor used when compounding daily
-   * overnight fixings (e.g., 360 for SOFR/€STR/TONA, 365 for SONIA).
-   * It is independent of the leg's accrual day count when set explicitly.
+   * overnight fixings: 360 for SOFR and €STR, 365 for SONIA and TONA. It
+   * belongs to the index and never comes from the coupon's accrual day count.
    *
-   * When `None` and `compounding` is an overnight variant, the coupon
-   * `schedule.day_count` is used if it is `Act360` or `Act365F`. Other
-   * coupon day counts (for example `Thirty360`) error unless an explicit
-   * `Act360` or `Act365F` basis is supplied. Ignored when
-   * `compounding` is not an overnight variant.
+   * When `None` and `compounding` is an overnight variant, a registered index
+   * supplies its own day count. An index that is not registered needs an
+   * explicit `Act360` or `Act365F`. A value that contradicts the registered
+   * index is an error. Ignored when `compounding` is not an overnight variant.
    */
   overnight_basis?: DayCount | null;
   /**
@@ -9746,9 +9777,8 @@ export interface StepUpCouponSpec {
    * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
    *   both accrual-period boundaries are rolled with `business_day_convention` before year
    *   fractions and overnight observation windows are computed. The swap
-   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-   *   `true`.
+   *   presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
+   *   [`Self::jpy_tona_swap`]) set this to `true`.
    *
    * Serialized only when `true`, so existing wire payloads are unchanged.
    */
@@ -10571,10 +10601,9 @@ export interface RevolvingCredit {
   business_day_convention?: BusinessDayConvention;
   /**
    * Holiday calendar identifier (for example `"usny"`) used to adjust
-   * payment dates, roll fixing dates and count settlement days. `None`
-   * adjusts for weekends only. Validation rejects an unknown identifier.
-   * `FloatingRateSpec::fixing_calendar_id` overrides it for the fixing
-   * date alone.
+   * payment dates and count settlement days. `None` adjusts for weekends
+   * only. Validation rejects an unknown identifier. Fixing dates use
+   * `FloatingRateSpec::fixing_calendar_id`, or the index's own calendar.
    */
   calendar_id?: Id | null;
   /**
@@ -11438,12 +11467,13 @@ export interface CashSweepEvent {
 /**
  * Payment-in-kind (PIK) toggle event.
  *
- * Enables or disables PIK interest at a specified date. When enabled,
- * a portion of interest may be capitalized rather than paid in cash.
+ * When enabled, whole coupons are capitalized instead of paid in cash, from the
+ * first interest period starting on or after the date.
  */
 export interface PikToggle {
   /**
-   * Date PIK feature is toggled
+   * Date from which the change is effective. A date inside an interest period
+   * applies from the start of the next one.
    */
   date: DateWire;
   /**
@@ -13782,98 +13812,4 @@ export interface InflationCapFloor {
    * quotes, not merely relabelling the old surface.
    */
   volatility_expiry?: InflationVolatilityExpiry;
-}
-/**
- * Forward Rate Agreement instrument.
- *
- * A FRA is a forward contract on an interest rate. The holder receives
- * the difference between the realized rate and the fixed rate, paid at
- * the start of the interest period (FRA convention).
- *
- * # Direction Convention
- *
- * - `side = PayReceive::Receive`: Receive fixed rate, pay floating rate.
- *   When forward rate > fixed rate, PV is negative (you're paying more than receiving).
- * - `side = PayReceive::Pay`: Pay fixed rate, receive floating rate.
- *   When forward rate > fixed rate, PV is positive (you're receiving more than paying).
- *
- * # Side field
- *
- * Use `side` to indicate the fixed leg direction. If omitted in JSON,
- * deserialization defaults to `Pay`.
- */
-export interface ForwardRateAgreement {
-  /**
-   * Attributes for scenario selection and tagging
-   */
-  attributes: Attributes;
-  /**
-   * Day count convention for interest accrual
-   */
-  day_count: DayCount;
-  /**
-   * Discount curve identifier
-   */
-  discount_curve_id: Id;
-  /**
-   * Fixed rate (decimal, e.g., 0.05 for 5%)
-   */
-  fixed_rate: DecimalWire;
-  /**
-   * Optional business day convention for fixing date adjustment (default: ModifiedFollowing)
-   */
-  fixing_business_day_convention?: BusinessDayConvention | null;
-  /**
-   * Optional fixing calendar identifier for business day adjustment
-   */
-  fixing_calendar_id?: Id | null;
-  /**
-   * Rate fixing date. If `None`, inferred from `start_date - reset_lag_days` business days.
-   */
-  fixing_date?: DateWire | null;
-  /**
-   * Forward curve identifier
-   */
-  forward_curve_id: Id;
-  /**
-   * Unique identifier
-   */
-  id: Id;
-  /**
-   * Instrument-owned pricing inputs.
-   */
-  instrument_pricing_overrides?: InstrumentPricingOverrides;
-  /**
-   * Business-day adjusted accrual end, exclusive.
-   */
-  maturity: DateWire;
-  /**
-   * Metric-time pricing configuration.
-   */
-  metric_pricing_overrides?: MetricPricingOverrides;
-  /**
-   * Notional amount
-   */
-  notional: Money;
-  /**
-   * Annual decimal fixing, eligible only once the benchmark has been published.
-   */
-  observed_fixing?: number | null;
-  /**
-   * Reset lag in business days (fixing to value date)
-   */
-  reset_lag_days: number;
-  /**
-   * Scenario-only pricing adjustments.
-   */
-  scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Direction of the FRA: Pay means paying the fixed rate (receiving floating),
-   * Receive means receiving the fixed rate (paying floating).
-   */
-  side?: PayReceive;
-  /**
-   * Business-day adjusted accrual start and upfront payment date.
-   */
-  start_date: DateWire;
 }

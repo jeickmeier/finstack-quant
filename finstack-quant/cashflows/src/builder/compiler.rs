@@ -33,7 +33,7 @@ use rust_decimal::Decimal;
 use super::date_generation::{
     CompiledPeriod, generate_compiled_periods_with_cal, validate_accrual_grid,
 };
-use super::index_conventions::ResolvedTermConventions;
+use super::index_conventions::{ResolvedTermConventions, is_overnight_index};
 use super::periods::BuildPeriodsParams;
 use super::rate_helpers::FloatingRateParams;
 use super::specs::{
@@ -227,6 +227,13 @@ pub(super) fn build_fee_schedules(
                 stub,
                 accrual_basis,
             } => {
+                if let FeeBase::Undrawn { commitment } = base
+                    && commitment.amount_decimal() < Decimal::ZERO
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "undrawn fee commitment must be nonnegative, got {commitment}"
+                    )));
+                }
                 let schedule = ScheduleParams {
                     frequency: *frequency,
                     day_count: *day_count,
@@ -284,7 +291,8 @@ pub(super) fn build_fee_schedules(
 #[derive(Debug, Clone)]
 pub(super) enum CouponSpec {
     Fixed(FixedCouponSpec),
-    Float(FloatingCouponSpec),
+    /// Floating terms and the effective-from spreads that replace the base one.
+    Float(FloatingCouponSpec, Vec<(Date, Decimal)>),
     StepUp(StepUpCouponSpec),
 }
 
@@ -292,7 +300,7 @@ impl CouponSpec {
     fn schedule(&self) -> &ScheduleParams {
         match self {
             Self::Fixed(spec) => &spec.schedule,
-            Self::Float(spec) => &spec.schedule,
+            Self::Float(spec, _) => &spec.schedule,
             Self::StepUp(spec) => &spec.schedule,
         }
     }
@@ -300,7 +308,7 @@ impl CouponSpec {
     fn coupon_type(&self) -> CouponType {
         match self {
             Self::Fixed(spec) => spec.coupon_type,
-            Self::Float(spec) => spec.coupon_type,
+            Self::Float(spec, _) => spec.coupon_type,
             Self::StepUp(spec) => spec.coupon_type,
         }
     }
@@ -324,65 +332,26 @@ pub(super) struct CompiledSchedules {
     pub(super) float_schedules: Vec<FloatSchedule>,
 }
 
-struct StepUpCompileInput<'a> {
-    grid_anchor: Date,
-    maturity: Date,
-    split: CouponType,
-    initial_rate: Decimal,
-    step_schedule: &'a [(Date, Decimal)],
-    schedule: &'a ScheduleParams,
-    calendar: &'static dyn HolidayCalendar,
-    periods: &'a [CompiledPeriod],
+/// Value of the last step dated on or before a period's start.
+fn effective<T: Copy>(base: T, steps: &[(Date, T)], period: &CompiledPeriod) -> T {
+    let started = steps.partition_point(|(date, _)| *date <= period.period.unadjusted_start);
+    started.checked_sub(1).map_or(base, |last| steps[last].1)
 }
 
-fn compile_step_up_schedules(input: StepUpCompileInput<'_>) -> Vec<FixedSchedule> {
-    struct RateGroup {
-        rate: Decimal,
-        periods: Vec<CompiledPeriod>,
-    }
-
-    let mut step_idx = 0;
-    let mut current_rate = input.initial_rate;
-    let mut rate_groups: Vec<RateGroup> = Vec::new();
-    for &entry in input.periods {
-        let period_start = entry.period.unadjusted_start;
-        while let Some(&(step_date, step_rate)) = input.step_schedule.get(step_idx) {
-            if step_date <= period_start {
-                current_rate = step_rate;
-                step_idx += 1;
-            } else {
-                break;
-            }
-        }
-        if let Some(group) = rate_groups
-            .last_mut()
-            .filter(|group| group.rate == current_rate)
-        {
-            group.periods.push(entry);
-        } else {
-            rate_groups.push(RateGroup {
-                rate: current_rate,
-                periods: vec![entry],
-            });
+/// Split one coupon grid into runs of periods that share the same terms.
+fn group_periods<K: PartialEq>(
+    periods: &[CompiledPeriod],
+    terms: impl Fn(&CompiledPeriod) -> K,
+) -> Vec<(K, Vec<CompiledPeriod>)> {
+    let mut groups: Vec<(K, Vec<CompiledPeriod>)> = Vec::new();
+    for entry in periods {
+        let terms = terms(entry);
+        match groups.last_mut() {
+            Some((current, group)) if *current == terms => group.push(*entry),
+            _ => groups.push((terms, vec![*entry])),
         }
     }
-    rate_groups
-        .into_iter()
-        .map(|group| {
-            let terminal = terminal_accrual_end(&group.periods, input.maturity);
-            FixedSchedule {
-                grid_anchor: input.grid_anchor,
-                spec: FixedCouponSpec {
-                    coupon_type: input.split,
-                    rate: group.rate,
-                    schedule: input.schedule.clone(),
-                },
-                calendar: input.calendar,
-                periods: group.periods,
-                terminal_accrual_end: terminal,
-            }
-        })
-        .collect()
+    groups
 }
 
 #[derive(Clone, Copy)]
@@ -582,44 +551,40 @@ pub(super) fn compute_coupon_schedules(
         }
         previous_accrual_end = Some(last.period.accrual_end);
 
+        let coupon_type =
+            |period: &CompiledPeriod| effective(split, &builder.coupon_type_steps, period);
         match &chosen_coupon.coupon {
-            CouponSpec::Fixed(fixed) => {
-                let spec = FixedCouponSpec {
-                    coupon_type: split,
-                    rate: fixed.rate,
-                    schedule: schedule.clone(),
-                };
-                let terminal = terminal_accrual_end(&periods, maturity);
-                fixed_schedules.push(FixedSchedule {
-                    grid_anchor,
-                    spec,
-                    calendar,
-                    periods,
-                    terminal_accrual_end: terminal,
-                });
-            }
-            CouponSpec::StepUp(StepUpCouponSpec {
-                initial_rate,
-                step_schedule,
-                ..
+            CouponSpec::Fixed(FixedCouponSpec { rate, .. })
+            | CouponSpec::StepUp(StepUpCouponSpec {
+                initial_rate: rate, ..
             }) => {
-                if step_schedule.windows(2).any(|w| w[0].0 >= w[1].0) {
+                let steps: &[(Date, Decimal)] = match &chosen_coupon.coupon {
+                    CouponSpec::StepUp(spec) => &spec.step_schedule,
+                    _ => &[],
+                };
+                if steps.windows(2).any(|w| w[0].0 >= w[1].0) {
                     return Err(finstack_quant_core::Error::Validation(
                         "StepUp coupon schedule requires finite rates and strictly increasing effective dates".into(),
                     ));
                 }
-                fixed_schedules.extend(compile_step_up_schedules(StepUpCompileInput {
-                    grid_anchor,
-                    maturity,
-                    split,
-                    initial_rate: *initial_rate,
-                    step_schedule,
-                    schedule,
-                    calendar,
-                    periods: &periods,
+                let groups = group_periods(&periods, |period| {
+                    (coupon_type(period), effective(*rate, steps, period))
+                });
+                fixed_schedules.extend(groups.into_iter().map(|((coupon_type, rate), periods)| {
+                    FixedSchedule {
+                        grid_anchor,
+                        spec: FixedCouponSpec {
+                            coupon_type,
+                            rate,
+                            schedule: schedule.clone(),
+                        },
+                        calendar,
+                        terminal_accrual_end: terminal_accrual_end(&periods, maturity),
+                        periods,
+                    }
                 }));
             }
-            CouponSpec::Float(floating) => {
+            CouponSpec::Float(floating, spread_steps) => {
                 let spec = FloatingCouponSpec {
                     rate_spec: floating.rate_spec.clone(),
                     coupon_type: split,
@@ -627,6 +592,14 @@ pub(super) fn compute_coupon_schedules(
                 };
                 let is_overnight = spec.rate_spec.compounding.is_some_and(|c| c.is_overnight());
                 if !is_overnight {
+                    let index_id = spec.rate_spec.index_id.as_str();
+                    if is_overnight_index(index_id)? {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "{index_id} is an overnight index: set `compounding` to an overnight \
+                             method such as `compounded_in_arrears`; one fixing cannot set the \
+                             rate of a whole period"
+                        )));
+                    }
                     let reset = spec.rate_spec.reset_frequency;
                     let payment = schedule.frequency;
                     let same_cadence =
@@ -650,12 +623,7 @@ pub(super) fn compute_coupon_schedules(
                         "term reset components cannot be applied to an overnight coupon".into(),
                     ));
                 }
-                let rate_params = FloatingRateParams::try_from(&spec.rate_spec)?;
-                let fixing_calendar_id = floating
-                    .rate_spec
-                    .fixing_calendar_id
-                    .as_deref()
-                    .unwrap_or(schedule.calendar_id.as_ref());
+                let fixing_calendar_id = floating.rate_spec.get_fixing_calendar_id()?;
                 let fixing_calendar = if fixing_calendar_id == schedule.calendar_id.as_ref() {
                     calendar
                 } else {
@@ -667,18 +635,28 @@ pub(super) fn compute_coupon_schedules(
                     fixing_calendar,
                     is_overnight,
                 )?;
-                let terminal = terminal_accrual_end(&periods, maturity);
-                float_schedules.push(FloatSchedule {
-                    grid_anchor,
-                    spec,
-                    calendar,
-                    fixing_calendar,
-                    term_conventions,
-                    rate_params,
-                    term_reset_starts: builder.term_reset_starts.clone(),
-                    periods,
-                    terminal_accrual_end: terminal,
+                let groups = group_periods(&periods, |period| {
+                    (
+                        coupon_type(period),
+                        effective(spec.rate_spec.spread_bp, spread_steps, period),
+                    )
                 });
+                for ((coupon_type, spread_bp), periods) in groups {
+                    let mut spec = spec.clone();
+                    spec.coupon_type = coupon_type;
+                    spec.rate_spec.spread_bp = spread_bp;
+                    float_schedules.push(FloatSchedule {
+                        grid_anchor,
+                        rate_params: FloatingRateParams::try_from(&spec.rate_spec)?,
+                        spec,
+                        calendar,
+                        fixing_calendar,
+                        term_conventions: term_conventions.clone(),
+                        term_reset_starts: builder.term_reset_starts.clone(),
+                        terminal_accrual_end: terminal_accrual_end(&periods, maturity),
+                        periods,
+                    });
+                }
             }
         }
     }

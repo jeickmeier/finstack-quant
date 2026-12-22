@@ -13,12 +13,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BondQuoteSet {
-    /// Clean price in the bond's currency, for its whole notional.
+    /// Clean price in the bond's currency, for the whole position.
     pub clean_price_currency: f64,
-    /// Clean price as percentage of par (`99.5` = 99.5%, the quote convention).
+    /// Clean price as percentage of the principal outstanding at the quote date
+    /// (`99.5` = 99.5%): the unpaid balance of an amortizing bond, the accreted
+    /// balance of a PIK bond.
     pub clean_price_pct: f64,
-    /// Dirty price at the quote date in the bond's currency, for its whole
-    /// notional: clean price plus accrued interest to the quote date.
+    /// Dirty price at the quote date in the bond's currency, for the whole
+    /// position: clean price plus accrued interest to the quote date.
     pub dirty_price_currency: f64,
     /// Street yield to maturity (decimal), compounded at the coupon frequency.
     pub ytm: Option<f64>,
@@ -34,7 +36,8 @@ pub struct BondQuoteSet {
     /// Asset swap spread at a price of par (decimal): the coupon less the par
     /// swap rate, independent of the quote. `None` unless the bond has a fixed
     /// coupon and no custom cashflows, or custom cashflows with a floating
-    /// specification.
+    /// specification. Also `None` on an amortizing or PIK bond, which a swap
+    /// with a constant notional does not hedge.
     pub asw_par: Option<f64>,
     /// Par-par asset swap spread at the quoted price (decimal), as on a
     /// Bloomberg ASW screen. `None` under the same rule as

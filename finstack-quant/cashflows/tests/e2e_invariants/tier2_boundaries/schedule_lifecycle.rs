@@ -1393,6 +1393,7 @@ fn tier2_schedule_untracked_vs_tracked_and_unsorted_query_errors() {
         accrual: None,
         principal_delta: None,
         principal_date: None,
+        settlement_source: None,
     };
     let sub_f64 = dec!(1.000000000000000001);
     let rebuilt_unsorted = CashFlowSchedule::from_rows(
@@ -1446,6 +1447,7 @@ fn tier2_schedule_untracked_vs_tracked_and_unsorted_query_errors() {
         accrual: None,
         principal_delta: Some(money_dec(dec!(-50), Currency::EUR)),
         principal_date: Some(d1),
+        settlement_source: None,
     };
     assert_currency_mismatch(
         CashFlowSchedule::from_rows(
@@ -1469,6 +1471,7 @@ fn tier2_schedule_untracked_vs_tracked_and_unsorted_query_errors() {
         accrual: None,
         principal_delta: Some(usd_i(-500)),
         principal_date: Some(d1),
+        settlement_source: None,
     };
     assert_validation_err_contains(
         CashFlowSchedule::from_rows(

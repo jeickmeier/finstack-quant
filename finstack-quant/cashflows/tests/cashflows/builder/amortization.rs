@@ -1091,7 +1091,10 @@ mod declining_and_dated_linear {
 
     #[test]
     fn per_period_fractions_reach_principal_without_float_conversion() {
+        // 18 significant digits, one more than binary64 holds. On 1,000,000 they
+        // all sit at or above the 12 decimal places an installment keeps.
         let fraction = Decimal::new(123_456_789_012_345_678, 18);
+        let expected = Decimal::new(123_456_789_012_345_678, 12);
         let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let maturity = Date::from_calendar_date(2025, Month::April, 15).unwrap();
         for rule in [
@@ -1100,7 +1103,7 @@ mod declining_and_dated_linear {
         ] {
             let mut builder = CashFlowSchedule::builder();
             let _ = builder
-                .principal(Money::from((1_i64, Currency::USD)), issue, maturity)
+                .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
                 .amortization(rule)
                 .fixed_cf(quarterly_spec());
             let schedule = builder.build(None).unwrap();
@@ -1109,7 +1112,7 @@ mod declining_and_dated_linear {
                 .iter()
                 .find(|cf| cf.get_kind() == CFKind::Amortization)
                 .unwrap();
-            assert_eq!(payment.get_amount().amount_decimal(), fraction);
+            assert_eq!(payment.get_amount().amount_decimal(), expected);
         }
     }
 
@@ -1249,15 +1252,14 @@ mod declining_and_dated_linear {
         use finstack_quant_cashflows::builder::LevelPaymentResetPolicy;
         let issue = date!(2025 - 01 - 15);
         let maturity = date!(2025 - 04 - 15);
-        // 120-digit Decimal annuity of USD 1m over 20 equal quarters.
-        // The actual 90-day ACT/360 coupon and 19 projected coupons
-        // each have a rate of 5e-13 in the nonzero case.
+        // 120-digit Decimal annuity of USD 1m over the 20 ACT/360 quarters
+        // from January 15, 2025, at zero and at 2e-12 a year.
         for (rate, principal, balloon) in [
             (Decimal::ZERO, 50_000.0, 950_000.0),
             (
                 Decimal::new(2, 12),
-                49_999.999_999_762_5,
-                950_000.000_000_237_5,
+                49_999.999_999_766_01,
+                950_000.000_000_234,
             ),
         ] {
             let mut spec = quarterly_spec();
@@ -1306,7 +1308,6 @@ mod declining_and_dated_linear {
             .fixed_cf(quarterly_spec());
         let sched = builder.build(None).expect("act360 balloon level_payment");
         // ACT/360 service of USD 159832.6312476865 over 4 periods.
-        // The synthetic tail, when present, uses the final 92-day quarter.
         assert_cash(
             &sched,
             CFKind::Fixed,
@@ -1349,32 +1350,32 @@ mod declining_and_dated_linear {
             })
             .fixed_cf(quarterly_spec());
         let sched2 = builder2.build(None).expect("amortization_periods balloon");
-        // ACT/360 service of USD 56954.7630103382 over 20 periods.
-        // The synthetic tail, when present, uses the final 92-day quarter.
+        // ACT/360 service of USD 56914.71783344695 over the 20 real quarters
+        // from January 2025 to January 2030, solved by rolling the balance.
         assert_cash(
             &sched2,
             CFKind::Fixed,
             &[
                 (date!(2025 - 04 - 15), 12500.0),
-                (date!(2025 - 07 - 15), 12077.030078619337),
-                (date!(2025 - 10 - 15), 11636.306996295938),
-                (date!(2026 - 01 - 15), 11057.237836116508),
+                (date!(2025 - 07 - 15), 12077.5362051606),
+                (date!(2025 - 10 - 15), 11637.336840211186),
+                (date!(2026 - 01 - 15), 11058.79252751984),
             ],
         );
         assert_cash(
             &sched2,
             CFKind::Amortization,
             &[
-                (date!(2025 - 04 - 15), 44454.76301033818),
-                (date!(2025 - 07 - 15), 44877.73293171885),
-                (date!(2025 - 10 - 15), 45318.45601404225),
-                (date!(2026 - 01 - 15), 45897.52517422168),
+                (date!(2025 - 04 - 15), 44414.71783344695),
+                (date!(2025 - 07 - 15), 44837.181628286344),
+                (date!(2025 - 10 - 15), 45277.38099323576),
+                (date!(2026 - 01 - 15), 45855.92530592711),
             ],
         );
         assert_cash(
             &sched2,
             CFKind::Notional,
-            &[(issue, -1000000.0), (maturity, 819451.522869679)],
+            &[(issue, -1000000.0), (maturity, 819614.7942391038)],
         );
     }
 

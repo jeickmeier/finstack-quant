@@ -1,11 +1,13 @@
 //! Revolving-credit payment/reset schedule construction and floating-rate projection.
 
 use super::super::types::RevolvingCredit;
-use finstack_quant_cashflows::builder::FloatingLegCompounding;
-use finstack_quant_cashflows::builder::RateSpec;
+use finstack_quant_cashflows::builder::{
+    FloatingLegCompounding, FloatingRateSpec, RateSpec, SchedulePeriod,
+};
 use finstack_quant_core::Result;
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, Tenor};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, Tenor,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -196,6 +198,103 @@ pub(crate) fn fixed_rate_at(facility: &RevolvingCredit, rate: f64, date: Date) -
     rate + facility.margin_delta_bp_at(date) * 1e-4
 }
 
+/// Day-count context of a coupon or reset period. Only Act/365L reads it.
+///
+/// # Arguments
+///
+/// * `day_count` - Facility accrual day count.
+/// * `frequency` - Contractual frequency of the period.
+/// * `period` - Full contractual period whose end selects the denominator.
+pub(crate) fn accrual_context(
+    day_count: DayCount,
+    frequency: Tenor,
+    period: (Date, Date),
+) -> DayCountContext<'static> {
+    if day_count == DayCount::Act365L {
+        DayCountContext {
+            frequency: Some(frequency),
+            coupon_period: Some(period),
+            ..Default::default()
+        }
+    } else {
+        DayCountContext::default()
+    }
+}
+
+/// Project the term fixing that takes effect on `reset_effective`.
+///
+/// The fixing is a deposit rate over the index's own tenor, so its interval comes
+/// from the shared benchmark conventions and depends on the reset alone. Every
+/// coupon that reads the fixing gets the same rate, and so does any other
+/// instrument on the index. A custom index with no tenor is a deposit over the
+/// time its fixing is in force: to the next reset or the end of `periods`.
+///
+/// # Arguments
+///
+/// * `facility` - Facility supplying the day count and business-day rules.
+/// * `spec` - Floating terms: index, tenor, reset lag and fixing calendar.
+/// * `fwd` - Projection curve of the index.
+/// * `periods` - Contractual coupons from commitment to the end of the floating leg.
+/// * `reset_dates` - Reset-effective dates, ascending.
+/// * `reset_effective` - Reset-effective date of the fixing to project.
+pub(crate) fn project_term_index(
+    facility: &RevolvingCredit,
+    spec: &FloatingRateSpec,
+    fwd: &ForwardCurve,
+    periods: &[SchedulePeriod],
+    reset_dates: &[Date],
+    reset_effective: Date,
+) -> Result<f64> {
+    let (Some(coupon), Some(last)) = (
+        periods.iter().find(|period| {
+            period.accrual_start <= reset_effective && reset_effective < period.accrual_end
+        }),
+        periods.last(),
+    ) else {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "RevolvingCredit '{}' has no coupon period on reset date {reset_effective}",
+            facility.id.as_str()
+        )));
+    };
+    let reset_end = reset_dates
+        .iter()
+        .copied()
+        .find(|&date| date > reset_effective)
+        .map_or(last.accrual_end, |date| date.min(last.accrual_end));
+    // A reset inside one coupon keeps that coupon's denominator; one that spans
+    // several coupons has its own.
+    let (frequency, parent) = if reset_end <= coupon.accrual_end {
+        (
+            facility.frequency,
+            (coupon.accrual_start, coupon.accrual_end),
+        )
+    } else {
+        (spec.reset_frequency, (reset_effective, reset_end))
+    };
+    let reset_accrual = facility.day_count.year_fraction(
+        reset_effective,
+        reset_end,
+        accrual_context(facility.day_count, frequency, parent),
+    )?;
+
+    finstack_quant_cashflows::builder::validate_projection_tenor(
+        spec.index_id.as_str(),
+        spec.index_tenor,
+        fwd,
+    )?;
+    let calendar =
+        finstack_quant_core::dates::calendar_by_id_strict(spec.get_fixing_calendar_id()?)?;
+    let (start, end, accrual) = finstack_quant_cashflows::builder::term_index_interval(
+        spec.index_id.as_str(),
+        spec.index_tenor,
+        spec.index_day_count,
+        floating_fixing_date(spec, reset_effective, facility)?,
+        (reset_effective, reset_end, reset_accrual),
+        calendar,
+    )?;
+    finstack_quant_cashflows::builder::project_index_rate(fwd, start, end, accrual)
+}
+
 /// Deterministic index-over-OIS basis at `date`: the term index forward minus
 /// the discount curve's instantaneous forward on the ACT/365F model clock.
 ///
@@ -210,29 +309,17 @@ pub(crate) fn fixed_rate_at(facility: &RevolvingCredit, rate: f64, date: Date) -
 ///
 /// * `date` - Reset-effective date of the fixing being projected.
 /// * `anchor` - Valuation date anchoring the curve-fitted short-rate model.
-/// * `fwd` - Term index forward curve (e.g. `USD-SOFR-3M`).
+/// * `index_forward` - Projected term index for that fixing, annual decimal,
+///   from [`project_term_index`].
 /// * `disc` - Facility discount curve the Hull-White process was fitted to.
-/// * `accrual_start` - Inclusive start of the full contractual payment coupon.
-/// * `accrual_end` - Exclusive end of that coupon, before payment adjustment.
-/// * `accrual_year_fraction` - Full coupon fraction on the facility's contractual
-///   day count, retaining any context-sensitive denominator.
 pub(crate) fn index_basis_at(
     date: Date,
     anchor: Date,
-    fwd: &ForwardCurve,
+    index_forward: f64,
     disc: &dyn Discounting,
-    accrual_start: Date,
-    accrual_end: Date,
-    accrual_year_fraction: f64,
 ) -> Result<f64> {
     use finstack_quant_models::rates::clock::{ModelDiscountCurve, model_time};
 
-    let index_forward = finstack_quant_cashflows::builder::project_index_rate(
-        fwd,
-        accrual_start,
-        accrual_end,
-        accrual_year_fraction,
-    )?;
     let model_curve = ModelDiscountCurve::new(disc, anchor)?;
     let ois_forward = model_curve.instantaneous_forward(model_time(anchor, date).max(0.0))?;
     Ok(index_forward - ois_forward)
@@ -309,23 +396,20 @@ pub(crate) fn schedule_calendar_id(facility: &RevolvingCredit) -> &str {
 ///
 /// * `spec` - Index, reset lag in business days, and optional fixing calendar.
 /// * `reset_effective_date` - Unadjusted date the fixing takes effect.
-/// * `facility` - Contractual roll convention and fallback fixing calendar.
+/// * `facility` - Contractual roll convention.
 pub(crate) fn floating_fixing_date(
     spec: &finstack_quant_cashflows::builder::FloatingRateSpec,
     reset_effective_date: Date,
     facility: &RevolvingCredit,
 ) -> Result<Date> {
-    let fixing_calendar = spec
-        .fixing_calendar_id
-        .as_deref()
-        .or(facility.calendar_id.as_deref());
+    let fixing_calendar_id = spec.get_fixing_calendar_id()?;
     if resolved_overnight_compounding(spec)?.is_none() {
         return finstack_quant_cashflows::builder::term_reset_date(
             spec.index_id.as_str(),
             reset_effective_date,
             spec.reset_lag_days,
             Some(facility.business_day_convention),
-            fixing_calendar,
+            Some(fixing_calendar_id),
         );
     }
     if spec.reset_lag_days < 0 {
@@ -334,13 +418,14 @@ pub(crate) fn floating_fixing_date(
             spec.reset_lag_days
         )));
     }
-    let calendar_id = fixing_calendar.unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID);
-    let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
+    let calendar = finstack_quant_core::dates::calendar_by_id_strict(fixing_calendar_id)?;
     reset_effective_date.add_business_days(-spec.reset_lag_days, calendar)
 }
 
-/// Inputs for one revolver floating coupon, term or overnight.
-pub(crate) struct RevolverFloatingProjection<'a> {
+/// Inputs for one revolver overnight coupon.
+pub(crate) struct RevolverOvernightProjection<'a> {
+    /// Overnight compounding method of the index.
+    pub compounding: FloatingLegCompounding,
     /// Whether the benchmark release scheduled for the valuation date is available.
     pub published_today: bool,
     /// Accrual start of the (sub)period being projected.
@@ -353,16 +438,6 @@ pub(crate) struct RevolverFloatingProjection<'a> {
     pub spec: &'a finstack_quant_cashflows::builder::FloatingRateSpec,
     /// Forward curve for the index.
     pub fwd: &'a ForwardCurve,
-    /// Facility accrual day count (used when `overnight_basis` is unset).
-    pub day_count: DayCount,
-    /// Payment frequency used by context-sensitive overnight day counts.
-    pub coupon_frequency: Tenor,
-    /// Actual full facility coupon containing the projected accrual slice.
-    pub coupon_period: (Date, Date),
-    /// Facility currency, used to pick a default overnight calendar.
-    pub currency: Currency,
-    /// The facility's `calendar_id`, when set.
-    pub calendar_id: Option<&'a str>,
     /// Cumulative margin step delta in force for the window, in basis points,
     /// added to the spec's spread.
     pub margin_delta_bp: f64,
@@ -411,60 +486,27 @@ pub(crate) fn resolved_overnight_compounding(
     )
 }
 
-/// Project a revolver floating coupon, choosing term vs overnight from the spec.
+/// Project a revolver coupon on a compounded overnight index.
+///
+/// Term indices are projected per fixing by [`project_term_index`].
 ///
 /// # Arguments
 ///
 /// * `input` - Accrual window, market curves, and the facility floating spec.
 /// * `projected_fixings` - Optional schedule sink for raw overnight observations;
 ///   deterministic schedules retain these for subsequent time-roll scenarios.
-///
-/// # Errors
-///
-/// Returns a validation or market-data error when overnight calendars, fixings,
-/// or curve lookups fail.
-pub(crate) fn project_revolver_floating_rate(
-    input: RevolverFloatingProjection<'_>,
+pub(crate) fn project_revolver_overnight_rate(
+    input: RevolverOvernightProjection<'_>,
     projected_fixings: Option<&mut Vec<finstack_quant_cashflows::fixings::ProjectedFixing>>,
 ) -> Result<f64> {
     let mut params = finstack_quant_cashflows::builder::FloatingRateParams::try_from(input.spec)?;
     params.spread_bp += input.margin_delta_bp;
-    let Some(compounding) = resolved_overnight_compounding(input.spec)? else {
-        let (coupon_start, coupon_end) = input.coupon_period;
-        let accrual_context = if input.day_count == DayCount::Act365L {
-            finstack_quant_core::dates::DayCountContext {
-                frequency: Some(input.coupon_frequency),
-                coupon_period: Some(input.coupon_period),
-                ..Default::default()
-            }
-        } else {
-            Default::default()
-        };
-        let coupon_accrual =
-            input
-                .day_count
-                .year_fraction(coupon_start, coupon_end, accrual_context)?;
-        return finstack_quant_cashflows::builder::project_floating_rate(
-            input.fwd,
-            &params,
-            coupon_start,
-            coupon_end,
-            coupon_accrual,
-        );
-    };
-
-    let calendar_id = input
-        .spec
-        .fixing_calendar_id
-        .as_deref()
-        .or(input.calendar_id);
     let calendar =
-        finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
-            calendar_id,
-            input.currency,
-            "RevolvingCredit",
-        )?;
-    let day_count = input.spec.overnight_basis.unwrap_or(input.day_count);
+        finstack_quant_core::dates::calendar_by_id_strict(input.spec.get_fixing_calendar_id()?)?;
+    let day_count = finstack_quant_cashflows::builder::overnight_index_day_count(
+        input.spec.index_id.as_str(),
+        input.spec.overnight_basis,
+    )?;
     let (accrual_start, accrual_end) = adjust_overnight_accrual_boundaries(
         input.accrual_start,
         input.accrual_end,
@@ -493,9 +535,9 @@ pub(crate) fn project_revolver_floating_rate(
         accrual_end,
         end_is_termination_date: None,
         day_count,
-        coupon_frequency: Some(input.coupon_frequency),
-        coupon_period: input.coupon_period,
-        compounding: &compounding,
+        coupon_frequency: None,
+        coupon_period: (accrual_start, accrual_end),
+        compounding: &input.compounding,
         fixing_calendar: calendar,
         compounded_spread: 0.0,
         need_observation_exposures: projected_fixings.is_some() || daily_constraints,
@@ -522,7 +564,7 @@ pub(crate) fn project_revolver_floating_rate(
             });
         params.index_floor_bp = None;
         params.index_cap_bp = None;
-        (factor - 1.0) / projection.accrual_year_fraction
+        (factor - 1.0) / projection.observation_year_fraction
     } else {
         projection.rate
     };

@@ -5,8 +5,8 @@ use finstack_quant_cashflows::builder::{
     OvernightIndexConstraintApplication, RateSpec, RollRule, ScheduleParams,
 };
 use finstack_quant_cashflows::sculpting::{
-    CfadsAlignment, SculptingBindingConstraint, SculptingConstraints, SculptingRequest,
-    TargetDscrSpec, sculpt_debt,
+    CfadsAlignment, SculptedDebtResult, SculptingBindingConstraint, SculptingConstraints,
+    SculptingRequest, TargetDscrSpec, sculpt_debt,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -100,6 +100,16 @@ fn constant_and_stepped_dscr_reproduce_exact_target_coverage_in_cashflow_builder
             actual
         );
     }
+    // Sized repayments keep 12 places; the last one is the remaining balance.
+    for period in &res.periods[..3] {
+        let repaid = period.scheduled_principal.amount_decimal();
+        assert!(repaid.normalize().scale() <= 12, "{repaid}");
+    }
+    assert_eq!(
+        res.periods[3].scheduled_principal,
+        res.periods[3].opening_balance
+    );
+    assert!(res.periods[3].closing_balance.amount_decimal().is_zero());
 
     // Plugging the emitted AmortizationSpec back into CashFlowBuilder reproduces identical schedule
     let mut b = CashFlowSchedule::builder();
@@ -365,4 +375,159 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
     assert_eq!(first.opening_balance, usd(100.0));
     assert!((first.closing_balance.amount() - 104.0).abs() < 1e-12);
     assert_eq!(deferred.periods.last().unwrap().closing_balance, usd(0.0));
+}
+
+fn millions(amount: i64) -> Money {
+    Money::from((amount * 1_000_000, Currency::USD))
+}
+
+/// An annual 30/360 loan from January 1, 2025 with one CFADS entry per year.
+fn annual_request(cfads: &[Money], rate: f64, dscr: f64) -> SculptingRequest {
+    let year_end = |year: i32| d(2025 + year, Month::January, 1);
+    SculptingRequest {
+        issue_date: year_end(0),
+        maturity: year_end(cfads.len() as i32),
+        currency: Currency::USD,
+        cfads: (1..).map(year_end).zip(cfads.iter().copied()).collect(),
+        cfads_alignment: CfadsAlignment::Exact,
+        target_dscr: TargetDscrSpec::Constant { dscr },
+        rate: RateSpec::Fixed { rate },
+        schedule: annual_30360(),
+        periodic_fee_bp: Decimal::ZERO,
+        constraints: SculptingConstraints::default(),
+        as_of: None,
+    }
+}
+
+fn assert_principal(result: &SculptedDebtResult, expected: &[f64]) {
+    assert_eq!(result.periods.len(), expected.len());
+    for (period, principal) in result.periods.iter().zip(expected) {
+        assert!(
+            (period.scheduled_principal.amount() - principal).abs() < 1e-6,
+            "{}: {} expected {principal}",
+            period.accrual_end,
+            period.scheduled_principal
+        );
+    }
+}
+
+/// Interest on the USD 60m balloon is 3.6m a year. The last year has 6m of cash,
+/// so no plan can cover better than 6 / 3.6 = 1.6667x there, or 1.2821 times the
+/// 1.30x target. Year 1 and year 2 may then spend 20m / 1.6667 = 12m each. The
+/// loan pays down to the balloon and stays there.
+#[test]
+fn a_debt_cap_pays_down_to_the_balloon_at_the_best_even_coverage() {
+    let cfads = [20, 20, 18, 12, 6].map(millions);
+    for (cap, principal) in [
+        (74, [7_560_000.0, 6_440_000.0, 0.0, 0.0, 0.0]),
+        (70, [7_800_000.0, 2_200_000.0, 0.0, 0.0, 0.0]),
+        (60, [0.0; 5]),
+    ] {
+        let mut request = annual_request(&cfads, 0.06, 1.3);
+        request.constraints.target_balloon = Some(millions(60));
+        request.constraints.max_debt = Some(millions(cap));
+        let result = sculpt_debt(&request, None).expect("the balloon is covered every year");
+        assert_eq!(result.sized_principal, millions(cap));
+        assert_eq!(
+            result.binding_constraint,
+            SculptingBindingConstraint::MaxDebt
+        );
+        assert_principal(&result, &principal);
+        assert!((result.dscr_uplift_factor - 1.282_051_282_051_282).abs() < 1e-12);
+        assert!((result.min_dscr - 1.666_666_666_666_667).abs() < 1e-9);
+    }
+
+    // A thin middle year is the limit here: 3 of cash on 2.5 of interest.
+    let mut request = annual_request(&[100.0, 3.0, 100.0].map(usd), 0.05, 1.0);
+    request.constraints.target_balloon = Some(usd(50.0));
+    request.constraints.max_debt = Some(usd(100.0));
+    let result = sculpt_debt(&request, None).expect("covered");
+    assert_principal(&result, &[50.0, 0.0, 0.0]);
+    assert!((result.dscr_uplift_factor - 1.2).abs() < 1e-12);
+    assert!((result.min_dscr - 1.2).abs() < 1e-9);
+}
+
+/// Allowing capitalization cannot make a loan harder to size. USD 3 of cash pays
+/// 5% on 60 in the interest-only year, whichever mode is selected.
+#[test]
+fn an_interest_only_year_limits_the_size_with_or_without_capitalization() {
+    let mut request = annual_request(&[3.0, 60.0, 60.0].map(usd), 0.05, 1.0);
+    request.constraints.grace_end = Some(request.cfads[0].0);
+    for non_negative_principal in [true, false] {
+        request.constraints.non_negative_principal = non_negative_principal;
+        let result = sculpt_debt(&request, None).expect("interest is covered");
+        assert!((result.sized_principal.amount() - 60.0).abs() < 1e-9);
+        assert_principal(&result, &[0.0, 57.0, 3.0]);
+        assert!(
+            result
+                .periods
+                .iter()
+                .all(|p| p.capitalized_interest == usd(0.0))
+        );
+    }
+}
+
+/// A zero-coupon balloon needs no cash while it is outstanding.
+#[test]
+fn a_zero_rate_balloon_needs_no_final_cash() {
+    // 1.8m / 1.3 = 1,384,615.384615 repays everything above the balloon.
+    let cfads = [Money::from((1_800_000_i64, Currency::USD)), millions(0)];
+    let mut request = annual_request(&cfads, 0.0, 1.3);
+    request.constraints.target_balloon = Some(millions(70));
+    let result = sculpt_debt(&request, None).expect("the balloon is redeemed at maturity");
+    assert!((result.sized_principal.amount() - 71_384_615.384_615_38).abs() < 1e-6);
+    assert_principal(&result, &[1_384_615.384_615_384_6, 0.0]);
+    assert_eq!(result.periods[1].closing_balance, millions(70));
+
+    // At the size of the balloon itself nothing falls due before maturity.
+    let mut request = annual_request(&[10.0, 10.0].map(usd), 0.0, 1.0);
+    request.constraints.target_balloon = Some(usd(50.0));
+    request.constraints.max_debt = Some(usd(50.0));
+    let result = sculpt_debt(&request, None).expect("no debt service");
+    assert_eq!(result.sized_principal, usd(50.0));
+    assert_principal(&result, &[0.0, 0.0]);
+    assert_eq!(result.dscr_uplift_factor, 1.0);
+}
+
+/// A loan repaid before a year without cash owes nothing in that year. A residual
+/// of 0.000000008 used to accrue interest and report 0.0x coverage.
+#[test]
+fn a_loan_repaid_before_a_year_without_cash_keeps_its_coverage() {
+    let request = annual_request(&[20, 38, 0, 20].map(millions), 0.05, 1.25);
+    let result = sculpt_debt(&request, None).expect("two years repay the loan");
+    // (38m / 1.25 / 1.05 + 20m / 1.25) / 1.05
+    assert!((result.sized_principal.amount() - 42_811_791.383_219_95).abs() < 1e-6);
+    assert_eq!(result.periods[1].closing_balance, millions(0));
+    for idle in &result.periods[2..] {
+        assert_eq!(idle.total_debt_service, millions(0));
+        assert_eq!(idle.actual_dscr, None);
+    }
+    assert!((result.min_dscr - 1.25).abs() < 1e-9);
+}
+
+/// The last three years pay only the 1% fee and capitalize the 6% coupon, so the
+/// year-one balance is 170 / 1.06^3. The rounded coupons cannot reach 170 to the
+/// twelfth decimal place, and the fee absorbs none of that rounding.
+#[test]
+fn a_fee_does_not_stop_the_last_coupons_from_deferring_in_full() {
+    let mut request = annual_request(&[usd(170.0), usd(2.21), usd(85.0), usd(85.0)], 0.06, 1.3);
+    request.periodic_fee_bp = Decimal::from(100);
+    request.constraints = SculptingConstraints {
+        non_negative_principal: false,
+        target_balloon: Some(usd(170.0)),
+        max_debt: Some(usd(204.0)),
+        ..SculptingConstraints::default()
+    };
+    let result = sculpt_debt(&request, None).expect("the fee is covered every year");
+    assert_eq!(result.sized_principal, usd(204.0));
+    assert!((result.dscr_uplift_factor - 1.191016).abs() < 1e-12);
+    for (period, (closing, fee)) in result.periods.iter().zip([
+        (142.7352781154913, 2.04),
+        (151.29939480242078, 1.4273527811549132),
+        (160.37735849056602, 1.5129939480242078),
+        (170.0, 1.6037735849056605),
+    ]) {
+        assert!((period.closing_balance.amount() - closing).abs() < 1e-11);
+        assert!((period.fees.amount() - fee).abs() < 1e-11);
+    }
 }

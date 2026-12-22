@@ -2,6 +2,100 @@
 import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
 
 /**
+ * Forward Rate Agreement instrument.
+ *
+ * A FRA is a forward contract on an interest rate. The holder receives
+ * the difference between the realized rate and the fixed rate, paid at
+ * the start of the interest period (FRA convention).
+ *
+ * # Direction Convention
+ *
+ * - `side = PayReceive::Receive`: Receive fixed rate, pay floating rate.
+ *   When forward rate > fixed rate, PV is negative (you're paying more than receiving).
+ * - `side = PayReceive::Pay`: Pay fixed rate, receive floating rate.
+ *   When forward rate > fixed rate, PV is positive (you're receiving more than paying).
+ *
+ * # Side field
+ *
+ * Use `side` to indicate the fixed leg direction. If omitted in JSON,
+ * deserialization defaults to `Pay`.
+ */
+export interface ForwardRateAgreement {
+  /**
+   * Attributes for scenario selection and tagging
+   */
+  attributes: Attributes;
+  /**
+   * Day count convention for interest accrual
+   */
+  day_count: DayCount;
+  /**
+   * Discount curve identifier
+   */
+  discount_curve_id: Id;
+  /**
+   * Fixed rate (decimal, e.g., 0.05 for 5%)
+   */
+  fixed_rate: DecimalWire;
+  /**
+   * Optional business day convention for fixing date adjustment (default: ModifiedFollowing)
+   */
+  fixing_business_day_convention?: BusinessDayConvention | null;
+  /**
+   * Optional fixing calendar identifier for business day adjustment
+   */
+  fixing_calendar_id?: Id | null;
+  /**
+   * Rate fixing date. If `None`, inferred from `start_date - reset_lag_days` business days.
+   */
+  fixing_date?: DateWire | null;
+  /**
+   * Forward curve identifier
+   */
+  forward_curve_id: Id;
+  /**
+   * Unique identifier
+   */
+  id: Id;
+  /**
+   * Instrument-owned pricing inputs.
+   */
+  instrument_pricing_overrides?: InstrumentPricingOverrides;
+  /**
+   * Business-day adjusted accrual end, exclusive.
+   */
+  maturity: DateWire;
+  /**
+   * Metric-time pricing configuration.
+   */
+  metric_pricing_overrides?: MetricPricingOverrides;
+  /**
+   * Notional amount
+   */
+  notional: Money;
+  /**
+   * Annual decimal fixing, eligible only once the benchmark has been published.
+   */
+  observed_fixing?: number | null;
+  /**
+   * Reset lag in business days (fixing to value date)
+   */
+  reset_lag_days: number;
+  /**
+   * Scenario-only pricing adjustments.
+   */
+  scenario_pricing_overrides?: ScenarioPricingOverrides;
+  /**
+   * Direction of the FRA: Pay means paying the fixed rate (receiving floating),
+   * Receive means receiving the fixed rate (paying floating).
+   */
+  side?: PayReceive;
+  /**
+   * Business-day adjusted accrual start and upfront payment date.
+   */
+  start_date: DateWire;
+}
+/**
  * European swaption instrument
  *
  * # Exercise lifecycle boundary
@@ -5378,9 +5472,8 @@ export interface ScheduleParams {
    * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
    *   both accrual-period boundaries are rolled with `business_day_convention` before year
    *   fractions and overnight observation windows are computed. The swap
-   *   presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-   *   [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-   *   `true`.
+   *   presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
+   *   [`Self::jpy_tona_swap`]) set this to `true`.
    *
    * Serialized only when `true`, so existing wire payloads are unchanged.
    */

@@ -129,7 +129,7 @@ convention, stub kind, end-of-month rolling, payment lag, accrual-date
 adjustment, and the roll rule (standard or CDS IMM grids). Named presets cover
 the common desks:
 
-`quarterly_act360`, `semiannual_30360`, `annual_actact`, `usd_sofr_swap`,
+`quarterly_act360`, `semiannual_30360`, `annual_actact`,
 `usd_corporate_bond`, `eur_estr_swap`, `eur_gov_bond`,
 `gbp_sonia_swap`, `jpy_tona_swap`.
 

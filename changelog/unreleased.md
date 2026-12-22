@@ -17,6 +17,207 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Cashflow corrections from the December 21 quant review
+
+Values below are the pinned test values that moved, old to new. Each new value
+was derived outside the engine, unless it is marked as measured.
+
+**Overnight coupons**
+
+- **Breaking.** A registered overnight index (SOFR, €STR, SONIA and the rest)
+  with no compounding method is an error in the builder, `RateSpec` and term
+  loans. It used to pay the whole period on one fixing. `Bond.floating` takes
+  the method, day count and fixing calendar from the index registry.
+- **An index rate is quoted on the index's own day count.** A SOFR coupon on
+  ACT/365F used the coupon's day count for the fixings. An unregistered index
+  needs `overnight_basis`. A 1m quarter moves 10,807.99 to 10,658.65; two
+  revolver index rates move 0.0504542 to 0.0496271 and 0.0610898 to 0.0602523.
+- **A mid-period paydown keeps every day's interest.** On a 30/360 coupon, a $1
+  paydown on the 31st dropped a day on the full balance: 10,687.24 is now
+  10,806.68. A segment of zero day-count length keeps its index growth
+  (0 to 208.33 in one test).
+- **Observation shift follows the ISDA rules in every engine.** The window runs
+  from the shift before the start to the shift before the end, whole calendar
+  days weight it and its days annualize the rate. Swap, basis, cross-currency,
+  total return swap and cap coupons then pay that rate on their own period; they
+  used to pay the window's growth. On USD 10m, April 14 to 21, 2025 with a
+  two-day SOFR shift pays 7,584.99, was 6,501.42. On USD 100m, July 2 to 5, 2019
+  with a five-day shift pays 20,167.34, was 13,444.90. No registered index uses a
+  shift, so calibrated curves and convention-built swaps do not move.
+- A valuation or paydown before a shifted coupon's first observation counts
+  earns no index interest. It used to be an error. A complete coupon with no
+  observation window, such as Saturday to Monday, is still an error.
+- **A rate that names no fixing calendar uses its index's own**, in the schedule
+  builder and in `RateSpec`; an unregistered index uses weekdays. The builder
+  used the coupon's calendar and `RateSpec` used weekdays, so one rate could fix
+  on two days. A SOFR loan's first coupon on 10m moves 163,135.192236 to
+  163,135.271245, its discount margin at 98 0.032575551930 to 0.032575580100 and
+  a callable loan's 0.022891654149 to 0.022891681427. Swap legs still use their
+  coupon calendar.
+- **€STR swaps pay one business day after the period**, was two, in the index
+  registry and `ScheduleParams.eur_estr_swap`. The fixed leg of a five-year 5%
+  payer on 100m at a flat 3% is worth -23,192,306.89, was -23,189,592.38.
+  Measured on an example, a EUR curve from €STR swaps moves by less than 0.01bp.
+- **Breaking.** EUR/USD cross-currency swaps built from quotes pay interest on
+  both legs on one date, two business days after each period, counted on the joint TARGET
+  and New York calendar. Each leg used its own calendar, so a holiday in one
+  market split the dates. `XccyConventions` has a new required field,
+  `payment_lag_days` (Rust, Python, WASM), which replaces each index's lag. The
+  interim USD notional exchanges also move to joint business days. Measured on
+  an example, a EUR curve from basis quotes moves by 0.001 to 0.0025bp. Swaps
+  with hand-written legs keep the lag and calendar they state.
+- **Cross-currency swaps built from quotes keep regular coupons when the maturity
+  is a weekend or holiday.** The maturity was rolled to a business day before
+  the coupon periods were counted back from it, which added a first coupon of a
+  few days. Periods now count back from the nominal maturity; payments, the
+  final exchange and the calibration pillar date do not move. An explicit
+  `far_pillar` date is the nominal maturity. Measured on an example with
+  one-year and two-year maturities on a weekend, the EUR zero rates move by
+  0.063bp and 0.031bp. Maturities on business days do not move.
+- `OvernightObservationSlice` carries `accrual_start` and `accrual_end`;
+  `through(date)` gives the part earned by a date.
+- **SOFR swaps from `InterestRateSwap.from_conventions`** read fixings on the
+  index's fixing calendar, so a seasoned swap prices across April 3, 2026.
+- **Removed:** `ScheduleParams.usd_sofr_swap` (WASM
+  `scheduleParamsUsdSofrSwap`). It paid quarterly; SOFR swaps pay annually.
+- `USD-LIBOR-3M` fixes on the London calendar.
+
+**Amortization, draws and prepayments**
+
+- **Generated principal is rounded once to 12 decimal places**, half to even,
+  and the last payment absorbs the remainder. Totals are summed exactly and
+  rounded once. Ordinary loans no longer stop on exact-decimal overflow. The
+  same applies to PIK interest; a split coupon pays the exact remainder in
+  cash. A sculpted loan that defers its last coupons in full can miss its
+  balloon by about 3 parts in 10^13.
+- **A level payment does not depend on the last period's length.** The annuity
+  uses each period's own accrual fraction, and `amortization_periods` counts
+  real periods past maturity. 56,954.76 is now 56,914.72; a 20-quarter
+  annuity on 1m at 5% ACT/360 pays 44,414.72 of principal instead of 44,320.39.
+- **Prepayments and later draws.** A pro-rata prepayment scales only the
+  balance it repaid. `LinearBetween` no longer charges a used-up prepayment to
+  a later draw. Level payments re-solve from the live balance after a
+  prepayment or mid-period draw. One July principal moves 9,947.55 to 9,929.52
+  and 165 values move in 20 ledgers of the draw and prepayment stress test.
+- **`StepRemaining`** fixes balances, so no prepayment order changes it. A
+  target may now exceed the live balance by the principal already prepaid.
+- **`cap_to_outstanding`** keeps the cash of a repayment within the balance,
+  including a premium (20 to 30 in one test).
+- **Month-end loans.** Monthly resets under quarterly pay fall on month-end
+  dates, and a margin step or PIK switch no longer moves other coupons. Rust
+  adds `floating_step_cf` and `coupon_type_steps`.
+
+**Debt sculpting**
+
+- Balloon loans size when `max_debt` or `min_llcr` binds, and
+  `non_negative_principal = false` sizes every loan the stricter mode sizes.
+  Zero-rate loans size too: two cases that were errors give 153.846 and
+  219.780.
+- A loan that pays a fee and defers its last coupons in full is no longer
+  refused for missing its balloon by a rounding amount.
+- `dscr_uplift_factor` is the largest uplift every period can meet.
+  `min_dscr` is no longer 0 on a loan with no debt service.
+
+**Accrued interest and ICMA**
+
+- An ex-date on or before the coupon start detaches the whole coupon instead
+  of failing. The holder's accrued interest is then negative.
+- ICMA ACT/ACT accrual between coupons keeps the contract's roll day. A June
+  30 / December 30 bond no longer accrues as month-end (0.55% in that case).
+  Rust: `icma_grid_from_dates` returns an `IcmaGrid` and replaces
+  `icma_reference_period`. `CARRY` on a custom-cashflow ICMA bond is an error,
+  as its quoted yield already was.
+
+**Bonds, revolvers and agency MBS**
+
+- **Breaking. A price per 100 is per 100 of the principal owed on the quote
+  date**, not of original face. A bond with 760,000 outstanding quoted at 100
+  is worth 760,000 at a 3.998% yield (was 1,000,000 at -7.54%). At 98.25 in
+  mid-period its dirty value moves 988,006.67 to 830,806.67. An 8% PIK bond
+  at 100 is worth 1,124,864 (was 1,000,000). A custom schedule that tracks no
+  principal rejects a price per 100. Rust: `PricePctCalculator` is removed.
+  The example amortizing bond quoted at 97 moves its z-spread -603.03 to 126.77
+  bp, i-spread -607.45 to 123.77 bp, spread duration 2.4739 to 2.2741 and
+  modified duration 2.4697 to 2.2699.
+- **Revolvers project a term index over the index's own tenor.** With monthly
+  pay and quarterly reset all three coupons use one fixing. Moves are 0.0001%
+  to 0.002% on the shipped cases: 5,180,094.53 to 5,180,100.36; capped
+  Monte Carlo 5,300,943.78 to 5,300,954.95; utilization cases 3,196,302.03 to
+  3,196,309.46 and 3,141,392.12 to 3,141,399.54; loan facility 1,691,949.40 to
+  1,691,981.72, 1,605,032.07 to 1,605,064.39 and 1,787,465.09 to 1,787,499.97;
+  ACT/360 clock 1,712,958.39 to 1,712,991.61 and 1,626,041.06 to 1,626,074.29.
+  DV01 -154.121 to -154.068; z-spread CS01 -316.63099 to -316.63133; Hazard01
+  -186.71264 to -186.71297 and -872.16498 to -872.16531; central and forward
+  -888.98706 to -888.98739 and -915.75318 to -915.75352.
+- **Breaking. `AgencyMbsPassthrough.issue_loan_age_months` is required.** It
+  places a pool on the prepayment ramp by whole months; use 0 for loans that are
+  new at issue. SIFMA's GNMA example is month 17 and prepays 370,427. The Fannie
+  Mae and Freddie Mac same-month exception is not modelled.
+- **Breaking. `AgencyCmo.collateral_issue_loan_age_months`** is a new input,
+  required when the deal supplies no `collateral` pool. An example deal's front
+  tranche receives 316,649.77 of principal in its first month with loans 10
+  months old, and 148,345.31 with new loans.
+- **Breaking. Asset swap spreads are refused on amortizing and PIK bonds.**
+  `asw_par` and `asw_market` are an error, and empty in a full quote set. They
+  were computed against a bullet of the original face. A step-up bond's
+  `asw_market` to an early exit is also an error; it used a coupon of zero.
+- **`RateSpec` reads known fixings**, so P&L attribution sees a realized coupon.
+- A hazard-rate bond priced by LSMC under observation shift keeps enough
+  simulated rate history when training is split into blocks.
+
+**Structured credit**
+
+- **A loss-severity vector applies to instrument pools.** Recovery01 in one
+  test is 92,409.18, was 184,818.36.
+- **Lifetime default targets hold** for instrument pools that prepay and for
+  quarterly pools. A 100m pool defaults 10,000,000 of its 10% target, was
+  6,195,539.
+- **Floating collateral** uses the index's dates and day count: 0.0256374 to
+  0.0250792 and 0.0258459 to 0.0262835. Fifteen cash-sweep values move about
+  0.003% (345,706,189.02 to 345,716,424.72); an index-floor case moves
+  1,776,396.81 to 1,776,413.79; a term rate 0.0512356 to 0.0528556, its 3M and
+  6M rates 0.0328020 to 0.0331854 and 0.0743066 to 0.0751765, and a WAC
+  0.0535543 to 0.0541809. With no reset lag a term SOFR rate moves 0.0331854 to
+  0.0339552, and its WAC with a five-day lag 0.0329937 to 0.0333786.
+- The two pool regression goldens move with the loan's index dates: NPV
+  13,606,281.82 to 13,606,714.02, DV01 -257.197 to -257.150, CS01 -2,361.345 to
+  -2,361.288 (CLO) and -2,286.105 to -2,286.049 (ABS), and the CLO's expected
+  loss 37,115,333.83 to 37,114,835.63. Z-spreads move 0.0871237 to 0.0871397
+  (CLO) and 0.0978817 to 0.0978980 (ABS). The two halves of the DV01 bump move
+  -3,082.5409 to -3,082.6076 (discount) and 2,825.3443 to 2,825.4572 (forward).
+- **A level-pay pool makes every payment to maturity.** An auto pool with 48
+  months left ran off in 47, so its last month of losses was missed: class B
+  now absorbs 4,800,000, was 4,700,000.
+- **Curve months count from month-end closings**, including the shifting-interest
+  schedule. A level payment with a rolled first payment date pays 8,069,341.28
+  of first principal, was 8,828,841.81.
+
+**Example notebooks**
+
+- `revolvers`, `credit_extension`, `abs_and_rmbs` and
+  `clo_fees_and_reinvestment` quote the new values. The revolver is worth
+  4,484,921, was 4,484,987: its index period now ends on the business day after
+  a holiday weekend. CLO equity is worth 8,324,316, was 8,328,918: the loans'
+  index periods start with the coupon, not on the reset date.
+
+**Python and WASM**
+
+- **Breaking.** `Bps` inside a dict or JSON request raises `TypeError`. It was
+  read as a decimal rate, so `Bps(600)` meant 60,000%. Pass the decimal
+  rate: `Decimal("0.06")` or `"0.06"` in a schedule request, `0.06` or
+  `Rate(0.06)` in a sculpting request. Typed constructors still take `Bps`.
+- **Breaking.** Numeric arguments of the cashflow types reject `Money` and
+  booleans.
+- **Breaking.** `CouponType.split` rejects shares outside `[0, 1]` or that do
+  not sum to one. WASM adds `couponTypeSplit`.
+- Schedule tables carry a `settlement_source` column, and `from_flows` reads
+  it.
+- `accrual_notional` in a cashflow export is documented as the balance at the
+  start of the period, before any draw or repayment inside it. Values do not
+  move.
+- A schedule build rejects a negative undrawn-fee commitment. It used to give
+  zero fees, and the most negative value panicked.
+
 ### Independent Monte Carlo streams and strict dates
 
 - **Covenant Monte Carlo** (`num_paths > 0`) now gives paths independent

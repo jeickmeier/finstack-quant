@@ -311,7 +311,7 @@ pub(super) fn overnight_float_spec(
             reset_frequency: frequency,
             index_tenor: None,
             reset_lag_days: 0,
-            fixing_calendar_id: None,
+            fixing_calendar_id: Some("weekends_only".into()),
             compounding: Some(method),
             overnight_basis: Some(DayCount::Act360),
             index_day_count: None,

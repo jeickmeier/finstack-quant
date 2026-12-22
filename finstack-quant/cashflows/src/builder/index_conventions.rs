@@ -2,7 +2,7 @@
 
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, HolidayCalendar, Tenor,
-    WEEKENDS_ONLY, calendar_by_id_strict,
+    WEEKENDS_ONLY_ID, calendar_by_id_strict,
 };
 use finstack_quant_core::embedded_registry::EmbeddedJsonRegistry;
 use finstack_quant_core::market_data::fixings::fixing_series_id;
@@ -31,6 +31,7 @@ struct Index {
     tenor: Option<String>,
     day_count: DayCount,
     market_calendar_id: String,
+    fixing_calendar_id: String,
     market_business_day_convention: BusinessDayConvention,
     index_settlement_days: Option<i32>,
     index_calendar_id: Option<String>,
@@ -50,6 +51,7 @@ pub(crate) struct ResolvedIndex {
     index_calendar: &'static dyn HolidayCalendar,
     index_business_eom: bool,
     pub(crate) publication_lag_days: i32,
+    fixing_calendar_id: String,
     publication_calendar_id: String,
     pub(crate) publication_calendar: &'static dyn HolidayCalendar,
     /// Value dates whose publication lag stays inside the calendar's supported cache range.
@@ -116,6 +118,7 @@ pub(crate) fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
                     index_calendar,
                     index_business_eom: record.index_business_eom,
                     publication_lag_days: record.publication_lag_days,
+                    fixing_calendar_id: record.fixing_calendar_id,
                     publication_calendar_id,
                     publication_calendar,
                     safe_value_range: compute_safe_value_range(
@@ -132,6 +135,99 @@ pub(crate) fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
             Ok(out)
         })?
         .get(id))
+}
+
+/// Whether `id` is a registered overnight index, which fixes daily and has no
+/// tenor. A custom index is not registered and returns `false`.
+pub(crate) fn is_overnight_index(id: &str) -> Result<bool> {
+    Ok(index(id)?.is_some_and(|record| record.tenor.is_none()))
+}
+
+/// Calendar on which an index's reset lag is counted and its overnight rate is
+/// observed.
+///
+/// Every reader of a floating coupon resolves an omitted calendar here, so the
+/// built schedule, a period-by-period rate and a replayed coupon use one grid.
+///
+/// # Arguments
+///
+/// * `index_id` - Exact benchmark identifier. A registered index supplies its
+///   own fixing calendar; any other index fixes on weekdays.
+/// * `named` - Contractual calendar identifier. It always wins over the default
+///   and is returned unchecked; the caller resolves it strictly.
+///
+/// # Errors
+///
+/// Returns an error if the index convention registry fails to load.
+pub(crate) fn index_fixing_calendar_id<'a>(
+    index_id: &str,
+    named: Option<&'a str>,
+) -> Result<&'a str> {
+    Ok(match named {
+        Some(named) => named,
+        None => index(index_id)?.map_or(WEEKENDS_ONLY_ID, |entry| &entry.fixing_calendar_id),
+    })
+}
+
+/// Day count on which an overnight index is quoted and compounded.
+///
+/// # Arguments
+///
+/// * `index_id` - Exact benchmark identifier. A registered overnight index
+///   supplies its own day count.
+/// * `overnight_basis` - Explicit `Act360` or `Act365F` basis. Required for an
+///   index that is not registered. For a registered index it must agree with
+///   the registered day count.
+///
+/// # Returns
+///
+/// `Act360` or `Act365F`. The coupon's accrual day count never supplies it.
+///
+/// # Errors
+///
+/// Returns a validation error for an unregistered index without an explicit
+/// basis, a basis that contradicts the registered index, or a day count other
+/// than `Act360` or `Act365F`.
+pub fn overnight_index_day_count(
+    index_id: &str,
+    overnight_basis: Option<DayCount>,
+) -> Result<DayCount> {
+    let registered = index(index_id)?
+        .filter(|record| record.tenor.is_none())
+        .map(|record| record.day_count);
+    let day_count = match (overnight_basis, registered) {
+        (Some(explicit), Some(registered)) if explicit != registered => {
+            return Err(Error::Validation(format!(
+                "overnight_basis {explicit:?} disagrees with {index_id}, which is quoted on {registered:?}"
+            )));
+        }
+        (Some(day_count), _) | (None, Some(day_count)) => day_count,
+        (None, None) => {
+            return Err(Error::Validation(format!(
+                "'{index_id}' is not a registered overnight index; set overnight_basis to Act360 or Act365F"
+            )));
+        }
+    };
+    super::overnight::overnight_day_count_basis(day_count)?;
+    Ok(day_count)
+}
+
+/// Days per year of [`overnight_index_day_count`]: `360.0` or `365.0`.
+///
+/// # Arguments
+///
+/// * `index_id` - Exact benchmark identifier.
+/// * `overnight_basis` - Explicit basis, on the same terms as
+///   [`overnight_index_day_count`].
+///
+/// # Errors
+///
+/// Same as [`overnight_index_day_count`].
+pub fn overnight_index_basis(index_id: &str, overnight_basis: Option<DayCount>) -> Result<f64> {
+    super::overnight::overnight_day_count_basis(overnight_index_day_count(
+        index_id,
+        overnight_basis,
+    )?)
 }
 
 fn resolve_joint_calendar(named: &str, published: &str) -> Result<&'static dyn HolidayCalendar> {
@@ -395,7 +491,8 @@ impl ResolvedTermConventions {
 /// * `business_day_convention` - Contractual adjustment after applying the lag.
 ///   If omitted, registered benchmarks use their convention and custom series remain unadjusted.
 /// * `fixing_calendar_id` - Contractual fixing calendar, combined with the registered
-///   publication calendar. Defaults to that publication calendar, or weekends only for a custom series.
+///   publication calendar. Defaults to the registered index's own fixing calendar,
+///   or weekends only for a custom series.
 ///
 /// # Errors
 ///
@@ -409,16 +506,13 @@ pub fn term_reset_date(
     fixing_calendar_id: Option<&str>,
 ) -> Result<Date> {
     let benchmark = index(index_id)?.filter(|entry| entry.tenor.is_some());
-    let calendar: &'static dyn HolidayCalendar = match (fixing_calendar_id, benchmark) {
-        (Some(named), Some(entry)) if named == entry.publication_calendar_id => {
+    let fixing_calendar_id = index_fixing_calendar_id(index_id, fixing_calendar_id)?;
+    let calendar: &'static dyn HolidayCalendar = match benchmark {
+        Some(entry) if fixing_calendar_id == entry.publication_calendar_id => {
             entry.publication_calendar
         }
-        (Some(named), Some(entry)) => {
-            resolve_joint_calendar(named, &entry.publication_calendar_id)?
-        }
-        (Some(named), None) => calendar_by_id_strict(named)?,
-        (None, Some(entry)) => entry.publication_calendar,
-        (None, None) => &WEEKENDS_ONLY,
+        Some(entry) => resolve_joint_calendar(fixing_calendar_id, &entry.publication_calendar_id)?,
+        None => calendar_by_id_strict(fixing_calendar_id)?,
     };
     term_reset_date_with(
         index_id,

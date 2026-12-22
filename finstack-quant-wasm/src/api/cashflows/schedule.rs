@@ -380,9 +380,11 @@ impl JsCashFlowBuilder {
     /// outflows. It defaults to `-delta` for draws and repayments. A zero
     /// balance change permits a cash-only exchange. PIK and write-downs
     /// require zero cash and equal economic and payment dates.
-    /// Set `cap_to_outstanding` (default false) to limit a repayment and its
-    /// cash leg to the outstanding balance. Uncapped changes on the same
-    /// economic date precede capped repayments in input order.
+    /// Set `cap_to_outstanding` (default false) to reduce a repayment above the
+    /// outstanding balance, with its cash leg, to that balance. A repayment
+    /// within the balance keeps its cash, including a premium. Uncapped
+    /// changes on the same economic date precede capped repayments in input
+    /// order.
     /// For `"pre_payment"`, `application_order`
     /// overrides the builder's order with `"inverse_order"`, `"pro_rata"` or
     /// `"forward_order"`.

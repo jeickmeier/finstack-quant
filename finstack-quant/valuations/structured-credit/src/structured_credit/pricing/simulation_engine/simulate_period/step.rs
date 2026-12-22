@@ -1,6 +1,7 @@
 //! Period simulation driver.
 
 use super::super::conservation::{assert_cash_conserved, recycle_reinvestment_principal};
+use super::super::orchestration::model_age;
 use super::super::period_helpers::{SimulationPeriod, live_afc_cap_rate};
 use super::super::state::{SimulationState, WRITEDOWN_DE_MINIMIS};
 use crate::structured_credit::types::{
@@ -8,7 +9,7 @@ use crate::structured_credit::types::{
 };
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DateExt};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
@@ -72,8 +73,11 @@ pub(in super::super) fn simulate_period(
     // from asset acquisition dates) plus the months elapsed since closing.
     // Seasoned collateral therefore enters the ramp partway up instead of
     // restarting at month zero on the deal closing date.
-    let seasoning_months =
-        state.closing_seasoning_months + state.closing_date.months_until(pay_date)?;
+    let pool_age = |date| -> Result<u32> {
+        Ok(state.closing_seasoning_months + model_age(instrument, state.closing_date, date)?)
+    };
+    let seasoning = pool_age(period.accrual_start)?..pool_age(period.accrual_end)?;
+    state.seasoning_months = seasoning.end;
 
     // Capture period start before updating prev_date (for accrual calculations)
     let period_start = period.accrual_start;
@@ -152,7 +156,7 @@ pub(in super::super) fn simulate_period(
         pay_date,
         accrual_end: period.accrual_end,
         prev_date: period_start,
-        seasoning_months,
+        seasoning,
         months_per_period,
         context,
     })?;

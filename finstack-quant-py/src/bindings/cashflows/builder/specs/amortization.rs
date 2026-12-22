@@ -1,5 +1,6 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
+use crate::bindings::dataframe_utils::{optional_integer, real, reals};
 use crate::bindings::extract::{DateMoneyRows, date_money_to_py, extract_dated_flows, tag};
 use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
@@ -131,7 +132,7 @@ impl PyAmortizationSpec {
         start: Option<&Bound<'_, PyAny>>,
         end: Option<&Bound<'_, PyAny>>,
         final_notional: Option<PyMoney>,
-        amortization_periods: Option<u32>,
+        #[pyo3(from_py_with = optional_integer)] amortization_periods: Option<u32>,
         reset_policy: &str,
     ) -> PyResult<Self> {
         let reset_policy: LevelPaymentResetPolicy = parse_label(reset_policy, "reset_policy")?;
@@ -150,7 +151,7 @@ impl PyAmortizationSpec {
     #[staticmethod]
     #[pyo3(signature = (weights, start=None, end=None, final_notional=None))]
     fn weighted_schedule(
-        weights: Vec<f64>,
+        #[pyo3(from_py_with = reals)] weights: Vec<f64>,
         start: Option<&Bound<'_, PyAny>>,
         end: Option<&Bound<'_, PyAny>>,
         final_notional: Option<PyMoney>,
@@ -260,7 +261,10 @@ impl PyNotional {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.par")]
     #[staticmethod]
     #[pyo3(text_signature = "(amount, currency)")]
-    fn par(amount: f64, currency: &Bound<'_, PyAny>) -> PyResult<Self> {
+    fn par(
+        #[pyo3(from_py_with = real)] amount: f64,
+        currency: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
         Notional::par(amount, extract_currency(currency)?)
             .map(Self::from_inner)
             .map_err(core_to_py)

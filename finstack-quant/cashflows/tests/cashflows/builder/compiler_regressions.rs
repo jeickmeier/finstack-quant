@@ -606,7 +606,7 @@ fn overnight_spec() -> Value {
         "index_id": "RFR", "forward_curve_id": "RFR", "spread_bp": "0",
         "reset_frequency": {"count": 3, "unit": "months"}, "reset_lag_days": 0,
         "compounding": {"compounded_in_arrears": {"lookback_days": 0}},
-        "overnight_index_constraints": "period"
+        "overnight_index_constraints": "period", "overnight_basis": "act_360"
     });
     value["principal_events"] = json!([{
         "date": "2025-01-07", "payment_date": "2025-01-07", "kind": "amortization",
@@ -733,14 +733,13 @@ fn bounded_split_pik_capitalizes_net_coupon_on_one_contractual_boundary() {
 }
 
 #[test]
-fn overnight_zero_daycount_segment_keeps_replay_clock_and_emits_zero() {
+fn overnight_zero_daycount_segment_keeps_its_index_growth() {
     let mut value = overnight_spec();
     value["issue_date"] = json!("2025-01-30");
     value["maturity"] = json!("2025-02-03");
     value["principal_events"][0]["date"] = json!("2025-01-31");
     value["principal_events"][0]["payment_date"] = json!("2025-01-31");
     value["coupon_program"][0]["spec"]["day_count"] = json!("30_360");
-    value["coupon_program"][0]["spec"]["rate_spec"]["overnight_basis"] = json!("act_360");
     let cont_rate = 0.09998611368259186;
     let curve = ForwardCurve::flat("RFR", date("2025-01-30"), cont_rate, DayCount::Act360)
         .expect("flat curve");
@@ -761,7 +760,9 @@ fn overnight_zero_daycount_segment_keeps_replay_clock_and_emits_zero() {
         })
         .expect("zero-daycount segment");
     close(zero.get_accrual_factor(), 0.0);
-    close(zero.get_amount().amount(), 0.0);
+    // One of the four observed days, at 10% on USD 1m, times the 3 coupon days
+    // that 30/360 counts for those four: 277.7778 x 3/4.
+    close(zero.get_amount().amount(), 208.33333333333334);
     assert!(
         schedule
             .coupons()

@@ -2756,6 +2756,10 @@ class XccyQuoteDict(TypedDict):
     far_pillar: Pillar
     """
     Far-leg maturity pillar; near leg is the convention spot date.
+
+    An explicit date is the nominal maturity, before any business-day roll:
+    coupon periods count back from it, and payments and the final exchange
+    roll to joint business days.
     """
     id: QuoteId
     """
@@ -4324,6 +4328,10 @@ class MarketDatumXccyQuote(TypedDict):
     far_pillar: Pillar
     """
     Far-leg maturity pillar; near leg is the convention spot date.
+
+    An explicit date is the nominal maturity, before any business-day roll:
+    coupon periods count back from it, and payments and the final exchange
+    roll to joint business days.
     """
     id: QuoteId
     """

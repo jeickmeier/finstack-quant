@@ -14,7 +14,7 @@ use finstack_quant_cashflows::builder::{
     PrincipalEventSpec, PrincipalExchange, RecoveryModelSpec, RollRule, SDA_PEAK_CDR,
     ScheduleParams, StepUpCouponSpec, abs_to_smm, annual_to_monthly, build_periods,
     build_single_period, calculate_floating_rate, contractual_accrual, evaluate_fee_tiers,
-    icma_coupon_period, icma_reference_period, icma_year_fraction, monthly_to_annual, psa_cpr,
+    icma_coupon_period, icma_grid_from_dates, icma_year_fraction, monthly_to_annual, psa_cpr,
     term_reset_starts,
 };
 use finstack_quant_core::cashflow::CFKind;
@@ -549,23 +549,23 @@ fn tier1_builder_periods_and_day_counts_act_act_isma_and_bus252() {
         multi[0].accrual_year_fraction.to_bits()
     );
 
-    // ICMA helpers: icma_coupon_period, icma_reference_period, icma_year_fraction.
+    // ICMA helpers: icma_coupon_period, icma_grid_from_dates, icma_year_fraction.
     let ref_period =
         icma_coupon_period(s1, e1, Tenor::semi_annual(), StubKind::None, true, Some(e1))
             .expect("icma_coupon_period");
     assert_eq!(ref_period, (s1, e1));
     let pay_dates = [e1, d(2026, Month::March, 31)];
-    let ref_from_pay = icma_reference_period(
+    let grid = icma_grid_from_dates(
         DayCount::ActActIsma,
         Tenor::semi_annual(),
         pay_dates,
         d(2025, Month::June, 15),
     );
-    assert!(ref_from_pay.is_some());
+    assert_eq!(grid.map(|grid| grid.coupon_period), Some(ref_period));
     let yf_isma = icma_year_fraction(
         DayCount::ActActIsma,
         Some(Tenor::semi_annual()),
-        Some(ref_period),
+        grid,
         s1,
         e1,
     )

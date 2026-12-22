@@ -78,7 +78,8 @@ pub(crate) use dv01::{BondBucketedDv01Calculator, BondDv01Calculator};
 pub(crate) use price_yield_spread::{
     AssetSwapMarketCalculator, AssetSwapParCalculator, CleanPriceCalculator, DirtyPriceCalculator,
     EmbeddedOptionValueCalculator, EmbeddedOptionVegaCalculator, GSpreadCalculator,
-    ISpreadCalculator, JapaneseSimpleYieldCalculator, OasCalculator, YtmCalculator, YtwCalculator,
+    ISpreadCalculator, JapaneseSimpleYieldCalculator, OasCalculator, PricePctCalculator,
+    YtmCalculator, YtwCalculator,
 };
 pub(crate) use price_yield_spread::{DiscountMarginCalculator, ZSpreadCalculator};
 pub(crate) use register::{

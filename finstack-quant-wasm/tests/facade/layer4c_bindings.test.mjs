@@ -60,6 +60,33 @@ test('H26: AgencyCmo.dealName and AgencyMbsPassthrough.poolId use plain strings'
   mbs.free();
 });
 
+test('AgencyMbsPassthrough.issueLoanAgeMonths has no default', () => {
+  const example = instruments.AgencyMbsPassthrough.example();
+  const aged = example.toBuilder().issueLoanAgeMonths(13).build();
+  assert.equal(aged.issueLoanAgeMonths, 13);
+  const wire = JSON.parse(aged.toJson());
+  delete wire.instrument.spec.issue_loan_age_months;
+  assert.throws(
+    () => instruments.AgencyMbsPassthrough.fromJson(JSON.stringify(wire)),
+    /issue_loan_age_months/
+  );
+  aged.free();
+  example.free();
+});
+
+test('AgencyCmo without a pool needs the loan age at issue', () => {
+  const deal = instruments.AgencyCmo.example();
+  assert.equal(deal.collateral ?? null, null);
+  const aged = deal.toBuilder().collateralIssueLoanAgeMonths(10).build();
+  assert.equal(aged.collateralIssueLoanAgeMonths, 10);
+  assert.throws(
+    () => deal.toBuilder().collateralIssueLoanAgeMonths(null).build(),
+    /collateral_issue_loan_age_months/
+  );
+  aged.free();
+  deal.free();
+});
+
 test('H28: bondBreakevenLadderTable returns numeric columns via to_js_table_numeric', () => {
   const bond = instruments.Bond.example();
   const spec = JSON.parse(bond.toJson()).instrument.spec;

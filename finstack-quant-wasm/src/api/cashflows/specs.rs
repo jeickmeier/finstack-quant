@@ -50,6 +50,25 @@ pub fn amortization_spec_percent_of_remaining_per_period(
     to_js_value(&AmortizationSpec::percent_of_remaining_per_period(fraction).map_err(to_js_err)?)
 }
 
+/// Construct a coupon paid partly in cash and partly capitalized into principal.
+///
+/// @param cashFraction - Exact decimal string in `[0, 1]`: the share of each coupon paid in cash.
+/// @param pikFraction - Exact decimal string in `[0, 1]`: the share added to principal. The two shares must sum to exactly one.
+/// @returns A `split` coupon type with both shares encoded as canonical decimal strings.
+/// @throws If a share is not a string (kind `invalid_type`), is malformed, falls outside `[0, 1]`, or the shares do not sum to one (kind `validation`).
+#[wasm_bindgen(
+    js_name = couponTypeSplit,
+    unchecked_return_type = "generated.cashflows.CouponType"
+)]
+pub fn coupon_type_split(
+    #[wasm_bindgen(js_name = cashFraction, unchecked_param_type = "string")] cash_fraction: JsValue,
+    #[wasm_bindgen(js_name = pikFraction, unchecked_param_type = "string")] pik_fraction: JsValue,
+) -> Result<JsValue, JsValue> {
+    let cash = js_decimal(&cash_fraction, "cashFraction")?.0;
+    let pik = js_decimal(&pik_fraction, "pikFraction")?.0;
+    to_js_value(&CouponType::split(cash, pik).map_err(to_js_err)?)
+}
+
 /// Return the quoted share of a coupon paid in cash.
 ///
 /// @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying both shares as exact decimal strings. Accepts the wire value or its JSON text.
@@ -177,12 +196,12 @@ macro_rules! spread_float_specs {
 /// Uses the observation calendar, lookback, observation shift, lockout and daily
 /// index bounds that the cashflow builder applies.
 ///
-/// @param spec - `FloatingRateSpec` wire object with overnight compounding, `overnight_basis` and `fixing_calendar_id`.
+/// @param spec - `FloatingRateSpec` wire object with overnight compounding; an omitted `fixing_calendar_id` uses the registered index's own calendar, or weekends only for an unregistered index, which also needs `overnight_basis`.
 /// @param accrualStart - ISO-8601 inclusive start of the coupon accrual period.
 /// @param accrualEnd - ISO-8601 exclusive end of the coupon accrual period.
 /// @param market - Supplies `FIXING:{index_id}` for published dates and the spec's forward curve for later ones.
 /// @param asOf - ISO-8601 valuation date separating published from projected fixings.
-/// @returns `TableEnvelope` with columns `observation_date`, `weight_start`, `weight_end`, `weight_days`, `rate`, `published`, `growth_factor` and `accrued_return`, one row per fixing. The last `accrued_return` is the index part of the coupon return, before spread, gearing, all-in bounds and period-level index bounds.
+/// @returns `TableEnvelope` with columns `observation_date`, `weight_start`, `weight_end`, `weight_days`, `rate`, `published`, `growth_factor` and `accrued_return`, one row per fixing. The last `accrued_return` is the index part of the coupon return, before spread, gearing, all-in bounds and period-level index bounds. Under an observation shift the weight dates are the shifted days.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) when the spec does not compound an overnight rate, the dates are reversed or a published fixing is missing, and (kind `not_found`) when a projected fixing has no forward curve.
 #[wasm_bindgen(
     js_name = floatingRateSpecOvernightFixings,
@@ -616,19 +635,13 @@ zero_arg_specs! { ScheduleParams, "generated.cashflows.ScheduleParams" => {
     /// @throws If the parameters cannot be serialized.
     annual_actact as schedule_params_annual_actact => scheduleParamsAnnualActact;
 
-    /// USD SOFR swap leg: quarterly, Act/360, Modified Following, USNY, T+2 payment lag.
-    ///
-    /// @returns `ScheduleParams` wire object following ARRC SOFR conventions.
-    /// @throws If the parameters cannot be serialized.
-    usd_sofr_swap as schedule_params_usd_sofr_swap => scheduleParamsUsdSofrSwap;
-
     /// USD corporate bond: semi-annual, 30/360, Following, USNY.
     ///
     /// @returns `ScheduleParams` wire object for a plain USD corporate coupon schedule.
     /// @throws If the parameters cannot be serialized.
     usd_corporate_bond as schedule_params_usd_corporate_bond => scheduleParamsUsdCorporateBond;
 
-    /// EUR €STR swap leg: annual, Act/360, Modified Following, TARGET2, T+2 payment lag (LCH template).
+    /// EUR €STR swap leg: annual, Act/360, Modified Following, TARGET2, T+1 payment lag.
     ///
     /// @returns `ScheduleParams` wire object for a €STR-style floating leg.
     /// @throws If the parameters cannot be serialized.

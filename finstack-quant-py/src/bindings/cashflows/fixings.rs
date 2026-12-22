@@ -7,6 +7,7 @@ use pyo3::types::PyList;
 
 use super::builder::schedule::PyCashFlowSchedule;
 use crate::bindings::core::market_data::context::PyMarketContext;
+use crate::bindings::dataframe_utils::optional_real;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::errors::core_to_py;
@@ -37,7 +38,11 @@ impl PyProjectedFixing {
     #[doc = pydoc!("finstack_quant.cashflows.fixings", "ProjectedFixing.__init__")]
     #[new]
     #[pyo3(signature = (series_id, date, value=None))]
-    fn new(series_id: String, date: &Bound<'_, PyAny>, value: Option<f64>) -> PyResult<Self> {
+    fn new(
+        series_id: String,
+        date: &Bound<'_, PyAny>,
+        #[pyo3(from_py_with = optional_real)] value: Option<f64>,
+    ) -> PyResult<Self> {
         Ok(Self {
             inner: ProjectedFixing {
                 series_id,

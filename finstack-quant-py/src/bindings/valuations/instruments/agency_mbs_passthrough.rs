@@ -41,6 +41,8 @@ py_getters!(PyAgencyMbsPassthrough("AgencyMbsPassthrough", module = "finstack_qu
 
     wam_months -> u32 = s.inner.wam_months;
 
+    issue_loan_age_months -> u32 = s.inner.issue_loan_age_months;
+
     stated_delay_days -> Option<u32> = s.inner.stated_delay_days;
 
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
@@ -73,6 +75,7 @@ py_builder_setters!(PyAgencyMbsPassthroughBuilder("AgencyMbsPassthroughBuilder",
     servicing_fee_bp(value: f64) => |b| b.servicing_fee_bp(value);
     guarantee_fee_bp(value: f64) => |b| b.guarantee_fee_bp(value);
     wam_months(value: u32) => |b| b.wam_months(value);
+    issue_loan_age_months(value: u32) => |b| b.issue_loan_age_months(value);
     issue_date(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.issue_date(value);

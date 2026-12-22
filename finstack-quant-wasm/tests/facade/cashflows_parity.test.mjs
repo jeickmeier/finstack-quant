@@ -537,7 +537,6 @@ const cases = {
     cashflows.scheduleParamsQuarterlyAct360(),
     cashflows.scheduleParamsSemiannual30360(),
     cashflows.scheduleParamsAnnualActact(),
-    cashflows.scheduleParamsUsdSofrSwap(),
     cashflows.scheduleParamsUsdCorporateBond(),
     cashflows.scheduleParamsEurEstrSwap(),
     cashflows.scheduleParamsEurGovBond(),
@@ -694,6 +693,20 @@ const kind = (expected, pattern) => (error) => {
   assert.match(error.message, pattern);
   return true;
 };
+
+test('split coupons take exact shares that sum to one', () => {
+  assert.deepEqual(cashflows.couponTypeSplit('0.6', '0.4'), {
+    split: { cash_fraction: '0.6', pik_fraction: '0.4' },
+  });
+  for (const [cash, pik] of [
+    ['0.6', '0.5'],
+    ['1.25', '-0.25'],
+    ['0.5', '0.4999999999999999999999999999'],
+  ]) {
+    assert.throws(() => cashflows.couponTypeSplit(cash, pik), kind('validation', /cash and PIK/));
+  }
+  assert.throws(() => cashflows.couponTypeSplit(0.5, '0.5'), kind('invalid_type', /cashFraction/));
+});
 
 test('per-period amortization uses exact fractions on both input paths', () => {
   const fraction = '0.1234567890123456789012345678';
@@ -876,11 +889,14 @@ test('spec functions validate through Rust and reject wrong host types', () => {
   );
   assert.equal(core.cfKindIsCoupon('"fixed"'), true);
   assert.equal(core.cfKindIsCoupon('fixed'), true);
-  assert.equal(cashflows.scheduleParamsValidate(cashflows.scheduleParamsUsdSofrSwap()), undefined);
+  assert.equal(
+    cashflows.scheduleParamsValidate(cashflows.scheduleParamsUsdCorporateBond()),
+    undefined
+  );
   assert.throws(
     () =>
       cashflows.scheduleParamsValidate({
-        ...cashflows.scheduleParamsUsdSofrSwap(),
+        ...cashflows.scheduleParamsUsdCorporateBond(),
         calendar_id: 'nowhere',
       }),
     kind('validation', /nowhere/)

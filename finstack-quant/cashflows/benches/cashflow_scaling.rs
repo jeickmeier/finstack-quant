@@ -961,7 +961,7 @@ fn bench_to_table_and_from_rows_scaling(c: &mut Criterion) {
                 let table = schedule.to_table(false).expect("valid table export");
                 table.validate().expect("valid exported table");
                 assert_eq!(table.row_count, n);
-                assert_eq!(table.columns.len(), 10);
+                assert_eq!(table.columns.len(), 11);
                 assert!(table.column("outstanding").is_none());
                 assert!(table.column("accrual").is_some());
                 drop(table);
@@ -987,7 +987,7 @@ fn bench_to_table_and_from_rows_scaling(c: &mut Criterion) {
                     .expect("valid table export with outstanding");
                 table.validate().expect("valid exported table");
                 assert_eq!(table.row_count, n);
-                assert_eq!(table.columns.len(), 11);
+                assert_eq!(table.columns.len(), 12);
                 let outstanding_col = table.column("outstanding").expect("outstanding column");
                 match &outstanding_col.data {
                     TableColumnData::Float64(vals) => {
@@ -1025,6 +1025,7 @@ fn bench_to_table_and_from_rows_scaling(c: &mut Criterion) {
                     accrual: cf.get_accrual().clone(),
                     principal_delta: cf.get_principal_delta(),
                     principal_date: cf.get_balance_date(),
+                    settlement_source: cf.get_settlement_source().cloned(),
                 })
                 .collect();
             rows.reverse();

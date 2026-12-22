@@ -7,7 +7,7 @@
 //! - Bus/252 day count year fraction with calendar context
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::money::Money;
 use time::Month;
 
@@ -194,6 +194,21 @@ fn contractual_accrual_boundaries_are_not_business_day_adjusted() {
     );
 }
 
+/// Overnight swap interest pays one business day after the period in EUR (ARRC
+/// cross-currency swap conventions, January 2020, section 1.4), the same day in
+/// GBP and two days after in JPY.
+#[test]
+fn overnight_swap_presets_pay_on_their_market_lag() {
+    use finstack_quant_cashflows::builder::ScheduleParams;
+    for (preset, lag) in [
+        (ScheduleParams::eur_estr_swap(), 1),
+        (ScheduleParams::gbp_sonia_swap(), 0),
+        (ScheduleParams::jpy_tona_swap(), 2),
+    ] {
+        assert_eq!(preset.payment_lag_days, lag, "{}", preset.calendar_id);
+    }
+}
+
 /// SOFR swap preset (ISDA 2006 §4.10 / ARRC conventions): accrual boundaries
 /// are business-day adjusted, so a weekend-spanning period end accrues to the
 /// rolled date and the day-count fraction reflects the adjusted boundaries.
@@ -224,9 +239,14 @@ fn sofr_swap_preset_adjusts_accrual_boundaries() {
         b.build(None).expect("schedule builds")
     };
 
-    let swap = build(ScheduleParams::usd_sofr_swap());
-    let mut bond_style = ScheduleParams::usd_sofr_swap();
-    bond_style.adjust_accrual_dates = false;
+    let bond_style = ScheduleParams {
+        calendar_id: "usny".into(),
+        ..ScheduleParams::quarterly_act360()
+    };
+    let swap = build(ScheduleParams {
+        adjust_accrual_dates: true,
+        ..bond_style.clone()
+    });
     let bond = build(bond_style);
 
     let last_coupon_yf = |s: &CashFlowSchedule| {
@@ -241,7 +261,7 @@ fn sofr_swap_preset_adjusts_accrual_boundaries() {
     let swap_yf = last_coupon_yf(&swap);
     assert!(
         (swap_yf - 0.2611111111111111).abs() < 1e-12,
-        "swap preset must accrue to the adjusted boundary: got {swap_yf}, want {}",
+        "a swap leg must accrue to the adjusted boundary: got {swap_yf}, want {}",
         0.2611111111111111
     );
 
@@ -369,5 +389,74 @@ fn icma_eom_requires_a_month_end_reference_anchor() {
     );
     for period in &periods[1..] {
         assert!((period.accrual_year_fraction - 0.08333333333333333).abs() < 1e-12);
+    }
+}
+
+/// June 30 is on both a 30th and a 31st roll. The other coupons tell them apart.
+#[test]
+fn icma_grid_keeps_the_roll_day_of_the_coupon_dates() {
+    use finstack_quant_cashflows::builder::{icma_grid_from_dates, icma_year_fraction};
+
+    let semi_annual = Tenor::semi_annual();
+    let quarterly = Tenor::quarterly();
+    // Days are counted by hand: 31 March days over twice a 182- or 181-day coupon.
+    for (frequency, as_of, coupons, previous, (start, end), expected) in [
+        (
+            semi_annual,
+            d(2026, 3, 1),
+            vec![d(2026, 6, 30), d(2026, 12, 30)],
+            d(2025, 12, 30),
+            (d(2026, 3, 1), d(2026, 4, 1)),
+            0.085_164_835_164_835_17,
+        ),
+        (
+            semi_annual,
+            d(2026, 3, 1),
+            vec![d(2026, 6, 30), d(2026, 12, 31)],
+            d(2025, 12, 31),
+            (d(2026, 3, 1), d(2026, 4, 1)),
+            0.085_635_359_116_022_1,
+        ),
+        // February 28 clamps the 30th.
+        (
+            semi_annual,
+            d(2025, 12, 1),
+            vec![d(2026, 2, 28), d(2026, 8, 30)],
+            d(2025, 8, 30),
+            (d(2025, 8, 30), d(2026, 8, 30)),
+            1.0,
+        ),
+        // Both ends of the first coupon are month-ends on a 30th roll.
+        (
+            quarterly,
+            d(2026, 7, 15),
+            vec![d(2026, 9, 30), d(2026, 12, 30)],
+            d(2026, 6, 30),
+            (d(2026, 6, 30), d(2026, 12, 30)),
+            0.5,
+        ),
+        // A final short coupon does not set the roll day.
+        (
+            semi_annual,
+            d(2026, 3, 1),
+            vec![d(2026, 6, 15), d(2026, 12, 15), d(2027, 1, 31)],
+            d(2025, 12, 15),
+            (d(2025, 12, 15), d(2026, 12, 15)),
+            1.0,
+        ),
+    ] {
+        let next = coupons[0];
+        let grid = icma_grid_from_dates(DayCount::ActActIsma, frequency, coupons, as_of)
+            .expect("coupon grid");
+        assert_eq!(grid.coupon_period, (previous, next));
+        let years = icma_year_fraction(
+            DayCount::ActActIsma,
+            Some(frequency),
+            Some(grid),
+            start,
+            end,
+        )
+        .expect("year fraction");
+        assert!((years - expected).abs() < 1e-15, "{next}: {years}");
     }
 }

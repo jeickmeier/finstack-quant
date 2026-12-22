@@ -34,7 +34,7 @@ fn make_float_spec(spread_bp: Decimal) -> FloatingCouponSpec {
             reset_lag_days: 0,
             fixing_calendar_id: None,
             compounding: None,
-            overnight_basis: None,
+            overnight_basis: Some(DayCount::Act360),
             index_day_count: None,
         },
         coupon_type: CouponType::Cash,
@@ -707,6 +707,7 @@ fn make_overnight_float_spec(
 ) -> FloatingCouponSpec {
     let mut spec = make_float_spec(spread_bp);
     spec.rate_spec.compounding = Some(method);
+    spec.rate_spec.fixing_calendar_id = Some("weekends_only".into());
     spec
 }
 
@@ -1195,7 +1196,7 @@ fn test_overnight_compounding_weekend_start_no_lost_days() {
             reset_lag_days: 0,
             fixing_calendar_id: None,
             compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
-            overnight_basis: None,
+            overnight_basis: Some(DayCount::Act360),
             index_day_count: None,
         },
         coupon_type: CouponType::Cash,
@@ -1317,7 +1318,7 @@ fn test_weekend_only_stub_requires_and_carries_preceding_fixing() {
             reset_lag_days: 0,
             fixing_calendar_id: None,
             compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
-            overnight_basis: None,
+            overnight_basis: Some(DayCount::Act360),
             index_day_count: None,
         },
         coupon_type: CouponType::Cash,
@@ -1439,8 +1440,10 @@ fn test_overnight_sampling_uses_fixing_calendar() {
         b.build(Some(&market)).expect("schedule builds")
     };
 
-    let weekends_only = build_with_fixing_cal(None);
+    let weekends_only = build_with_fixing_cal(Some("weekends_only".to_string()));
     let usny = build_with_fixing_cal(Some("usny".to_string()));
+    // The registered fixing calendar of USD-SOFR-3M.
+    let omitted = build_with_fixing_cal(None);
 
     let first_rate = |s: &CashFlowSchedule| {
         s.get_flows()
@@ -1460,10 +1463,107 @@ fn test_overnight_sampling_uses_fixing_calendar() {
     };
     assert!(expects_fixing(&weekends_only));
     assert!(!expects_fixing(&usny));
+    assert_eq!(
+        omitted.get_meta().projected_fixings,
+        usny.get_meta().projected_fixings
+    );
     // Apr 15 to Jul 15 is a full 91-day deposit in either calendar.
     // Cubic Hermite integration of the Hagan-West forward strip.
     assert!((first_rate(&usny) - 0.40465296516949284).abs() < RATE_TOLERANCE);
     assert!((first_rate(&weekends_only) - first_rate(&usny)).abs() < 1e-12);
+}
+
+/// An omitted fixing calendar is the index's own, never the coupon calendar.
+///
+/// SOFR is not published on Good Friday, 18 April 2025, although weekends-only
+/// and Federal Reserve calendars are open. Thursday's fixing covers four days:
+/// `(1 + 4.3%/360)(1 + 4.4%/360)(1 + 4.5%/360)(1 + 4 x 4.6%/360)`, annualized
+/// over seven days on ACT/360.
+#[test]
+fn an_omitted_fixing_calendar_observes_the_index_on_its_own_days() {
+    let (issue, maturity) = (date!(2025 - 04 - 14), date!(2025 - 04 - 21));
+    let series = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        vec![
+            (issue, 0.043),
+            (date!(2025 - 04 - 15), 0.044),
+            (date!(2025 - 04 - 16), 0.045),
+            (date!(2025 - 04 - 17), 0.046),
+        ],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("fixings");
+    let market = make_flat_forward_market(date!(2025 - 04 - 22), 0.09).insert_series(series);
+    for coupon_calendar in ["weekends_only", "usny"] {
+        let mut spec = make_overnight_float_spec(
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+            dec!(0.0),
+        );
+        spec.rate_spec.index_id = "USD-SOFR".into();
+        spec.rate_spec.fixing_calendar_id = None;
+        spec.schedule.calendar_id = coupon_calendar.into();
+        spec.schedule.stub = StubKind::ShortFront;
+        let mut builder = CashFlowSchedule::builder();
+        let _ = builder
+            .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+            .floating_cf(spec);
+        let schedule = builder.build(Some(&market)).expect("published coupon");
+        let rate = schedule
+            .coupons()
+            .next()
+            .and_then(|flow| flow.get_rate())
+            .expect("coupon rate");
+        assert!(
+            (rate - 0.045_154_800_874_858_37).abs() < RATE_TOLERANCE,
+            "{coupon_calendar}: {rate}"
+        );
+    }
+}
+
+/// The builder and a period-by-period rate read an omitted calendar alike.
+///
+/// EURIBOR for a coupon starting Monday 7 July 2025 fixes two TARGET days
+/// earlier, on Thursday 3 July. The coupon pays on a calendar closed on 4 July,
+/// which would move the fixing to 2 July.
+#[test]
+fn builder_and_rate_spec_reset_on_the_same_default_calendar() {
+    use finstack_quant_cashflows::builder::RateSpec;
+    let (start, end) = (date!(2025 - 07 - 07), date!(2025 - 10 - 07));
+    let series = ScalarTimeSeries::new(
+        "FIXING:EUR-EURIBOR-3M",
+        vec![
+            (date!(2025 - 07 - 02), 0.020),
+            (date!(2025 - 07 - 03), 0.021),
+        ],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("fixings");
+    let as_of = date!(2025 - 07 - 08);
+    let market = make_flat_forward_market(as_of, 0.09).insert_series(series);
+    let mut spec = make_float_spec(dec!(0.0));
+    spec.rate_spec.index_id = "EUR-EURIBOR-3M".into();
+    spec.rate_spec.reset_lag_days = 2;
+    spec.schedule.calendar_id = "usny".into();
+    let rate_spec = RateSpec::Floating(spec.rate_spec.clone());
+
+    let mut builder = CashFlowSchedule::builder();
+    let _ = builder
+        .principal(Money::from((1_000_000_i64, Currency::EUR)), start, end)
+        .floating_cf(spec);
+    let schedule = builder.build(Some(&market)).expect("published coupon");
+    let coupon = schedule.coupons().next().expect("coupon");
+    assert_eq!(coupon.get_reset_date(), Some(date!(2025 - 07 - 03)));
+    assert_eq!(coupon.get_rate(), Some(0.021));
+    assert_eq!(
+        rate_spec
+            .rate_for_period(start, end, 92.0 / 360.0, as_of, &market)
+            .expect("period rate"),
+        0.021
+    );
 }
 
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
@@ -2180,125 +2280,55 @@ fn make_overnight_spec_with_day_count(
     spec
 }
 
-/// When `overnight_basis` is omitted, a SONIA-style Act/365F coupon must
-/// compound and annualize on 365 so the coupon equals `N * (product - 1)`.
+/// The basis scales the daily factors. It is not the coupon's day count.
 #[test]
-fn overnight_basis_none_inherits_act365f() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let notional = 1_000_000.0;
-    let init = Money::new(notional, Currency::USD).expect("valid money fixture");
+fn an_explicit_overnight_basis_sets_the_daily_factors() {
+    let issue = date!(2024 - 01 - 15);
+    let maturity = date!(2025 - 01 - 15);
     let market = make_flat_forward_market(issue, 0.05);
-
-    let inferred = make_overnight_spec_with_day_count(DayCount::Act365F, None);
-    let explicit_365 =
-        make_overnight_spec_with_day_count(DayCount::Act365F, Some(DayCount::Act365F));
-    let explicit_360 =
-        make_overnight_spec_with_day_count(DayCount::Act365F, Some(DayCount::Act360));
-
-    let build = |spec: FloatingCouponSpec| {
-        let mut builder = CashFlowSchedule::builder();
-        let _ = builder.principal(init, issue, maturity).floating_cf(spec);
-        builder
-            .build(Some(&market))
-            .expect("overnight schedule should build")
-    };
-    let inferred_sched = build(inferred);
-    let act365_sched = build(explicit_365);
-    let act360_sched = build(explicit_360);
-
-    let inferred_cf = inferred_sched
-        .get_flows()
-        .iter()
-        .find(|cf| cf.get_kind() == CFKind::Floating)
-        .expect("float coupon");
-    let act365_cf = act365_sched
-        .get_flows()
-        .iter()
-        .find(|cf| cf.get_kind() == CFKind::Floating)
-        .expect("float coupon");
-    let act360_cf = act360_sched
-        .get_flows()
-        .iter()
-        .find(|cf| cf.get_kind() == CFKind::Floating)
-        .expect("float coupon");
-
-    assert!(
-        (inferred_cf.get_amount().amount() - act365_cf.get_amount().amount()).abs() < 1e-6,
-        "None overnight_basis must compound on the Act/365F coupon day count"
-    );
-    assert!(
-        (inferred_cf.get_amount().amount() - act360_cf.get_amount().amount()).abs() > 1.0,
-        "Act/365F compounding must not match a 360-basis product scaled by 360/365"
-    );
-
     // First 91 days at a continuous 5% on the ACT/360 curve.
-    // Discount growth is unchanged by quote basis. An explicit 360
+    // Discount growth is unchanged by quote basis. A 360
     // basis with 365 accrual pays the lower contractual amount.
-    assert!((inferred_cf.get_rate().unwrap() - 0.05101615911300181).abs() < RATE_TOLERANCE);
-    assert!((inferred_cf.get_amount().amount() - 12719.09720351552).abs() < 1e-7);
-    assert!((act360_cf.get_amount().amount() - 12544.862995248182).abs() < 1e-7);
-}
-
-/// Act/360 coupon schedules still compound on 360 when `overnight_basis` is omitted.
-#[test]
-fn overnight_basis_none_inherits_act360() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let notional = 1_000_000.0;
-    let init = Money::new(notional, Currency::USD).expect("valid money fixture");
-    let market = make_flat_forward_market(issue, 0.05);
-
-    let inferred = make_overnight_spec_with_day_count(DayCount::Act360, None);
-    let explicit = make_overnight_spec_with_day_count(DayCount::Act360, Some(DayCount::Act360));
-
-    let build = |spec: FloatingCouponSpec| {
-        let mut builder = CashFlowSchedule::builder();
-        let _ = builder.principal(init, issue, maturity).floating_cf(spec);
-        builder
+    for (basis, rate, amount) in [
+        (DayCount::Act365F, 0.05101615911300181, 12719.09720351552),
+        (DayCount::Act360, 0.05031730761830315, 12544.862995248182),
+    ] {
+        let schedule = CashFlowSchedule::builder()
+            .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+            .floating_cf(make_overnight_spec_with_day_count(
+                DayCount::Act365F,
+                Some(basis),
+            ))
             .build(Some(&market))
-            .expect("overnight schedule should build")
-    };
-    let inferred_cf = build(inferred)
-        .get_flows()
-        .iter()
-        .find(|cf| cf.get_kind() == CFKind::Floating)
-        .expect("float coupon")
-        .get_amount()
-        .amount();
-    let explicit_cf = build(explicit)
-        .get_flows()
-        .iter()
-        .find(|cf| cf.get_kind() == CFKind::Floating)
-        .expect("float coupon")
-        .get_amount()
-        .amount();
-    assert!((inferred_cf - 12719.09720351552).abs() < 1e-7);
-    assert!(
-        (inferred_cf - explicit_cf).abs() < 1e-6,
-        "None overnight_basis on Act/360 must keep the 360 compounding basis"
-    );
+            .expect("overnight schedule should build");
+        let coupon = schedule
+            .get_flows()
+            .iter()
+            .find(|cf| cf.get_kind() == CFKind::Floating)
+            .expect("float coupon");
+        assert!((coupon.get_rate().unwrap() - rate).abs() < RATE_TOLERANCE);
+        assert!((coupon.get_amount().amount() - amount).abs() < 1e-7);
+    }
 }
 
-/// Overnight compounding cannot infer a basis from Thirty/360.
+/// An index outside the registry has no quoting basis to fall back on.
 #[test]
-fn overnight_basis_none_rejects_thirty360() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
+fn an_unregistered_overnight_index_needs_an_explicit_basis() {
+    let issue = date!(2024 - 01 - 15);
     let market = make_flat_forward_market(issue, 0.05);
-    let spec = make_overnight_spec_with_day_count(DayCount::Thirty360, None);
-
-    let mut builder = CashFlowSchedule::builder();
-    let _ = builder.principal(init, issue, maturity).floating_cf(spec);
-    let err = builder
-        .build(Some(&market))
-        .expect_err("Thirty/360 overnight compounding without an explicit basis must error");
-    let msg = err.to_string();
-    assert!(
-        msg.contains("Act/360") || msg.contains("overnight"),
-        "error should require Act/360 or Act/365F: {msg}"
-    );
+    for day_count in [DayCount::Act360, DayCount::Act365F, DayCount::Thirty360] {
+        let error = CashFlowSchedule::builder()
+            .principal(
+                Money::from((1_000_000_i64, Currency::USD)),
+                issue,
+                date!(2025 - 01 - 15),
+            )
+            .floating_cf(make_overnight_spec_with_day_count(day_count, None))
+            .build(Some(&market))
+            .expect_err("the coupon day count is not the index basis")
+            .to_string();
+        assert!(error.contains("overnight_basis"), "{day_count:?}: {error}");
+    }
 }
 
 #[test]

@@ -54,6 +54,7 @@ mod schema_roundtrip {
             .reference_tranche_id("Z".to_string())
             .collateral_wac(0.045)
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
             .expect("cmo accrual example")

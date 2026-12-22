@@ -8,16 +8,14 @@ use super::schedule_projection::{
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, FloatingLegCompounding, FloatingRateSpec,
     OvernightIndexConstraintApplication, OvernightObservationSchedule, RateSpec, apply_bp_bounds,
-    calculate_floating_rate, outstanding_on,
+    calculate_floating_rate, outstanding_on, overnight_day_count_basis, overnight_index_day_count,
 };
 use finstack_quant_core::cashflow::CashFlowAccrual;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCountContext};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, calendar_by_id_strict};
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_valuations_core::instruments::pricing::overnight::{
-    adjust_overnight_accrual_boundaries, resolve_overnight_fixing_calendar,
-};
+use finstack_quant_valuations_core::instruments::pricing::overnight::adjust_overnight_accrual_boundaries;
 use std::collections::BTreeMap;
 
 pub(super) fn cash(
@@ -152,13 +150,7 @@ impl OvernightSegment<'_> {
         let spec = self.spec;
         let facility = self.facility;
         let mut params = floating_params_at(facility, spec, self.start)?;
-        let calendar = resolve_overnight_fixing_calendar(
-            spec.fixing_calendar_id
-                .as_deref()
-                .or(facility.calendar_id.as_deref()),
-            facility.commitment.currency(),
-            "RevolvingCredit",
-        )?;
+        let calendar = calendar_by_id_strict(spec.get_fixing_calendar_id()?)?;
         let (start, end) = adjust_overnight_accrual_boundaries(
             self.start,
             self.end,
@@ -168,14 +160,7 @@ impl OvernightSegment<'_> {
         if end <= start {
             return Ok(calculate_floating_rate(0.0, &params) * elapsed);
         }
-        let basis = spec.overnight_basis.unwrap_or(facility.day_count);
-        let context = DayCountContext {
-            calendar: Some(calendar),
-            frequency: Some(facility.frequency),
-            coupon_period: Some((self.parent.get_start(), self.parent.get_end())),
-            ..Default::default()
-        };
-        let index_years = basis.year_fraction(start, end, context)?;
+        let basis = overnight_index_day_count(spec.index_id.as_str(), spec.overnight_basis)?;
         let coupon_years = facility.day_count.year_fraction(
             self.start,
             self.end,
@@ -204,37 +189,32 @@ impl OvernightSegment<'_> {
         } else {
             (None, None)
         };
-        // The observation convention maps the reporting cutoff onto the weight
-        // clock. The original compiled grid retains the coupon's lookback and lockout.
-        let through_observation = if through == self.end {
+        // The original compiled grid retains the coupon's lookback, shift and lockout.
+        let earned_end = if through == self.end {
             end
         } else {
             through.clamp(start, end)
         };
-        let weight_end = match self.method {
-            FloatingLegCompounding::CompoundedWithObservationShift { shift_days } => {
-                let shift = i32::try_from(shift_days).map_err(|_| {
-                    Error::Validation("overnight observation shift exceeds i32 days".into())
-                })?;
-                through_observation.add_business_days(-shift, calendar)?
-            }
-            _ => through_observation,
-        };
+        let basis_days = overnight_day_count_basis(basis)?;
+        // The observation window annualizes the product. A shift can give it a
+        // different number of days than the segment.
+        let window_days: u32 = observations
+            .observations()
+            .iter()
+            .map(|slice| slice.weight_days)
+            .sum();
+        let index_years = f64::from(window_days) / basis_days;
         let mut factor = 1.0;
         for slice in observations
             .observations()
             .iter()
-            .take_while(|slice| slice.weight_start < weight_end)
+            .take_while(|slice| slice.accrual_start < earned_end)
         {
             let fixing = lockout
-                .filter(|(start, _)| slice.weight_start >= *start)
+                .filter(|(start, _)| slice.accrual_start >= *start)
                 .map_or(slice.observation_date, |(_, reference)| reference);
             let raw = observation(self.rates, spec, fixing)?;
-            let weight = basis.year_fraction(
-                slice.weight_start,
-                slice.weight_end.min(weight_end),
-                context,
-            )?;
+            let weight = f64::from(slice.through(earned_end).weight_days) / basis_days;
             factor *= 1.0 + apply_bp_bounds(raw, floor, cap) * weight;
         }
         if through == self.end {

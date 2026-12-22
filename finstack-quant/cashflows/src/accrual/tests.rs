@@ -521,7 +521,7 @@ fn bare_coupon_after_a_known_period_requires_its_own_clock() {
 }
 
 #[test]
-fn coincident_payments_keep_distinct_coupon_record_window_validation() {
+fn an_ex_date_before_the_coupon_start_detaches_the_whole_coupon() {
     let issue = make_date(2025, 1, 1);
     let payment = make_date(2025, 7, 1);
     let later_start = make_date(2025, 6, 28);
@@ -535,9 +535,24 @@ fn coincident_payments_keep_distinct_coupon_record_window_validation() {
         day_count,
         Some(issue),
     );
-    let error = accrued_interest_amount(&schedule, make_date(2025, 6, 29), &ex_coupon_cfg(7))
-        .expect_err("the later coupon's record date precedes its own accrual start");
-    assert!(error.to_string().contains("coupon start 2025-06-28"));
+    let index = AccrualIndex::build(&schedule, &ex_coupon_cfg(7)).expect("index");
+    // The ex-date is June 24. Of the 181-day coupon 7, 5 and 2 days remain, and
+    // of the 3-day coupon starting June 28 all, all and 2 remain. Before the
+    // ex-date the first coupon has 173 days earned and the second none.
+    for (day, expected) in [
+        (23, 23_895.02762430939),
+        (24, -25_966.85082872928),
+        (26, -25_690.60773480663),
+        (29, -16_942.90976058932),
+    ] {
+        let as_of = make_date(2025, 6, day);
+        let direct = accrued_interest_amount(&schedule, as_of, &ex_coupon_cfg(7)).expect("direct");
+        assert!(
+            (direct.amount() - expected).abs() < 1e-9,
+            "June {day}: {direct}"
+        );
+        assert_eq!(index.accrued_at(as_of).expect("indexed"), direct);
+    }
 }
 
 #[test]
@@ -943,7 +958,7 @@ fn direct_and_indexed_accrual_net_complete_coupons_exactly() {
 }
 
 #[test]
-fn ex_coupon_window_spanning_full_period_is_rejected() {
+fn ex_window_longer_than_the_coupon_detaches_it_before_it_starts() {
     let inputs = PeriodInputs {
         multi_period: None,
         frequency: None,
@@ -963,9 +978,18 @@ fn ex_coupon_window_spanning_full_period_is_rejected() {
     let periods = [inputs];
     let cfg = ex_coupon_cfg(45);
 
-    let err = find_active_periods_and_elapsed(&periods, make_date(2025, 1, 1), &cfg)
-        .expect_err("ex-coupon window before period start must be rejected");
-    assert!(err.to_string().contains("ex-coupon"));
+    // Forty-five days before February 1 is December 18.
+    let elapsed = |as_of| {
+        find_active_periods_and_elapsed(&periods, as_of, &cfg)
+            .expect("elapsed")
+            .into_iter()
+            .map(|(_, elapsed)| elapsed)
+            .collect::<Vec<_>>()
+    };
+    assert!(elapsed(make_date(2024, 12, 17)).is_empty());
+    for as_of in [make_date(2024, 12, 18), make_date(2025, 1, 1)] {
+        assert_eq!(elapsed(as_of), [-0.08333333333333333]);
+    }
 }
 
 #[test]

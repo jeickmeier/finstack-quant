@@ -340,6 +340,15 @@ and implementation and validation evidence.
   Derivatives Definitions*. Overnight RFR compounded-in-arrears swap
   conventions.
 
+<a id="isda-supplement-70"></a>
+
+### ISDA Supplement 70 (IBOR Fallbacks)
+
+- International Swaps and Derivatives Association (2020). [Supplement 70 to the
+  2006 ISDA Definitions](https://www.newyorkfed.org/medialibrary/Microsites/fmlg/files/2020/isda-ibor-fallbacks-supplement.pdf),
+  checked 2026-12-22. Compounded RFR formula with a two-business-day observation
+  shift: whole calendar-day weights, annualized on the observation period.
+
 <a id="bloomberg-swpm"></a>
 
 ### Bloomberg SWPM
@@ -373,6 +382,19 @@ and implementation and validation evidence.
 - Alternative Reference Rates Committee. *SOFR: A User's Guide*. Practitioner
   reference for SOFR floating-rate conventions, including in-arrears
   compounding, observation shifts, lookbacks, and payment lags.
+
+<a id="arrc-sofr-frn-matrix"></a>
+
+### ARRC SOFR FRN Matrix and Cross-Currency Conventions
+
+- Alternative Reference Rates Committee (2019). [SOFR Floating Rate Notes
+  Conventions Matrix, appendix](https://www.newyorkfed.org/medialibrary/Microsites/arrc/files/2019/ARRC_SOFR_FRN_Matrix_Appendix.pdf),
+  checked 2026-12-22. Worked July 2019 coupons for lookback, observation shift
+  and lockout.
+- Alternative Reference Rates Committee (2020). [Recommendations for Interdealer
+  Cross-Currency Swap Market Conventions](https://www.newyorkfed.org/medialibrary/Microsites/arrc/files/2020/Recommendations_for_Interdealer_Cross-Currency_Swap_Market_Conventions.pdf),
+  checked 2026-12-22. Section 1.4: overnight swap payment lags of two days for
+  USD and one for EUR, with principal dates aligned.
 
 <a id="fixing-publication-timing"></a>
 

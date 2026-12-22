@@ -126,18 +126,6 @@ pub(in super::super) fn run_period(
         )));
     }
 
-    // The materialized rows carry closing-date balances; the schedules know
-    // the outstanding at the valuation date.
-    if k == 0 {
-        for (i, schedule) in schedules.iter().enumerate() {
-            if !state.pool_state.defaulted[i] {
-                state.pool_state.balances[i] = schedule.opening_balance;
-            }
-        }
-        state.pool_outstanding =
-            Money::from_model_value(state.pool_state.balances.iter().sum(), ccy)?;
-    }
-
     let empty = PeriodBucket::default();
     let shift = state.floating_rate_shift;
     let mut flows = PoolFlows::zero(ccy);

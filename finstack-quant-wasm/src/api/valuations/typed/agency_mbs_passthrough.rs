@@ -70,8 +70,11 @@ getters!(JsAgencyMbsPassthrough, "AgencyMbsPassthrough", |i| {
     /// @returns Annual agency guarantee fee (g-fee) in basis points (25.0 = 0.25%). Defaults to 0.0 when omitted.
     guarantee_fee_bp as guaranteeFeeBp: "number" => json(i.guarantee_fee_bp),
     /// Read the contract's wam months.
-    /// @returns Remaining weighted average maturity in months as of the valuation date (current WAM, not the original term). Pool age (WALA) for seasoning ramps is derived separately from issue_date.
+    /// @returns Remaining weighted average maturity in months as of the valuation date (current WAM, not the original term). Loan age for seasoning ramps comes separately from issue_loan_age_months and issue_date.
     wam_months as wamMonths: "number" => json(i.wam_months),
+    /// Read the contract's issue loan age months.
+    /// @returns Weighted average loan age in whole months at the start of the issue month: the pool's disclosed loan age (WALA) less the calendar months since issue. It places the pool on the PSA/CDR ramp. 0 means loans that begin amortizing in the issue month. Required.
+    issue_loan_age_months as issueLoanAgeMonths: "number" => json(i.issue_loan_age_months),
     /// Read the contract's issue date.
     /// @returns Issue date of the pool.
     issue_date as issueDate: "string" => date(i.issue_date),
@@ -166,10 +169,15 @@ setters!(JsAgencyMbsPassthroughBuilder, "AgencyMbsPassthroughBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     guarantee_fee_bp as guaranteeFeeBp: "number" => js_f64,
     /// Set the contract's wam months.
-    /// @param value - Remaining weighted average maturity in months as of the valuation date (current WAM, not the original term). Pool age (WALA) for seasoning ramps is derived separately from issue_date.
+    /// @param value - Remaining weighted average maturity in months as of the valuation date (current WAM, not the original term). Loan age for seasoning ramps comes separately from issue_loan_age_months and issue_date.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     wam_months as wamMonths: "number" => js_uint,
+    /// Set the contract's issue loan age months.
+    /// @param value - Weighted average loan age in whole months at the start of the issue month: the pool's disclosed loan age (WALA) less the calendar months since issue. It places the pool on the PSA/CDR ramp. 0 means loans that begin amortizing in the issue month. Required.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    issue_loan_age_months as issueLoanAgeMonths: "number" => js_uint,
     /// Set the contract's issue date.
     /// @param value - Issue date of the pool.
     /// @returns The active builder.

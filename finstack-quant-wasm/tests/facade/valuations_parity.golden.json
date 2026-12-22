@@ -1069,7 +1069,7 @@
     "metric_units": {
       "dv01": "currency"
     },
-    "from_conventions": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"interest_rate_swap\",\"spec\":{\"id\":\"IRS-CONV\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"fixed_leg\":{\"discount_curve_id\":\"USD-OIS\",\"rate\":\"0.035\",\"frequency\":{\"count\":1,\"unit\":\"years\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"start\":\"2025-01-15\",\"end\":\"2030-01-15\",\"payment_lag_days\":2,\"end_of_month\":false},\"float_leg\":{\"index_id\":\"USD-SOFR\",\"discount_curve_id\":\"USD-OIS\",\"forward_curve_id\":\"USD-SOFR\",\"spread_bp\":\"0\",\"frequency\":{\"count\":1,\"unit\":\"years\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"reset_lag_days\":0,\"fixing_calendar_id\":\"usny\",\"start\":\"2025-01-15\",\"end\":\"2030-01-15\",\"compounding\":{\"compounded_in_arrears\":{\"lookback_days\":0}},\"payment_lag_days\":2,\"end_of_month\":false},\"adjust_fixed_accrual_dates\":true,\"adjust_float_accrual_dates\":true,\"attributes\":{}}}}",
+    "from_conventions": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"interest_rate_swap\",\"spec\":{\"id\":\"IRS-CONV\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"fixed_leg\":{\"discount_curve_id\":\"USD-OIS\",\"rate\":\"0.035\",\"frequency\":{\"count\":1,\"unit\":\"years\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"start\":\"2025-01-15\",\"end\":\"2030-01-15\",\"payment_lag_days\":2,\"end_of_month\":false},\"float_leg\":{\"index_id\":\"USD-SOFR\",\"discount_curve_id\":\"USD-OIS\",\"forward_curve_id\":\"USD-SOFR\",\"spread_bp\":\"0\",\"frequency\":{\"count\":1,\"unit\":\"years\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"reset_lag_days\":0,\"fixing_calendar_id\":\"sofr\",\"start\":\"2025-01-15\",\"end\":\"2030-01-15\",\"compounding\":{\"compounded_in_arrears\":{\"lookback_days\":0}},\"payment_lag_days\":2,\"end_of_month\":false},\"adjust_fixed_accrual_dates\":true,\"adjust_float_accrual_dates\":true,\"attributes\":{}}}}",
     "swaption_forward_swap_rate": 0.02309227822676192,
     "swaption_strike": 0.03,
     "swaption_underlying_start": "2027-01-17",
@@ -8986,6 +8986,7 @@
         "count": 3,
         "unit": "months"
       },
+      "payment_lag_days": 2,
       "day_count": "act_360",
       "business_day_convention": "modified_following",
       "base_calendar_id": "target2",

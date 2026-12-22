@@ -30,7 +30,7 @@
       ]
     },
     "asw_par": {
-      "description": "Asset swap spread at a price of par (decimal): the coupon less the par\nswap rate, independent of the quote. `None` unless the bond has a fixed\ncoupon and no custom cashflows, or custom cashflows with a floating\nspecification.",
+      "description": "Asset swap spread at a price of par (decimal): the coupon less the par\nswap rate, independent of the quote. `None` unless the bond has a fixed\ncoupon and no custom cashflows, or custom cashflows with a floating\nspecification. Also `None` on an amortizing or PIK bond, which a swap\nwith a constant notional does not hedge.",
       "format": "double",
       "type": [
         "number",
@@ -38,17 +38,17 @@
       ]
     },
     "clean_price_currency": {
-      "description": "Clean price in the bond's currency, for its whole notional.",
+      "description": "Clean price in the bond's currency, for the whole position.",
       "format": "double",
       "type": "number"
     },
     "clean_price_pct": {
-      "description": "Clean price as percentage of par (`99.5` = 99.5%, the quote convention).",
+      "description": "Clean price as percentage of the principal outstanding at the quote date\n(`99.5` = 99.5%): the unpaid balance of an amortizing bond, the accreted\nbalance of a PIK bond.",
       "format": "double",
       "type": "number"
     },
     "dirty_price_currency": {
-      "description": "Dirty price at the quote date in the bond's currency, for its whole\nnotional: clean price plus accrued interest to the quote date.",
+      "description": "Dirty price at the quote date in the bond's currency, for the whole\nposition: clean price plus accrued interest to the quote date.",
       "format": "double",
       "type": "number"
     },

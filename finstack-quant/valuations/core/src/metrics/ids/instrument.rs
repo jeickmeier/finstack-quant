@@ -176,12 +176,14 @@ impl MetricId {
     /// swap rate on the bond's fixed-leg schedule (or, with an ASW forward curve, the
     /// fixed leg against the projected floating leg). It does not read the
     /// market quote. For the par-par spread at the bond's market price, as on a
-    /// Bloomberg ASW screen, use `ASWMarket`.
+    /// Bloomberg ASW screen, use `ASWMarket`. An amortizing or PIK bond is an
+    /// error: the swap notional is constant.
     pub const ASWPar: Self = Self(Cow::Borrowed("asw_par"));
 
     /// Par-par asset swap spread at the bond's market price (the quote when one
     /// is set, otherwise the model price): the running coupon-against-par term
     /// plus the upfront `1 - dirty/notional`, both over the floating annuity.
+    /// An amortizing or PIK bond is an error: the swap notional is constant.
     pub const ASWMarket: Self = Self(Cow::Borrowed("asw_market"));
 
     // Basket/ETF Metrics

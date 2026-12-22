@@ -30,7 +30,9 @@ pub(crate) use embedded_option_value::EmbeddedOptionValueCalculator;
 pub(crate) use g_spread::GSpreadCalculator;
 pub(crate) use i_spread::ISpreadCalculator;
 pub(crate) use oas::OasCalculator;
-pub(crate) use prices::{CleanPriceCalculator, DirtyPriceCalculator, settlement_dirty};
+pub(crate) use prices::{
+    CleanPriceCalculator, DirtyPriceCalculator, PricePctCalculator, settlement_dirty,
+};
 pub(crate) use vega::EmbeddedOptionVegaCalculator;
 pub(crate) use ytm::YtmCalculator;
 pub(crate) use ytw::YtwCalculator;

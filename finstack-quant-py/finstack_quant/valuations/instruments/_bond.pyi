@@ -315,8 +315,12 @@ class Bond(_FactoryOnly):
             - ``notional`` (Money | dict): principal amount, a ``Money`` or its
               wire dict ``{"amount": "1000000", "currency": "USD"}``; its
               currency is the coupon and redemption currency.
-            - ``forward_curve_id`` (str): forward curve of the coupon index
-              (e.g. ``"USD-SOFR-3M"``).
+            - ``forward_curve_id`` (str): forward curve and rate index of the
+              coupon: a term index (e.g. ``"USD-SOFR-3M"``) or an overnight
+              index (e.g. ``"USD-SOFR"``). A registered overnight index is
+              compounded in arrears with no lookback, on the registry's day
+              count and fixing calendar. For other terms, such as a lookback,
+              build the bond from its JSON form.
             - ``spread_bp`` (Decimal | str): spread over the index in basis points
               as an exact decimal, e.g. ``"125.125"`` = 1.25125%.
             - ``issue_date`` / ``maturity`` (datetime.date | str): start of the
@@ -389,8 +393,12 @@ class Bond(_FactoryOnly):
             - ``notional`` (Money | dict): principal amount, a ``Money`` or its
               wire dict ``{"amount": "1000000", "currency": "USD"}``; its
               currency is the coupon and redemption currency.
-            - ``forward_curve_id`` (str): forward curve of the coupon index
-              (e.g. ``"USD-SOFR-3M"``).
+            - ``forward_curve_id`` (str): forward curve and rate index of the
+              coupon: a term index (e.g. ``"USD-SOFR-3M"``) or an overnight
+              index (e.g. ``"USD-SOFR"``). A registered overnight index is
+              compounded in arrears with no lookback, on the registry's day
+              count and fixing calendar. For other terms, such as a lookback,
+              build the bond from its JSON form.
             - ``spread_bp`` (Decimal | str): spread over the index in basis points
               as an exact decimal, e.g. ``"125.125"`` = 1.25125%.
             - ``issue_date`` / ``maturity`` (datetime.date | str): start of the

@@ -193,9 +193,9 @@ pub struct MetricContext {
     /// Cached day count convention.
     pub day_count: Option<DayCount>,
 
-    /// Instrument-supplied face for settlement quotes. Bonds use their contractual
-    /// quote face. Structured credit uses the current balance of the note or
-    /// the sum of the current balances in the quoted deal.
+    /// Instrument-supplied face for settlement quotes. Structured credit uses the
+    /// current balance of the note or the sum of the current balances in the
+    /// quoted deal.
     pub notional: Option<Money>,
 
     /// Metric registry hint `(has_cs01, has_bucketed_cs01)` for combining/prefetching hazard batches.

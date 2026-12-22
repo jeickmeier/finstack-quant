@@ -4,7 +4,7 @@ use finstack_quant_cashflows::builder::{
     CashFlowMeta, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec, Notional,
     ScheduleParams,
 };
-use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
@@ -12,7 +12,7 @@ use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use rust_decimal_macros::dec;
 use time::Month;
 
-const BASE_COLUMNS: [&str; 10] = [
+const BASE_COLUMNS: [&str; 11] = [
     "date",
     "reset_date",
     "kind",
@@ -23,6 +23,7 @@ const BASE_COLUMNS: [&str; 10] = [
     "accrual",
     "principal_delta",
     "principal_date",
+    "settlement_source",
 ];
 
 fn date(year: i32, month: Month, day: u8) -> Date {
@@ -71,6 +72,7 @@ fn rows_from(schedule: &CashFlowSchedule) -> Vec<CashFlowRow> {
             accrual: flow.get_accrual().clone(),
             principal_delta: flow.get_principal_delta(),
             principal_date: flow.get_balance_date(),
+            settlement_source: flow.get_settlement_source().cloned(),
         })
         .collect()
 }
@@ -231,6 +233,46 @@ fn from_rows_round_trips_schedule_flows_in_canonical_order() {
         rebuilt.to_table(true).expect("rebuilt table"),
         schedule.to_table(true).expect("table")
     );
+}
+
+#[test]
+fn settlement_provenance_survives_the_table_round_trip() {
+    let settlement: CashFlow = serde_json::from_value(serde_json::json!({
+        "date": "2025-07-15",
+        "reset_date": null,
+        "amount": {"amount": "12345.67", "currency": "USD"},
+        "kind": "derivative_settlement",
+        "accrual_factor": 0.0,
+        "rate": null,
+        "settlement_source": {
+            "id": "VAR-SPX",
+            "authority": {"source": "CBOE", "version": "v1", "basis": "raw"},
+            "cutoff": "2025-07-14"
+        }
+    }))
+    .expect("settlement row");
+    let schedule = CashFlowSchedule::from_flows(
+        vec![settlement],
+        Notional::par(0.0, Currency::USD).expect("notional"),
+        DayCount::Act360,
+        CashFlowMeta::default(),
+    )
+    .expect("schedule");
+    let table = schedule.to_table(false).expect("table");
+    assert_eq!(
+        table.column("settlement_source").expect("source").data,
+        TableColumnData::NullableString(vec![Some(
+            r#"{"id":"VAR-SPX","authority":{"source":"CBOE","version":"v1","basis":"raw"},"cutoff":"2025-07-14"}"#.to_owned()
+        )])
+    );
+    let rebuilt = CashFlowSchedule::from_rows(
+        &rows_from(&schedule),
+        schedule.get_notional().clone(),
+        schedule.get_day_count(),
+        schedule.get_meta().clone(),
+    )
+    .expect("rebuilt");
+    assert_eq!(rebuilt.get_flows(), schedule.get_flows());
 }
 
 #[test]

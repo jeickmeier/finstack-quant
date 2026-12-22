@@ -6,7 +6,7 @@
 use super::pipeline::{CachedFloatProjections, CompiledCashFlowPlan};
 use super::schedule::CashFlowSchedule;
 use super::specs::{
-    FeeSpec, LevelPaymentResetPolicy, PrepaymentApplicationOrder, PrincipalEventSpec,
+    CouponType, FeeSpec, LevelPaymentResetPolicy, PrepaymentApplicationOrder, PrincipalEventSpec,
 };
 use crate::builder::{AmortizationSpec, Notional, PrincipalExchange};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
@@ -20,7 +20,9 @@ use super::compiler::{
     CompiledSchedules, CouponProgramPiece, FeeSchedules, FixedSchedule, FloatSchedule,
     PaymentProgramPiece, build_fee_schedules, compute_coupon_schedules,
 };
-use super::date_generation::CompiledPeriod;
+use super::date_generation::{CompiledPeriod, continue_grid};
+use super::emission::generated_principal;
+use super::periods::regular_accrual;
 use tracing::debug;
 
 /// Runtime state for [`PreparedAmortization::LevelPayment`].
@@ -30,8 +32,7 @@ pub(super) struct LevelPaymentRuntime {
     pub(super) current_pmt: Decimal,
     /// Effective annual rate at which `current_pmt` was last solved.
     pub(super) last_rate: f64,
-    /// Whether the next active boundary must re-solve `current_pmt`
-    /// (e.g., after a DDTL draw or a `ProRata` prepayment).
+    /// Whether the next active boundary must re-solve `current_pmt` after a draw.
     pub(super) needs_recalc: bool,
 }
 
@@ -45,18 +46,25 @@ pub(super) struct BuildState {
     pub(super) outstanding_history: Vec<(Date, Decimal)>,
     /// Economic principal balance, in the instrument currency.
     pub(super) outstanding: Decimal,
-    /// Cumulative contractual principal funded so far (`initial` plus positive
-    /// `CFKind::Notional` events), used by original-balance amortization rules
-    /// so DDTL and plain loans share one canonical builder path.
-    pub(super) cumulative_funded: Decimal,
+    /// Funded principal that original-balance installments are sized on:
+    /// `initial` plus every draw, each reduced by the `ProRata` prepayments made
+    /// after it. A draw therefore starts its own installments at full size.
+    pub(super) installment_base: Decimal,
     /// Unscheduled repayments still available to offset dated principal obligations.
     pub(super) unapplied_prepaid: Decimal,
     /// Cumulative unscheduled prepayments applied in [`PrepaymentApplicationOrder::InverseOrder`].
     pub(super) inverse_prepaid: Decimal,
     /// Remaining credit pool for [`PrepaymentApplicationOrder::ForwardOrder`].
     pub(super) prepayment_credit_pool: Decimal,
-    /// Cumulative multiplicative scale for [`PrepaymentApplicationOrder::ProRata`].
+    /// Cumulative multiplicative scale for [`PrepaymentApplicationOrder::ProRata`],
+    /// applied to supplied amounts, which no draw can be matched to.
     pub(super) pro_rata_scale: Decimal,
+    /// Each `ProRata` prepayment's effective date and scale. A level payment
+    /// scales the interest accrued before the prepayment with the installment.
+    pub(super) pro_rata_prepayments: Vec<(Date, Decimal)>,
+    /// Balloon still due after the last installment: the rule's
+    /// `final_notional` less the prepayments credited to it.
+    pub(super) final_target: Decimal,
     /// Lazily initialized runtime state for [`PreparedAmortization::LevelPayment`].
     pub(super) level_payment_runtime: Option<LevelPaymentRuntime>,
 }
@@ -90,7 +98,8 @@ pub(super) enum PreparedAmortization {
     LevelPayment {
         boundaries: Vec<Date>,
         final_notional: Decimal,
-        amortization_periods: Option<u32>,
+        /// Periods that `amortization_periods` adds after the last boundary.
+        tail: Option<LevelTail>,
         reset_policy: LevelPaymentResetPolicy,
     },
     WeightedSchedule {
@@ -99,6 +108,88 @@ pub(super) enum PreparedAmortization {
         last_positive_idx: usize,
         final_notional: Decimal,
     },
+}
+
+impl PreparedAmortization {
+    /// Contractual balloon left after the last installment, before prepayments.
+    fn final_notional(&self) -> Decimal {
+        match self {
+            Self::LinearTo { final_notional, .. }
+            | Self::LevelPayment { final_notional, .. }
+            | Self::WeightedSchedule { final_notional, .. } => *final_notional,
+            _ => Decimal::ZERO,
+        }
+    }
+
+    /// Whether installments divide the live balance, so that prepayment credits
+    /// belong to the balance that was prepaid and end with it.
+    pub(super) fn uses_live_balance(&self) -> bool {
+        matches!(
+            self,
+            Self::RemainingPercent { .. } | Self::LinearBetween { .. } | Self::LevelPayment { .. }
+        )
+    }
+}
+
+/// Accrual of the amortization periods that a loan maturing early never reaches.
+#[derive(Debug)]
+pub(super) struct LevelTail {
+    /// Full accrual of the last coupon period when maturity cuts it short.
+    pub(super) full_last_period: Option<f64>,
+    /// Accrual of each period after it.
+    pub(super) periods: Vec<f64>,
+}
+
+/// Continue a coupon leg's regular grid past the period ending at `last_boundary`.
+fn level_payment_tail(
+    fixed_schedules: &[FixedSchedule],
+    float_schedules: &[FloatSchedule],
+    last_boundary: Date,
+    count: usize,
+) -> finstack_quant_core::Result<Option<LevelTail>> {
+    if count == 0 {
+        return Ok(None);
+    }
+    let legs = fixed_schedules
+        .iter()
+        .map(|leg| {
+            (
+                &leg.spec.schedule,
+                leg.calendar,
+                leg.grid_anchor,
+                &leg.periods,
+            )
+        })
+        .chain(float_schedules.iter().map(|leg| {
+            (
+                &leg.spec.schedule,
+                leg.calendar,
+                leg.grid_anchor,
+                &leg.periods,
+            )
+        }));
+    for (schedule, calendar, grid_anchor, periods) in legs {
+        let Some(last) = periods
+            .iter()
+            .find(|entry| entry.period.accrual_end == last_boundary)
+        else {
+            continue;
+        };
+        let (start, is_cut) = last.grid_resume(schedule);
+        let dates = continue_grid(grid_anchor, start, schedule, count + usize::from(is_cut))?;
+        let mut fractions = dates
+            .windows(2)
+            .map(|dates| regular_accrual(schedule, calendar, dates[0], dates[1]))
+            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+        let full_last_period = is_cut.then(|| fractions.remove(0));
+        return Ok(Some(LevelTail {
+            full_last_period,
+            periods: fractions,
+        }));
+    }
+    Err(finstack_quant_core::Error::Validation(format!(
+        "LevelPayment has no coupon period ending on {last_boundary}"
+    )))
 }
 
 fn validate_core_inputs(
@@ -163,7 +254,8 @@ fn derive_amortization_setup(
             )));
         }
     }
-    let rule = prepare_amortization_rule(notional, &payment_dates)?;
+    let rule =
+        prepare_amortization_rule(notional, &payment_dates, fixed_schedules, float_schedules)?;
     let final_amortization_date = payment_dates.keys().max().copied();
 
     Ok(AmortizationSetup {
@@ -176,6 +268,8 @@ fn derive_amortization_setup(
 fn prepare_amortization_rule(
     notional: &Notional,
     payment_dates: &FxHashMap<Date, Date>,
+    fixed_schedules: &[FixedSchedule],
+    float_schedules: &[FloatSchedule],
 ) -> finstack_quant_core::Result<PreparedAmortization> {
     if payment_dates.is_empty()
         && matches!(
@@ -281,13 +375,22 @@ fn prepare_amortization_rule(
                     boundaries.len()
                 )));
             }
+            let tail_count = amortization_periods
+                .map_or(0, |periods| periods as usize)
+                .saturating_sub(boundaries.len());
+            let tail = level_payment_tail(
+                fixed_schedules,
+                float_schedules,
+                boundaries[boundaries.len() - 1],
+                tail_count,
+            )?;
             PreparedAmortization::LevelPayment {
                 boundaries,
                 final_notional: final_notional
                     .as_ref()
                     .map(Money::amount_decimal)
                     .unwrap_or(Decimal::ZERO),
-                amortization_periods: *amortization_periods,
+                tail,
                 reset_policy: *reset_policy,
             }
         }
@@ -363,8 +466,12 @@ impl CompiledCashFlowPlan {
             ));
         }
         self.notional = Notional::new(initial, amort)?;
-        self.amort_setup.rule =
-            prepare_amortization_rule(&self.notional, &self.amort_setup.payment_dates)?;
+        self.amort_setup.rule = prepare_amortization_rule(
+            &self.notional,
+            &self.amort_setup.payment_dates,
+            &self.fixed_schedules,
+            &self.float_schedules,
+        )?;
         self.project(market, as_of, Some(projections))
     }
 }
@@ -397,11 +504,13 @@ impl BuildState {
             flows: Vec::with_capacity(plan.dates.len() * 3),
             outstanding_history: Vec::with_capacity(plan.dates.len()),
             outstanding: initial.amount_decimal(),
-            cumulative_funded: initial.amount_decimal(),
+            installment_base: initial.amount_decimal(),
             unapplied_prepaid: Decimal::ZERO,
             inverse_prepaid: Decimal::ZERO,
             prepayment_credit_pool: Decimal::ZERO,
             pro_rata_scale: Decimal::ONE,
+            pro_rata_prepayments: Vec::new(),
+            final_target: plan.amort_setup.rule.final_notional(),
             level_payment_runtime: None,
         };
 
@@ -433,7 +542,7 @@ impl BuildState {
         for events in opening_events.chunk_by(|a, b| a.date == b.date) {
             let date = events[0].date;
             for event in events {
-                state.apply_principal_event(event, plan.prepayment_application_order, None)?;
+                state.apply_principal_event(event, plan, None)?;
             }
             match state.outstanding_history.last_mut() {
                 Some((last_date, balance)) if *last_date == date => *balance = state.outstanding,
@@ -462,7 +571,7 @@ impl BuildState {
     pub(super) fn apply_principal_event(
         &mut self,
         event: &PrincipalEventSpec,
-        default_order: PrepaymentApplicationOrder,
+        plan: &CompiledCashFlowPlan,
         funded_today: Option<&mut Decimal>,
     ) -> finstack_quant_core::Result<()> {
         let opening = self.outstanding;
@@ -484,20 +593,24 @@ impl BuildState {
             if let Some(funded) = funded_today {
                 add_principal(funded, delta, "funding")?;
             }
-            add_principal(&mut self.cumulative_funded, delta, "cumulative funding")?;
+            add_principal(&mut self.installment_base, delta, "cumulative funding")?;
             if let Some(rt) = &mut self.level_payment_runtime {
                 rt.needs_recalc = true;
             }
         } else if event.kind == CFKind::PrePayment && delta < Decimal::ZERO {
             let prepay = -delta;
             add_principal(&mut self.unapplied_prepaid, prepay, "cumulative prepayment")?;
-            match event.application_order.unwrap_or(default_order) {
+            match event
+                .application_order
+                .unwrap_or(plan.prepayment_application_order)
+            {
                 PrepaymentApplicationOrder::InverseOrder => {
                     add_principal(
                         &mut self.inverse_prepaid,
                         prepay,
                         "inverse prepayment total",
                     )?;
+                    self.final_target = (self.final_target - prepay).max(Decimal::ZERO);
                 }
                 PrepaymentApplicationOrder::ForwardOrder => {
                     add_principal(
@@ -508,15 +621,33 @@ impl BuildState {
                 }
                 PrepaymentApplicationOrder::ProRata => {
                     if opening > Decimal::ZERO {
-                        self.pro_rata_scale *= self.outstanding.max(Decimal::ZERO) / opening;
-                    }
-                    if let Some(rt) = &mut self.level_payment_runtime {
-                        rt.needs_recalc = true;
+                        let scale = self.outstanding.max(Decimal::ZERO) / opening;
+                        self.pro_rata_scale *= scale;
+                        self.installment_base *= scale;
+                        self.final_target = generated_principal(self.final_target * scale);
+                        if let Some(funded) = funded_today {
+                            *funded = generated_principal(*funded * scale);
+                        }
+                        if let Some(rt) = &mut self.level_payment_runtime {
+                            rt.current_pmt *= scale;
+                        }
+                        self.pro_rata_prepayments.push((event.date, scale));
                     }
                 }
             }
+            self.end_prepayment_credits(&plan.amort_setup.rule);
         }
         Ok(())
+    }
+
+    /// A repaid balance has no installments left to reduce, so its prepayment
+    /// credits must not reach the installments of a later draw.
+    pub(super) fn end_prepayment_credits(&mut self, rule: &PreparedAmortization) {
+        if self.outstanding.is_zero() && rule.uses_live_balance() {
+            self.inverse_prepaid = Decimal::ZERO;
+            self.prepayment_credit_pool = Decimal::ZERO;
+            self.final_target = Decimal::ZERO;
+        }
     }
 }
 
@@ -565,9 +696,13 @@ fn compute_redemption_dates(
 /// `StubKind::None` a boundary that does not leave whole periods is rejected.
 /// At a shared boundary the two windows must produce the same actual accrual
 /// date after their individual adjustments. Their payment dates may differ.
-/// `step_up_cf` keeps one full-horizon grid instead: each step applies from
-/// the first period starting on or after its date. Snap off-cycle dates onto
-/// the accrual grid first when coupon dates must not move.
+/// Snapping a window date onto the coupon grid does not keep the other dates in
+/// place: the piece before it still takes its roll day from that date, which is
+/// the 30th rather than the 31st after June, for example.
+///
+/// `step_up_cf`, `floating_step_cf` and `coupon_type_steps` keep one full-horizon
+/// grid instead: each step applies from the first period starting on or after its
+/// date. Use them when coupon dates must not move.
 #[derive(Debug, Clone, Default)]
 pub struct CashFlowBuilder {
     pub(super) initial_principal: Option<Money>,
@@ -579,6 +714,7 @@ pub struct CashFlowBuilder {
     pub(super) coupon_program: Vec<CouponProgramPiece>,
     pub(super) term_reset_starts: Option<std::sync::Arc<[Date]>>,
     pub(super) payment_program: Vec<PaymentProgramPiece>,
+    pub(super) coupon_type_steps: Vec<(Date, CouponType)>,
     /// Whether to emit issue funding and maturity redemption notionals.
     pub(super) principal_exchange: PrincipalExchange,
     /// Policy controlling how unscheduled prepayments reduce future scheduled amortization.

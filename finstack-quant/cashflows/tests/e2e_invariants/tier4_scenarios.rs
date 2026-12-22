@@ -1075,7 +1075,7 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
         });
     let s_eur = b_eur.build(None).expect("EUR amort loan");
 
-    // 3. GBP PIK-split note (exact Thirty360 so multi-year PIK compounding stays within 28-digit Decimal exactness)
+    // 3. GBP PIK-split note (30/360, so every half-year is exactly half the annual rate)
     let mut b_gbp = CashFlowSchedule::builder();
     let _ = b_gbp
         .principal(money_dec(dec!(600000), Currency::GBP), issue, mat)
@@ -1189,7 +1189,8 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
     let agg_tbl = agg_sorted.to_table().expect("agg table");
     assert_eq!(agg_tbl.columns.len(), 3);
     // Independent 30/360 Decimal ledger. EUR repays 40,000 per quarter,
-    // GBP capitalizes 2% per half-year, and JPY pays its fee in January.
+    // GBP capitalizes 2% per half-year, rounded half-even to 12 places with the
+    // rest of the coupon in cash, and JPY pays its fee in January.
     // Exact native-currency amounts include issuance and final redemption.
     let buckets = [
         ("2025Q1", Currency::EUR, dec!(-800000)),
@@ -1239,12 +1240,12 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
         ("2029Q2", Currency::EUR, dec!(41600)),
         ("2029Q3", Currency::EUR, dec!(41200)),
         ("2029Q3", Currency::USD, dec!(27500)),
-        ("2029Q3", Currency::GBP, dec!(14059.912572027187200000)),
+        ("2029Q3", Currency::GBP, dec!(14059.9125720271874)),
         ("2029Q3", Currency::JPY, dec!(750000)),
         ("2029Q4", Currency::EUR, dec!(40800)),
         ("2030Q1", Currency::EUR, dec!(40400)),
         ("2030Q1", Currency::USD, dec!(1027500)),
-        ("2030Q1", Currency::GBP, dec!(745737.76282032200908800000)),
+        ("2030Q1", Currency::GBP, dec!(745737.76282032200888)),
         ("2030Q1", Currency::JPY, dec!(100950000)),
     ];
     assert_eq!(agg_tbl.row_count, buckets.len());

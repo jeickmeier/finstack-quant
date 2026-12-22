@@ -177,7 +177,7 @@
           "type": "number"
         },
         "accrual_notional": {
-          "description": "Outstanding principal at `accrual_start`, in row currency: the balance\nthe coupon accrues on when it is constant over the period. Absent when\nthe flow has no accrual period or the schedule has no issue date to\nreplay balances from.",
+          "description": "Outstanding principal at `accrual_start`, in row currency, after any\nprincipal effective on that date. This is the opening balance, not an\naverage: a draw or repayment later in the period does not change it, and\nthe coupon then differs from `accrual_notional * rate * accrual_factor`.\nAbsent when the flow has no accrual period or the schedule has no issue\ndate to replay balances from.",
           "format": "double",
           "type": [
             "number",

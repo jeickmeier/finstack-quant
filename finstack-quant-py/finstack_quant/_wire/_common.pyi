@@ -982,7 +982,8 @@ Binary operators for expressions.
 
 class BondQuoteInputCleanPricePct(TypedDict):
     """
-    Clean price quoted as percentage of par (e.g., 99.5 = 99.5% of par).
+    Clean price as a percentage of the principal owed at the quote date
+    (e.g., 99.5 = 99.5% of par).
     """
 
     clean_price_pct: float
@@ -3686,14 +3687,19 @@ class FloatingLegCompoundingCompoundedInArrears(TypedDict):
 class CompoundedWithObservationShift(TypedDict):
     shift_days: int
     """
-    Business days to shift both observation dates and weights.
+    Business days to count back from each end of the accrual period.
     """
 
 class FloatingLegCompoundingCompoundedWithObservationShift(TypedDict):
     """
-    Compounded in arrears with ISDA 2021 observation shift: both the
-    observation dates and their day-count weights move back
-    (ISDA 2021 Definitions Section 4.5(c)).
+    Compounded in arrears with the ISDA 2021 observation shift.
+
+    The observation window runs from `shift_days` business days before the
+    accrual start to `shift_days` business days before the accrual end. Each
+    fixing in it carries its own calendar days, and the window's calendar
+    days annualize the product (`D` in the table above). The rate then pays
+    on the accrual period's own day-count fraction. An accrual period whose
+    two ends count back to one date has no window and is an error.
     """
 
     compounded_with_observation_shift: CompoundedWithObservationShift
@@ -3736,10 +3742,11 @@ credit coupons.
 | `simple` | One term fixing / forward over the period | EURIBOR, Term SOFR, legacy IBOR |
 | `simple_average` | `(Σ rᵢ·dᵢ) / D` of daily overnight fixings | Averaged overnight loans, Fed-Funds futures |
 | `compounded_in_arrears` | `[∏(1 + rᵢ·dᵢ/B) − 1]·B/D` | SOFR / SONIA / €STR / TONA OIS (lookback 0) |
-| `compounded_with_observation_shift` | as above, observations and weights shifted | ISDA 2021 observation shift |
+| `compounded_with_observation_shift` | as above, over a window ending before the period does | ISDA 2021 observation shift |
 | `compounded_with_rate_cutoff` | as above, last fixings frozen | ARRC lockout / SWPM "Rate Cut-Off Days" |
 
-Day counts are business days and must be non-negative.
+`dᵢ` and `D` are calendar days and `B` is the index's day-count basis. The
+lookback, shift and cut-off are business days and must be non-negative.
 
 # References
 
@@ -6630,13 +6637,14 @@ class PikToggle(TypedDict):
     """
     Payment-in-kind (PIK) toggle event.
 
-    Enables or disables PIK interest at a specified date. When enabled,
-    a portion of interest may be capitalized rather than paid in cash.
+    When enabled, whole coupons are capitalized instead of paid in cash, from the
+    first interest period starting on or after the date.
     """
 
     date: DateWire
     """
-    Date PIK feature is toggled
+    Date from which the change is effective. A date inside an interest period
+    applies from the start of the next one.
     """
     enable_pik: bool
     """
@@ -6693,6 +6701,10 @@ PrepaymentApplicationOrder: TypeAlias = Literal["inverse_order", "pro_rata", "fo
 Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
 cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
 scheduled amortization installments.
+
+[`AmortizationSpec::StepRemaining`] fixes the balance after each date instead
+of the installments, so no order changes it: a prepayment always reduces the
+next payments.
 """
 
 class PrepaymentModelSpecConstant(TypedDict):
@@ -11454,7 +11466,9 @@ class AmortizationSpecStepRemaining(TypedDict):
     Explicit schedule of remaining principal amounts after given economic dates.
     Targets include PIK capitalized and principal events effective on that date.
     A target may exceed initial or earlier remaining principal when funded by
-    intervening draws or PIK, but must not exceed the live balance on its date.
+    intervening draws or PIK, but must not exceed the live balance on its date
+    by more than the principal prepaid so far. A prepayment reduces the next
+    payments to a target, whatever [`PrepaymentApplicationOrder`] is selected.
     Each pair stores `(date, remaining_principal_after_date)`.
     """
 
@@ -11542,6 +11556,8 @@ class AmortizationSpecSculpted(TypedDict):
     Signed debt-service installments at coupon accrual boundaries.
     A positive installment repays principal in cash. A negative installment
     converts that much of the current cash coupon into capitalized interest.
+    When it equals the coupon rounded half-even to 12 decimal places, the
+    whole coupon is deferred and no cash is left.
     """
 
     sculpted: Sculpted
@@ -12871,7 +12887,8 @@ class Split(TypedDict):
 
 class CouponTypeSplit(TypedDict):
     """
-    Coupon split between cash and PIK.
+    Coupon split between cash and PIK. The capitalized amount is rounded
+    once, half-even, to 12 decimal places and cash is the exact remainder.
     """
 
     split: Split
@@ -16113,9 +16130,11 @@ class PoolAssetDict(TypedDict):
     reset_lag_days: NotRequired[int | None]
     """
     Business days before each coupon period start on which the floating
-    index fixes (positive T-minus on a weekends-only calendar; `2` for
-    term-SOFR loans, `0` fixes on the period start). Required when
-    `forward_curve_id` is set; must be absent on fixed-rate rows.
+    index fixes (positive T-minus; `2` for term-SOFR loans, `0` fixes on
+    the period start). Days count on the index's publication calendar, or
+    on a weekends-only calendar for an index without published conventions.
+    Required when `forward_curve_id` is set; must be absent on fixed-rate
+    rows.
     """
     smm_override: NotRequired[float | None]
     """
@@ -18665,9 +18684,8 @@ class FixedCouponSpecDict(TypedDict):
     - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
       both accrual-period boundaries are rolled with `business_day_convention` before year
       fractions and overnight observation windows are computed. The swap
-      presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-      [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-      `true`.
+      presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
+      [`Self::jpy_tona_swap`]) set this to `true`.
 
     Serialized only when `true`, so existing wire payloads are unchanged.
     """
@@ -18894,9 +18912,10 @@ class FloatingRateSpecDict(TypedDict):
     Historical fixings **are supported** via the `MarketContext`: store a
     `ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see
     `finstack_quant_core::market_data::fixings`) containing realized index
-    observations. Observation dates strictly before the valuation cutoff then
-    resolve from that series instead of the curve. The cutoff is the forward
-    curve base date under `build` and the valuation date under `build_as_of`:
+    observations. An observation published before the valuation cutoff then
+    resolves from that series instead of the curve. The cutoff is the forward
+    curve base date under `build` and the valuation date under `build_as_of`,
+    or the market's fixings-known-through date when that is later:
 
     - **Overnight observations** (compounded/averaged paths) use exact-date
       lookup on the index's fixing business days. Weekend and holiday carry
@@ -18909,8 +18928,10 @@ class FloatingRateSpecDict(TypedDict):
       The fixing is the index rate only; gearing/spread/floors/caps apply on
       top exactly as for projected rates.
 
-    An observation exactly on the cutoff prefers a published same-day fixing
-    when the series has one, otherwise projects on the curve clock.
+    An observation published on the cutoff date itself is realized only when the
+    market marks that index as published for the day
+    (`MarketContext::with_published_fixings`); otherwise it projects from the
+    curve, even if the series already holds a value for it.
 
     Published observations must be supplied exactly. Only pending observations
     use a projection curve; missing dependencies are reported as errors.
@@ -18934,15 +18955,20 @@ class FloatingRateSpecDict(TypedDict):
 
     An overnight variant (anything but `simple`) computes the period rate
     from daily overnight fixings. `simple` projects one term forward over
-    the period. `None` leaves the choice to the instrument: pricers that
-    know the index resolve it from the rate-index convention registry, and
-    the bare cashflow builder treats it as `simple`.
+    the period. `None` leaves the choice to the instrument: revolving credit
+    facilities resolve it from the rate-index convention registry. The
+    cashflow builder, and the bonds and term loans that use it, read `None`
+    as `simple` and reject both for a registered overnight index such as
+    `USD-SOFR`, because one fixing cannot set the rate of a whole period.
     """
     fixing_calendar_id: NotRequired[Id | None]
     """
-    Optional calendar for rate fixing (reset lag).
+    Calendar on which the reset lag is counted and overnight rates are
+    observed.
 
-    If not provided, defaults to the coupon schedule calendar.
+    When omitted, a registered index uses its own fixing calendar (`sofr`
+    for `USD-SOFR`) and any other index uses weekends only. The coupon
+    schedule's calendar never supplies it.
     """
     forward_curve_id: Id
     """
@@ -19000,14 +19026,13 @@ class FloatingRateSpecDict(TypedDict):
     Day-count basis for the overnight compounding denominator.
 
     This controls the annualization factor used when compounding daily
-    overnight fixings (e.g., 360 for SOFR/€STR/TONA, 365 for SONIA).
-    It is independent of the leg's accrual day count when set explicitly.
+    overnight fixings: 360 for SOFR and €STR, 365 for SONIA and TONA. It
+    belongs to the index and never comes from the coupon's accrual day count.
 
-    When `None` and `compounding` is an overnight variant, the coupon
-    `schedule.day_count` is used if it is `Act360` or `Act365F`. Other
-    coupon day counts (for example `Thirty360`) error unless an explicit
-    `Act360` or `Act365F` basis is supplied. Ignored when
-    `compounding` is not an overnight variant.
+    When `None` and `compounding` is an overnight variant, a registered index
+    supplies its own day count. An index that is not registered needs an
+    explicit `Act360` or `Act365F`. A value that contradicts the registered
+    index is an error. Ignored when `compounding` is not an overnight variant.
     """
     overnight_index_constraints: NotRequired[OvernightIndexConstraintApplication]
     """
@@ -20595,10 +20620,9 @@ class RevolvingCreditDict(TypedDict):
     calendar_id: NotRequired[Id | None]
     """
     Holiday calendar identifier (for example `"usny"`) used to adjust
-    payment dates, roll fixing dates and count settlement days. `None`
-    adjusts for weekends only. Validation rejects an unknown identifier.
-    `FloatingRateSpec::fixing_calendar_id` overrides it for the fixing
-    date alone.
+    payment dates and count settlement days. `None` adjusts for weekends
+    only. Validation rejects an unknown identifier. Fixing dates use
+    `FloatingRateSpec::fixing_calendar_id`, or the index's own calendar.
     """
     commitment: Money
     """
@@ -20799,9 +20823,8 @@ class ScheduleParamsDict(TypedDict):
     - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
       both accrual-period boundaries are rolled with `business_day_convention` before year
       fractions and overnight observation windows are computed. The swap
-      presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-      [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-      `true`.
+      presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
+      [`Self::jpy_tona_swap`]) set this to `true`.
 
     Serialized only when `true`, so existing wire payloads are unchanged.
     """
@@ -20986,9 +21009,8 @@ class StepUpCouponSpecDict(TypedDict):
     - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
       both accrual-period boundaries are rolled with `business_day_convention` before year
       fractions and overnight observation windows are computed. The swap
-      presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-      [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-      `true`.
+      presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
+      [`Self::jpy_tona_swap`]) set this to `true`.
 
     Serialized only when `true`, so existing wire payloads are unchanged.
     """
@@ -22072,6 +22094,17 @@ class AgencyMbsPassthroughDict(TypedDict):
     """
     Issue date of the pool.
     """
+    issue_loan_age_months: int
+    """
+    Weighted average loan age in whole months at the start of the issue
+    month. It places the pool on the PSA/CDR ramp: the issue month's accrual
+    reads PSA month `issue_loan_age_months + 1`, and each later accrual month
+    one more.
+
+    Take it from the pool's disclosed loan age (WALA), less the calendar
+    months since the issue month. Use `0` for loans that begin amortizing in
+    the issue month. Required: without it a seasoned pool would price as new.
+    """
     last_paid_accrual_end: NotRequired[DateWire | None]
     """
     End date of the latest accrual period whose delayed P&I payment has
@@ -22130,8 +22163,8 @@ class AgencyMbsPassthroughDict(TypedDict):
     wam_months: int
     """
     Remaining weighted average maturity in months as of the valuation
-    date (current WAM, not the original term). Pool age (WALA) for
-    seasoning ramps is derived separately from `issue_date`.
+    date (current WAM, not the original term). Loan age for seasoning
+    ramps comes separately from `issue_loan_age_months` and `issue_date`.
     """
 
 class AgencyTbaDict(TypedDict):
@@ -25992,9 +26025,8 @@ class FloatingCouponSpecDict(TypedDict):
     - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
       both accrual-period boundaries are rolled with `business_day_convention` before year
       fractions and overnight observation windows are computed. The swap
-      presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],
-      [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to
-      `true`.
+      presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
+      [`Self::jpy_tona_swap`]) set this to `true`.
 
     Serialized only when `true`, so existing wire payloads are unchanged.
     """
@@ -28505,6 +28537,14 @@ class AgencyCmoDict(TypedDict):
     collateral: NotRequired[AgencyMbsPassthrough | None]
     """
     Collateral pool (optional - for detailed cashflow projection)
+    """
+    collateral_issue_loan_age_months: NotRequired[int | None]
+    """
+    Weighted average age of the collateral loans, in whole months, at the
+    start of the deal's issue month. It places the generated pool on the
+    PSA ramp. Use `0` for loans that begin amortizing in the issue month.
+    Required when `collateral` is omitted, because a seasoned pool would
+    otherwise price as new. Ignored when `collateral` is supplied.
     """
     collateral_wac: NotRequired[float | None]
     """

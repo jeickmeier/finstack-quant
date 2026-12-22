@@ -16,9 +16,10 @@ use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
 use crate::builder::floating_replay::settle_floating_rate_amount;
+use crate::builder::index_conventions::overnight_index_basis;
 use crate::builder::overnight::{
     MultiSegmentOvernightInput, OvernightObservationSchedule, OvernightRateConstraints,
-    OvernightRateResolver, overnight_day_count_basis, project_multisegment_overnight,
+    OvernightRateResolver, SegmentIndex, project_multisegment_overnight,
     project_single_overnight_period,
 };
 use crate::builder::rate_helpers::{observed_published_fixing, project_index_rate};
@@ -74,8 +75,11 @@ fn add_pik_flow_if_nonzero(
     Ok(())
 }
 
-/// Split a contractual Decimal coupon total into `(cash, pik)` legs with the
-/// PIK posted to representable stock. Split coupons settle the exact cash remainder.
+/// Split a contractual Decimal coupon total into `(cash, pik)` legs.
+///
+/// The capitalized amount is rounded once by [`super::generated_principal`] and
+/// posted to `stock`. A split pays the exact remainder in cash, so the two legs
+/// always sum to the coupon.
 fn split_cash_pik_decimal(
     total: Decimal,
     cash_fraction: Decimal,
@@ -83,49 +87,29 @@ fn split_cash_pik_decimal(
     context: &str,
     stock: &mut Money,
 ) -> finstack_quant_core::Result<(Decimal, Decimal)> {
-    let cash = if pik_fraction.is_zero() {
-        total
-    } else if cash_fraction.is_zero() {
-        Decimal::ZERO
-    } else {
-        total.checked_mul(cash_fraction).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "{context} cash coupon amount exceeds the supported decimal range"
-            ))
-        })?
-    };
-    let pik = if pik_fraction.is_zero() {
-        Decimal::ZERO
-    } else if cash_fraction.is_zero() {
-        total
-    } else {
-        total.checked_sub(cash).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "{context} PIK coupon amount exceeds the supported decimal range"
-            ))
-        })?
-    };
-    if pik.is_zero() {
-        return Ok((cash, pik));
+    if pik_fraction.is_zero() {
+        return Ok((total, Decimal::ZERO));
     }
+    let share = total.checked_mul(pik_fraction).ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "{context} PIK coupon amount exceeds the supported decimal range"
+        ))
+    })?;
     let ccy = stock.currency();
-    let (closing, posted) = super::post_modelled_principal(*stock, Money::from_decimal(pik, ccy))?;
+    let pik = Money::from_decimal(super::generated_principal(share), ccy);
+    let (closing, posted) = super::post_modelled_principal(*stock, pik)?;
     *stock = closing;
-    let cash = if !cash_fraction.is_zero() && posted.amount_decimal() != pik {
-        let residual = Money::from_decimal(total, ccy)
-            .checked_sum_exact([posted.checked_neg()])?
-            .amount_decimal();
-        if !total.is_zero()
-            && (residual.is_zero() || residual.is_sign_negative() != total.is_sign_negative())
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{context} split cannot preserve the cash coupon's sign at the capitalized stock's precision"
-            )));
-        }
-        residual
-    } else {
-        cash
-    };
+    if cash_fraction.is_zero() {
+        return Ok((Decimal::ZERO, posted.amount_decimal()));
+    }
+    let cash = Money::from_decimal(total, ccy)
+        .checked_sum_exact([posted.checked_neg()])?
+        .amount_decimal();
+    if !total.is_zero() && (cash.is_zero() || cash.is_sign_negative() != total.is_sign_negative()) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{context} split cannot preserve the cash coupon's sign at the capitalized amount's precision"
+        )));
+    }
     Ok((cash, posted.amount_decimal()))
 }
 
@@ -843,7 +827,7 @@ fn project_segment_indices(
         Option<&finstack_quant_core::market_data::context::MarketContext>,
     ),
     projected_fixings: &mut Vec<crate::fixings::ProjectedFixing>,
-) -> finstack_quant_core::Result<Vec<(f64, f64)>> {
+) -> finstack_quant_core::Result<Vec<SegmentIndex>> {
     let (curve, fixings) = resolved;
     let forward_curve_id = schedule.spec.rate_spec.forward_curve_id.as_str();
     let index_id = schedule.spec.rate_spec.index_id.as_str();
@@ -866,7 +850,14 @@ fn project_segment_indices(
                 date: *reset_date,
                 value: Some(index_rate),
             });
-            Ok(vec![(index_rate, index_rate); segments.len()])
+            Ok(vec![
+                SegmentIndex {
+                    constrained_rate: index_rate,
+                    projected_rate: index_rate,
+                    growth_without_time: 0.0,
+                };
+                segments.len()
+            ])
         }
         FloatingRateObservation::Overnight {
             schedule: observations,
@@ -951,11 +942,10 @@ fn component_observation(
     };
     let params = &schedule.rate_params;
     let observation = if let Some(method) = overnight {
-        let basis = spec
-            .rate_spec
-            .overnight_basis
-            .unwrap_or(spec.schedule.day_count);
-        let day_count_basis = overnight_day_count_basis(basis)?;
+        let day_count_basis = overnight_index_basis(
+            spec.rate_spec.index_id.as_str(),
+            spec.rate_spec.overnight_basis,
+        )?;
         let observations = OvernightObservationSchedule::compile(
             period.accrual_start,
             period.accrual_end,
@@ -1303,10 +1293,13 @@ pub(crate) fn emit_float_coupons_on(
                         build_float_segments(schedule, parent, parent_ctx, raw_slice)?
                     };
                 let (reset_date, indices) = if let Some(cached) = reusable {
-                    (
-                        cached.reset_date,
-                        vec![cached.single_segment_rates; segments.len()],
-                    )
+                    let (constrained_rate, projected_rate) = cached.single_segment_rates;
+                    let index = SegmentIndex {
+                        constrained_rate,
+                        projected_rate,
+                        growth_without_time: 0.0,
+                    };
+                    (cached.reset_date, vec![index; segments.len()])
                 } else {
                     let (reset_date, observation) = component_observation(schedule, period)?;
                     let fixing_sink = if cached_comp.is_some() {
@@ -1342,14 +1335,18 @@ pub(crate) fn emit_float_coupons_on(
                 let settlements = segments
                     .iter()
                     .zip(indices)
-                    .map(|(segment, (index_rate, projected_index_rate))| {
-                        settle_floating_rate_amount(
+                    .map(|(segment, index)| {
+                        let mut settlement = settle_floating_rate_amount(
                             &economics,
                             segment.notional.as_f64(),
-                            index_rate,
-                            projected_index_rate,
+                            index.constrained_rate,
+                            index.projected_rate,
                             segment.year_fraction,
-                        )
+                        )?;
+                        let growth = economics.rate_params.gearing * index.growth_without_time;
+                        settlement.total_amount += segment.notional.as_f64() * growth;
+                        total_rate_accrual += growth;
+                        Ok(settlement)
                     })
                     .collect::<finstack_quant_core::Result<Vec<_>>>()?;
                 let mut split_amounts = Vec::with_capacity(settlements.len());

@@ -9,7 +9,6 @@ use crate::structured_credit::types::{
     PaymentCalculation, PaymentType, RecipientType, TrancheSeniority, Waterfall,
 };
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::DateExt;
 use finstack_quant_core::money::Money;
 
 use crate::structured_credit::pricing::resolve;
@@ -75,7 +74,7 @@ pub(super) fn resolve_period_waterfall<'w>(
     if flags.is_accumulating {
         resolve::apply_accumulation_lockout(period_waterfall.to_mut(), &state.tranche_balances);
     } else if let Some(si) = rules.and_then(|r| r.shifting_interest.as_ref()) {
-        let months_from_closing = state.closing_date.months_until(pay_date)?;
+        let months_from_closing = state.seasoning_months - state.closing_seasoning_months;
         // Senior's pro-rata share (by current balance) governs scheduled
         // principal; the schedule lock-out governs unscheduled principal.
         let senior_bal = state

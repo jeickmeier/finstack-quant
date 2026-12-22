@@ -968,3 +968,25 @@ fn reference_cpi_uses_contractual_unadjusted_dates_when_bdc_shifts_payment() {
         fol_last.get_amount().amount()
     );
 }
+
+/// Coupons on June 30 and December 30: 121 of 182 days remain on March 1, 2026.
+#[test]
+fn icma_real_yield_times_follow_the_contractual_roll_day() -> Result<()> {
+    let mut bond = InflationLinkedBond::example()?;
+    bond.issue_date = d(2024, Month::December, 30);
+    bond.maturity = d(2026, Month::December, 30);
+    bond.day_count = DayCount::ActActIsma;
+    let timed = bond.real_flow_times(&bond.real_cashflow_schedule()?, d(2026, Month::March, 1))?;
+    let expected = [
+        (d(2026, Month::June, 30), 0.332_417_582_417_582_4),
+        (d(2026, Month::December, 30), 0.832_417_582_417_582_4),
+    ];
+    for (date, years, _) in timed {
+        let (_, expected) = expected
+            .iter()
+            .find(|(coupon, _)| *coupon == date)
+            .expect("coupon date");
+        assert!((years - expected).abs() < 1e-15, "{date}: {years}");
+    }
+    Ok(())
+}

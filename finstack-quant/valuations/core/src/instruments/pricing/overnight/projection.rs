@@ -133,7 +133,15 @@ pub struct OvernightCouponProjection {
     pub rate: f64,
     /// Coupon accrual fraction recomputed from the adjusted accrual boundaries.
     pub accrual_year_fraction: f64,
-    /// Full compounded factor `∏(1 + (rᵢ+s)dᵢ)`.
+    /// Day-count fraction that annualizes the compounded product into `rate`.
+    ///
+    /// The observation window under an observation shift, which can span a
+    /// different number of days; otherwise `accrual_year_fraction`.
+    pub observation_year_fraction: f64,
+    /// Growth of one unit over the coupon, `1 + rate * accrual_year_fraction`.
+    ///
+    /// Without an observation shift this is the compounded product
+    /// `∏(1 + (rᵢ+s)dᵢ)` itself.
     pub compound_factor: f64,
     /// Derivative of `rate` to a parallel bump of every projected overnight rate.
     pub parallel_forward_sensitivity: f64,
@@ -312,6 +320,7 @@ fn projection_from_compound_factor(
     Ok(OvernightCouponProjection {
         rate,
         accrual_year_fraction,
+        observation_year_fraction: accrual_year_fraction,
         compound_factor,
         parallel_forward_sensitivity: 0.0,
         parallel_forward_second_sensitivity: 0.0,
@@ -469,6 +478,26 @@ fn project_coupon(
         )
     } else {
         (input.accrual_start, input.accrual_end, shift_days)
+    };
+    // ISDA annualizes a shifted product over the observation window, then pays
+    // that rate on the calculation period's own day-count fraction.
+    let shifted = shift_dcf && shift_days > 0;
+    let observation_year_fraction = if shifted {
+        let fraction = input.day_count.year_fraction(
+            window_start,
+            window_end,
+            interval_context(day_count_context, window_end, input.accrual_end),
+        )?;
+        if window_end <= window_start || !fraction.is_finite() || fraction <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Overnight coupon {} -> {} has an empty observation window {window_start} -> \
+                 {window_end}",
+                input.accrual_start, input.accrual_end
+            )));
+        }
+        fraction
+    } else {
+        accrual_year_fraction
     };
     let cutoff = if let Some(days) = cutoff_days(input.compounding)? {
         let lockout_start = input
@@ -690,7 +719,7 @@ fn project_coupon(
                         * prefixes[index]
                         * suffixes[index + 1]
                         * rate_sensitivity
-                        / accrual_year_fraction,
+                        / observation_year_fraction,
                 },
             )
             .collect()
@@ -698,9 +727,14 @@ fn project_coupon(
         Vec::new()
     };
 
-    let rate = (compound_factor - 1.0) / accrual_year_fraction;
-    let parallel_forward_sensitivity = factor_derivative / accrual_year_fraction;
-    let parallel_forward_second_sensitivity = factor_second_derivative / accrual_year_fraction;
+    let rate = (compound_factor - 1.0) / observation_year_fraction;
+    let compound_factor = if shifted {
+        1.0 + rate * accrual_year_fraction
+    } else {
+        compound_factor
+    };
+    let parallel_forward_sensitivity = factor_derivative / observation_year_fraction;
+    let parallel_forward_second_sensitivity = factor_second_derivative / observation_year_fraction;
     if !rate.is_finite()
         || !parallel_forward_sensitivity.is_finite()
         || !parallel_forward_second_sensitivity.is_finite()
@@ -713,6 +747,7 @@ fn project_coupon(
     Ok(OvernightCouponProjection {
         rate,
         accrual_year_fraction,
+        observation_year_fraction,
         compound_factor,
         parallel_forward_sensitivity,
         parallel_forward_second_sensitivity,

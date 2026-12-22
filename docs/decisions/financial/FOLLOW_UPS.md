@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **663 review items across 32 source scopes with open items**
+This backlog consolidates **667 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,12 +19,12 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (35): a static implementation, contract, dispatch or
+- **Observed** (36): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
-- **Decision** (8): a financial convention, supported domain, approximation,
+- **Decision** (11): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
 - **Reconciliation** (567): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
@@ -51,14 +51,14 @@ product consequences remain in their product scope.
 | [Core conventions](#core-conventions) | 16 |
 | [Core numerics](#core-numerics) | 17 |
 | [Core market data](#core-market-data) | 22 |
-| [Cashflows](#cashflows) | 18 |
+| [Cashflows](#cashflows) | 19 |
 | [Analytic models](#analytic-models) | 27 |
 | [Trees and finite differences](#trees-and-finite-differences) | 17 |
 | [Monte Carlo models](#monte-carlo-models) | 34 |
 | [Credit models and valuations](#credit-models-and-valuations) | 22 |
 | [Shared valuation framework](#shared-valuation-framework) | 20 |
-| [Rates valuations](#rates-valuations) | 28 |
-| [Bond valuations](#bond-valuations) | 28 |
+| [Rates valuations](#rates-valuations) | 30 |
+| [Bond valuations](#bond-valuations) | 29 |
 | [Other fixed income](#other-fixed-income) | 20 |
 | [Equity and composition](#equity-and-composition) | 26 |
 | [FX, commodities and exotics](#fx-commodities-and-exotics) | 22 |
@@ -206,6 +206,8 @@ product consequences remain in their product scope.
 ## Cashflows
 
 [Scope inventory](cashflows/README.md).
+
+- **Decision — Paydown inside a coupon with an observation shift.** The observation shift follows ISDA since 2026-12-22, but ISDA has no rule for a balance change inside a coupon, so 007 clause 11 still applies: kappa is fixed over the full parent. A segment whose window and accrual days differ then earns visibly more or less than its rate. With SOFR flat at 4.30% and a two-day shift, the first segment earns 2.58% a year when a paydown lands on May 7 in a coupon from May 2 to August 1, 2024 (three window days for five accrual days), and 8.60% for January 21 to 24 in a coupon to April 22, 2025 (six for three). The coupon as a whole is right for a constant balance. The alternative is ARRC's interest-period weighted shift, which keeps each fixing on its own accrual days. Record: [007 amendment](cashflows/07-overnight-compounding.md#amendment-2026-12-22-isda-observation-shift).
 
 - **Reconciliation — Accepted parent-coupon cash/PIK package.** [005's complete package](cashflows/05-coupon-cash-and-pik.md#accepted-decision-parent-coupon-accrual-exact-splits-and-capitalization) was accepted on 2026-11-08: use original-parent cumulative day-count prefixes admitted once to Decimal and exact differences rather than re-anchored nonadditive balance-slice counts, retaining covered history/context and legitimate zero weights. Compute one bounded whole-parent exact admitted contribution sum without per-piece Money rounding, then allocate once using one exact cash_fraction and residual PIK with exact conservation/both-share underflow guards. Remove redundant pik_fraction, both1e-9/1e-12 split gates, float monetary/split state and duplicate formulas. Require nonnegative generated PIK per parent, retaining signed internal contributions without cross-coupon eligibility netting; emit enabled parent cash/PIK rows including exact0, with PIK amount0/delta and date=principal_date=actual whole-parent end. Accepted003 now explicitly references this generated-parent unit/profile without dropping independently supplied signed events. Retain original parent/provenance and omit false single-slice rate/reference/reset metadata; no implicit financial rounding, rate premium, timing/election/floor or missing-market repair. Reconcile canonical strict nested coupon specs/restoration, existing Rust/spec/JSON/Python/WASM/schema/parity and compiled settlement/replay, validating host twins and genuine zero accrual, plus statement/structured-credit/accrual/product consumers reading PIK cash amounts/payment clocks.006/007/008 rate/observation/state and012/013 lifecycle/entitlement/reporting choices retain their owners;005's shared monetary authority is accepted, not all of008. Independent bounded references and source reviews support accepted definitions, not production execution or contractual qualification. Runtime/caller/host/schema reconciliation and independent complete-lifecycle qualification remain pending. Records: [005](cashflows/05-coupon-cash-and-pik.md), [008](cashflows/08-floating-replay.md).
 
@@ -509,6 +511,10 @@ product consequences remain in their product scope.
 
 [Scope inventory](valuations-rates/README.md).
 
+- **Observed — Cross-currency accrual periods can end on different days in each currency.** Payments and principal use the joint calendar, but each overnight leg rolls its accrual dates on its own fixing calendar. On the April 6, 2026 roll (Easter Monday, TARGET closed) SOFR interest accrues to April 6, while €STR interest and the USD notional exchange go to April 7. USD interest on the new notional therefore starts a day before the exchange. Resolve the accrual calendar with record 16's joint date terms. [Record 16](valuations-rates/16-cross-currency-swaps.md).
+
+- **Decision — Default fixing calendar of a swap leg.** A swap leg that names no fixing calendar reads fixings on its coupon calendar, while loans, bonds and `RateSpec` use the index's own since 2026-12-22. The two differ for USD SOFR: the coupon calendar is usually `usny` and SOFR publishes on `sofr`. Swaps built from conventions already name the index's calendar. Decide whether hand-built legs should default the same way. Record: [CASHFLOWS-006 amendment](cashflows/06-floating-rate-projection.md#amendment-2026-12-22-default-fixing-calendar).
+
 - **Observed — LMM sparse-ITM exercise uses future path information.** At ITM count<=basis_degree+3, the adapter chooses max(immediate, realized future chosen payoff), including out-of-sample mode. Qualify the proposed continue-only rule and exercise policy on held-out paths beyond MC standard error. [Record 09](valuations-rates/09-lmm-bermudans.md).
 
 - **Observed — Bermudan contract gates vary by engine.** Every Bermudan is co-terminal by construction (the instrument has one underlying swap end date). LMM enforces physical/co-terminal schedules for future exercise but can price exercise today through HW before full validation. Reject unsupported contracts consistently or adopt actual implemented cashflows. Records: [08-HULL-WHITE-SWAPTIONS](valuations-rates/08-hull-white-swaptions.md), [09-LMM-BERMUDANS](valuations-rates/09-lmm-bermudans.md).
@@ -568,6 +574,8 @@ product consequences remain in their product scope.
 ## Bond valuations
 
 [Scope inventory](valuations-bonds/README.md).
+
+- **Decision — Asset swaps on amortizing bonds.** `asw_par` and `asw_market` are refused on a bond that does not repay its face amount on one date. The owner wants amortizing bonds supported later with an amortizing swap whose notional follows the bond's outstanding principal. Agree the floating annuity on that notional, the upfront and terminal exchanges for the par and market structures, and whether a PIK bond uses an accreting swap or stays refused. Record: [13](valuations-bonds/13-asset-swaps.md#note-2026-12-22-amortizing-and-pik-bonds).
 
 - **Investigate — Merton step-up and custom coupon economics.** The scalar-coupon engine reads only the first step-up rate and extracts custom dates/accruals while leaving authored custom cash unused. Reproduce no-default schedule PV and qualify the accepted exact generated-parent program and rejection of supplied custom schedules. [Accepted record 08](valuations-bonds/08-merton-simulation.md#accepted-decision-for-checked-structural-bond-simulation-and-outputs).
 

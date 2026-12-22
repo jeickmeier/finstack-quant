@@ -274,10 +274,18 @@ fn overnight_replay_preserves_index_rates_across_curve_clocks() {
     let as_of = time::macros::date!(2024 - 03 - 01);
     let maturity = time::macros::date!(2024 - 03 - 31);
     let tree = stochastic_test_tree(31);
-    let bond = overnight_pik_test_bond(as_of, maturity);
-    for (day_count, curve_rate) in [
-        (DayCount::Act360, 0.039997777942395354),
-        (DayCount::Act365F, 0.040553302636039734),
+    let explicit = overnight_pik_test_bond(as_of, maturity);
+    // SOFR keeps its own ACT/360 basis on an ACT/365F coupon.
+    let mut registered = explicit.clone();
+    let CashflowSpec::Floating(spec) = &mut registered.cashflow_spec else {
+        unreachable!("floating test bond");
+    };
+    spec.schedule.day_count = DayCount::Act365F;
+    spec.rate_spec.overnight_basis = None;
+    for (bond, day_count, curve_rate) in [
+        (&explicit, DayCount::Act360, 0.039997777942395354),
+        (&explicit, DayCount::Act365F, 0.040553302636039734),
+        (&registered, DayCount::Act360, 0.039997777942395354),
     ] {
         let forward = ForwardCurve::flat("USD-SOFR", as_of, curve_rate, day_count)
             .expect("equivalent forward curve");
@@ -285,7 +293,7 @@ fn overnight_replay_preserves_index_rates_across_curve_clocks() {
             .insert(forward)
             .expect("insert market curve");
         let template =
-            replay_template(&tree, &bond, &market, as_of).expect("overnight replay template");
+            replay_template(&tree, bond, &market, as_of).expect("overnight replay template");
         let FloatingRateModel::Overnight(model) = &template.floating[0].rate_model else {
             unreachable!("overnight coupon");
         };
@@ -364,6 +372,50 @@ fn overnight_replay_uses_the_selected_sofr_release_on_monday() {
         .with_published_fixings(monday, vec!["USD-SOFR".into()])
         .unwrap();
     assert!(replay(&missing).is_err());
+}
+
+/// A replay may restart just before the last day a fixing covers. Five business
+/// days back from a Friday block that ends on Monday is ten calendar days, under
+/// a lookback and an observation shift alike.
+#[test]
+fn overnight_replay_keeps_rate_history_through_the_covered_days() {
+    use finstack_quant_cashflows::builder::FloatingLegCompounding;
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    let as_of = time::macros::date!(2024 - 03 - 01);
+    let tree = stochastic_test_tree(31);
+    let february = [23, 26, 27, 28, 29].map(|day| {
+        let date = Date::from_calendar_date(2024, time::Month::February, day).unwrap();
+        (date, 0.04)
+    });
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        february.to_vec(),
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("published fixings");
+    let forward =
+        ForwardCurve::flat("USD-SOFR", as_of, 0.04, DayCount::Act360).expect("forward curve");
+    let market = stochastic_test_market(as_of)
+        .insert(forward)
+        .expect("insert market curve")
+        .insert_series(fixings);
+    for method in [
+        FloatingLegCompounding::CompoundedInArrears { lookback_days: 5 },
+        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 5 },
+    ] {
+        let mut bond = overnight_pik_test_bond(as_of, time::macros::date!(2024 - 03 - 31));
+        let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
+            unreachable!("floating test bond");
+        };
+        spec.rate_spec.compounding = Some(method);
+        let template =
+            replay_template(&tree, &bond, &market, as_of).expect("overnight replay template");
+        assert_eq!(template.max_rate_history_steps, 10, "{method:?}");
+    }
 }
 
 #[test]

@@ -81,6 +81,7 @@
           "guarantee_fee_bp": 25.0,
           "id": "FN-MA1234",
           "issue_date": "2026-03-01",
+          "issue_loan_age_months": 0,
           "maturity": "2026-04-01",
           "original_face": {
             "amount": "100000",
@@ -176,6 +177,7 @@
           "guarantee_fee_bp": 25.0,
           "id": "FN-MA1234",
           "issue_date": "2026-03-01",
+          "issue_loan_age_months": 0,
           "maturity": "2026-04-01",
           "original_face": {
             "amount": "100000",
@@ -219,6 +221,7 @@
         "guarantee_fee_bp": 25.0,
         "id": "FN-MA1234",
         "issue_date": "2026-03-01",
+        "issue_loan_age_months": 0,
         "maturity": "2026-04-01",
         "original_face": {
           "amount": "100000",

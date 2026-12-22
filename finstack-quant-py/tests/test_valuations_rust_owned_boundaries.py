@@ -59,10 +59,15 @@ def test_bond_floating_preserves_fractional_spread_in_its_exact_wire_form() -> N
         assert cashflow["rate_spec"]["spread_bp"] == expected
 
 
-@pytest.mark.parametrize("quote", [125, 125.4, Bps(29)])
-def test_bond_floating_rejects_numeric_spreads(quote: int | float | Bps) -> None:
+@pytest.mark.parametrize("quote", [125, 125.4])
+def test_bond_floating_rejects_numeric_spreads(quote: float) -> None:
     with pytest.raises(ValueError, match="exact decimal string"):
         _frn(quote)
+
+
+def test_bond_floating_rejects_bps_objects() -> None:
+    with pytest.raises(TypeError, match="Bps is ambiguous"):
+        _frn(Bps(29))
 
 
 def test_bond_floating_rejects_a_non_finite_spread() -> None:

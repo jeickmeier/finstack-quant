@@ -136,7 +136,7 @@ impl JsConventionRegistry {
 
     /// Conventions of a cross-currency swap pair (mirrors Rust `ConventionRegistry::require_xccy`).
     /// @param id - Cross-currency convention identifier, e.g. `"EUR/USD-XCCY"`.
-    /// @returns `XccyConventions` plain object: currencies, index identifiers, settlement lag, payment frequency, day count, calendars and notional exchange.
+    /// @returns `XccyConventions` plain object: currencies, index identifiers, settlement lag, payment frequency, payment lag, day count, calendars and notional exchange.
     /// @throws Error - Throws with kind `not_found` if `id` has no registered conventions, and kind `invalid_type` if it is not a string.
     #[wasm_bindgen(js_name = requireXccy, unchecked_return_type = "generated.valuations.XccyConventions")]
     pub fn require_xccy(

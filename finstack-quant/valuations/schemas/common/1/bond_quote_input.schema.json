@@ -16,7 +16,7 @@
   "oneOf": [
     {
       "additionalProperties": false,
-      "description": "Clean price quoted as percentage of par (e.g., 99.5 = 99.5% of par).",
+      "description": "Clean price as a percentage of the principal owed at the quote date\n(e.g., 99.5 = 99.5% of par).",
       "properties": {
         "clean_price_pct": {
           "format": "double",

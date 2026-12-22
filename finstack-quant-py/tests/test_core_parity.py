@@ -202,7 +202,7 @@ def test_icma_backward_only_month_roll_requires_reference_period(start: date, en
     assert DayCount.ACT_ACT_ISMA.year_fraction(start, end, reference) == pytest.approx(0.08333333333333333, abs=1e-12)
 
 
-def test_icma_reference_period_preserves_february_coupon_tenor() -> None:
+def test_icma_coupon_period_preserves_february_coupon_tenor() -> None:
     start, end = date(2024, 8, 30), date(2025, 2, 28)
     ctx = DayCountContext(frequency=Tenor.semi_annual(), coupon_period=(start, end))
     assert DayCount.ACT_ACT_ISMA.year_fraction(start, end, ctx) == pytest.approx(0.5)

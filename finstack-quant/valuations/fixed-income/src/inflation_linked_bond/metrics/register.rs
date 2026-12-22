@@ -4,6 +4,7 @@ use super::Inflation01Calculator;
 use super::inflation01::bumped_inflation_market;
 use crate::inflation_linked_bond::InflationLinkedBond;
 use finstack_quant_core::Result;
+use finstack_quant_core::dates::DayCountContext;
 use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
@@ -58,23 +59,8 @@ impl MetricCalculator for BreakevenInflationCalculator {
         let disc_curve = curves.get_discount(ilb.discount_curve_id.as_str())?;
 
         let day_count = disc_curve.day_count();
-        // Provide the coupon frequency and quasi-coupon grid reference so an
-        // ACT/ACT (ISMA) discount-curve day count slices cleanly across periods;
-        // ignored by other conventions.
         let t = if context.as_of < ilb.maturity {
-            let ref_period = finstack_quant_cashflows::builder::icma_reference_period(
-                day_count,
-                ilb.frequency,
-                [ilb.maturity],
-                context.as_of,
-            );
-            finstack_quant_cashflows::builder::icma_year_fraction(
-                day_count,
-                Some(ilb.frequency),
-                ref_period,
-                context.as_of,
-                ilb.maturity,
-            )?
+            day_count.year_fraction(context.as_of, ilb.maturity, DayCountContext::default())?
         } else {
             0.0
         };

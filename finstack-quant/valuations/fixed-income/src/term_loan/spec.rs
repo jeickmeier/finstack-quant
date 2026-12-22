@@ -273,12 +273,13 @@ impl<'de> serde::Deserialize<'de> for DdtlSpec {
 
 /// Payment-in-kind (PIK) toggle event.
 ///
-/// Enables or disables PIK interest at a specified date. When enabled,
-/// a portion of interest may be capitalized rather than paid in cash.
+/// When enabled, whole coupons are capitalized instead of paid in cash, from the
+/// first interest period starting on or after the date.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PikToggle {
-    /// Date PIK feature is toggled
+    /// Date from which the change is effective. A date inside an interest period
+    /// applies from the start of the next one.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// True to enable PIK, false to disable

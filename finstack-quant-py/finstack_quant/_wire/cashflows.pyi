@@ -184,6 +184,7 @@ class Undrawn(TypedDict):
     commitment: Money
     """
     Total facility commitment used to compute the undrawn amount.
+    A schedule build rejects a negative commitment.
     """
 
 class FeeBaseUndrawn(TypedDict):
@@ -337,10 +338,12 @@ class PrincipalEventSpec(TypedDict):
     """
     cap_to_outstanding: NotRequired[bool]
     """
-    When `true` and `delta < 0`, cap the repayment and its cash leg at the
-    live outstanding balance. Uncapped events on the same economic date
-    settle first, followed by capped repayments in input order. A smaller
-    cash receipt is preserved, including zero.
+    When `true` and a repayment exceeds the live outstanding balance, reduce
+    the repayment and its cash leg to that balance. A repayment within the
+    balance keeps its `settlement_cash`, so a call premium is paid in full.
+    Uncapped events on the same economic date settle first, followed by
+    capped repayments in input order. A smaller cash receipt is preserved,
+    including zero.
     """
     date: DateWire
     """
@@ -499,11 +502,14 @@ class SculptingConstraints(TypedDict):
     Enforce non-negative scheduled principal (`P_i >= 0`) in every period
     (default `true`). When `true`, CFADS dips clamp debt capacity so neither
     negative amortization nor a DSCR breach occurs. Set to `false` to capitalize
-    unpaid coupon interest as PIK during amortization. Fees remain payable in cash.
+    unpaid coupon interest as PIK during amortization. Fees, and interest in
+    the grace period, remain payable in cash and limit the debt size.
     """
     target_balloon: NotRequired[Money | None]
     """
     Optional target residual balloon principal at maturity (defaults to zero).
+    Capitalized interest keeps 12 decimal places, so when the last periods
+    pay no cash the closing balance can miss the target in the last places.
     """
 
 class TargetDscrSpecConstant(TypedDict):
@@ -617,7 +623,9 @@ class SculptedDebtResultDict(TypedDict):
     """
     dscr_uplift_factor: float
     """
-    Uniform DSCR multiplier applied when `max_debt` or `min_llcr` bound (`1.0` when DSCR binds).
+    Uniform DSCR multiplier applied when `max_debt` or `min_llcr` bound. It is
+    the largest one that every period can meet, so interest on a balloon can
+    keep it low. `1.0` when DSCR binds or no debt service falls due.
     """
     llcr: NotRequired[float | None]
     """

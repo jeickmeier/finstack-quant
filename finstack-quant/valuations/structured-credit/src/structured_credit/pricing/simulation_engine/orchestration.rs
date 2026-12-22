@@ -346,15 +346,13 @@ fn liquidate_at_legal_final(
     let Some(date) = state.prev_date else {
         return Ok(());
     };
-    let seasoning_months =
-        state.closing_seasoning_months + state.closing_date.months_until(date)?;
     let proceeds = liquidation_value(
         state,
         instrument.liquidation_price_pct.unwrap_or(100.0) / 100.0,
         instrument
             .credit_model
             .recovery_spec
-            .recovery_rate(seasoning_months.max(1))?,
+            .recovery_rate(state.seasoning_months.max(1))?,
     );
     if proceeds <= 0.0 {
         return Ok(());
@@ -751,6 +749,7 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
     );
     state.observations = observations;
     state.collect_diagnostics = collect_diagnostics;
+    state.valuation_date = as_of;
     state.incentive_fee = instrument.fees.as_ref().and_then(|fees| fees.incentive_fee);
     state.loss_recognition = instrument.effective_loss_recognition();
     state.reserve_covers_principal_at_final = instrument
@@ -841,15 +840,13 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
 
         if redemption_due {
             let redemption_price_pct = deal_call.map_or(100.0, |call| call.price_pct);
-            let seasoning_months =
-                state.closing_seasoning_months + state.closing_date.months_until(pay_date)?;
             let proceeds = liquidation_value(
                 &state,
                 instrument.liquidation_price_pct.unwrap_or(100.0) / 100.0,
                 instrument
                     .credit_model
                     .recovery_spec
-                    .recovery_rate(seasoning_months.max(1))?,
+                    .recovery_rate(state.seasoning_months.max(1))?,
             ) + state.recovery_queue.pending_amount(state.currency).amount()
                 + state.principal_funding_account.amount()
                 + state.reserve_balance.amount()
@@ -1077,6 +1074,32 @@ fn contractual_months(start: Date, end: Date) -> Result<f64> {
     let anchor = start.add_months(whole)?;
     let next = start.add_months(whole + 1)?;
     Ok(f64::from(whole) + (end - anchor).whole_days() as f64 / (next - anchor).whole_days() as f64)
+}
+
+/// Age at `date`, in whole model months, of collateral dated `anchor`.
+///
+/// Months are counted along the deal's payment schedule: both dates are placed
+/// relative to the first payment date, from which every regular period is a
+/// whole number of months. The age therefore grows by exactly the length of
+/// each regular period, whatever the closing day, a month-end roll or a
+/// business-day adjustment, so no curve month is skipped or repeated. The part
+/// of a month left between the anchor and the schedule rounds to the nearest
+/// month, the curve month that covers most of the accrual.
+///
+/// # Arguments
+///
+/// * `instrument` - Deal whose `first_payment_date` places the schedule.
+/// * `anchor` - Closing, origination or acquisition date the age starts at.
+/// * `date` - Unadjusted accrual boundary; the age is zero up to `anchor`.
+pub(super) fn model_age(instrument: &StructuredCredit, anchor: Date, date: Date) -> Result<u32> {
+    let first_payment = instrument.first_payment_date;
+    let schedule_months = |date: Date| match date.cmp(&first_payment) {
+        std::cmp::Ordering::Less => contractual_months(date, first_payment).map(|m| -m),
+        std::cmp::Ordering::Equal => Ok(0.0),
+        std::cmp::Ordering::Greater => contractual_months(first_payment, date),
+    };
+    let age = schedule_months(date)? - schedule_months(anchor)?;
+    Ok(age.round().max(0.0) as u32)
 }
 
 #[cfg(test)]

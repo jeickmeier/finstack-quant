@@ -154,15 +154,16 @@ fn checks() -> Vec<Check> {
             )],
             PvReference::Usd(316_852.549_016_685_1),
         ),
-        // 48-digit Decimal RCF schedule (`facility_reference.py`). Full unadjusted ACT/360
-        // quarterly index rates from ACT/365F forward factors. Split accruals
+        // RCF schedule on unadjusted ACT/360 quarters. Each reset fixes the
+        // three-month term SOFR deposit (QuantLib SOFR calendar: fixing two business
+        // days before the reset, value date two later) from ACT/365F forward factors. Split accruals
         // and 25/10/5 bp fees at draw, repayment and step dates. Modified
         // following USD settlement, log-linear USD-OIS payment discounting.
         (
             "rc_base",
             "revolving_credit",
             vec![],
-            PvReference::Usd(1_691_949.396_081_724_1),
+            PvReference::Usd(1_691_981.716_573_054),
         ),
         (
             "rc_fixed",
@@ -174,7 +175,7 @@ fn checks() -> Vec<Check> {
             "rc_steps",
             "revolving_credit",
             revolving_steps(),
-            PvReference::Usd(1_605_032.069_202_539_2),
+            PvReference::Usd(1_605_064.389_693_867_4),
         ),
         ("abf_base", "asset_backed_facility", vec![], FACILITY),
         (
@@ -444,10 +445,10 @@ fn revolver_with_act_360_projection_clock() {
         "marketPatches": [],
         "request": {"asOf":"2023-12-28", "model":"discounting"}
     }]});
-    // Same Decimal loan schedule as above, quarterly 4% ACT/360.
-    PvReference::Usd(1_712_958.384_549_918_7)
+    // Same facility schedule as above on a 4% ACT/360 forward curve.
+    PvReference::Usd(1_712_991.612_191_917_4)
         .check("rc_base", price_case(&cases, "revolving_credit", &[]));
-    PvReference::Usd(1_626_041.057_670_733_7).check(
+    PvReference::Usd(1_626_074.285_312_730_8).check(
         "rc_steps",
         price_case(&cases, "revolving_credit", &revolving_steps()),
     );

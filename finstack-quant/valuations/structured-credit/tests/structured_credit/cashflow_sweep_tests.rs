@@ -241,7 +241,8 @@ fn run_full(clo: &StructuredCredit, market: &MarketContext) -> SimulationRun {
 
 // Offline QuantLib 1.43 quarterly calendar to December 31, 2030.
 // USD 250m at the 3m log-linear forward plus 400 bp, ACT/360 with
-// 29 September 2025 fixing and two weekdays of reset lag. Quarterly
+// 29 September 2025 fixing. Later term SOFR quotes fix two SOFR days before
+// the coupon and run three months from spot, two SOFR days on. Quarterly
 // default survival precedes prepayment. Defaults accrue half a period.
 // Cash includes all recoveries, even when settled beyond legal final.
 // One cent allows for floating point summation across ten collateral rows.
@@ -264,11 +265,11 @@ fn sweep_cdr_increases_reduce_total_tranche_cash() {
     let market = create_market();
     // Default amounts for the first 3-month exposure and full-life USD cash.
     for (cdr, first_default, total) in [
-        (0.0, 0.0, 345_706_189.024_366),
-        (0.02, 1_259_485.901_828, 329_400_919.648_659),
-        (0.05, 3_185_363.774_642, 306_941_928.505_261),
-        (0.10, 6_499_063.393_676, 274_342_551.649_029),
-        (0.15, 9_953_852.648_953, 247_037_307.182_711),
+        (0.0, 0.0, 345_716_424.720_937),
+        (0.02, 1_259_485.901_828, 329_410_701.753_798),
+        (0.05, 3_185_363.774_642, 306_951_063.571_303),
+        (0.10, 6_499_063.393_676, 274_350_691.751_144),
+        (0.15, 9_953_852.648_953, 247_044_548.160_706),
     ] {
         let run = run_full(&build_clo(0.10, cdr, 0.40, 12), &market);
         let period = &run.diagnostics.periods[0];
@@ -305,11 +306,11 @@ fn sweep_cpr_increases_reduce_total_interest() {
     let market = create_market();
     let mut senior = Vec::new();
     for (cpr, total) in [
-        (0.0, 351_837_236.359_983),
-        (0.05, 339_933_523.697_451),
-        (0.10, 329_400_919.648_659),
-        (0.20, 311_909_144.973_475),
-        (0.30, 298_376_160.653_403),
+        (0.0, 351_849_558.976_869),
+        (0.05, 339_944_510.013_512),
+        (0.10, 329_410_701.753_798),
+        (0.20, 311_916_866.207_306),
+        (0.30, 298_382_211.517_439),
     ] {
         let run = run_full(&build_clo(cpr, 0.02, 0.40, 12), &market);
         check_cash(&run, total);
@@ -323,7 +324,7 @@ fn sweep_cpr_increases_reduce_total_interest() {
 #[test]
 fn sweep_higher_recovery_increases_total_cash() {
     let market = create_market();
-    for (recovery, total) in [(0.0, 288_348_815.541_032), (0.80, 325_535_041.469_490)] {
+    for (recovery, total) in [(0.0, 288_357_950.607_073), (0.80, 325_544_176.535_532)] {
         let run = run_full(&build_clo(0.10, 0.05, recovery, 6), &market);
         check_cash(&run, total);
     }
@@ -334,8 +335,8 @@ fn sweep_recovery_rate_affects_equity_more_than_senior() {
     let market = create_market();
     let low = run_full(&build_clo(0.10, 0.05, 0.20, 6), &market);
     let high = run_full(&build_clo(0.10, 0.05, 0.60, 6), &market);
-    check_cash(&low, 297_645_372.023_146);
-    check_cash(&high, 316_238_484.987_376);
+    check_cash(&low, 297_654_507.089_188);
+    check_cash(&high, 316_247_620.053_417);
     // The senior class pays off in either case. Only the higher
     // recovery restores residual capital after the debt is paid.
     for run in [&low, &high] {
@@ -369,7 +370,7 @@ fn sweep_recovery_lag_affects_cash_timing() {
             "lag {lag}, recovery {}",
             first.recoveries
         );
-        check_cash(&run, 306_941_928.505_261);
+        check_cash(&run, 306_951_063.571_303);
     }
 }
 
@@ -378,8 +379,8 @@ fn stress_scenario_base_vs_stressed() {
     let market = create_market();
     let base = run_full(&build_clo(0.10, 0.02, 0.40, 12), &market);
     let stress = run_full(&build_clo(0.10, 0.15, 0.20, 18), &market);
-    check_cash(&base, 329_400_919.648_659);
-    check_cash(&stress, 223_840_473.614_717);
+    check_cash(&base, 329_410_701.753_798);
+    check_cash(&stress, 223_847_714.592_711);
     assert!(base.tranches["EQUITY"].total_principal.amount() > 0.0);
     assert!(stress.tranches["EQUITY"].total_principal.amount().abs() < 0.01);
     assert!(
@@ -446,7 +447,7 @@ fn pik_accretion_increases_tranche_balance_on_shortfall() {
 fn full_simulation_total_distributed_consistent() {
     let market = create_market();
     let run = run_full(&build_clo(0.10, 0.02, 0.40, 12), &market);
-    check_cash(&run, 329_400_919.648_659);
+    check_cash(&run, 329_410_701.753_798);
     // Q4 paid coupons, plus senior principal from 10% annual CPR on survivors.
     for (id, coupon) in [
         ("CLASS_A", 2_236_111.111_111),
@@ -518,7 +519,7 @@ fn zero_cdr_zero_cpr_returns_all_principal_at_maturity() {
 
     let results = run_full(&clo, &market);
 
-    check_cash(&results, 373_295_396.132_673);
+    check_cash(&results, 373_308_337.753_277);
     for (id, amount) in [
         ("CLASS_A", 175_000_000.0),
         ("CLASS_B", 50_000_000.0),

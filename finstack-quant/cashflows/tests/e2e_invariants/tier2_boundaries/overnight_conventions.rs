@@ -228,8 +228,8 @@ fn tier2_overnight_advance_atomic_rollback_on_all_error_modes() {
         .expect("oneshot");
     assert!((final_res.projected_rate - oneshot.projected_rate).abs() < 1e-13);
 
-    // (i) Shifted empty window: Sat..Mon fails at compile; Sat..Tue compiles cleanly and
-    //     advancing partway to Sun 2025-01-05 produces empty shifted partial window [Jan 2, Jan 2) -> rolls back!
+    // (i) Shifted empty window: Sat..Mon fails at compile. Sat..Tue compiles, and through
+    //     Sunday its window [Jan 2, Jan 2) is still empty: no fixing, weight or growth yet.
     assert_validation_err_contains(
         OvernightObservationSchedule::compile(
             d(2025, Month::January, 4),
@@ -249,19 +249,12 @@ fn tier2_overnight_advance_atomic_rollback_on_all_error_modes() {
     let mut shift_acc = shift_sched
         .accumulator(360.0, OvernightRateConstraints::default())
         .expect("shift acc");
-    assert_validation_err_contains(
-        shift_sched.advance(&mut shift_acc, d(2025, Month::January, 5), |_| Ok(0.04)),
-        "empty",
-    );
-    assert_eq!(
-        shift_sched
-            .advance(&mut shift_acc, d(2025, Month::January, 4), |_| {
-                unreachable!("rolled back to start")
-            })
-            .expect("rolled back")
-            .weight_days,
-        0
-    );
+    let opening = shift_sched
+        .advance(&mut shift_acc, d(2025, Month::January, 5), |_| {
+            unreachable!("no fixing before Monday")
+        })
+        .expect("empty prefix");
+    assert_eq!((opening.weight_days, opening.projected_rate), (0, 0.0));
 }
 
 #[test]

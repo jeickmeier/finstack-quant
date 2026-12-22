@@ -1,6 +1,6 @@
 # VALUATIONS-OTHER-FIXED-INCOME-07: Term-loan funding, amortization, covenants and fee compilation
 
-- **Decision status:** Accepted 2026-11-14 — full checked term-loan cashflow compilation package.
+- **Decision status:** Accepted 2026-11-14 — full checked term-loan cashflow compilation package; clause 6's PIK residual follows CASHFLOWS-005's [2026-12-22 amendment](../cashflows/05-coupon-cash-and-pik.md#amendment-2026-12-22-bounded-capitalized-interest).
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Implementation status:** Reconciliation pending. The observed entry points and kernels are described below.
 - **Validation status:** Live sources and primary contractual examples inspected. Independent funding, balance, coupon and fee arithmetic checked. Contract, runtime and host qualification pending.
@@ -182,9 +182,10 @@
    An off-parent election needs independently valid authored
    payment parents. Resolve any premium as a separately
    authorized rate event. Under the supported profile, price
-   one original parent amount and apply the one cash share,
-   allocating the remaining exact amount to PIK. Cash and PIK
-   sum to the admitted whole coupon. The PIK row settles zero
+   one original parent amount and split it once. PIK is rounded to
+   12 decimal places and cash takes the exact remainder
+   ([2026-12-22 amendment](../cashflows/05-coupon-cash-and-pik.md#amendment-2026-12-22-bounded-capitalized-interest)).
+   Cash and PIK sum to the admitted whole coupon. The PIK row settles zero
    cash and capitalizes at the actual accrual end before that
    date's principal and amortization phases. Distinct
    simultaneous cash and PIK rates, or capitalization at

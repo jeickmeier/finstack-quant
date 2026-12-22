@@ -555,7 +555,6 @@ CASES: dict[str, Callable[[], Any]] = {
         ScheduleParams.quarterly_act360(),
         ScheduleParams.semiannual_30360(),
         ScheduleParams.annual_actact(),
-        ScheduleParams.usd_sofr_swap(),
         ScheduleParams.usd_corporate_bond(),
         ScheduleParams.eur_estr_swap(),
         ScheduleParams.eur_gov_bond(),

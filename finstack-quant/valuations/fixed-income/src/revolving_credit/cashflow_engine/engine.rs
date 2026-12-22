@@ -1,12 +1,15 @@
 //! Core types and entry points for the revolving credit cashflow engine.
 
+use std::sync::OnceLock;
+
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
+use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
 
-use finstack_quant_cashflows::builder::{CashFlowSchedule, SchedulePeriod};
+use finstack_quant_cashflows::builder::{CashFlowSchedule, FloatingRateSpec, SchedulePeriod};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 
 use super::super::types::{DrawRepaySpec, RevolvingCredit};
@@ -128,6 +131,9 @@ pub struct CashflowEngine<'a> {
     pub(super) payment_periods: Vec<SchedulePeriod>,
     /// Reset dates for floating rate fixings (if applicable)
     pub(super) reset_dates: Option<Vec<Date>>,
+    /// Projected term index per reset date, filled on first use. The curve is
+    /// fixed for the engine's life, so Monte Carlo paths share one projection.
+    pub(super) term_indices: Vec<OnceLock<f64>>,
     /// Day count convention for accrual calculations
     pub(super) day_count: DayCount,
     /// Valuation date (cashflows before this are excluded)
@@ -142,21 +148,23 @@ pub struct CashflowEngine<'a> {
     pub(super) effective_maturity: Date,
 }
 
+/// One empty projection slot per reset date.
+fn unprojected(reset_dates: &Option<Vec<Date>>) -> Vec<OnceLock<f64>> {
+    let resets = reset_dates.as_ref().map_or(0, Vec::len);
+    std::iter::repeat_with(OnceLock::new).take(resets).collect()
+}
+
 impl<'a> CashflowEngine<'a> {
     pub(super) fn period_day_count_context(
         &self,
         period_start: Date,
         period_end: Date,
     ) -> finstack_quant_core::dates::DayCountContext<'_> {
-        if self.day_count == DayCount::Act365L {
-            finstack_quant_core::dates::DayCountContext {
-                frequency: Some(self.facility.frequency),
-                coupon_period: Some((period_start, period_end)),
-                ..Default::default()
-            }
-        } else {
-            finstack_quant_core::dates::DayCountContext::default()
-        }
+        super::super::schedule_projection::accrual_context(
+            self.day_count,
+            self.facility.frequency,
+            (period_start, period_end),
+        )
     }
 
     pub(super) fn notional_flow(date: Date, cash: Money) -> Result<CashFlow> {
@@ -208,30 +216,31 @@ impl<'a> CashflowEngine<'a> {
         }
     }
 
-    pub(super) fn term_reset_window(
+    /// Projected term index for the fixing that takes effect on `reset_effective`.
+    pub(super) fn term_index_rate(
         &self,
-        period: &SchedulePeriod,
+        spec: &FloatingRateSpec,
+        fwd: &ForwardCurve,
+        periods: &[SchedulePeriod],
         reset_effective: Date,
-    ) -> Result<(Date, Date, f64)> {
-        let period_start = period.accrual_start;
-        let period_end = period.accrual_end;
-        let reset_end = self
-            .reset_dates
-            .as_ref()
-            .and_then(|grid| {
-                grid.iter()
-                    .copied()
-                    .find(|&d| d > reset_effective && d < period_end)
-            })
-            .unwrap_or(period_end);
-        if reset_effective == period_start && reset_end == period_end {
-            return Ok((period_start, period_end, period.accrual_year_fraction));
+    ) -> Result<f64> {
+        let resets = self.reset_dates.as_deref().unwrap_or_default();
+        let slot = resets
+            .binary_search(&reset_effective)
+            .ok()
+            .and_then(|index| self.term_indices.get(index));
+        if let Some(rate) = slot.and_then(OnceLock::get) {
+            return Ok(*rate);
         }
-        let accrual_ctx = self.period_day_count_context(period_start, period_end);
-        let reset_accrual =
-            self.day_count
-                .year_fraction(reset_effective, reset_end, accrual_ctx)?;
-        Ok((reset_effective, reset_end, reset_accrual))
+        let rate = super::super::schedule_projection::project_term_index(
+            self.facility,
+            spec,
+            fwd,
+            periods,
+            resets,
+            reset_effective,
+        )?;
+        Ok(slot.map_or(rate, |slot| *slot.get_or_init(|| rate)))
     }
 
     /// Create a new cashflow engine.
@@ -262,6 +271,7 @@ impl<'a> CashflowEngine<'a> {
             facility,
             market,
             payment_periods,
+            term_indices: unprojected(&reset_dates),
             reset_dates,
             day_count,
             as_of,
@@ -307,6 +317,7 @@ impl<'a> CashflowEngine<'a> {
             facility,
             market: Some(market),
             payment_periods,
+            term_indices: unprojected(&reset_dates),
             reset_dates,
             day_count: facility.day_count,
             as_of,

@@ -530,7 +530,7 @@ fn test_mc_stochastic_floating_rate_index_cap() {
     // Independent ACT/360 DCF on the four quarterly payment dates.
     // The December fixing applies to the first coupon, followed by
     // projected 8% continuous forwards. The capped index pays 3%.
-    assert!((pv_no_cap - 5_300_943.780969).abs() < 0.01, "{pv_no_cap}");
+    assert!((pv_no_cap - 5_300_954.950876).abs() < 0.01, "{pv_no_cap}");
     assert!(
         (pv_with_cap - 5_049_172.808520).abs() < 0.01,
         "{pv_with_cap}"

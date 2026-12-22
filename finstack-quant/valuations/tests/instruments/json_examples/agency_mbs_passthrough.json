@@ -21,6 +21,7 @@
       "guarantee_fee_bp": 25.0,
       "id": "FN-MA1234",
       "issue_date": "2022-01-01",
+      "issue_loan_age_months": 0,
       "maturity": "2052-01-01",
       "original_face": {
         "amount": "1000000",

@@ -198,7 +198,11 @@ fn test_floating_rate_term_loan_yield_and_dm() {
             index_tenor: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: Some(
+                finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                    lookback_days: 0,
+                },
+            ),
             overnight_basis: None,
             index_day_count: None,
         }))

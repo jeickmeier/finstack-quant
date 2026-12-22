@@ -438,7 +438,22 @@ class AgencyMbsPassthrough(_FactoryOnly):
         Returns
         -------
         int
-            Remaining weighted average maturity in months as of the valuation date (current WAM, not the original term). Pool age (WALA) for seasoning ramps is derived separately from issue_date.
+            Remaining weighted average maturity in months as of the valuation date (current WAM, not the original term). Loan age for seasoning ramps comes separately from issue_loan_age_months and issue_date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def issue_loan_age_months(self) -> int:
+        """Read the contract's issue loan age months.
+
+        Returns
+        -------
+        int
+            Weighted average loan age in whole months at the start of the issue month: the pool's disclosed loan age (WALA) less the calendar months since issue. It places the pool on the PSA/CDR ramp. 0 means loans that begin amortizing in the issue month. Required.
 
         Notes
         -----
@@ -786,7 +801,27 @@ class AgencyMbsPassthroughBuilder(_FactoryOnly):
         Parameters
         ----------
         value : int
-            Remaining weighted average maturity in months as of the valuation date (current WAM, not the original term). Pool age (WALA) for seasoning ramps is derived separately from issue_date.
+            Remaining weighted average maturity in months as of the valuation date (current WAM, not the original term). Loan age for seasoning ramps comes separately from issue_loan_age_months and issue_date.
+
+        Returns
+        -------
+        AgencyMbsPassthroughBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def issue_loan_age_months(self, value: int) -> AgencyMbsPassthroughBuilder:
+        """Set the contract's issue loan age months.
+
+        Parameters
+        ----------
+        value : int
+            Weighted average loan age in whole months at the start of the issue month: the pool's disclosed loan age (WALA) less the calendar months since issue. It places the pool on the PSA/CDR ramp. 0 means loans that begin amortizing in the issue month. Required.
 
         Returns
         -------

@@ -1,6 +1,7 @@
 //! The whole quote set: each field against its metric, each quote kind back to the
 //! price, and what a quote kind that does not apply to the bond does.
 
+use finstack_quant_cashflows::builder::{AmortizationSpec, CouponType};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -14,7 +15,7 @@ use finstack_quant_valuations_fixed_income::BondQuoteInput;
 use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
     BondQuoteSet, compute_quotes,
 };
-use finstack_quant_valuations_fixed_income::bond::{Bond, CallPut, CallPutSchedule};
+use finstack_quant_valuations_fixed_income::bond::{Bond, CallPut, CallPutSchedule, CashflowSpec};
 use time::Date;
 use time::macros::date;
 
@@ -377,6 +378,52 @@ fn quoted_asw_market_on_a_bond_with_exercise_rights_does_not_price() {
     assert!(plain.value(&market(), AS_OF).is_ok());
 }
 
+/// `settled()` with its principal repaid in part before maturity.
+fn amortizing() -> Bond {
+    let mut bond = bullet();
+    bond.cashflow_spec = CashflowSpec::amortizing(
+        bond.cashflow_spec.clone(),
+        AmortizationSpec::LinearTo {
+            final_notional: Money::new(400_000.0, Currency::USD).expect("money"),
+        },
+    );
+    bond
+}
+
+/// `settled()` with its coupons added to principal.
+fn pik() -> Bond {
+    let mut bond = bullet();
+    let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec else {
+        panic!("fixed coupon fixture");
+    };
+    spec.coupon_type = CouponType::Pik;
+    bond
+}
+
+/// A swap with a constant notional does not hedge changing principal (record
+/// VALUATIONS-BONDS-13 #2): the two asset swap fields are absent, both metrics
+/// fail, and the rest of the set is still quoted.
+#[test]
+fn asset_swap_spreads_are_refused_when_principal_changes() {
+    for bond in [amortizing(), pik()] {
+        let set = quotes(&bond, BondQuoteInput::CleanPricePct(99.25)).expect("set");
+        assert_eq!((set.asw_par, set.asw_market), (None, None), "{}", bond.id);
+        assert!(set.ytm.is_some() && set.z_spread.is_some(), "{}", bond.id);
+        for id in [MetricId::ASWPar, MetricId::ASWMarket] {
+            let message = bond
+                .price_with_metrics(
+                    &market(),
+                    AS_OF,
+                    std::slice::from_ref(&id),
+                    PricingOptions::default(),
+                )
+                .expect_err("refused")
+                .to_string();
+            assert!(message.contains("repays its face amount"), "{message}");
+        }
+    }
+}
+
 /// A quote kind that does not apply to the bond is the native error, not a `None`.
 #[test]
 fn a_quote_kind_the_bond_does_not_have_is_an_error() {
@@ -405,6 +452,16 @@ fn a_quote_kind_the_bond_does_not_have_is_an_error() {
             callable(),
             BondQuoteInput::AswMarket(0.01),
             "ASW market pricing for option-bearing bond",
+        ),
+        (
+            amortizing(),
+            BondQuoteInput::AswMarket(0.01),
+            "require a plain fixed-coupon bond",
+        ),
+        (
+            pik(),
+            BondQuoteInput::AswMarket(0.01),
+            "repays its face amount",
         ),
     ];
     for (bond, input, expected) in cases {

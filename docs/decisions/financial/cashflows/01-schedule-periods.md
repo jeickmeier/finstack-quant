@@ -86,7 +86,8 @@ pending; observed behavior is retained below.
    strictly; identity operations need not classify unused dates. Preserve the
    existing shared schedule calendar/BDC for the selected accrual/payment recipe.
    Make the fixing calendar explicit when positive reset lag needs it in both
-   standalone and builder paths; add that existing builder capability to the
+   standalone and builder paths (a missing one defaults to the index's own since
+   the [2026-12-22 amendment](06-floating-rate-projection.md#amendment-2026-12-22-default-fixing-calendar)); add that existing builder capability to the
    period request without a schedule-calendar fallback. Resolve supplied fixing
    IDs even at zero lag, without rolling an unused date. Required calendar data/
    coverage failures propagate. Context stores the actual selected calendar

@@ -513,3 +513,52 @@ fn test_standard_registry_exposes_all_carry_metrics() {
     // One day of price appreciation on the five-percent continuous curve.
     assert!((carry_total - 0.013031432605152512).abs() < 1e-8);
 }
+
+/// Carry counts March 2026 against the contractual coupon, December 30 to
+/// June 30 (182 days) or December 31 to June 30 (181), even in the final coupon
+/// where June 30 alone cannot tell the two apart.
+#[test]
+fn icma_carry_uses_the_contractual_roll_day() {
+    let as_of = date!(2026 - 03 - 01);
+    let rolled = date!(2026 - 04 - 01);
+    for (issue, maturity, end_of_month, expected) in [
+        (
+            date!(2024 - 12 - 30),
+            date!(2026 - 06 - 30),
+            false,
+            1.004_214_741_707_594_8,
+        ),
+        (
+            date!(2024 - 12 - 30),
+            date!(2026 - 12 - 30),
+            false,
+            1.004_214_741_707_594_8,
+        ),
+        (
+            date!(2024 - 12 - 31),
+            date!(2026 - 06 - 30),
+            true,
+            1.004_238_076_847_658,
+        ),
+    ] {
+        let mut spec =
+            CashflowSpec::fixed(0.05, Tenor::semi_annual(), DayCount::ActActIsma).expect("coupon");
+        let CashflowSpec::Fixed(fixed) = &mut spec else {
+            unreachable!("fixed constructor");
+        };
+        fixed.schedule.end_of_month = end_of_month;
+        let mut bond = act365_semi_bond("ICMA-CARRY", 0.05, issue, maturity);
+        bond.cashflow_spec = spec;
+        let market = MarketContext::new()
+            .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
+            .expect("market");
+        let context = context_for(bond, market, as_of, Tenor::monthly());
+        let accretion = BondYieldClock
+            .accretion_factor(&context, 0.05, rolled)
+            .expect("accretion");
+        assert!(
+            (accretion - expected).abs() < 1e-14,
+            "{maturity}: {accretion}"
+        );
+    }
+}

@@ -69,6 +69,7 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
             .reference_tranche_id("T0".to_string())
             .collateral_wac(0.045)
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
             .unwrap();
@@ -103,6 +104,7 @@ fn io_po_cmo() -> finstack_quant_core::Result<AgencyCmo> {
         .reference_tranche_id("IO".to_string())
         .collateral_wac(0.04)
         .collateral_wam_months(360)
+        .collateral_issue_loan_age_months(0)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .build()
 }

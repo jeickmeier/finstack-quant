@@ -53,8 +53,12 @@ fn build_floating_loan(
             reset_frequency: Tenor::quarterly(),
             index_tenor: None,
             reset_lag_days: 0,
-            fixing_calendar_id: None,
-            compounding: None,
+            fixing_calendar_id: Some("weekends_only".into()),
+            compounding: Some(
+                finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                    lookback_days: 0,
+                },
+            ),
             overnight_basis: None,
             index_day_count: None,
         }))
@@ -182,9 +186,10 @@ fn test_dm_callable_with_quoted_price_succeeds() {
         .expect("DM should succeed when quoted_clean_price_pct is set");
 
     let dm = *result.measures.get("discount_margin").unwrap();
-    // Independent quarterly ACT/360 DCF, 5% continuous discount curve,
-    // 4.5% ACT/365F index projection, 250 bp margin and T+2 settlement.
-    assert!((dm - 0.022_891_654_149).abs() < 1e-9, "{dm}");
+    // Independent quarterly ACT/360 DCF, 5% continuous discount curve, 4.5%
+    // ACT/365F index curve compounded daily on weekdays, 250 bp margin and T+2
+    // settlement.
+    assert!((dm - 0.022_891_658_734).abs() < 1e-9, "{dm}");
 }
 
 // 4.5% quoted quarterly on USD-OIS, 4.5% continuous on the index.
@@ -238,8 +243,12 @@ fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
             reset_frequency: Tenor::quarterly(),
             index_tenor: None,
             reset_lag_days: 0,
-            fixing_calendar_id: None,
-            compounding: None,
+            fixing_calendar_id: Some("weekends_only".into()),
+            compounding: Some(
+                finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                    lookback_days: 0,
+                },
+            ),
             overnight_basis: None,
             index_day_count: None,
         }))
@@ -276,13 +285,15 @@ fn solve_dm_at_clean_price(spread_bp: i64, clean_px: f64) -> f64 {
 /// Independent quarterly spread inversion on the dated ACT/360 cashflows,
 /// including T+2 accrued interest and modified-following payment dates.
 /// The small premium over 250 bp at par reflects the differing discount
-/// and forward compounding conventions.
+/// and forward compounding conventions. The index compounds daily on weekdays;
+/// the last period ends on Saturday 2028-01-01, so it takes one day of the
+/// Friday fixing's three-day term.
 #[test]
 fn discount_margin_matches_independent_clean_quotes() {
     for (quote, reference) in [
-        (98.0, 0.032_575_551_930),
-        (100.0, 0.025_130_611_032),
-        (102.0, 0.017_855_225_008),
+        (98.0, 0.032_575_556_642),
+        (100.0, 0.025_130_615_739),
+        (102.0, 0.017_855_229_711),
     ] {
         let dm = solve_dm_at_clean_price(250, quote);
         assert!((dm - reference).abs() < 1e-9, "quote={quote}, dm={dm}");

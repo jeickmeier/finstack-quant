@@ -243,6 +243,20 @@ Commodity presets all return USD. Power uses T+1/ModifiedFollowing/nerc; gold an
   has `1D`, but the scalar calibration template supplies cash at the
   quoted maturity. That synthetic template is not an observed one-day
   term benchmark.
+- €STR swaps pay one business day after the period ends (owner decision
+  2026-12-22; two before). The
+  [ARRC cross-currency paper](https://www.newyorkfed.org/medialibrary/Microsites/arrc/files/2020/Recommendations_for_Interdealer_Cross-Currency_Swap_Market_Conventions.pdf),
+  section 1.4, gives one day for EUR and two for USD.
+- A EUR/USD cross-currency basis swap pays interest on both legs on one date,
+  two business days after each period end (owner decision 2026-12-22). The pair
+  convention states the lag, `payment_lag_days`, and it replaces each index's
+  own. It counts on the joint TARGET and New York calendar: with equal lags on
+  separate calendars, one coupon in seven still splits. Accruals and fixings
+  stay on each index's fixing calendar, so a holiday in one market can still
+  end the two accrual periods a day or more apart
+  ([follow-up](../FOLLOW_UPS.md#rates-valuations)). Principal exchanges carry no
+  lag and fall on joint business days. The paper recommends aligned principal dates and
+  leaves interest dates to the parties.
 
 ## Alternatives, evidence
 

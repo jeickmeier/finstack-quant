@@ -305,6 +305,8 @@ crate::bindings::macros::py_getters!(PyXccyConventions("XccyConventions", module
 
     payment_frequency -> String = s.inner.payment_frequency.to_string();
 
+    payment_lag_days -> u32 = s.inner.payment_lag_days;
+
     day_count -> PyResult<String> = label(&s.inner.day_count);
 
     business_day_convention -> PyResult<String> =

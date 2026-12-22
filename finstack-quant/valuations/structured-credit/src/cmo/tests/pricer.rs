@@ -592,6 +592,30 @@ fn z_tranche_priced_on_cash_only() {
     assert!(pv.amount() > 0.0, "Z PV must be positive");
 }
 
+/// A deal without a collateral pool states how old its loans were at issue.
+///
+/// First-month principal on USD 100m of 4.5% loans with 360 months left, to 50
+/// digits outside the test: scheduled 131,685.3098, then 100% PSA at month 1
+/// (0.2% CPR) or month 11 (2.2% CPR) on the remainder.
+#[test]
+fn generated_collateral_reads_its_loan_age_at_issue() {
+    let mut cmo = AgencyCmo::example().expect("cmo");
+    let as_of = cmo.issue_date;
+    for (age, principal) in [(0, 148_345.306_124_472_5), (10, 316_649.769_464_358_6)] {
+        cmo.collateral_issue_loan_age_months = Some(age);
+        let first = &generate_tranche_cashflows(&cmo, as_of, Some(1)).expect("flows")[0];
+        let paid = first.scheduled_principal + first.prepayment_principal;
+        assert!((paid - principal).abs() < 1e-6, "age {age}: {paid}");
+    }
+
+    cmo.collateral_issue_loan_age_months = None;
+    let message = cmo.validate().expect_err("age required").to_string();
+    assert!(
+        message.contains("collateral_issue_loan_age_months"),
+        "{message}"
+    );
+}
+
 #[test]
 fn date_offset_rejects_assumed_collateral_overflow() {
     let mut cmo = AgencyCmo::example_io_po().expect("cmo");

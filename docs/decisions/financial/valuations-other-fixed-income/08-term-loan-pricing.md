@@ -43,8 +43,9 @@
    rules. Admit no unused forward lookup for a fully known
    amount.
 
-   Run the accepted whole-parent settlement and exact PIK
-   capitalization before dependent balances and fees. A seasoned
+   Run the accepted whole-parent settlement and PIK capitalization
+   ([bounded since 2026-12-22](../cashflows/05-coupon-cash-and-pik.md#amendment-2026-12-22-bounded-capitalized-interest))
+   before dependent balances and fees. A seasoned
    deterministic state either replays complete qualified history
    or starts from a validated authoritative opening with the
    remaining unpaid and contingent claims explicitly identified.

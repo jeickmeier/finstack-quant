@@ -9,7 +9,7 @@ use finstack_quant_cashflows::builder::{
     FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
     LevelPaymentResetPolicy, Notional, OvernightIndexConstraintApplication,
     PrepaymentApplicationOrder, PrincipalEventSpec, PrincipalExchange, RateSpec, RollRule,
-    ScheduleParams, icma_reference_period, icma_year_fraction, merge_cashflow_schedules,
+    ScheduleParams, icma_grid_from_dates, icma_year_fraction, merge_cashflow_schedules,
 };
 use finstack_quant_cashflows::fixings::{materialize_fixings, project_fixings};
 use finstack_quant_cashflows::sculpting::{
@@ -185,7 +185,7 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
             "policy {policy:?}: start=Apr 1 must emit ZERO amortization on 2025-04-01"
         );
         // April 3 to July 3 term deposit, 150 bp margin, 40 payments
-        // beginning in July. Check each PMT component separately.
+        // on the real quarters from July 2025 to April 2035. Check each PMT component separately.
         let coupons: Vec<_> = sched.coupons().collect();
         assert_eq!(coupons.len(), 8);
         assert_eq!(coupons[1].get_date(), d(2025, Month::July, 1));
@@ -204,7 +204,7 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
         );
         assert!((coupons[1].get_amount().amount() - 5743.8987356663165).abs() < 1e-6);
         assert!(
-            (jul1_amort.get_amount().amount() - 9947.546570128336).abs() < 1e-6,
+            (jul1_amort.get_amount().amount() - 9929.523029963046).abs() < 1e-6,
             "July principal {:?}",
             jul1_amort.get_amount()
         );
@@ -376,21 +376,21 @@ fn tier3_act_act_isma_stubs_with_accrual_index_and_ex_coupon() {
         "must span both cum- and ex-coupon regimes"
     );
 
-    // Verify icma_reference_period & icma_year_fraction agree with emitted regular period.
+    // Verify icma_grid_from_dates & icma_year_fraction agree with emitted regular period.
     let pay_dates: Vec<Date> = sched.coupons().map(|c| c.get_date()).collect();
-    let ref_p = icma_reference_period(
+    let grid = icma_grid_from_dates(
         DayCount::ActActIsma,
         Tenor::semi_annual(),
         pay_dates,
         d(2025, Month::December, 15),
     )
-    .expect("reference period");
+    .expect("coupon grid");
     let yf = icma_year_fraction(
         DayCount::ActActIsma,
         Some(Tenor::semi_annual()),
-        Some(ref_p),
-        ref_p.0,
-        ref_p.1,
+        Some(grid),
+        grid.coupon_period.0,
+        grid.coupon_period.1,
     )
     .expect("icma yf");
     assert!((yf - 0.5).abs() < 1e-12);
@@ -491,7 +491,7 @@ fn tier3_float_margin_steps_pik_split_normalize_public_and_table_roundtrip() {
 
     // Table export + CashFlowSchedule::from_rows round-trip!
     let tbl = seasoned.to_table(true).expect("to_table(true)");
-    assert_eq!(tbl.columns.len(), 11);
+    assert_eq!(tbl.columns.len(), 12);
     let rows = rows_from_schedule_table(&tbl);
     let rebuilt = CashFlowSchedule::from_rows(
         &rows,

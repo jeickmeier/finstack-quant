@@ -1,38 +1,7 @@
 //! Per-100 quote views of native-currency settlement amounts.
 
-use super::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 use finstack_quant_core::{Error, Result};
-
-/// Per-100 price derived from the matching cash metric and the owner's quote face.
-pub enum PricePctCalculator {
-    /// Excluding signed accrued interest.
-    Clean,
-    /// Including signed accrued interest.
-    Dirty,
-}
-
-impl MetricCalculator for PricePctCalculator {
-    fn dependencies(&self) -> &[MetricId] {
-        match self {
-            Self::Clean => &[MetricId::CleanPrice],
-            Self::Dirty => &[MetricId::DirtyPrice],
-        }
-    }
-
-    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let amount = context.computed_metric(&self.dependencies()[0])?;
-        let face = context
-            .notional
-            .filter(|face| face.currency() == context.base_value.currency())
-            .ok_or_else(|| {
-                Error::Validation(
-                    "per-100 price requires quote face in the settlement currency".into(),
-                )
-            })?;
-        price_per_100(amount, face.amount())
-    }
-}
 
 /// Quote a settlement amount per 100 of the matching positive face.
 ///

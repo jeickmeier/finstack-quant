@@ -513,6 +513,67 @@ fn overnight_shift_semantics_follow_the_production_schedule() {
     }
 }
 
+/// Monday April 14 to Monday April 21, 2025 pays seven days on a rate observed
+/// from April 10 to April 16. SOFR was not published on Good Friday, April 18.
+#[test]
+fn a_shifted_swap_coupon_pays_its_window_rate_on_the_calculation_period() {
+    use finstack_quant_core::market_data::{
+        scalars::{ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation},
+        term_structures::ForwardCurve,
+    };
+    let mut irs = InterestRateSwap::example().expect("example");
+    irs.notional = Money::from((10_000_000_i64, irs.notional.currency()));
+    let leg = &mut irs.float_leg;
+    leg.start = date!(2025 - 04 - 14);
+    leg.end = date!(2025 - 04 - 21);
+    leg.index_id = "USD-SOFR".into();
+    leg.forward_curve_id = "USD-SOFR".into();
+    leg.frequency = Tenor::quarterly();
+    leg.compounding = FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 };
+    leg.reset_lag_days = 0;
+    leg.spread_bp = Decimal::ZERO;
+    leg.day_count = DayCount::Act360;
+    leg.calendar_id = Some("sofr".into());
+    leg.fixing_calendar_id = Some("sofr".into());
+    let as_of = date!(2025 - 04 - 17);
+    let market = MarketContext::new()
+        .insert(ForwardCurve::flat("USD-SOFR", as_of, 0.09, DayCount::Act360).expect("curve"))
+        .expect("insert market curve")
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.09, DayCount::Act365F).expect("curve"))
+        .expect("insert market curve")
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR",
+                vec![
+                    (date!(2025 - 04 - 10), 0.038),
+                    (date!(2025 - 04 - 11), 0.0385),
+                    (date!(2025 - 04 - 14), 0.04),
+                    (date!(2025 - 04 - 15), 0.0405),
+                ],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .expect("fixings"),
+        );
+    let schedule = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true)
+        .expect("schedule");
+    let coupons: Vec<_> = schedule
+        .get_flows()
+        .iter()
+        .filter(|flow| flow.get_kind() == CFKind::Floating)
+        .collect();
+    assert_eq!(coupons.len(), 1);
+    // (1+3.80%/360)(1+3.85%*3/360)(1+4.00%/360)(1+4.05%/360) - 1 over six days is
+    // 3.9008503436%, paid on 7/360.
+    assert!((coupons[0].get_accrual_factor() - 0.019_444_444_444_444_445).abs() < 1e-15);
+    assert!(
+        (coupons[0].get_amount().amount() - 7_584.986_779_264_895).abs() < 1e-6,
+        "{}",
+        coupons[0].get_amount()
+    );
+}
+
 /// W-13: A single-curve OIS leg with a non-zero rate cut-off must NOT be
 /// priced via the plain compounded DF identity. The fast path freezes no
 /// rates, so on a steep curve it produces the same PV as a no-cut-off leg.

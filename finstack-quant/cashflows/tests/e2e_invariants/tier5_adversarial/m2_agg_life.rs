@@ -291,7 +291,7 @@ fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zer
     );
 
     // 2. Currency mismatch AFTER true `i128` overflow in `aggregate_cashflows_checked`:
-    //    `1e28 + 1e-28` spills to `checked_sum_exact` at index 1, which MUST still surface
+    //    `1e28 + 1e-28` spills to `checked_sum` at index 1, which MUST still surface
     //    `CurrencyMismatch { expected: USD, actual: EUR }` for index 2!
     let mismatch_after_ovf = [
         (dt, usd_dec(one_e28)),

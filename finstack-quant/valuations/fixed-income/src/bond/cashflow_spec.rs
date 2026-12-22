@@ -46,7 +46,7 @@ use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Teno
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::types::IndexId;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-use finstack_quant_valuations_core::market::conventions::RateIndexConventions;
+use finstack_quant_valuations_core::market::conventions::{RateIndexConventions, RateIndexKind};
 use rust_decimal::Decimal;
 
 fn rate_index_defaults(forward_curve_id: &CurveId) -> Option<RateIndexConventions> {
@@ -117,6 +117,13 @@ impl CashflowSpec {
                 .map(|conv| conv.default_reset_lag_days)
                 .unwrap_or(2)
         });
+        // An overnight index accrues from daily fixings on its own calendar.
+        let overnight = defaults
+            .as_ref()
+            .filter(|conv| conv.kind == RateIndexKind::OvernightRfr);
+        let compounding = overnight.and_then(|conv| conv.ois_compounding);
+        let overnight_basis = overnight.map(|conv| conv.day_count);
+        let fixing_calendar_id = overnight.map(|conv| conv.fixing_calendar_id.as_str().into());
         let calendar_id = defaults
             .map(|conv| conv.market_calendar_id)
             .unwrap_or_else(|| "weekends_only".to_string());
@@ -135,9 +142,9 @@ impl CashflowSpec {
                 reset_frequency: frequency,
                 index_tenor: None,
                 reset_lag_days,
-                fixing_calendar_id: None,
-                compounding: None,
-                overnight_basis: None,
+                fixing_calendar_id,
+                compounding,
+                overnight_basis,
                 index_day_count: None,
             },
             coupon_type: CouponType::Cash,
@@ -205,13 +212,15 @@ impl CashflowSpec {
     ///
     /// # Arguments
     ///
-    /// * `forward_curve_id` - Forward curve identifier (e.g., "USD-SOFR-3M")
+    /// * `forward_curve_id` - Forward curve and rate index identifier: a term
+    ///   index (e.g., "USD-SOFR-3M") or an overnight index (e.g., "USD-SOFR")
     /// * `spread_bp` - Spread over index in basis points (e.g., 200.0 for 200bps)
     /// * `frequency` - Payment frequency (e.g., `Tenor::quarterly()`)
     /// * `day_count` - Day count convention (e.g., `DayCount::Act360`)
     /// * `reset_lag_days` - Business days before period start the rate fixes;
     ///   `None` takes the rate-index registry default (for example T-0 for
-    ///   `AUD-BBSW-3M`), T-2 for unregistered indices
+    ///   `AUD-BBSW-3M`), T-2 for unregistered indices. For an overnight index it
+    ///   moves only the reported reset date, not the daily observations
     ///
     /// # Defaults
     ///
@@ -223,11 +232,16 @@ impl CashflowSpec {
     /// - `business_day_convention`: Following
     /// - `stub`: ShortFront
     /// - `calendar_id`: Market default from index registry (fallback: "weekends_only")
+    /// - `compounding`, `overnight_basis`, `fixing_calendar_id`: for a registered
+    ///   overnight index, the registry's method, day count and fixing calendar
+    ///   (`USD-SOFR`: compounded in arrears with no lookback, Act/360, `sofr`);
+    ///   unset for a term index
     ///
     /// # Market Conventions for Reset Lag
     ///
     /// Different indices use different reset lag conventions:
-    /// - **SOFR**: T-2 (2 business days before period start)
+    /// - **Term SOFR** (`USD-SOFR-3M`): T-2 (2 business days before period start)
+    /// - **Overnight SOFR** (`USD-SOFR`): T-0, observed daily
     /// - **EURIBOR**: T-2
     /// - **LIBOR (historical)**: T-0 to T-2 depending on currency
     /// - **SONIA**: T-0 (same day)

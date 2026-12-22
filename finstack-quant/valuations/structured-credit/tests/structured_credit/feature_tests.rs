@@ -1366,6 +1366,34 @@ mod shifting_interest_tests {
         assert!((sub.principal_flows[0].1.amount() - 2_176.10).abs() < 1e-6);
     }
 
+    /// The step at month 24 applies to the 24th monthly payment, 29 January
+    /// 2026, of a deal closed on 31 January 2024 and paying from 29 February.
+    #[test]
+    fn a_month_end_closing_keeps_the_shifting_interest_schedule() {
+        let mut sc = deal(Some(ShiftingInterestSpec::new(
+            "SR",
+            vec![
+                ShiftingInterestStep {
+                    months_from_closing: 0,
+                    senior_decimal: 1.0,
+                },
+                ShiftingInterestStep {
+                    months_from_closing: 24,
+                    senior_decimal: 0.5,
+                },
+            ],
+        )));
+        sc.closing_date = Date::from_calendar_date(2024, Month::January, 31).unwrap();
+        sc.first_payment_date = Date::from_calendar_date(2024, Month::February, 29).unwrap();
+        let sub = sc
+            .tranche_cashflows("SUB", &market(), sc.closing_date)
+            .expect("sub cashflows");
+        assert_eq!(
+            sub.principal_flows[0].0,
+            Date::from_calendar_date(2026, Month::January, 29).unwrap()
+        );
+    }
+
     /// Deal backed by an *amortizing* (level-pay) mortgage, so the pool throws
     /// off scheduled principal every period in addition to prepayments.
     fn amortizing_deal(shifting: Option<ShiftingInterestSpec>) -> StructuredCredit {

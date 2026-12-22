@@ -200,15 +200,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         self.default_pricing_model()
     }
 
-    fn seed_metric_context(
-        &self,
-        context: &mut finstack_quant_valuations_core::metrics::MetricContext,
-        _market: &MarketContext,
-        _as_of: Date,
-    ) {
-        context.notional = Some(self.notional);
-    }
-
     fn metric_basis(
         &self,
         registry: &finstack_quant_valuations_core::metrics::MetricRegistry,

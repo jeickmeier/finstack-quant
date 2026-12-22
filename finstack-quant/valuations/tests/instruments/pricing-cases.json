@@ -2801,11 +2801,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "1691949.3960817233",
+          "amount": "1691981.716573054",
           "currency": "USD"
         },
         "edited": {
-          "amount": "1787465.0911072847",
+          "amount": "1787499.9715022817",
           "currency": "USD"
         }
       }

@@ -179,7 +179,9 @@ custom code:
   facility_delta_bp }>` — cumulative shifts of every tier of the named fee.
 
 Both engines slice accrual on every step date, so a step inside an accrual
-period is exact. `commitment_at(date)`, `margin_delta_bp_at(date)` and
+period is exact. After a `term_out` conversion the loan follows the term-loan
+rule instead: a margin step applies from the first coupon period starting on or
+after its date, and no coupon date moves. `commitment_at(date)`, `margin_delta_bp_at(date)` and
 `fees.deltas_at(date)` expose the terms in force.
 
 A leverage grid recipe: forecast the covenant ratio per test date, map each
@@ -422,7 +424,9 @@ are priced in the default leg, not here.
 term forwards for term indices (`USD-SOFR-3M`, EURIBOR) and compound daily
 overnight fixings when the index is a registered overnight RFR (`USD-SOFR-OIS`)
 or `FloatingRateSpec.compounding` is set. Reset lag is applied on the
-reset grid. Gearing, spread, and all-in floors/caps apply after the index rate
+reset grid. A term fixing is a deposit over the index's own tenor, so one reset
+gives one index rate to every coupon it covers, whatever the payment frequency;
+a custom index with no registered tenor runs from its reset to the next. Gearing, spread, and all-in floors/caps apply after the index rate
 in both cases. On an overnight index the index floor and cap apply to each daily
 fixing before compounding, unless `overnight_index_constraints` is `period`,
 which bounds the compounded rate once. `index_tenor` and a non-default

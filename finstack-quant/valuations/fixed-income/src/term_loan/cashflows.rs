@@ -256,8 +256,7 @@ fn build_schedule(
         }
     }
 
-    // Accrual-period start grid used to snap floating margin steps and validate
-    // coupon elections.
+    // Accrual-period start grid used to validate coupon elections.
     let accrual_starts: Vec<Date> = {
         use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
 
@@ -273,8 +272,7 @@ fn build_schedule(
         .collect()
     };
 
-    // Payment split windows for PIK toggles and dynamic coupon elections,
-    // together with paired PIK margin premiums (+bp on entry, -bp on reversion).
+    // PIK toggles and dynamic coupon elections, together with paired PIK margin premiums (+bp on entry, -bp on reversion).
     let mut toggle_events = BTreeMap::<Date, (CouponType, Decimal)>::new();
     if let Some(cov) = &loan.covenants {
         for t in &cov.pik_toggles {
@@ -375,28 +373,16 @@ fn build_schedule(
         }
         finstack_quant_cashflows::builder::RateSpec::Floating(spec) => {
             // LSTA convention: a margin change takes effect from the start of
-            // the NEXT interest period on or after its effective date, never
-            // mid-period. Snap each step date to the accrual-period grid
-            // (the first accrual start >= the step date) before building the
-            // effective-from program.
-            let mut snapped_deltas = BTreeMap::<Date, Decimal>::new();
-            for (date, delta_bp) in combined_margin_deltas {
-                let effective = accrual_starts
-                    .iter()
-                    .copied()
-                    .find(|start| *start >= date)
-                    .unwrap_or(effective_maturity);
-                *snapped_deltas.entry(effective).or_default() += delta_bp;
-            }
-
-            // Effective-from steps: the base spread applies until the first
-            // step, each step's cumulative spread applies from its date.
-            let mut steps: Vec<(Date, Decimal)> = Vec::with_capacity(snapped_deltas.len());
+            // the next interest period on or after its effective date, never
+            // mid-period. The coupon grid itself does not move.
             let mut running = spec.spread_bp;
-            for (date, delta) in snapped_deltas {
-                running += delta;
-                steps.push((date, running));
-            }
+            let steps: Vec<(Date, Decimal)> = combined_margin_deltas
+                .into_iter()
+                .map(|(date, delta_bp)| {
+                    running += delta_bp;
+                    (date, running)
+                })
+                .collect();
 
             let base_spec = FloatingCouponSpec {
                 coupon_type: loan.coupon_type,
@@ -411,30 +397,17 @@ fn build_schedule(
             )? {
                 builder.term_reset_starts(starts);
             }
-            let _ = builder.float_margin_steps(&steps, base_spec);
+            let _ = builder.floating_step_cf(base_spec, steps);
         }
     }
 
     if !toggle_events.is_empty() {
-        // `payment_split_program` consumes end-dated windows, whereas PIK
-        // toggles are effective-dated state transitions. Close each preceding
-        // window with the state that applied before the transition, then carry
-        // the final state to effective maturity.
-        let mut payment_steps = Vec::with_capacity(toggle_events.len() + 1);
-        let mut active_coupon_type = loan.coupon_type;
-        for (date, (coupon_type, _)) in toggle_events {
-            if date > loan.issue_date {
-                payment_steps.push((date, active_coupon_type));
-            }
-            active_coupon_type = coupon_type;
-        }
-        if payment_steps
-            .last()
-            .is_none_or(|(date, _)| *date < effective_maturity)
-        {
-            payment_steps.push((effective_maturity, active_coupon_type));
-        }
-        let _ = builder.payment_split_program(&payment_steps);
+        let _ = builder.coupon_type_steps(
+            toggle_events
+                .into_iter()
+                .map(|(date, (coupon_type, _))| (date, coupon_type))
+                .collect(),
+        );
     }
 
     for fee in fees {

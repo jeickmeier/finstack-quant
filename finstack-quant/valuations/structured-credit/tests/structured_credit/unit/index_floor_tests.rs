@@ -113,10 +113,10 @@ fn an_index_floor_above_the_forward_lifts_the_pool_coupon() {
     }
     // All 1,827 accrual days are floored at 6% plus the 400 bp spread.
     assert!((floored.tranches["E"].total_interest.amount() - 2_791_250.0).abs() < 1e-6);
-    // The other two schedules use successive three-month forwards from
-    // the two-business-day fixing dates, with a 4% initial fixing.
+    // The other two schedules use a 4% initial fixing, then three-month
+    // forwards from each fixing's spot date, two SOFR days after it.
     for run in [&unfloored, &slack] {
-        assert!((run.tranches["E"].total_interest.amount() - 1_776_396.805_034_415).abs() < 1e-6);
+        assert!((run.tranches["E"].total_interest.amount() - 1_776_413.789_948_399).abs() < 1e-6);
     }
 }
 

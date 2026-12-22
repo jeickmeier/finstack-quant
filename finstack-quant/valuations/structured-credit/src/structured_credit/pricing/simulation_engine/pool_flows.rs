@@ -457,6 +457,7 @@ pub(super) fn calculate_pool_flows_with_rates(
                 request.prev_date,
                 period_helpers::CollateralCoupon::for_row(&state.pool_state, i)?,
                 state.floating_rate_shift,
+                state.valuation_date,
             )?
         } else {
             state.pool_state.rates[i]
@@ -802,9 +803,9 @@ pub(super) fn calculate_pool_flows_with_rates(
             // The schedule runs over the amortization term from origination
             // (the unamortized balance pays as the balloon at maturity), or
             // fully amortizes by maturity when no term is given.
-            let remaining_months = if request.pay_date < state.pool_state.maturities[i] {
+            let remaining_months = if request.accrual_end < state.pool_state.maturities[i] {
                 request
-                    .pay_date
+                    .accrual_end
                     .months_until(state.pool_state.maturities[i])?
             } else {
                 0

@@ -548,7 +548,8 @@ class CashFlowSchedule(_FactoryOnly):
             ``amount`` (float), ``currency``, ``accrual_factor``, ``rate``
             (nullable float), ``accrual`` (nullable JSON string),
             ``principal_delta`` (nullable JSON string), ``principal_date``
-            (nullable ``Date32``), and optionally ``outstanding``.
+            (nullable ``Date32``), ``settlement_source`` (nullable JSON
+            string), and optionally ``outstanding``.
 
         Raises
         ------
@@ -577,7 +578,8 @@ class CashFlowSchedule(_FactoryOnly):
             ``accrual_factor``, ``rate`` (``NaN`` when absent), ``accrual``
             (canonical JSON metadata string or ``None``), ``principal_delta``
             (canonical JSON money string or ``None``), ``principal_date``,
-            and optionally ``outstanding``.
+            ``settlement_source`` (canonical JSON provenance string or
+            ``None``), and optionally ``outstanding``.
 
         Raises
         ------
@@ -765,8 +767,9 @@ class CashFlowSchedule(_FactoryOnly):
             year fraction, required; ``0.0`` for non-coupon rows) and optional
             ``reset_date``, ``rate`` (``NaN`` / ``None`` / ``null`` = absent),
             ``accrual`` and ``principal_date`` (optional economic date),
-            ``principal_delta`` (canonical JSON-compatible dicts or None).
-            The accrual and principal columns preserve the original row metadata.
+            ``principal_delta`` and ``settlement_source`` (canonical
+            JSON-compatible dicts or None). These optional columns preserve
+            the original row metadata.
         notional : Notional
             Representative notional stamped on the schedule.
         day_count : DayCount

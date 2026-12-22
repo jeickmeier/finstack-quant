@@ -11,6 +11,7 @@ use super::emission::{
     project_coupon_period_rates,
 };
 use super::orchestrator::{AmortizationSetup, BuildState, PreparedAmortization, coupon_periods};
+use super::rate_helpers::fixing_cutoff;
 use super::schedule::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
 use super::specs::{LevelPaymentResetPolicy, PrepaymentApplicationOrder, PrincipalEventSpec};
 use crate::builder::{AmortizationSpec, Notional, PrincipalExchange};
@@ -123,11 +124,8 @@ impl FloatInputs<'_> {
             } => (entries, schedule_to_entry),
         };
         // Keep curve-base projection when the caller omitted an explicit valuation date.
-        let observation_date = observation_date.map(|as_of| {
-            snapshot
-                .and_then(MarketContext::get_fixings_known_through)
-                .map_or(as_of, |known| known.max(as_of))
-        });
+        let observation_date = observation_date
+            .map(|as_of| snapshot.map_or(as_of, |market| fixing_cutoff(market, as_of)));
         ResolvedFloatMarket {
             snapshot,
             observation_date,
@@ -204,6 +202,7 @@ impl CompiledCashFlowPlan {
             setup: &self.amort_setup,
             funded_today: Decimal::ZERO,
             coupon_summary: &empty_summary,
+            coupon_rows: 0..0,
             active_rates,
         };
         emit_amortization_on(&ctx, boundary_cursor, state)?;
@@ -227,11 +226,7 @@ impl CompiledCashFlowPlan {
             if event.date != d {
                 break;
             }
-            state.apply_principal_event(
-                event,
-                self.prepayment_application_order,
-                Some(&mut funded),
-            )?;
+            state.apply_principal_event(event, self, Some(&mut funded))?;
             *cursor += 1;
         }
         if state.outstanding < Decimal::ZERO {
@@ -291,6 +286,7 @@ impl CompiledCashFlowPlan {
             }
         ) || matches!(self.notional.amort, AmortizationSpec::Sculpted { .. });
         let mut coupon_summary = PeriodCouponSummary::default();
+        let first_coupon_row = state.flows.len();
         if has_fixed || has_float {
             let mut stock = Money::from_decimal(state.outstanding, ccy);
             let emit_ctx = CouponEmitCtx {
@@ -324,6 +320,7 @@ impl CompiledCashFlowPlan {
             }
             state.outstanding = stock.amount_decimal();
         }
+        let coupon_rows = first_coupon_row..state.flows.len();
 
         let funded = if self.principal_events.is_empty() {
             Decimal::ZERO
@@ -337,6 +334,7 @@ impl CompiledCashFlowPlan {
                 setup: &self.amort_setup,
                 funded_today: funded,
                 coupon_summary: &coupon_summary,
+                coupon_rows,
                 active_rates,
             };
             emit_amortization_on(&ctx, &mut cursors.amort_boundary, state)?;

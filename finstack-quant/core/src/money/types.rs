@@ -600,14 +600,61 @@ impl Money {
     ///
     /// Returns a currency mismatch or an error if the exact net total does not fit.
     pub fn checked_sum_exact(self, amounts: impl IntoIterator<Item = Self>) -> Result<Self, Error> {
+        self.sum_to_scale(amounts, rust_decimal::Decimal::MAX_SCALE)
+    }
+
+    /// Add same-currency amounts exactly, then round the total once.
+    ///
+    /// The many-term form of [`Self::checked_add`]: a representable total is
+    /// exact; otherwise digits below the currency's minor unit that do not fit
+    /// are rounded once, half-even. The result does not depend on term order,
+    /// and offsetting amounts may exceed the Decimal range before the final sum.
+    ///
+    /// # Arguments
+    ///
+    /// * `amounts` - Monetary amounts in the receiver's currency, added to it
+    ///   with no rounding between terms.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::CurrencyMismatch` when a currency differs, or
+    /// `InputError::ConversionOverflow` when the total cannot keep every digit
+    /// down to the currency's minor unit.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use finstack_quant_core::currency::Currency;
+    /// use finstack_quant_core::money::Money;
+    /// # fn main() -> finstack_quant_core::Result<()> {
+    /// let usd = |text| Money::from_decimal_str(text, Currency::USD);
+    /// // The exact total needs 30 digits, two more than fit.
+    /// let total = usd("5000000.0000000000000000000001")?
+    ///     .checked_sum([usd("5000000.0000000000000000000002")?])?;
+    /// assert_eq!(total, usd("10000000")?);
+    /// // A cent is never dropped.
+    /// assert!(usd("10000000000000000000000000000")?.checked_sum([usd("0.01")?]).is_err());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn checked_sum(self, amounts: impl IntoIterator<Item = Self>) -> Result<Self, Error> {
+        self.sum_to_scale(amounts, u32::from(self.currency.decimals()))
+    }
+
+    /// Sum exactly, then restore once without losing a digit at or above
+    /// `kept_scale` decimal places.
+    fn sum_to_scale(
+        self,
+        amounts: impl IntoIterator<Item = Self>,
+        kept_scale: u32,
+    ) -> Result<Self, Error> {
         let mut movements = amounts.into_iter();
         let Some(first) = movements.next() else {
             return Ok(self);
         };
         ensure_same_currency(&self, &first)?;
         let Some(second) = movements.next() else {
-            let exact = repr_add(self.amount, first.amount, rust_decimal::Decimal::MAX_SCALE)?;
-            return Ok(Self::from_decimal(exact, self.currency));
+            let total = repr_add(self.amount, first.amount, kept_scale)?;
+            return Ok(Self::from_decimal(total, self.currency));
         };
         ensure_same_currency(&self, &second)?;
         let mut values = vec![self.amount, first.amount, second.amount];
@@ -616,7 +663,7 @@ impl Money {
             values.push(amount.amount);
         }
         Ok(Self::from_decimal(
-            super::rounding::repr_sum(values, rust_decimal::Decimal::MAX_SCALE)?,
+            super::rounding::repr_sum(values, kept_scale)?,
             self.currency,
         ))
     }

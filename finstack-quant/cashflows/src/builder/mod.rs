@@ -61,15 +61,18 @@ pub use credit_rates::{
     PSA_RAMP_MONTHS, PSA_TERMINAL_CPR, SDA_PEAK_CDR, abs_to_smm, annual_to_monthly,
     monthly_to_annual, psa_cpr,
 };
-pub use date_generation::{icma_coupon_period, icma_reference_period, icma_year_fraction};
-pub(crate) use emission::{ProjectedFeeSegment, ProjectedPeriodRate, post_modelled_principal};
+pub use date_generation::{IcmaGrid, icma_coupon_period, icma_grid_from_dates, icma_year_fraction};
+pub(crate) use emission::{
+    GENERATED_PRINCIPAL_SCALE, ProjectedFeeSegment, ProjectedPeriodRate, generated_principal,
+    post_modelled_principal,
+};
 pub use floating_replay::{
     CompiledFloatingCoupon, FloatingCouponEconomics, FloatingCouponPeriod,
     FloatingCouponReplayState, FloatingCouponSettlement, FloatingRateObservation,
 };
 pub use index_conventions::{
-    RATE_INDEX_CONVENTIONS_JSON, RatePublication, rate_publication_date, term_index_interval,
-    term_reset_date, validate_projection_tenor,
+    RATE_INDEX_CONVENTIONS_JSON, RatePublication, overnight_index_basis, overnight_index_day_count,
+    rate_publication_date, term_index_interval, term_reset_date, validate_projection_tenor,
 };
 pub use orchestrator::CashFlowBuilder;
 pub use overnight::{

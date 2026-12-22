@@ -109,6 +109,7 @@ export const cashflows = {
   calendarYearLadder: wasm.calendarYearLadder,
   couponTypeGetCashFraction: wasm.couponTypeGetCashFraction,
   couponTypeGetPikFraction: wasm.couponTypeGetPikFraction,
+  couponTypeSplit: wasm.couponTypeSplit,
   defaultModelSpecConstantCdr: wasm.defaultModelSpecConstantCdr,
   defaultModelSpecCumulativeDefaultFraction: wasm.defaultModelSpecCumulativeDefaultFraction,
   defaultModelSpecCumulativeLoss: wasm.defaultModelSpecCumulativeLoss,
@@ -157,7 +158,6 @@ export const cashflows = {
   scheduleParamsQuarterlyAct360: wasm.scheduleParamsQuarterlyAct360,
   scheduleParamsSemiannual30360: wasm.scheduleParamsSemiannual30360,
   scheduleParamsUsdCorporateBond: wasm.scheduleParamsUsdCorporateBond,
-  scheduleParamsUsdSofrSwap: wasm.scheduleParamsUsdSofrSwap,
   scheduleParamsValidate: wasm.scheduleParamsValidate,
   schema,
   // wasm-bindgen cannot borrow the optional market: joins the None and Some(market) exports.

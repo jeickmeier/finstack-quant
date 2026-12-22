@@ -1,49 +1,89 @@
 use super::state::SimulationState;
 use crate::structured_credit::types::{PoolState, StructuredCredit, Tranche};
+use finstack_quant_cashflows::builder::{
+    project_index_rate, rate_publication_date, term_index_interval, term_reset_date,
+    validate_projection_tenor,
+};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DayCount, DayCountContext, WEEKENDS_ONLY_ID, calendar_by_id_strict,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 
-/// Resolve a collateral index fixing or project its contractual term rate.
+/// Fixing date of the collateral coupon period starting at `accrual_start`, and
+/// whether the index has published that fixing by the valuation date.
 ///
 /// # Arguments
 ///
-/// * `fwd` - Projection curve providing positive factors and `index_tenor` metadata;
-///   its day count maps dates into projection factor coordinates.
-/// * `context` - Market data supplying exact historical fixings for past resets.
-/// * `accrual_start` - Coupon start date from which `reset_lag_days` business days
-///   determines the fixing date.
-/// * `day_count` - Contractual index accrual convention used to annualize the
-///   projection discount-factor growth over the reset tenor.
-/// * `reset_lag_days` - Business-day observation lag applied prior to `accrual_start`.
-pub(crate) fn term_rate_for_period(
-    fwd: &ForwardCurve,
+/// * `index_id` - Collateral index, named by its forward curve.
+/// * `context` - Market data recording which benchmarks have published on
+///   `as_of`.
+/// * `accrual_start` - Coupon period start the reset lag counts back from.
+/// * `reset_lag_days` - Business days before `accrual_start` on the index's
+///   publication calendar; weekends only for an index without published
+///   conventions.
+/// * `as_of` - Valuation date separating published from pending fixings.
+pub(crate) fn collateral_reset(
+    index_id: &str,
     context: &MarketContext,
     accrual_start: Date,
-    day_count: DayCount,
     reset_lag_days: i32,
+    as_of: Date,
+) -> Result<(Date, bool)> {
+    let fixing_date = term_reset_date(index_id, accrual_start, reset_lag_days, None, None)?;
+    let publication = rate_publication_date(index_id, fixing_date)?;
+    let published = publication < as_of
+        || (publication == as_of && context.get_fixing_published(index_id, as_of));
+    Ok((fixing_date, published))
+}
+
+/// Project the term index that fixes on `fixing_date`, over its own value
+/// dates and on its own annualization basis.
+///
+/// A registered benchmark takes both from its published conventions. An index
+/// without published conventions is a deposit from the coupon period start
+/// over the curve's tenor, annualized on the coupon's basis.
+///
+/// # Arguments
+///
+/// * `fwd` - Projection curve naming the index and carrying its `index_tenor`.
+/// * `fixing_date` - Date the index fixes.
+/// * `accrual_start` - Start of the coupon period the fixing applies to.
+/// * `coupon_day_count` - Coupon accrual basis.
+pub(crate) fn project_term_index(
+    fwd: &ForwardCurve,
+    fixing_date: Date,
+    accrual_start: Date,
+    coupon_day_count: DayCount,
 ) -> Result<f64> {
-    let calendar = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")?;
-    let fixing_date = accrual_start.add_business_days(-reset_lag_days, calendar)?;
-    if fixing_date < fwd.base_date() {
-        let series = fixings::get_fixing_series(context, fwd.id().as_str())?;
-        return fixings::require_fixing_value_exact(Some(series), fwd.id().as_str(), fixing_date);
-    }
-    let index_tenor = fwd.index_tenor().ok_or_else(|| {
+    let index_id = fwd.id().as_str();
+    let tenor = fwd.index_tenor().ok_or_else(|| {
         finstack_quant_core::Error::Validation(format!(
-            "Forward curve '{}' requires explicit index_tenor metadata for structured-credit term projection",
-            fwd.id()
+            "Forward curve '{index_id}' requires explicit index_tenor metadata for structured-credit term projection"
         ))
     })?;
-    let reset_end =
-        index_tenor.add_to_date(fixing_date, None, BusinessDayConvention::Unadjusted)?;
-    let accrual_year_fraction =
-        day_count.year_fraction(fixing_date, reset_end, DayCountContext::default())?;
-    fwd.rate_between_dates(fixing_date, reset_end, accrual_year_fraction)
+    validate_projection_tenor(index_id, None, fwd)?;
+    let calendar = calendar_by_id_strict(WEEKENDS_ONLY_ID)?;
+    let deposit_end = tenor.add_to_date(
+        accrual_start,
+        Some(calendar),
+        BusinessDayConvention::ModifiedFollowing,
+    )?;
+    let deposit_accrual =
+        coupon_day_count.year_fraction(accrual_start, deposit_end, DayCountContext::default())?;
+    let (start, end, accrual) = term_index_interval(
+        index_id,
+        None,
+        None,
+        fixing_date,
+        (accrual_start, deposit_end, deposit_accrual),
+        calendar,
+    )?;
+    project_index_rate(fwd, start, end, accrual)
 }
 
 /// Contractual coupon inputs for one floating collateral asset.
@@ -53,7 +93,8 @@ pub(crate) struct CollateralCoupon {
     pub(crate) fallback_all_in_rate: f64,
     /// Spread over the reference index, in basis points; absent means zero.
     pub(crate) spread_bp: Option<f64>,
-    /// Contractual index and coupon accrual basis, independent of the curve clock.
+    /// Coupon accrual basis, independent of the curve clock and of the
+    /// published basis of a registered index.
     pub(crate) day_count: DayCount,
     /// Decimal floor applied to the index before adding the spread.
     pub(crate) index_floor_rate: Option<f64>,
@@ -89,7 +130,7 @@ impl CollateralCoupon {
 /// Resolve an asset's all-in coupon without re-projecting an already-reset
 /// period. The pool's stored `rate` is the contractual current coupon and is
 /// therefore the authoritative fallback when no historical fixing series is
-/// supplied for a reset before the curve base date.
+/// supplied for a reset before the valuation date.
 ///
 /// # Arguments
 ///
@@ -100,15 +141,15 @@ impl CollateralCoupon {
 ///   all-in coupon terms.
 /// * `rate_shift` - Additive decimal-rate shift applied only to projected index
 ///   rates, before the index floor and contractual spread.
+/// * `as_of` - Valuation date separating published from projected resets.
 pub(crate) fn collateral_asset_rate_for_period(
     fwd: &ForwardCurve,
     context: &MarketContext,
     accrual_start: Date,
     coupon: CollateralCoupon,
     rate_shift: f64,
+    as_of: Date,
 ) -> Result<f64> {
-    let calendar = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")?;
-    let fixing_date = accrual_start.add_business_days(-coupon.reset_lag_days, calendar)?;
     let spread = coupon.spread_bp.unwrap_or(0.0) / BASIS_POINTS_PER_UNIT;
     // The floor applies to the index before the spread (`FloatingRateSpec`
     // convention), so a floored loan pays `max(index, floor) + spread`.
@@ -117,11 +158,17 @@ pub(crate) fn collateral_asset_rate_for_period(
             .index_floor_rate
             .map_or(index, |floor| index.max(floor))
     };
-
-    if fixing_date < fwd.base_date() {
-        if let Ok(series) = fixings::get_fixing_series(context, fwd.id().as_str()) {
-            let fixing =
-                fixings::require_fixing_value_exact(Some(series), fwd.id().as_str(), fixing_date)?;
+    let index_id = fwd.id().as_str();
+    let (fixing_date, published) = collateral_reset(
+        index_id,
+        context,
+        accrual_start,
+        coupon.reset_lag_days,
+        as_of,
+    )?;
+    if published {
+        if let Ok(series) = fixings::get_fixing_series(context, index_id) {
+            let fixing = fixings::require_fixing_value_exact(Some(series), index_id, fixing_date)?;
             // A PAST fixing is observed, not projected: the simulated path
             // cannot retroactively change it, so no shift applies.
             return Ok(floored(fixing) + spread);
@@ -132,16 +179,8 @@ pub(crate) fn collateral_asset_rate_for_period(
     // Shift the PROJECTED forward, so a floating asset's coupon follows
     // the simulated rate path. Floored at zero — a deeply negative shift must
     // not manufacture a negative all-in coupon.
-    Ok((floored(
-        term_rate_for_period(
-            fwd,
-            context,
-            accrual_start,
-            coupon.day_count,
-            coupon.reset_lag_days,
-        )? + rate_shift,
-    ) + spread)
-        .max(0.0))
+    let index = project_term_index(fwd, fixing_date, accrual_start, coupon.day_count)?;
+    Ok((floored(index + rate_shift) + spread).max(0.0))
 }
 
 /// Live collateral weighted-average coupon from the *current* pool state:
@@ -176,6 +215,7 @@ pub(super) fn current_collateral_wac(
                 period_start,
                 CollateralCoupon::for_row(&state.pool_state, i)?,
                 state.floating_rate_shift,
+                state.valuation_date,
             )?
         } else {
             state.pool_state.rates[i]

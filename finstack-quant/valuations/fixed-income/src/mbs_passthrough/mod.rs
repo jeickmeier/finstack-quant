@@ -52,6 +52,7 @@
 //!     .guarantee_fee_bp(25.0)
 //!     .wam_months(348)
 //!     .issue_date(Date::from_calendar_date(2022, Month::January, 1).unwrap())
+//!     .issue_loan_age_months(0)
 //!     .maturity(Date::from_calendar_date(2052, Month::January, 1).unwrap())
 //!     .prepayment_spec(PrepaymentModelSpec::psa(1.0))
 //!     .discount_curve_id(CurveId::new("USD-OIS"))

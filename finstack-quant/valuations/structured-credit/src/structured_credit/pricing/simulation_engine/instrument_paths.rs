@@ -310,6 +310,9 @@ impl<S: PeriodShockSource> PoolFlowSource for InstrumentPathFlowSource<'_, S> {
     fn calculate_pool_flows(&mut self, request: PoolFlowRequest<'_, '_>) -> Result<PoolFlows> {
         let k = self.next_period;
         self.next_period += 1;
+        if k == 0 {
+            self.prepared.seed_opening_balances(request.state)?;
+        }
         let period = self.shocks.period_shock(&request)?;
         let shock = period.shock;
         request.state.floating_rate_shift = period.rate_shift;

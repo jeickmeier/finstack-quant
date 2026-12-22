@@ -237,12 +237,7 @@ impl ReplayTemplate {
                 let source = if let Some(fixing) = known {
                     ObservedRateSource::Fixed(fixing)
                 } else {
-                    let calendar = calendar_by_id_strict(
-                        spec.rate_spec
-                            .fixing_calendar_id
-                            .as_deref()
-                            .unwrap_or(&spec.schedule.calendar_id),
-                    )?;
+                    let calendar = calendar_by_id_strict(spec.rate_spec.get_fixing_calendar_id()?)?;
                     let (effective, maturity, index_accrual) =
                         finstack_quant_cashflows::builder::term_index_interval(
                             spec.rate_spec.index_id.as_str(),

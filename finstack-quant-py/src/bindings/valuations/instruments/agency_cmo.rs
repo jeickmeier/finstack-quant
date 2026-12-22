@@ -29,6 +29,8 @@ py_getters!(PyAgencyCmo("AgencyCmo", module = "finstack_quant.valuations.instrum
 
     collateral_wam_months -> Option<u32> = s.inner.collateral_wam_months;
 
+    collateral_issue_loan_age_months -> Option<u32> = s.inner.collateral_issue_loan_age_months;
+
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 });
 
@@ -56,6 +58,7 @@ py_builder_setters!(PyAgencyCmoBuilder("AgencyCmoBuilder", module = "finstack_qu
     } => |b| b.collateral_opt(value);
     collateral_wac(value: Option<f64>) => |b| b.collateral_wac_opt(value);
     collateral_wam_months(value: Option<u32>) => |b| b.collateral_wam_months_opt(value);
+    collateral_issue_loan_age_months(value: Option<u32>) => |b| b.collateral_issue_loan_age_months_opt(value);
     discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.discount_curve_id(value);

@@ -69,7 +69,11 @@ fn test_builder_floating_rate_loan() {
             index_tenor: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: Some(
+                finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                    lookback_days: 0,
+                },
+            ),
             overnight_basis: None,
             index_day_count: None,
         }))

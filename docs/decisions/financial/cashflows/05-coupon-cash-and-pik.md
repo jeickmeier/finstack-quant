@@ -1,6 +1,6 @@
 # CASHFLOWS-005 — Parent-coupon amounts and cash/PIK allocation
 
-- Decision status: **Accepted — complete parent-coupon cash/PIK package, 2026-11-08**.
+- Decision status: **Accepted — complete parent-coupon cash/PIK package, 2026-11-08; the PIK residual rule in clauses 7 and 14 superseded by the owner decision of 2026-12-22 ([amendment](#amendment-2026-12-22-bounded-capitalized-interest))**.
 - Implementation status: **Observed; reconciliation pending**, scoped below.
 - Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/rational/date-policy examples and read-only amount/context/host/consumer reviews are reported below; they do not qualify production execution or contractual coupon suitability.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
@@ -8,6 +8,61 @@
 ## Choice and scope
 
 The observed implementation computes coupon amounts on each constant-economic-balance interval, with cash and PIK components emitted separately. Fixed coupons use checked Decimal multiplication; floating settlement uses finite-checked f64. The accepted whole-parent calculation/allocation rules are below, with observed behavior retained separately. Fixed-rate step selection belongs to [CASHFLOWS-002](02-program-compilation.md), floating rates to [CASHFLOWS-006](06-floating-rate-projection.md), and overnight increments to [CASHFLOWS-007](07-overnight-compounding.md).
+
+## Amendment 2026-12-22: bounded capitalized interest
+
+Owner decision, 2026-12-22: round capitalized interest once to 12 decimal places,
+so that loans which capitalize interest do not fail because the balance fills all
+28-29 Decimal digits. Interest posted at full precision
+left no spare digit, so a later draw, or a merge of two such loans, needed more
+digits than Decimal holds and errored. This applies the scale of
+[004's 2026-12-21 amendment](04-amortization.md#amendment-2026-12-21-bounded-installment-scale)
+to capitalized interest. It supersedes clause 7's "Cash receives bounded
+computational rounding and PIK its exact residual" and its requirement that every
+positive PIK share be nonzero, and clause 14's "exact PIK residual" and ban on an
+added rounding stage, for capitalized amounts only. Every other clause stands.
+The decision set the scale. Items 3 to 6 record how the implementation treats the
+cases that follow from it.
+
+1. **What is rounded.** Every principal increase this builder computes from
+   interest: PIK coupons, the PIK share of a split coupon, the shortfall that
+   LevelPayment with FixedPaymentNegativeAmort adds to the balance, and the
+   interest DSCR sculpting defers. Supplied principal events and supplied dated
+   amounts stay exact.
+2. **Scale and mode.** Round it once, half-even, to 12 decimal places of the
+   major currency unit, when it is posted. This is a storage bound, not
+   contractual rounding: the ban on implicit cents and tolerances still holds.
+   The unit is one posted PIK row. The accepted target is one row per parent
+   coupon; until that is reconciled, a balance change inside a coupon posts one
+   rounded row per balance interval.
+3. **Cash takes the remainder.** For a split coupon C, PIK is the rounded share
+   and cash is exactly C - PIK, so cash + PIK = C still holds exactly. When a
+   fixed payment or a sculpted schedule defers part of a coupon, the cash left is
+   likewise the exact coupon less the amount capitalized.
+4. **Nothing absorbs it when no cash is paid.** For a PIK-only coupon, or a coupon
+   deferred in full, the capitalized amount is the rounded coupon. The difference
+   is at most 5e-13 of the major unit per row. A supplied sculpted deferral equal
+   to the rounded coupon therefore defers all of it and leaves no cash.
+5. **Below the scale.** A capitalized amount that rounds to zero posts no row and
+   is not an error. A split then pays the whole coupon in cash. A cash share that
+   the rounding would remove or turn negative still errors.
+6. **A sculpted target can be missed by the rounding.** When the last periods pay
+   no cash, no 12-place opening may compound to exactly the target balloon. The
+   solver then accepts a miss of two units of the last place per such period,
+   compounded to maturity, plus binary64 precision for floating coupons.
+7. **Replay stays exact.** The balance grows by exactly the posted amount. The
+   range in 004's amendment item 5 applies to these balances too. Above it, the
+   posted amount is limited by the digits the balance has left, as before.
+
+| Input | Amended outcome |
+| --- | --- |
+| 1,000,000 at 8.25%, 30/360 quarters, all PIK | The fourth coupon is 21,927.673877105712890625; 21,927.673877105713 is capitalized. |
+| The same, half cash and half PIK | The third coupon is 21,052.58404541015625: PIK 10,526.292022705078, cash 10,526.29202270507825. |
+| 0.00000000001 at 8%, one 30/360 quarter | The coupon is 2e-13. All PIK posts no row; a half split pays 2e-13 in cash. |
+| Two annual 7% coupons deferred in full into a balloon of 100 | 87.343872827322, then 93.457943925235, then 100.000000000001. |
+
+The internal-contribution example below, which allocates `2e-28`, illustrates the
+superseded rule: that coupon now posts no PIK row and pays `2e-28` in cash.
 
 ## Accepted decision: parent-coupon accrual, exact splits and capitalization
 
@@ -112,7 +167,9 @@ restores the complete parent amount and allocates cash/PIK once.
    Explicit settlement selection and removal of Cash defaults are inherited002,
    including unused/shadowed payload validation before allowed omission.
 
-7. **Allocate the stored parent total once, with an explicit residual rule.**
+7. **Allocate the stored parent total once, with an explicit residual rule**
+   (residual direction and PIK underflow superseded by the
+   [2026-12-22 amendment](#amendment-2026-12-22-bounded-capitalized-interest)).
    For stored C compute cash=Q(C*c) once under core012, then PIK=exact(C-cash).
    At c=0/1 preserve the exact endpoints. Require exact cash+PIK=C, currency and
    sign-consistent allocations; an unrepresentable required residual errors.
@@ -194,7 +251,9 @@ restores the complete parent amount and allocates cash/PIK once.
     interest-on-interest model. A product requiring them must provide its actual
     selected rates/owner contract, not rely on the names Cash/Pik/Split.
 
-14. **Select no implicit financial rounding of coupon payments or principal.**
+14. **Select no implicit financial rounding of coupon payments or principal**
+    (precision of capitalized interest superseded by the
+    [2026-12-22 amendment](#amendment-2026-12-22-bounded-capitalized-interest)).
     Inherit core012/004 precision authority. Preserve sub-minor-unit amounts,
     the stated once-per-parent/once-per-cash computational rounding stages and
     exact PIK residual. Do not apply currency/display scale, generic monetary

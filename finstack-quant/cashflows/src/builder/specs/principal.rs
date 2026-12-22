@@ -80,10 +80,12 @@ pub struct PrincipalEventSpec {
     pub settlement_cash: Option<Money>,
     /// Cashflow classification to emit.
     pub kind: CFKind,
-    /// When `true` and `delta < 0`, cap the repayment and its cash leg at the
-    /// live outstanding balance. Uncapped events on the same economic date
-    /// settle first, followed by capped repayments in input order. A smaller
-    /// cash receipt is preserved, including zero.
+    /// When `true` and a repayment exceeds the live outstanding balance, reduce
+    /// the repayment and its cash leg to that balance. A repayment within the
+    /// balance keeps its `settlement_cash`, so a call premium is paid in full.
+    /// Uncapped events on the same economic date settle first, followed by
+    /// capped repayments in input order. A smaller cash receipt is preserved,
+    /// including zero.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cap_to_outstanding: bool,
     /// Optional per-event override for how a `CFKind::PrePayment` reduction
@@ -186,11 +188,11 @@ impl PrincipalEventSpec {
                 Money::zero(currency)
             }
         });
-        if self.is_capped_repayment() {
-            let paid = (-delta).min(outstanding.max(Decimal::ZERO));
+        let available = outstanding.max(Decimal::ZERO);
+        if self.is_capped_repayment() && -delta > available {
             (
-                -paid,
-                Money::from_decimal(cash.amount_decimal().min(paid), currency),
+                -available,
+                Money::from_decimal(cash.amount_decimal().min(available), currency),
             )
         } else {
             (delta, cash)

@@ -362,7 +362,6 @@ mod tests {
         assert!(
             super::super::quote_conversions::flow_times(
                 DayCount::Act365L,
-                frequency,
                 &[(date!(2025 - 06 - 05), notional)],
                 as_of,
             )

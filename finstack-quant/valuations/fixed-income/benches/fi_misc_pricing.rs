@@ -667,6 +667,7 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                 .guarantee_fee_bp(25.0)
                 .wam_months(months)
                 .issue_date(issue_date)
+                .issue_loan_age_months(0)
                 .maturity(maturity)
                 .stated_delay_days_opt(stated_delay_days)
                 .last_paid_accrual_end_opt(None)

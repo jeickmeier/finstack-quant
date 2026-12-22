@@ -80,15 +80,15 @@ class ScheduleParams:
     """
     Canonical schedule-generation parameters for coupons and periodic fees.
 
-    Controls how accrual boundaries and payment dates are generated. Ten
+    Controls how accrual boundaries and payment dates are generated. Eight
     market-convention presets (:meth:`quarterly_act360`,
-    :meth:`usd_sofr_swap`, etc.) are available as staticmethods alongside
+    :meth:`gbp_sonia_swap`, etc.) are available as staticmethods alongside
     the general constructor.
 
     Examples
     --------
     >>> from finstack_quant.cashflows.builder import ScheduleParams
-    >>> ScheduleParams.usd_sofr_swap().calendar_id
+    >>> ScheduleParams.usd_corporate_bond().calendar_id
     'usny'
     """
 
@@ -237,28 +237,6 @@ class ScheduleParams:
         ...
 
     @staticmethod
-    def usd_sofr_swap() -> ScheduleParams:
-        """
-        USD SOFR swap: quarterly, Act/360, MF, USNY, T+2 lag, adjusted accruals.
-
-        Returns
-        -------
-        ScheduleParams
-            Market-convention preset for USD SOFR swap legs.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.usd_sofr_swap().payment_lag_days
-        2
-        """
-        ...
-
-    @staticmethod
     def usd_corporate_bond() -> ScheduleParams:
         """
         USD corporate bond: semi-annual, 30/360, Following, USNY.
@@ -283,7 +261,7 @@ class ScheduleParams:
     @staticmethod
     def eur_estr_swap() -> ScheduleParams:
         """
-        EUR ESTR swap: annual, Act/360, MF, TARGET2, T+2 lag, adjusted accruals.
+        EUR ESTR swap: annual, Act/360, MF, TARGET2, T+1 lag, adjusted accruals.
 
         Returns
         -------
@@ -298,7 +276,7 @@ class ScheduleParams:
         --------
         >>> from finstack_quant.cashflows.builder import ScheduleParams
         >>> ScheduleParams.eur_estr_swap().payment_lag_days
-        2
+        1
         """
         ...
 
@@ -531,7 +509,7 @@ class ScheduleParams:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.usd_sofr_swap().validate()
+        >>> ScheduleParams.usd_corporate_bond().validate()
         """
         ...
 

@@ -1241,7 +1241,7 @@ fn tier1_schedule_table_roundtrip_to_table_and_from_rows() {
     let expected_out = orig
         .outstanding_at_dates(&orig.dates())
         .expect("outstanding_at_dates");
-    let TableColumnData::Float64(ref out_col) = table_with_out.columns[10].data else {
+    let TableColumnData::Float64(ref out_col) = table_with_out.columns[11].data else {
         panic!("outstanding column must be Float64");
     };
     assert_eq!(out_col.len(), expected_out.len());

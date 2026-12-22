@@ -1747,9 +1747,9 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         pd.DataFrame
             Columns ``date``, ``amount``, ``currency``, ``kind``,
             ``accrual_factor``, ``accrual_start``, ``accrual_end``,
-            ``accrual_day_count``, ``accrual_notional`` (outstanding principal
-            at accrual start), ``index_rate`` (floating index before spread,
-            gearing, caps and floors), ``principal_delta`` and
+            ``accrual_day_count``, ``accrual_notional`` (opening
+            principal at accrual start, not a period average), ``index_rate``
+            (floating index before spread, gearing, caps and floors), ``principal_delta`` and
             ``principal_date`` (a principal row's explicit balance change and
             its balance-effective date; null for rows that move no principal),
             ``year_fraction``, ``rate``, ``reset_date``, ``discount_factor``,
@@ -1764,7 +1764,8 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
             ``accrual_end``, ``principal_date``) are parsed to ``datetime64``
             and fields the model does not populate are null. A coupon is
             ``accrual_notional * rate * accrual_factor`` when the balance is
-            constant over its accrual period.
+            constant over its accrual period. A draw or repayment inside the
+            period changes the coupon but not ``accrual_notional``.
 
         Raises
         ------

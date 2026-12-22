@@ -152,7 +152,8 @@ pub struct AccrualConfig {
 /// when the schedule has no coupon periods or the `as_of` date is outside all
 /// accrual-start-to-payment windows. When `as_of` falls inside an active
 /// ex-coupon window the accrued interest is **negative** (the seller keeps
-/// the coupon; the buyer is compensated for the remaining stub).
+/// the coupon; the buyer is compensated for the remaining stub). An ex-date
+/// before the coupon starts detaches the whole coupon from that date.
 ///
 /// # Errors
 ///
@@ -160,7 +161,7 @@ pub struct AccrualConfig {
 ///
 /// - cash coupon flows mix currencies
 /// - a cash coupon lacks its contractual accrual dates or its day-count calculation fails
-/// - an ex-coupon calendar ID is configured but cannot be resolved
+/// - an unpaid coupon's ex-date cannot be determined from the configured rule
 /// - the exact net cash for a coupon cannot be represented as Money
 /// - the accrued-interest formula or accumulated result is non-finite
 ///
@@ -189,9 +190,12 @@ pub fn accrued_interest_amount(
     cfg: &AccrualConfig,
 ) -> finstack_quant_core::Result<Money> {
     let mut active = CouponGroups::new();
+    let mut detachment = Detachment::new(cfg, as_of);
     let currency = visit_coupons(schedule, |_, flow, original, accrual_factor| {
         let payment_date = flow.get_date();
-        if original.get_start() <= as_of && as_of < payment_date {
+        if as_of < payment_date
+            && (original.get_start() <= as_of || detachment.applies(payment_date)?)
+        {
             merge_coupon(&mut active, flow, original, accrual_factor);
         }
         Ok(())
@@ -327,12 +331,14 @@ impl AccrualIndex {
     ///
     /// Accrued interest as [`Money`] in [`Self::get_currency`]. Negative inside an
     /// active ex-coupon window (the seller keeps the coupon; the buyer is
-    /// compensated for the remaining stub).
+    /// compensated for the remaining stub). An ex-date before the coupon
+    /// starts detaches the whole coupon from that date.
     ///
     /// # Errors
     ///
-    /// Returns an error if a day-count calculation fails, a configured
-    /// ex-coupon calendar ID cannot be resolved, or the accrued result is non-finite.
+    /// Returns an error if a day-count calculation fails, an unpaid coupon's
+    /// ex-date cannot be determined from the configured rule, or the accrued
+    /// result is non-finite.
     pub fn accrued_at(&self, as_of: Date) -> finstack_quant_core::Result<Money> {
         self.accrued_after_payments(as_of, as_of)
     }
@@ -354,22 +360,21 @@ impl AccrualIndex {
         as_of: Date,
         paid_through: Date,
     ) -> finstack_quant_core::Result<Money> {
-        let range = self.candidate_range(as_of, paid_through);
-        if range.is_empty() {
-            return Ok(Money::zero(self.currency));
-        }
-        let Some(candidates) = self.period_inputs.get(range) else {
-            return Ok(Money::zero(self.currency));
-        };
+        let started = self.candidate_range(as_of, paid_through);
+        let unpaid = self.period_inputs.get(started.start..).unwrap_or_default();
 
         let mut accrued = NeumaierAccumulator::default();
-        visit_active_periods_and_elapsed(candidates, as_of, &self.cfg, |inputs, elapsed_yf| {
-            accrued.add(accrue_in_period(inputs, elapsed_yf)?)
-        })?;
+        visit_active_periods_and_elapsed(
+            unpaid,
+            started.len(),
+            as_of,
+            &self.cfg,
+            |inputs, elapsed_yf| accrued.add(accrue_in_period(inputs, elapsed_yf)?),
+        )?;
         finalize_accrued_money(&accrued, self.currency)
     }
 
-    /// Contiguous candidate rows for the production active-coupon visitor.
+    /// Contiguous unpaid rows holding every coupon that has started.
     #[inline]
     pub(super) fn candidate_range(
         &self,
@@ -626,15 +631,14 @@ struct CouponGroup<'a> {
 }
 
 impl CouponGroup<'_> {
-    // Offset amounts can exceed Decimal's range before the final sum. Net the
-    // whole group once, before converting to f64 or resolving any calendar.
+    // Full-precision coupons can need more digits than Decimal holds. Sum the
+    // whole group exactly and round once, before converting to f64 or resolving
+    // any calendar.
     fn net_cash(&self) -> finstack_quant_core::Result<Option<Money>> {
         if self.accrual_factor == 0.0 {
             return Ok(None);
         }
-        let net = self
-            .first
-            .checked_sum_exact(self.additional.iter().copied())?;
+        let net = self.first.checked_sum(self.additional.iter().copied())?;
         Ok((!net.amount_decimal().is_zero()).then_some(net))
     }
 }
@@ -918,14 +922,7 @@ fn compute_period_elapsed(
     cached_ex_cal: &mut Option<&'static dyn HolidayCalendar>,
 ) -> finstack_quant_core::Result<f64> {
     let is_ex_coupon = if let Some(ref ex) = cfg.ex_coupon {
-        let first_ex = ex.ex_date_with_cached_cal(eval.payment_date, cached_ex_cal)?;
-        if first_ex <= eval.start {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "ex-coupon date {first_ex} must fall after coupon start {}",
-                eval.start
-            )));
-        }
-        first_ex <= as_of
+        ex.ex_date_with_cached_cal(eval.payment_date, cached_ex_cal)? <= as_of
     } else {
         false
     };
@@ -955,10 +952,49 @@ fn compute_period_elapsed(
     }
 }
 
+/// Finds future coupons already detached on a settlement date. Coupons are
+/// tested in payment order, so the first attached payment settles all later ones.
+struct Detachment<'a> {
+    rule: Option<&'a ExCouponRule>,
+    as_of: Date,
+    attached_from: Option<Date>,
+    calendar: Option<&'static dyn HolidayCalendar>,
+}
+
+impl<'a> Detachment<'a> {
+    fn new(cfg: &'a AccrualConfig, as_of: Date) -> Self {
+        Self {
+            rule: cfg.ex_coupon.as_ref(),
+            as_of,
+            attached_from: None,
+            calendar: None,
+        }
+    }
+
+    fn applies(&mut self, payment_date: Date) -> finstack_quant_core::Result<bool> {
+        let Some(rule) = self.rule else {
+            return Ok(false);
+        };
+        if self.attached_from.is_some_and(|from| payment_date >= from) {
+            return Ok(false);
+        }
+        let detached =
+            rule.ex_date_with_cached_cal(payment_date, &mut self.calendar)? <= self.as_of;
+        if !detached {
+            self.attached_from = Some(payment_date);
+        }
+        Ok(detached)
+    }
+}
+
 /// Zero-allocation visitor over active periods in exact source order.
+///
+/// `periods` are in payment order and every coupon that has started lies in
+/// the first `started_len` rows; later rows matter only while they are detached.
 #[inline]
 fn visit_active_periods_and_elapsed<'a, F>(
     periods: &'a [PeriodInputs],
+    started_len: usize,
     as_of: Date,
     cfg: &AccrualConfig,
     mut on_active: F,
@@ -967,12 +1003,20 @@ where
     F: FnMut(&'a PeriodInputs, f64) -> finstack_quant_core::Result<()>,
 {
     let mut cached_ex_cal: Option<&'static dyn HolidayCalendar> = None;
-    for inputs in periods {
-        if inputs.start <= as_of && as_of < inputs.payment_date {
-            let eval = PeriodEvalRef::from_inputs(inputs);
-            let elapsed = compute_period_elapsed(&eval, as_of, cfg, &mut cached_ex_cal)?;
-            on_active(inputs, elapsed)?;
+    let mut detachment = Detachment::new(cfg, as_of);
+    for (row, inputs) in periods.iter().enumerate() {
+        if as_of >= inputs.payment_date {
+            continue;
         }
+        if inputs.start > as_of && !detachment.applies(inputs.payment_date)? {
+            if row >= started_len {
+                break;
+            }
+            continue;
+        }
+        let eval = PeriodEvalRef::from_inputs(inputs);
+        let elapsed = compute_period_elapsed(&eval, as_of, cfg, &mut cached_ex_cal)?;
+        on_active(inputs, elapsed)?;
     }
     Ok(())
 }
@@ -985,7 +1029,7 @@ pub(super) fn find_active_periods_and_elapsed<'a>(
     cfg: &AccrualConfig,
 ) -> finstack_quant_core::Result<Vec<(&'a PeriodInputs, f64)>> {
     let mut active = Vec::new();
-    visit_active_periods_and_elapsed(periods, as_of, cfg, |inputs, elapsed| {
+    visit_active_periods_and_elapsed(periods, periods.len(), as_of, cfg, |inputs, elapsed| {
         active.push((inputs, elapsed));
         Ok(())
     })?;

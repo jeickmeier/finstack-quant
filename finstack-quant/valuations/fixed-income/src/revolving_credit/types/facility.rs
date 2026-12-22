@@ -202,10 +202,9 @@ pub struct RevolvingCredit {
     pub business_day_convention: BusinessDayConvention,
 
     /// Holiday calendar identifier (for example `"usny"`) used to adjust
-    /// payment dates, roll fixing dates and count settlement days. `None`
-    /// adjusts for weekends only. Validation rejects an unknown identifier.
-    /// `FloatingRateSpec::fixing_calendar_id` overrides it for the fixing
-    /// date alone.
+    /// payment dates and count settlement days. `None` adjusts for weekends
+    /// only. Validation rejects an unknown identifier. Fixing dates use
+    /// `FloatingRateSpec::fixing_calendar_id`, or the index's own calendar.
     #[builder(default)]
     #[serde(default)]
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,

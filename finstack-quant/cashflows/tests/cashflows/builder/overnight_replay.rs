@@ -193,21 +193,79 @@ fn observation_shift_moves_rates_weights_and_partial_cutoff() {
     assert_eq!(partial.weight_days, 4);
 }
 
+/// Each accrual endpoint is counted back on its own, as ISDA defines the
+/// observation period, so a weekend start and the Monday after it open the same
+/// window.
 #[test]
-fn observation_shift_rejects_a_positive_period_with_an_empty_observation_window() {
+fn observation_shift_counts_each_endpoint_back_on_its_own() {
     let method = FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 };
-    let error = OvernightObservationSchedule::compile(
-        january(11), // Saturday
-        january(12), // Sunday: both endpoints shift to Thursday January 9.
-        method,
-        &WEEKENDS_ONLY,
-    )
-    .expect_err("a positive coupon cannot be annualized over zero observation days");
-    assert!(
-        error
-            .to_string()
-            .contains("empty shifted observation window")
+    // Saturday January 11 less two business days is Thursday the 9th. Tuesday
+    // the 14th less two is Friday the 10th.
+    let schedule =
+        OvernightObservationSchedule::compile(january(11), january(14), method, &WEEKENDS_ONLY)
+            .expect("Saturday to Tuesday");
+    let [only] = schedule.observations() else {
+        panic!("one observation, got {:?}", schedule.observations())
+    };
+    assert_eq!(
+        (only.observation_date, only.weight_start, only.weight_end),
+        (january(9), january(9), january(10))
     );
+    assert_eq!(
+        (only.accrual_start, only.accrual_end),
+        (january(13), january(14))
+    );
+    assert_eq!(only.weight_days, 1);
+
+    let mut state = schedule
+        .accumulator(360.0, OvernightRateConstraints::default())
+        .expect("empty accumulator");
+    let mut seen = Vec::new();
+    for (cutoff, weight, rate) in [(11, 0, 0.0), (12, 0, 0.0), (13, 0, 0.0), (14, 1, 0.05)] {
+        let replay = schedule
+            .advance(&mut state, january(cutoff), |slice| {
+                seen.push(slice.observation_date);
+                Ok(0.05)
+            })
+            .expect("prefix replay");
+        assert_eq!(replay.weight_days, weight, "through January {cutoff}");
+        assert!((replay.projected_rate - rate).abs() < 1e-13);
+    }
+    assert_eq!(seen, vec![january(9)]);
+
+    // Friday the 10th less two is Wednesday the 8th. Saturday, Sunday and Monday
+    // each less two are Thursday, so all three ends take one whole day.
+    for end in [11, 12, 13] {
+        let schedule = OvernightObservationSchedule::compile(
+            january(10),
+            january(end),
+            method,
+            &WEEKENDS_ONLY,
+        )
+        .expect("Friday start");
+        assert_eq!(
+            schedule
+                .observations()
+                .iter()
+                .map(|slice| (slice.observation_date, slice.weight_days))
+                .collect::<Vec<_>>(),
+            vec![(january(8), 1)]
+        );
+    }
+
+    for end in [12, 13] {
+        let error = OvernightObservationSchedule::compile(
+            january(11),
+            january(end),
+            method,
+            &WEEKENDS_ONLY,
+        )
+        .expect_err("both endpoints count back to January 9");
+        assert!(
+            error.to_string().contains("empty observation window"),
+            "{error}"
+        );
+    }
 
     let empty =
         OvernightObservationSchedule::compile(january(11), january(11), method, &WEEKENDS_ONLY)
@@ -220,37 +278,122 @@ fn observation_shift_rejects_a_positive_period_with_an_empty_observation_window(
     assert_eq!(result.projected_rate, 0.0);
 }
 
+/// Five-day shift from Saturday February 15, 2025, before Presidents' Day.
 #[test]
-fn observation_shift_rejects_an_empty_partial_window_without_advancing_state() {
+fn observation_shift_starts_after_a_long_weekend() {
+    let day = |month, day| Date::from_calendar_date(2025, month, day).expect("2025 date");
+    let sofr = finstack_quant_core::dates::calendar_by_id_strict("sofr").expect("SOFR calendar");
     let schedule = OvernightObservationSchedule::compile(
-        january(11),
-        january(14),
-        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 },
-        &WEEKENDS_ONLY,
+        day(Month::February, 15),
+        day(Month::May, 15),
+        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 5 },
+        sofr,
     )
-    .expect("full shifted period has one observation day");
+    .expect("quarter from a long weekend");
     let mut state = schedule
         .accumulator(360.0, OvernightRateConstraints::default())
         .expect("empty accumulator");
-    let before = format!("{state:?}");
-    let error = schedule
-        .advance(&mut state, january(12), constant_rate)
-        .expect_err("positive contractual accrual cannot report a zero-weight rate");
-    assert!(
-        error
-            .to_string()
-            .contains("empty shifted observation window")
-    );
-    assert_eq!(
-        format!("{state:?}"),
-        before,
-        "failed advance must preserve state"
-    );
-    let result = schedule
-        .advance(&mut state, january(14), constant_rate)
-        .expect("complete replay remains possible after validation failure");
-    assert_eq!(result.weight_days, 1);
-    assert!((result.projected_rate - 0.05).abs() < 1e-12);
+    // February 15 to 18 all count back to Monday the 10th, and the 19th to the
+    // 11th. May 15 counts back to May 8, 87 days after February 10.
+    for (cutoff, weight, rate) in [(16, 0, 0.0), (18, 0, 0.0), (19, 1, 0.0403)] {
+        let replay = schedule
+            .advance(&mut state, day(Month::February, cutoff), |slice| {
+                assert_eq!(slice.observation_date, day(Month::February, 10));
+                Ok(0.0403)
+            })
+            .expect("prefix replay");
+        assert_eq!(replay.weight_days, weight);
+        assert!((replay.projected_rate - rate).abs() < 1e-13, "{cutoff}");
+    }
+    let days: u32 = schedule
+        .observations()
+        .iter()
+        .map(|slice| slice.weight_days)
+        .sum();
+    assert_eq!(days, 87);
+}
+
+/// Stopping a coupon early gives what a coupon ending there would earn, for
+/// starts and stops across a weekend and the July 4 closure.
+#[test]
+fn replay_to_a_date_matches_a_period_ending_on_that_date() {
+    let sofr = finstack_quant_core::dates::calendar_by_id_strict("sofr").expect("SOFR calendar");
+    let day = |offset: i64| {
+        Date::from_calendar_date(2025, Month::June, 27).expect("June 27, 2025")
+            + time::Duration::days(offset)
+    };
+    let rate = |slice: &finstack_quant_cashflows::builder::OvernightObservationSlice| {
+        Ok(0.04 + f64::from(slice.observation_date.day()) * 1e-4)
+    };
+    for method in [
+        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+        FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
+        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 0 },
+        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 1 },
+        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 },
+        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 5 },
+    ] {
+        for start in 0..12 {
+            let coupon = OvernightObservationSchedule::compile(day(start), day(18), method, sofr)
+                .expect("coupon");
+            let mut state = coupon
+                .accumulator(360.0, OvernightRateConstraints::default())
+                .expect("accumulator");
+            for end in start + 1..=18 {
+                let replay = coupon
+                    .advance(&mut state, day(end), rate)
+                    .expect("prefix replay");
+                let context = format!("{method:?} {} to {}", day(start), day(end));
+                match OvernightObservationSchedule::compile(day(start), day(end), method, sofr) {
+                    Ok(period) => {
+                        let whole = period
+                            .accumulator(360.0, OvernightRateConstraints::default())
+                            .and_then(|mut acc| period.advance(&mut acc, day(end), rate))
+                            .expect("whole period");
+                        assert_eq!(replay.weight_days, whole.weight_days, "{context}");
+                        assert!(
+                            (replay.projected_rate - whole.projected_rate).abs() < 1e-13,
+                            "{context}"
+                        );
+                    }
+                    Err(_) => assert_eq!(replay.weight_days, 0, "{context}"),
+                }
+            }
+        }
+    }
+}
+
+/// ARRC SOFR floating-rate note matrix appendix, July 2 to 5, 2019: a five-day
+/// observation shift reads 2.41% on June 25 and 2.43% on June 26, and annualizes
+/// `(1 + 2.41%/360)(1 + 2.43%/360) - 1` over the two-day window.
+#[test]
+fn observation_shift_reproduces_the_arrc_holiday_example() {
+    let day = |month, day| Date::from_calendar_date(2019, month, day).expect("2019 date");
+    let usny = finstack_quant_core::dates::calendar_by_id_strict("usny").expect("calendar");
+    let end = day(Month::July, 5);
+    let schedule = OvernightObservationSchedule::compile(
+        day(Month::July, 2),
+        end,
+        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 5 },
+        usny,
+    )
+    .expect("July 4 coupon");
+    let replay = schedule
+        .accumulator(360.0, OvernightRateConstraints::default())
+        .and_then(|mut acc| {
+            schedule.advance(&mut acc, end, |slice| {
+                Ok(
+                    match (slice.observation_date.month(), slice.observation_date.day()) {
+                        (Month::June, 25) => 0.0241,
+                        (Month::June, 26) => 0.0243,
+                        other => unreachable!("unexpected fixing date {other:?}"),
+                    },
+                )
+            })
+        })
+        .expect("holiday coupon");
+    assert_eq!(replay.weight_days, 2);
+    assert!((replay.projected_rate - 0.024_200_813_375).abs() < 1e-13);
 }
 
 #[test]

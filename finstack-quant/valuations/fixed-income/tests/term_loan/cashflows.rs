@@ -1,8 +1,8 @@
 //! Term loan cashflow generation tests.
 
-use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
+use finstack_quant_cashflows::{CashflowProvider, CashflowScheduleSource};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
@@ -779,8 +779,10 @@ mod margin_stepup_period_semantics {
                 reset_frequency: Tenor::quarterly(),
                 index_tenor: None,
                 reset_lag_days: 0,
-                fixing_calendar_id: None,
-                compounding: None,
+                fixing_calendar_id: Some("weekends_only".into()),
+                compounding: Some(finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                    lookback_days: 0,
+                }),
                 overnight_basis: None,
                 index_day_count: None,
             }))
@@ -881,7 +883,8 @@ mod margin_stepup_period_semantics {
     }
 
     // Offline decimal worksheet. The flat 4.5% continuous forward curve
-    // gives simple ACT/360 index rates for 90, 91, 92 and 92 days.
+    // gives these period rates for 90, 91, 92 and 92 days: every period starts and
+    // ends on a weekday, so daily compounding telescopes to the same ACT/360 rate.
     // Each row gives the all-in decimal rate and USD payment on USD 10m.
     #[test]
     fn floating_coupons_without_margin_steps() {
@@ -922,6 +925,292 @@ mod margin_stepup_period_semantics {
                 (0.075, 191_666.666_666_667),
                 (0.075, 191_666.666_666_667),
             ],
+        );
+    }
+}
+
+// Loans that roll at month end. Published fixings set every rate, so each
+// coupon is USD 100m times the rate times actual days over 360.
+mod month_end_coupon_grid {
+    use super::*;
+    use finstack_quant_cashflows::builder::FloatingRateSpec;
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_valuations_fixed_income::loan_terms::MarginStep;
+    use finstack_quant_valuations_fixed_income::term_loan::{PikToggle, TermLoanCovenantEvents};
+    use rust_decimal_macros::dec;
+    use time::{Duration, Weekday};
+
+    fn loan(
+        issue: Date,
+        maturity: Date,
+        stub: StubKind,
+        rate: RateSpec,
+        covenants: TermLoanCovenantEvents,
+    ) -> TermLoan {
+        TermLoan::builder()
+            .id("TL-MONTH-END".into())
+            .currency(Currency::USD)
+            .notional_limit(Money::from((100_000_000_i64, Currency::USD)))
+            .issue_date(issue)
+            .maturity(maturity)
+            .rate(rate)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .business_day_convention(BusinessDayConvention::ModifiedFollowing)
+            .calendar_id_opt(None)
+            .stub(stub)
+            .discount_curve_id(CurveId::from("USD-OIS"))
+            .amortization(AmortizationSpec::None)
+            .coupon_type(CouponType::Cash)
+            .upfront_fee_opt(None)
+            .ddtl_opt(None)
+            .covenants_opt(Some(covenants))
+            .attributes(Default::default())
+            .build()
+            .expect("loan")
+    }
+
+    fn term_rate(index: &str, reset: Tenor) -> RateSpec {
+        let spec: FloatingRateSpec = serde_json::from_value(serde_json::json!({
+            "index_id": index,
+            "forward_curve_id": index,
+            "spread_bp": "0",
+            "reset_frequency": reset,
+            "reset_lag_days": 2,
+        }))
+        .expect("rate spec");
+        RateSpec::Floating(spec)
+    }
+
+    /// Weekday fixings from `first` through `last`, and a curve for the rest.
+    fn market(index: &str, first: Date, last: Date, fixing: impl Fn(Date) -> f64) -> MarketContext {
+        let mut fixings = Vec::new();
+        let mut day = first;
+        while day <= last {
+            if !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) {
+                fixings.push((day, fixing(day)));
+            }
+            day += Duration::days(1);
+        }
+        build_market_context()
+            .insert(ForwardCurve::flat(index, last, 0.03, DayCount::Act360).expect("curve"))
+            .expect("insert curve")
+            .insert_series(
+                ScalarTimeSeries::new(
+                    format!("FIXING:{index}"),
+                    fixings,
+                    None,
+                    SeriesInterpolation::Step,
+                    SeriesExtrapolation::Error,
+                )
+                .expect("fixings"),
+            )
+    }
+
+    /// Accrual start, accrual end and interest, cash or capitalized, including
+    /// coupons already paid.
+    fn interest(loan: &TermLoan, market: &MarketContext, as_of: Date) -> Vec<(Date, Date, f64)> {
+        let mut rows: Vec<_> = loan
+            .raw_cashflow_schedule(market, as_of)
+            .expect("loan schedule")
+            .get_flows()
+            .iter()
+            .filter_map(|flow| {
+                let accrual = flow.get_accrual().as_ref()?;
+                let amount = match flow.get_kind() {
+                    CFKind::Pik => flow.get_principal_delta()?,
+                    _ => flow.get_amount(),
+                };
+                Some((accrual.get_start(), accrual.get_end(), amount.amount()))
+            })
+            .collect();
+        rows.sort_by_key(|row| row.0);
+        rows
+    }
+
+    fn assert_rows(actual: &[(Date, Date, f64)], expected: &[(Date, Date, f64)], label: &str) {
+        assert!(actual.len() >= expected.len(), "{label}: {actual:?}");
+        for (row, wanted) in actual.iter().zip(expected) {
+            assert_eq!((row.0, row.1), (wanted.0, wanted.1), "{label}");
+            assert!(
+                (row.2 - wanted.2).abs() < 1e-6,
+                "{label}: {row:?} {wanted:?}"
+            );
+        }
+    }
+
+    /// The coupon to 28 February resets on 30 December and 30 January. The index
+    /// falls to 3.75% on 26 December and to 3.50% on 27 January.
+    #[test]
+    fn monthly_resets_keep_the_30th_in_the_february_coupon() {
+        let index = "USD-SOFR-1M";
+        let as_of = date!(2026 - 02 - 27);
+        let market = market(index, date!(2025 - 11 - 03), as_of, |day| {
+            if day <= date!(2025 - 12 - 25) {
+                0.04
+            } else if day <= date!(2026 - 01 - 26) {
+                0.0375
+            } else {
+                0.035
+            }
+        });
+        for stub in [
+            StubKind::None,
+            StubKind::ShortFront,
+            StubKind::LongFront,
+            StubKind::ShortBack,
+        ] {
+            let loan = loan(
+                date!(2025 - 11 - 30),
+                date!(2026 - 11 - 30),
+                stub,
+                term_rate(index, Tenor::monthly()),
+                TermLoanCovenantEvents::default(),
+            );
+            // 30, 31 and 29 days, USD 938,194.44 in all.
+            assert_rows(
+                &interest(&loan, &market, as_of),
+                &[
+                    (
+                        date!(2025 - 11 - 30),
+                        date!(2025 - 12 - 30),
+                        333_333.333_333_333,
+                    ),
+                    (
+                        date!(2025 - 12 - 30),
+                        date!(2026 - 01 - 30),
+                        322_916.666_666_667,
+                    ),
+                    (
+                        date!(2026 - 01 - 30),
+                        date!(2026 - 02 - 28),
+                        281_944.444_444_444,
+                    ),
+                ],
+                &format!("{stub:?}"),
+            );
+        }
+    }
+
+    /// A 25 bp step and a PIK election on 30 June 2026 change the coupons that
+    /// start then. Earlier coupons keep their dates and amounts.
+    #[test]
+    fn a_step_or_pik_election_moves_no_other_coupon() {
+        let (issue, maturity) = (date!(2024 - 12 - 31), date!(2027 - 12 - 31));
+        let step = date!(2026 - 06 - 30);
+        let as_of = date!(2026 - 12 - 30);
+        let quarters = [
+            (issue, date!(2025 - 03 - 31)),
+            (date!(2025 - 03 - 31), date!(2025 - 06 - 30)),
+            (date!(2025 - 06 - 30), date!(2025 - 09 - 30)),
+            (date!(2025 - 09 - 30), date!(2025 - 12 - 31)),
+            (date!(2025 - 12 - 31), date!(2026 - 03 - 31)),
+            (date!(2026 - 03 - 31), step),
+            (step, date!(2026 - 09 - 30)),
+            (date!(2026 - 09 - 30), date!(2026 - 12 - 31)),
+        ];
+        // 90, 91, 92, 92, 90, 91, 92 and 92 days.
+        let floating = [
+            1_000_000.0,
+            1_011_111.111_111_111,
+            1_022_222.222_222_222,
+            1_022_222.222_222_222,
+            1_000_000.0,
+            1_011_111.111_111_111,
+            1_086_111.111_111_111,
+            1_086_111.111_111_111,
+        ];
+        // The last amount accrues on 102,044,444.44.
+        let fixed = [
+            2_000_000.0,
+            2_022_222.222_222_222,
+            2_044_444.444_444_444,
+            2_044_444.444_444_444,
+            2_000_000.0,
+            2_022_222.222_222_222,
+            2_044_444.444_444_444,
+            2_086_241.975_308_642,
+        ];
+        let margin = TermLoanCovenantEvents {
+            margin_steps: vec![MarginStep {
+                date: step,
+                delta_bp: dec!(25),
+            }],
+            ..Default::default()
+        };
+        let pik = TermLoanCovenantEvents {
+            pik_toggles: vec![PikToggle {
+                date: step,
+                enable_pik: true,
+            }],
+            ..Default::default()
+        };
+        let index = "USD-SOFR-3M";
+        let market_3m = market(index, date!(2024 - 12 - 02), as_of, |_| 0.04);
+        for stub in [StubKind::None, StubKind::ShortFront, StubKind::ShortBack] {
+            for (label, rate, covenants, amounts) in [
+                (
+                    "margin",
+                    term_rate(index, Tenor::quarterly()),
+                    &margin,
+                    floating,
+                ),
+                ("pik", RateSpec::Fixed { rate: 0.08 }, &pik, fixed),
+            ] {
+                let expected: Vec<_> = quarters
+                    .iter()
+                    .zip(amounts)
+                    .map(|((start, end), amount)| (*start, *end, amount))
+                    .collect();
+                assert_rows(
+                    &interest(
+                        &loan(issue, maturity, stub, rate, covenants.clone()),
+                        &market_3m,
+                        as_of,
+                    ),
+                    &expected,
+                    &format!("{label} {stub:?}"),
+                );
+            }
+        }
+
+        // With monthly resets the same step could not be priced at all.
+        let index = "USD-SOFR-1M";
+        let monthly = loan(
+            issue,
+            maturity,
+            StubKind::ShortFront,
+            term_rate(index, Tenor::monthly()),
+            margin,
+        );
+        let rows = interest(
+            &monthly,
+            &market(index, date!(2024 - 12 - 02), as_of, |_| 0.04),
+            as_of,
+        );
+        assert_rows(
+            &rows[17..],
+            &[
+                (date!(2026 - 05 - 31), step, 333_333.333_333_333),
+                (step, date!(2026 - 07 - 31), 365_972.222_222_222),
+                (
+                    date!(2026 - 07 - 31),
+                    date!(2026 - 08 - 31),
+                    365_972.222_222_222,
+                ),
+                (
+                    date!(2026 - 08 - 31),
+                    date!(2026 - 09 - 30),
+                    354_166.666_666_667,
+                ),
+            ],
+            "monthly resets",
         );
     }
 }

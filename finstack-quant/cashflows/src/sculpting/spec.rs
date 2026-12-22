@@ -136,6 +136,8 @@ pub struct SculptingConstraints {
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub grace_end: Option<Date>,
     /// Optional target residual balloon principal at maturity (defaults to zero).
+    /// Capitalized interest keeps 12 decimal places, so when the last periods
+    /// pay no cash the closing balance can miss the target in the last places.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_balloon: Option<Money>,
     /// Optional maximum debt size (e.g., leverage or LTV cap). When binding,
@@ -153,7 +155,8 @@ pub struct SculptingConstraints {
     /// Enforce non-negative scheduled principal (`P_i >= 0`) in every period
     /// (default `true`). When `true`, CFADS dips clamp debt capacity so neither
     /// negative amortization nor a DSCR breach occurs. Set to `false` to capitalize
-    /// unpaid coupon interest as PIK during amortization. Fees remain payable in cash.
+    /// unpaid coupon interest as PIK during amortization. Fees, and interest in
+    /// the grace period, remain payable in cash and limit the debt size.
     #[serde(default = "default_true")]
     pub non_negative_principal: bool,
 }
@@ -283,7 +286,9 @@ pub struct SculptedDebtResult {
     pub unconstrained_principal: Money,
     /// Constraint that determined `sized_principal`.
     pub binding_constraint: SculptingBindingConstraint,
-    /// Uniform DSCR multiplier applied when `max_debt` or `min_llcr` bound (`1.0` when DSCR binds).
+    /// Uniform DSCR multiplier applied when `max_debt` or `min_llcr` bound. It is
+    /// the largest one that every period can meet, so interest on a balloon can
+    /// keep it low. `1.0` when DSCR binds or no debt service falls due.
     pub dscr_uplift_factor: f64,
     /// Minimum realized DSCR across all periods with positive debt service.
     pub min_dscr: f64,

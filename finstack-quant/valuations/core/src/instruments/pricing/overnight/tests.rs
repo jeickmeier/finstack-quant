@@ -136,6 +136,7 @@ fn overnight_coupon_amount_uses_compound_factor_and_projection_yf() {
     let projection = OvernightCouponProjection {
         rate: 0.04,
         accrual_year_fraction: 0.25,
+        observation_year_fraction: 0.25,
         compound_factor: 1.01,
         parallel_forward_sensitivity: 0.0,
         parallel_forward_second_sensitivity: 0.0,
@@ -716,4 +717,86 @@ fn projector_uses_coupon_frequency_for_act_act_isma_accrual() {
     .expect("Act/Act ISMA projection");
 
     assert_eq!(projection.accrual_year_fraction, 0.5);
+}
+
+/// ARRC SOFR floating-rate note matrix appendix: a July 2 to 5, 2019 coupon with a
+/// five-day observation shift reads 2.41% on June 25 and 2.43% on June 26. Its
+/// two-day window annualizes the product, and the rate pays on three days.
+#[test]
+fn an_observation_shift_annualizes_on_its_own_window() {
+    let as_of = date!(2019 - 07 - 08);
+    let forward = ForwardCurve::flat("USD-SOFR", as_of, 0.024, DayCount::Act360).expect("curve");
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        vec![
+            (date!(2019 - 06 - 25), 0.0241),
+            (date!(2019 - 06 - 26), 0.0243),
+        ],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("fixings");
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+        .expect("calendar");
+    let compounding = FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 5 };
+    let (start, end) = (date!(2019 - 07 - 02), date!(2019 - 07 - 05));
+    let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
+        curve: OvernightProjectionCurve::Forward(&forward),
+        fixings: Some(&fixings),
+        fixing_id: "USD-SOFR",
+        as_of,
+        accrual_start: start,
+        accrual_end: end,
+        end_is_termination_date: None,
+        day_count: DayCount::Act360,
+        coupon_frequency: None,
+        coupon_period: (start, end),
+        compounding: &compounding,
+        fixing_calendar: calendar,
+        compounded_spread: 0.0,
+        need_observation_exposures: false,
+    })
+    .expect("shifted projection");
+    assert_eq!(projection.fixing_date, date!(2019 - 06 - 26));
+    assert!((projection.accrual_year_fraction - 0.008_333_333_333_333_333).abs() < 1e-17);
+    assert!((projection.observation_year_fraction - 0.005_555_555_555_555_556).abs() < 1e-17);
+    assert!((projection.rate - 0.024_200_813_375).abs() < 1e-13);
+    // The rate on 3/360 of USD 100 million, then 12 bp of spread on the same days.
+    assert!((projection.coupon_amount(100_000_000.0, 0.0) - 20_167.344_479_166_67).abs() < 1e-6);
+    assert!((projection.coupon_amount(100_000_000.0, 0.0012) - 21_167.344_479_166_67).abs() < 1e-6);
+}
+
+/// Saturday January 11 to Monday the 13th counts back to one date at both ends.
+#[test]
+fn an_observation_shift_without_a_window_is_an_error() {
+    let as_of = date!(2025 - 01 - 02);
+    let forward = ForwardCurve::flat("USD-SOFR", as_of, 0.04, DayCount::Act360).expect("curve");
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+        .expect("calendar");
+    let compounding = FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 };
+    let (start, end) = (date!(2025 - 01 - 11), date!(2025 - 01 - 13));
+    let error = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
+        curve: OvernightProjectionCurve::Forward(&forward),
+        fixings: None,
+        fixing_id: "USD-SOFR",
+        as_of,
+        accrual_start: start,
+        accrual_end: end,
+        end_is_termination_date: None,
+        day_count: DayCount::Act360,
+        coupon_frequency: None,
+        coupon_period: (start, end),
+        compounding: &compounding,
+        fixing_calendar: calendar,
+        compounded_spread: 0.0,
+        need_observation_exposures: false,
+    })
+    .expect_err("empty observation window");
+    assert!(
+        error.to_string().contains("empty observation window"),
+        "{error}"
+    );
 }

@@ -16,6 +16,7 @@ pub(crate) use coupons::{
 };
 
 pub(super) use amortization::{AmortizationContext, emit_amortization_on};
+pub(crate) use amortization::{GENERATED_PRINCIPAL_SCALE, generated_principal};
 
 pub(crate) use fees::ProjectedFeeSegment;
 pub(super) use fees::emit_fees_on;
