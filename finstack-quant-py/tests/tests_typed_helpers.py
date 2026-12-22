@@ -343,6 +343,7 @@ def build_convertible() -> ConvertibleBond:
         .notional(Money(1_000.0, Currency("USD")))
         .issue_date(datetime.date(2024, 1, 15))
         .maturity(datetime.date(2029, 1, 15))
+        .quote_compounding("semi_annual")
         .discount_curve_id("USD-OIS")
         .conversion(conversion)
         .cashflow_spec(zero_coupon)

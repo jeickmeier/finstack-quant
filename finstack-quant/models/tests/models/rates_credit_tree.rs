@@ -3,7 +3,7 @@
 //! log-linear discount factors (1y .96, 2y .91, 3y .86, 5y .78) and
 //! exponential survival under constant intensities of 1% and 1.5%.
 
-use finstack_quant_models::trees::tree_framework::{NodeState, TreeValuator};
+use finstack_quant_models::trees::tree_framework::{LatticeSpread, NodeState, TreeValuator};
 use finstack_quant_models::trees::two_factor_rates_credit::{
     NodeCoupon, RatesCreditCalibrationTargets, RatesCreditConfig, RatesCreditTree,
 };
@@ -151,7 +151,7 @@ fn rates_credit_tree_reproduces_disc_curve_when_hazard_is_silent() {
     };
     tree.calibrate(&targets).expect("calibrate");
     let price = tree
-        .price_with_node_coupons(0.0, &UnitAtMaturity, &[])
+        .price_with_node_coupons(LatticeSpread::continuous(0.0), &UnitAtMaturity, &[])
         .expect("price");
     assert!((price - 0.78).abs() < 1e-4, "discount price {price}");
 }
@@ -282,11 +282,15 @@ fn rates_credit_tree_correlation_extremes_price_survival_weighted_coupon() {
         tree.calibrate(&targets).expect("calibrate");
         assert_eq!(tree.recovery_rate(), 0.40);
         let unit = tree
-            .price_with_node_coupons(0.0, &UnitAtMaturity, &[])
+            .price_with_node_coupons(LatticeSpread::continuous(0.0), &UnitAtMaturity, &[])
             .expect("unit");
         assert!((unit - 0.78).abs() < 1e-10);
         let actual = tree
-            .price_with_node_coupons(0.0, &UnitAtMaturity, std::slice::from_ref(&coupon))
+            .price_with_node_coupons(
+                LatticeSpread::continuous(0.0),
+                &UnitAtMaturity,
+                std::slice::from_ref(&coupon),
+            )
             .expect("coupon");
         assert!(
             (actual - expected).abs() < 1e-10,
@@ -300,7 +304,7 @@ fn rates_credit_tree_uncalibrated_returns_error() {
     let tree = RatesCreditTree::new(RatesCreditConfig::default());
     let oas_bp = 0.0;
     let val = UnitAtMaturity;
-    let result = tree.price_with_node_coupons(oas_bp, &val, &[]);
+    let result = tree.price_with_node_coupons(LatticeSpread::continuous(oas_bp), &val, &[]);
     assert!(
         result.is_err(),
         "price() without calibrate() must fail loudly",

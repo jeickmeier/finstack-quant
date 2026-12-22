@@ -584,6 +584,7 @@ files = [
     "finstack-quant/valuations/tests/instruments/pricing-cases.json",
     "finstack-quant/valuations/tests/instruments/pricing-market.json",
     "scripts/tests/fixtures/residue_prefilter_positives.json",
+    "finstack-quant/valuations/tests/fixtures/production_term_loan.json",
 ]
 
 [regression_pin]

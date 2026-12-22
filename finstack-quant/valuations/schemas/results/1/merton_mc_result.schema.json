@@ -2287,7 +2287,15 @@
       "description": "One state in a pricing lattice. Missing quantities were not computed or\ndo not apply to this model. Values are in the kernel's native price units\nbefore scaling by the position and applying scenario adjustments.",
       "properties": {
         "call_friction": {
-          "description": "Extra amount above call proceeds required for the issuer to call,\nin the same price units as `call_value`. This amount is never paid.",
+          "description": "Extra amount above call proceeds required for the issuer to call,\nin the same price units as `call_value`. This amount is never paid.\nAbsent when the issuer follows a call rate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "call_probability": {
+          "description": "Chance that an issuer following a call rate calls at this node, in\n`[0, 1]`. `raw_value` blends `call_value` and the held value by it.",
           "format": "double",
           "type": [
             "number",
@@ -2532,7 +2540,7 @@
       "type": "number"
     },
     "effective_spread_bp": {
-      "description": "Effective spread in basis points against the same no-default payments.\nNull when the benchmark is unavailable.",
+      "description": "Effective spread in basis points against the same no-default payments,\nin the bond's `quote_compounding`.\nNull when the benchmark is unavailable.",
       "format": "double",
       "type": [
         "number",

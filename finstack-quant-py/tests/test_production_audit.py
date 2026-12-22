@@ -702,3 +702,12 @@ def test_structured_credit_enhancement_includes_current_collateral_and_reserve()
         ["abs_ce_level"],
     )
     assert result.get_metric("abs_ce_level") == pytest.approx(33.333333333333336, abs=1e-12)
+
+
+def test_callable_loan_outcomes_and_option_adjusted_spread() -> None:
+    path = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/production_term_loan.json"
+    fixture = json.loads(path.read_text())
+    expected = REFERENCE["term_loan_outcomes"]["measures"]
+    market = MarketContext.from_json(json.dumps(fixture["market"]))
+    result = price_instrument(fixture["instrument"], market, fixture["as_of"], "tree", list(expected))
+    assert {key: result[key] for key in expected} == pytest.approx(expected, abs=1e-8, rel=0)

@@ -604,7 +604,7 @@ impl TreeDataset {
 
     fn node_rows(&self, source: &str, include: fn(&TreeNode) -> bool) -> Result<TableEnvelope> {
         let rows = || self.nodes.iter().filter(|n| include(n));
-        check_layout(rows().count(), 368)?;
+        check_layout(rows().count(), 384)?;
         let field = |name, read: fn(&TreeNode) -> Option<f64>| optional(name, rows().map(read));
         self.table(
             source,
@@ -627,6 +627,7 @@ impl TreeDataset {
                 field("conversion_value", |n| n.conversion_value),
                 field("call_value", |n| n.call_value),
                 field("call_friction", |n| n.call_friction),
+                field("call_probability", |n| n.call_probability),
                 field("put_value", |n| n.put_value),
                 Column::nullable_string("decision", rows().map(|n| n.decision.as_deref())),
                 field("cashflow", |n| n.cashflow),
@@ -1200,6 +1201,10 @@ mod tests {
         assert_eq!(
             data(&events, "call_friction"),
             &Data::NullableFloat64(vec![Some(0.02)])
+        );
+        assert_eq!(
+            data(&events, "call_probability"),
+            &Data::NullableFloat64(vec![None])
         );
         assert_eq!(
             data(&events, "cashflow"),

@@ -1,8 +1,11 @@
 //! Option-adjusted spread (OAS) for structured-credit tranches.
 //!
 //! Solves for the constant spread `s` such that the Monte-Carlo average tranche
-//! PV — discounted at each scenario's discount factors times `exp(-s·t)` —
-//! equals a quoted market price. Either stochastic dimension can be enabled:
+//! PV equals a quoted market price. The spread has the deal's
+//! `quote_compounding` unless `model_config.oas_quote_compounding` is set. It adds on that basis to the
+//! curve's zero rate `z` from settlement to each cashflow, so a semiannual spread
+//! multiplies a cashflow at `t` by `(1 + z/2)^(2t) / (1 + (z + s)/2)^(2t)`, with
+//! `z` semiannual too. Either stochastic dimension can be enabled:
 //!
 //! - **Stochastic rates**: a Hull-White 1-factor short rate, decomposed as the
 //!   discount curve's deterministic forwards plus a mean-zero Ornstein-Uhlenbeck
@@ -15,7 +18,8 @@
 //! - **Both**: each scenario carries an independent rate path and credit factor.
 //!
 //! With neither dimension enabled the OAS reduces to the deterministic z-spread
-//! (a single curve-discounted scenario), which the tests anchor against.
+//! (a single curve-discounted scenario) on the OAS compounding, which is the
+//! reported z-spread unless `model_config.oas_quote_compounding` changes it.
 //!
 //! # References
 //!
@@ -95,7 +99,8 @@ impl Default for OasConfig {
 /// Result of an OAS calculation.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct OasResult {
-    /// Option-adjusted spread (decimal; `0.01` = 100 bp).
+    /// Option-adjusted spread (decimal; `0.01` = 100 bp) on the deal's
+    /// `quote_compounding`, unless `model_config.oas_quote_compounding` is set.
     pub oas: f64,
     /// Model clean settlement price (% of the tranche's CURRENT balance, the
     /// factor-adjusted quote basis) at the solved OAS.
@@ -161,8 +166,8 @@ impl OasResult {
 /// # Errors
 ///
 /// Returns an error if the tranche is missing, the discount curve is
-/// unavailable, a scenario fails to simulate, the solver fails to converge, or
-/// a result field is non-finite.
+/// unavailable, the deal asks for a simple OAS compounding, a scenario fails to
+/// simulate, the solver fails to converge, or a result field is non-finite.
 pub fn tranche_oas(
     deal: &StructuredCredit,
     tranche_id: &str,
@@ -172,6 +177,10 @@ pub fn tranche_oas(
     config: &OasConfig,
 ) -> Result<OasResult> {
     deal.validate_for_pricing()?;
+    let compounding = deal
+        .instrument_pricing_overrides
+        .model_config
+        .oas_compounding(deal.quote_compounding)?;
     let disc = market.get_discount(deal.discount_curve_id.as_str())?;
     let tranche = deal.tranches.require(tranche_id)?;
     // Prices are per CURRENT face (the factor-adjusted quote basis).
@@ -266,8 +275,9 @@ pub fn tranche_oas(
     };
     let asset_correlation = resolved.effective_asset_correlation()?;
 
-    // Cache `(t, CF · base_df)` per scenario; trial OAS adds only `exp(-s · t)`.
-    let mut scenarios: Vec<Vec<(f64, f64)>> = Vec::with_capacity(num_paths);
+    // Cache `(t, curve zero rate, CF · base_df)` per scenario; a trial OAS adds
+    // only its own discount factor.
+    let mut scenarios: Vec<Vec<(f64, f64, f64)>> = Vec::with_capacity(num_paths);
 
     for path in 0..num_paths {
         // Mean-zero OU deviation for this scenario's prepayment rate path.
@@ -356,6 +366,7 @@ pub fn tranche_oas(
             let t = day_count.year_fraction(quote.settlement, *date, DayCountContext::default())?;
             // Exact curve DF times the convexity-adjusted OU factor.
             let mut base_df = disc.df_between_dates(quote.settlement, *date)?;
+            let zero_rate = -base_df.ln() / t;
             if let Some(dev) = &deviation {
                 let month = as_of.months_until(*date)? as usize;
                 base_df *= ou_discount_factor(dev, month);
@@ -367,18 +378,24 @@ pub fn tranche_oas(
                         .unwrap_or(1.0);
                 }
             }
-            entries.push((t, amount.amount() * base_df));
+            entries.push((t, zero_rate, amount.amount() * base_df));
         }
         scenarios.push(entries);
     }
 
     let path_count = num_paths as f64;
+    let path_pv = |entries: &[(f64, f64, f64)], oas: f64| -> Result<f64> {
+        let mut pv = 0.0;
+        for &(t, zero_rate, cf_base_df) in entries {
+            let shift = compounding.continuous_spread_shift(zero_rate, oas)?;
+            pv += cf_base_df * (-shift * t).exp();
+        }
+        Ok(pv)
+    };
     let objective = |oas: f64| -> Result<f64> {
         let mut total = 0.0;
         for entries in &scenarios {
-            for (t, cf_base_df) in entries {
-                total += cf_base_df * (-oas * t).exp();
-            }
+            total += path_pv(entries, oas)?;
         }
         Ok(total / path_count - target_pv)
     };
@@ -387,15 +404,10 @@ pub fn tranche_oas(
     let oas = solver.solve(objective, 0.0, -0.50, 2.0, 0.05, 20)?;
 
     // Per-scenario PVs at solved OAS for model price and Monte Carlo error.
-    let path_pvs: Vec<f64> = scenarios
+    let path_pvs = scenarios
         .iter()
-        .map(|entries| {
-            entries
-                .iter()
-                .map(|(t, cf_base_df)| cf_base_df * (-oas * t).exp())
-                .sum()
-        })
-        .collect();
+        .map(|entries| path_pv(entries, oas))
+        .collect::<Result<Vec<f64>>>()?;
     let (mean_opt, var_opt) = mean_var(&path_pvs)?;
     let mean_pv = mean_opt.unwrap_or(0.0);
     let var = var_opt.unwrap_or(0.0);

@@ -33,6 +33,14 @@ pub(crate) fn oas_pinned(mut bond: crate::bond::Bond, oas: f64) -> crate::bond::
     bond
 }
 
+/// `bond` with its price-driving quotes replaced by a spread (decimal) on top of
+/// the default model.
+pub(crate) fn curve_fit_pinned(mut bond: crate::bond::Bond, spread: f64) -> crate::bond::Bond {
+    crate::bond::pricing::quote_conversions::clear_price_driving_overrides(&mut bond);
+    bond.curve_fit_spread = Some(spread);
+    bond
+}
+
 /// `bond` with its price-driving quotes replaced by a quoted Z-spread (decimal).
 pub(crate) fn z_pinned(mut bond: crate::bond::Bond, z_spread: f64) -> crate::bond::Bond {
     crate::bond::pricing::quote_conversions::clear_price_driving_overrides(&mut bond);

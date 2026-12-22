@@ -11,6 +11,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._structured_credit.asset_pool import AssetPool
@@ -103,6 +104,11 @@ class StructuredCredit(_FactoryOnly):
         deal_type: Literal["clo", "cbo", "abs", "rmbs", "cmbs", "auto", "card"], params: StandardDealParams
     ) -> StructuredCredit:
         """Construct a validated deal using a standard registry profile.
+
+        The profiles are for US securities: a CLO quotes its spreads quarterly and
+        the other types semiannually.
+        For a European deal, set annual with
+        ``deal.to_builder().quote_compounding("periodic(1)").build()``.
 
         Parameters
         ----------
@@ -445,6 +451,26 @@ class StructuredCredit(_FactoryOnly):
         ValueError
             If the deal has no residual class, fails pricing validation, ``as_of``
             is invalid, or ``purchase_price_pct`` is negative or not finite.
+        """
+        ...
+
+    @property
+    def quote_compounding(self) -> Compounding:
+        """
+        Compounding of the deal's spread quotes.
+
+        The Z-spread, discount margin and spread risk of every note use it, and
+        so does the OAS unless ``model_config.oas_quote_compounding`` is set.
+
+        Returns
+        -------
+        Compounding
+            Typed compounding convention, stated independently of the payment
+            frequency.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -1464,6 +1490,32 @@ class StructuredCreditBuilder(_FactoryOnly):
         ------
         ValueError
             If this builder was already consumed by a prior call to
+            :meth:`StructuredCreditBuilder.build`.
+        """
+        ...
+
+    def quote_compounding(self, value: Compounding | str) -> StructuredCreditBuilder:
+        """
+        Set the compounding of the deal's spread quotes (required).
+
+        Parameters
+        ----------
+        value : Compounding | str
+            :class:`Compounding` instance or label: ``"semi_annual"`` for US
+            securities, ``"periodic(1)"`` (annual) for most European ones,
+            ``"quarterly"`` for CLOs and many floating notes; ``"monthly"``,
+            ``"periodic(n)"``, ``"continuous"`` and ``"simple"`` are accepted
+            too. Never derived from the payment frequency.
+
+        Returns
+        -------
+        StructuredCreditBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the label is unknown or the builder was already consumed by
             :meth:`StructuredCreditBuilder.build`.
         """
         ...

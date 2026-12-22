@@ -160,7 +160,10 @@ can have probabilities without node claim values.
 
 For very small branch weights, use `log_probability` when available. The
 linear probability can round to zero. A call comparison can include
-`call_friction` in addition to contractual proceeds. A convertible can
+`call_friction` in addition to contractual proceeds. A term loan priced with
+`model_config.call_rate` makes no yes-or-no call decision: `call_probability` is
+the chance of a call at that node, `raw_value` blends `call_value` and the held
+value by it, and `decision` stays "hold". A convertible can
 discount cash separately using `cash_discount_factor` or add a discounted
 `recovery` contribution. For a term loan with a settlement-date root, the
 valuation-date PV is `root_value * settlement_discount_factor + pre_settlement_pv`.

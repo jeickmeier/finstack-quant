@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
-      "bytes": 162032,
+      "bytes": 162385,
       "kind": "output",
       "path": "schemas/models/1/lsmc_result.schema.json",
       "summary": "Least-squares Monte Carlo price estimate and fitted exercise diagnostics.",
@@ -650,7 +650,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
-      "bytes": 157566,
+      "bytes": 157919,
       "kind": "output",
       "path": "schemas/models/1/monte_carlo_result.schema.json",
       "summary": "Monte Carlo pricing result with optional captured paths.",
@@ -830,7 +830,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
-      "bytes": 151295,
+      "bytes": 151648,
       "kind": "output",
       "path": "schemas/models/1/pricing_capture.schema.json",
       "summary": "Complete base-price diagnostics or capture failure.",
@@ -1127,7 +1127,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/tree_dataset.schema.json",
-      "bytes": 13578,
+      "bytes": 14039,
       "kind": "output",
       "path": "schemas/models/1/tree_dataset.schema.json",
       "summary": "Pricing lattice including observed actions and edges.",

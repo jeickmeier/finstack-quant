@@ -8,6 +8,7 @@ use crate::bindings::cashflows::builder::specs::{
     PyDefaultModelSpec, PyPrepaymentModelSpec, PyRecoveryModelSpec,
 };
 use crate::bindings::core::dates::tenor::PyTenor;
+use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::json_bridge::serde_to_py;
@@ -152,6 +153,8 @@ py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valu
 
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
+    quote_compounding -> PyCompounding = PyCompounding::from_inner(s.inner.quote_compounding);
+
     frequency -> PyTenor = PyTenor { inner: s.inner.frequency };
 
     business_day_convention -> PyResult<Option<String>> =
@@ -219,6 +222,9 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
     maturity(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.maturity(date);
+    quote_compounding(value: &Bound<'_, PyAny>) {
+        let compounding = extract_compounding(value)?;
+    } => |b| b.quote_compounding(compounding);
     frequency(value: &Bound<'_, PyAny>) {
         let frequency = crate::bindings::core::dates::tenor::extract_tenor(value)?;
     } => |b| b.frequency(frequency);

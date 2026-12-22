@@ -4,7 +4,8 @@
 //! tranche's waterfall-generated cashflows to the quoted market price. The
 //! cashflows are projected under a *single* deterministic prepayment path, so
 //! this is a static Z-spread — **not** an option-adjusted spread (a true
-//! MC-OAS over stochastic rate/prepayment paths is deferred).
+//! MC-OAS over stochastic rate/prepayment paths is deferred). The spread is
+//! semiannual, the quote basis of US agency securities.
 
 use crate::cmo::AgencyCmo;
 use crate::cmo::pricer::{resolve_collateral, tranche_cashflows_on};
@@ -13,11 +14,13 @@ use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::math::{Compounding, z_spread_discount_factor};
 use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::quote_basis_pool;
 
-/// Calculate the static Z-spread for a CMO tranche.
+/// Calculate the static semiannual Z-spread for a CMO tranche.
 ///
-/// Uses Brent's method on waterfall-generated tranche cashflows.
+/// Uses Brent's method on waterfall-generated tranche cashflows. The spread
+/// adds to each payment's semiannual zero rate, with time in 30/360 years.
 ///
 /// # Errors
 ///
@@ -68,9 +71,8 @@ pub(crate) fn calculate_tranche_zspread(
     let objective = |spread: f64| -> Result<f64> {
         let mut pv = 0.0;
         for &(years, base_df, total) in &cached_flows {
-            let spread_adj = (-spread * years).exp();
-            let df = base_df * spread_adj;
-            pv += total * df;
+            pv +=
+                total * z_spread_discount_factor(base_df, years, spread, Compounding::SEMI_ANNUAL)?;
         }
         Ok(pv - market_price)
     };
@@ -154,6 +156,15 @@ mod tests {
         let clean_pct = 96.509_499_781_519_45;
         let spread = calculate_tranche_zspread(&cmo, clean_pct, &market, as_of).expect("zspread");
         assert!(spread.abs() < 1e-8, "spread {spread}");
+        // The same cash at discounted clean prices, bisected on a spread that
+        // compounds semiannually over the 30/360 clock. The continuous spreads
+        // would be 44.76 bp and 136.50 bp.
+        for (clean_pct, expected) in [(95.0, 0.004_581_277_236_041), (92.0, 0.014_003_338_366_917)]
+        {
+            let spread =
+                calculate_tranche_zspread(&cmo, clean_pct, &market, as_of).expect("zspread");
+            assert!((spread - expected).abs() < 1e-8, "{clean_pct}: {spread}");
+        }
     }
 }
 
@@ -235,14 +246,14 @@ mod production_mortgage_audit {
         // Offline bisection on the buyer's February accrual onward at
         // 100 PSA, February 2024 being PSA month 14 of the January 2023
         // issue (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py). US bank following dates, 30/360
-        // spreads, 99.60 clean. The decimal spread tolerance is the Brent
+        // spreads compounded semiannually, 99.60 clean. The decimal spread tolerance is the Brent
         // stopping error.
         assert!(
-            (before - 0.000_001_009_989_209_358_731_4).abs() < 1e-8,
+            (before - 0.000_001_028_064_575_026_022).abs() < 1e-8,
             "{before}"
         );
         assert!(
-            (after + 0.000_000_237_331_230_181_647_8).abs() < 1e-8,
+            (after + 0.000_000_241_579_476_201_181_4).abs() < 1e-8,
             "{after}"
         );
     }

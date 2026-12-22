@@ -1,9 +1,9 @@
 //! Yield-to-maturity calculators (Street and Moosmüller compounding).
 //!
-use super::embedded_option_value::{resolve_oas_decimal, straight_bond};
+use super::embedded_option_value::{held_at_oas, straight_bond};
 use super::quote_date_dirty_target;
 use crate::bond::Bond;
-use crate::bond::metrics::{active_model, oas_pinned, reprice_selected};
+use crate::bond::metrics::{active_model, reprice_selected};
 use crate::bond::pricing::quote_conversions::YieldCompounding;
 use crate::bond::pricing::settlement::QuoteDateContext;
 use crate::bond::pricing::ytm_solver::{YtmPricingSpec, solve_bond_ytm, solve_ytm_timed};
@@ -99,8 +99,7 @@ impl MetricCalculator for YtmCalculator {
         let target = if matches!(self, Self::OptionFree) && bond.has_exercise_rights() {
             // Resolve the model and spread before removing the exercise rights.
             let model = active_model(context, bond);
-            let oas = resolve_oas_decimal(bond, context)?;
-            let straight = straight_bond(oas_pinned(bond.clone(), oas));
+            let straight = straight_bond(held_at_oas(bond.clone(), context)?);
             let market = quote_ctx.oas_market(&straight, &context.curves, context.as_of)?;
             reprice_selected(context, &straight, model, &market, quote_ctx.quote_date)?
         } else {

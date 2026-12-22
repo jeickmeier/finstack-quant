@@ -21,6 +21,26 @@ option-adjusted spread fixed. As for `embedded_option_value`, a quoted
 spread takes precedence, another price quote implies the spread, and an
 unquoted bond uses zero spread. The yields coincide on a straight bond.
 
+`oas` is the whole spread over the risk-free curve after the security's options,
+with or without a credit curve. It already pays for default risk, so it does not
+depend on the level of a hazard curve. A convertible's `oas` applies to its cash
+claims; the shares carry no spread. It has the security's own
+`quote_compounding`, as the Z-spread and discount margin do: semiannual on US
+bonds, annual on most European ones and usually quarterly on loans.
+`oas_quote_compounding` changes it for the OAS alone. A structured-credit deal has
+one `quote_compounding` for every note's Z-spread, discount margin, OAS and CS01:
+quarterly in the standard CLO profile, semiannual in the ABS, RMBS and CMBS ones,
+and to be set to annual on most European deals. Agency MBS and CMOs are US securities, so their spreads are semiannual with
+no such field.
+
+Term-loan `yt2y`, `yt3y`, `yt4y`, `dm3y` and `dm4y` assume a par repayment that
+many years after settlement and are unavailable when that is past maturity.
+`call_probability`, `default_probability` and `maturity_probability` add to one.
+They and `expected_call_time` and `expected_life`, in years, describe the model
+price and are not forecasts. `expected_life` is not weighted by principal, so it
+differs from a weighted average life on an amortizing loan. All five need a
+credit curve and, on a callable loan, `hazard_sigma` or `hw1f_sigma`.
+
 Bond `embedded_option_vega` is the signed change in option value in native
 currency per +0.01 model sigma. `variance_vega` is a currency sensitivity
 per 1.0 annualized variance. Futures marks use each contract's quote unit.
@@ -30,7 +50,7 @@ denominator. Quotes and ratios remain independent of holding size and FX.
 ## Reading the tables
 
 The 14 December 2026 review covered **1,563 pairs**, before FRA gained
-`gamma`. Each returned a finite result on a standalone request with
+`gamma` and `term_loan` gained eight IDs. Each returned a finite result on a standalone request with
 applicable inputs. The 79 [pricing cases](../finstack-quant/valuations/tests/instruments/pricing-cases.json)
 returned 1,248 values with the supplied model, market, date, history and
 overrides. The [coverage review](../finstack-quant-py/finstack_quant/reporting/INSTRUMENTS.md#metric-coverage)
@@ -113,7 +133,7 @@ Without `short_rate_quotes`, `dv01` and `pv01` measure the gain per
 | `bond` (49) | `accrued`, `asw_market`, `asw_par`, `bucketed_cs01`†, `bucketed_dv01`, `clean_price`, `clean_price_pct`, `convexity`, `cross_gamma_rates_credit`, `cs01`, `dirty_price`, `dirty_price_pct`, `discount_margin`†, `duration_mac`, `duration_mod`, `dv01`, `embedded_option_value`, `embedded_option_vega`, `expected_loss`†, `g_spread`†, `i_spread`, `japanese_simple_yield`, `jump_to_default`†, `moic`, `moic_to_worst`, `moosmuller_ytm`, `oas`†, `option_free_ytm`, `recovery01`†, `spread_duration`, `wal`, `xirr`, `xirr_to_worst`, `yield_dv01`, `ytm`, `ytw`, `z_spread` | — | Separate workout yield from curve DV01. Distinguish street and effective convexity. |
 | `bond_future` (19) | `bucketed_dv01`, `conversion_factor`, `dv01`, `futures_price`, `gross_basis`, `implied_repo`, `net_basis` | — | Reconcile the pre-delivery mark using CTD repo and conversion factor. Check for a deliverable switch. |
 | `convertible_bond` (34) | `accrued`, `bond_floor`, `bucketed_cs01`, `bucketed_dv01`, `clean_price`, `conversion01`, `conversion_premium`, `conversion_value`, `cross_gamma_credit_vol`, `cross_gamma_rates_credit`, `cross_gamma_spot_credit`, `cross_gamma_spot_vol`, `cs01`, `delta`, `dividend01`, `dv01`, `gamma`, `implied_vol`†, `oas`†, `parity`, `rho`, `vega` | — | Add default and recovery shocks when hazard-priced. Qualify issuer spread risk. |
-| `term_loan` (30) | `all_in_rate`, `bucketed_cs01`, `bucketed_dv01`, `cs01`, `discount_margin`†, `dv01`, `embedded_option_value`, `jump_to_default`†, `oas`†, `oid_eir_amortization`, `oid_eir_rate`, `recovery01`†, `yt2y`, `yt3y`, `yt4y`, `ytc`, `ytm`, `ytw` | — | Add accrued, weighted average life and callable volatility risk where modeled. |
+| `term_loan` (37) | `all_in_rate`, `bucketed_cs01`, `bucketed_dv01`, `call_probability`†, `cs01`, `default_probability`†, `discount_margin`†, `dm3y`†, `dm4y`†, `dv01`, `embedded_option_value`, `expected_call_time`†, `expected_life`†, `jump_to_default`†, `maturity_probability`†, `oas`†, `oid_eir_amortization`, `oid_eir_rate`, `recovery01`†, `yt2y`, `yt3y`, `yt4y`, `ytc`, `ytm`, `ytw` | — | Add accrued, weighted average life and callable volatility risk where modeled. |
 | `revolving_credit` (33) | `accrued`, `all_in_rate`, `available_capacity`, `bucketed_cs01`, `bucketed_dv01`, `bucketed_hazard01`†, `cs01`, `discount_margin`, `draw_option_cost`, `dv01`, `expected_loss`, `exposure_at_default`, `hazard01`†, `jump_to_default`†, `oid_eir_amortization`†, `oid_eir_rate`†, `price_from_dm`†, `recovery01`†, `utilization_rate`, `weighted_average_cost`, `ytm` | — | Add draw and utilization shocks. |
 | `repo` (23) | `accrued`, `bucketed_dv01`, `collateral_coverage`†, `collateral_value`†, `dv01`, `effective_rate`, `funding_risk`, `implied_collateral_return`†, `repo_interest`, `required_collateral`, `time_to_maturity` | — | Separate funding spread BPV from market DV01. Add collateral and haircut stress. |
 | `trs_fixed_income_index` (18) | `bucketed_dv01`, `cs01`, `duration_dv01`, `dv01`, `financing_annuity`, `par_spread` | — | Supply index spread duration for credit CS01. Keep rate duration and financing risk separate. |

@@ -5,6 +5,59 @@
 **Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, market, risk and host qualification pending.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
+> **Amended 2026-12-22 (owner: OAS is the whole spread).** A bond's `oas` and
+> `quoted_oas` are its whole spread over the risk-free curve after its call, put
+> and return-floor rights, under every model and with or without a hazard curve.
+> The spread already pays for default risk. Discount the promised cash at the
+> risk-free rate plus the OAS, with no default and no recovery, so the level of
+> the hazard curve does not enter it. Under `rates_credit` with `hazard_sigma`
+> the spread also moves around the OAS, as in
+> [term-loan record 08, item 8](../valuations-other-fixed-income/08-term-loan-pricing.md).
+> This replaces the parts of item 7 and of records 03, 06, 15, 16, 17 and 18 that
+> add the OAS to hazard-weighted cash and recovery.
+>
+> Curve, credit, recovery, carry and default metrics of a quoted bond still need
+> the default model at the market price. Fit one constant spread on that model to
+> the quote, hold it there, and never report it: it is what the quote pays beyond
+> the hazard curve's losses, not an OAS. A bond quoted by its OAS is fitted to
+> its value on the valuation date.
+>
+> **Amended 2026-12-22 (owner: "semi-annual for US securities", annual in Europe,
+> "loans is probably quarterly").** An OAS has the security's own
+> `quote_compounding`, the field below, as its Z-spread does. It used to be
+> continuous unless `oas_quote_compounding` said otherwise. A structured-credit
+> deal has the same field for its notes
+> ([tranches](../valuations-structured-credit/20-quotes-and-inverse-pricing.md));
+> agency MBS has none and uses semiannual
+> ([MBS](../valuations-other-fixed-income/14-mbs-risk-oas.md)). That setting is now
+> optional, takes any periodic basis or `continuous`, and changes the OAS alone.
+> Add a periodic OAS to the rate restated on the same basis: at each node of a
+> rate tree or simulation, and to the zero rate of each payment under
+> `discounting` and `hazard_rate`. Its shift of the continuous rate therefore
+> depends on the rate, and vanishes at the extreme top nodes of a lognormal
+> tree. The internal spread that ties the default model to a quote stays
+> continuous.
+>
+> Two captured Bloomberg screens bear on this. For BHCCN 10% 2032 (USD) the
+> screen OAS is 477.1 bp, against 476.8 semiannual and 461.4 continuous here. For
+> IBM 3.45% 2034 (EUR, annual coupon) the OAS screen labels its curve "Semi" and
+> shows 65.77, against 65.3 continuous, 66.5 semiannual and 67.6 annual here,
+> while the Z-spread of 84.6 matches annual compounding (84.1) and not semiannual
+> (82.7). The euro curve here is rebuilt from the yields on the screen, so OAS gaps
+> of 1 to 2 bp do not settle the basis; the label is the better evidence.
+> So set `oas_quote_compounding` to semiannual to compare a euro bond with that
+> OAS screen.
+>
+> **Amended 2026-12-21 (owner).** A call or put exercisable at settlement makes
+> the price equal its strike over a range of spreads, so item 8 cannot identify
+> one OAS for a quote there. Withhold only that day's right while solving, then
+> restore it and reprice. If it would be exercised at once, there is no OAS at
+> this quote and the metric is an error. With call friction return the largest
+> spread that reprices the quote to 5 cents per 100, searching between the OAS
+> without friction and the OAS without calls. This is the election item 8 asks
+> for; [term-loan record 08, item 8](../valuations-other-fixed-income/08-term-loan-pricing.md)
+> gives its limits.
+
 ## Accepted decision: required quote compounding
 
 Accepted on **2026-11-12** as owner resolution O6 of the core-conventions
@@ -247,7 +300,7 @@ Z-spread/DM discount contractual or selected workout cashflows; OAS reprices the
 
 **I/G spread:** `selected_yield−benchmark_par_rate`; use workout yield/horizon when an explicit clean optional quote supplies it, otherwise YTM/maturity. I-spread uses the bond discount curve; G-spread requires an explicit government curve. If curve calibration contains at least two swap quotes, restate each quote from its index fixed-leg compounding to bond yield frequency, linearly interpolate by remaining tenor, and clamp outside end tenors. Otherwise construct a ShortFront fixed-leg schedule and use `(D_start−D_end)/ΣαD`. Fixed specs use bond day count/frequency; other specs use ACT/ACT annual. Even G-spread calls this same par-rate/swap-quote helper; it does not interpolate a sovereign cash-bond yield directly.
 
-**OAS:** an explicit OAS is returned as-is; otherwise a price-driving quote is required. Convert quote to settlement dirty, remove price drivers, prepare the selected model at settlement and solve price minus target in bp. Default tolerance `1e−6`, max 50 iterations, initial bracket 1000 bp. Standard tree/joint dispatch reuses calibrated preparation; custom registries preserve their dispatch. Trial pricing errors are captured while the numeric objective returns `1e12`; if solve fails the first underlying error is reported. An optional MC CI gate is suppressed during trial solves and checked on the final candidate, without a separate price-residual acceptance check. Hazard and stochastic joint OAS require continuous quotes.
+**OAS:** an explicit OAS is returned as-is; otherwise a price-driving quote is required. Convert quote to settlement dirty, remove price drivers, prepare the selected model at settlement and solve price minus target in bp. Default tolerance `1e−6`, max 50 iterations, initial bracket 1000 bp. Standard tree/joint dispatch reuses calibrated preparation; custom registries preserve their dispatch. Trial pricing errors are captured while the numeric objective returns `1e12`; if solve fails the first underlying error is reported. An optional MC CI gate is suppressed during trial solves and checked on the final candidate, without a separate price-residual acceptance check. Under `hazard_rate` and `rates_credit` every trial discounts promised cash only (amended 2026-12-22). The sampled joint model requires continuous quotes.
 
 ## Evidence and limitations
 

@@ -1,6 +1,99 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
 
+/**
+ * YoY inflation cap/floor instrument.
+ */
+export interface InflationCapFloor {
+  /**
+   * Attributes for scenario selection and tagging.
+   */
+  attributes: Attributes;
+  /**
+   * Business day convention for schedule and payments.
+   */
+  business_day_convention?: BusinessDayConvention;
+  /**
+   * Optional holiday calendar identifier.
+   */
+  calendar_id?: Id | null;
+  /**
+   * Day count convention for accrual. Option quote time always uses ACT/365F.
+   */
+  day_count: DayCount;
+  /**
+   * Discount curve identifier.
+   */
+  discount_curve_id: Id;
+  /**
+   * Payment frequency (ignored for caplet/floorlet).
+   */
+  frequency: Tenor;
+  /**
+   * Unique instrument identifier.
+   */
+  id: Id;
+  /**
+   * Inflation index/curve identifier (e.g., US-CPI-U).
+   */
+  inflation_index_id: Id;
+  /**
+   * Instrument-owned pricing inputs.
+   */
+  instrument_pricing_overrides?: InstrumentPricingOverrides;
+  /**
+   * Explicit contractual monthly CPI interpolation; no source default is used.
+   * Defaults to monthly step interpolation when neither source supplies it.
+   */
+  interpolation?: SeriesInterpolation | null;
+  /**
+   * Explicit contractual CPI observation lag; missing terms fail reference resolution.
+   */
+  lag?: InflationLag | null;
+  /**
+   * End date of the final inflation period.
+   */
+  maturity: DateWire;
+  /**
+   * Metric-time pricing configuration.
+   */
+  metric_pricing_overrides?: MetricPricingOverrides;
+  /**
+   * Notional amount in quote currency.
+   */
+  notional: Money;
+  /**
+   * Cap/floor type (cap, floor, caplet, floorlet). Caplet and floorlet price a
+   * single period.
+   */
+  rate_option_type: RateOptionType;
+  /**
+   * Scenario-only pricing adjustments.
+   */
+  scenario_pricing_overrides?: ScenarioPricingOverrides;
+  /**
+   * Start date of the first inflation period.
+   */
+  start_date: DateWire;
+  /**
+   * Strike (annualized, decimal).
+   */
+  strike: DecimalWire;
+  /**
+   * Schedule stub convention.
+   */
+  stub?: StubKind;
+  /**
+   * Volatility surface identifier.
+   */
+  vol_surface_id: Id;
+  /**
+   * Clock used by the volatility surface's annualized quotes. This is
+   * independent of CPI publication policy; changing it requires matching
+   * quotes, not merely relabelling the old surface.
+   */
+  volatility_expiry?: InflationVolatilityExpiry;
+}
 /**
  * Forward Rate Agreement instrument.
  *
@@ -6563,6 +6656,14 @@ export interface StructuredCredit {
    */
   principal_covers_senior_interest?: boolean | null;
   /**
+   * Compounding of the deal's spread quotes: the Z-spread, discount margin
+   * and spread risk of every note, and the OAS unless
+   * `model_config.oas_quote_compounding` is set. Semiannual for US
+   * securities, annual for most European ones, quarterly for CLOs and many
+   * other floating notes. Never derived from the payment frequency.
+   */
+  quote_compounding: Compounding;
+  /**
    * Buyer settlement date for clean/dirty price and spread metrics.
    * `None` uses the valuation date. Cashflows payable on or before settlement
    * belong to the seller; model PV remains measured on the valuation date.
@@ -12620,8 +12721,14 @@ export interface TreeNode {
   /**
    * Extra amount above call proceeds required for the issuer to call,
    * in the same price units as `call_value`. This amount is never paid.
+   * Absent when the issuer follows a call rate.
    */
   call_friction?: number | null;
+  /**
+   * Chance that an issuer following a call rate calls at this node, in
+   * `[0, 1]`. `raw_value` blends `call_value` and the held value by it.
+   */
+  call_probability?: number | null;
   /**
    * Redemption value on issuer call, excluding call friction.
    */

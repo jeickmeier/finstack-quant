@@ -479,13 +479,19 @@ pub fn tranche_metrics(
         super::risk::ytm::note_periods_per_year(tranche),
         tranche.day_count,
     )?;
-    let z_spread_bp =
-        calculate_tranche_z_spread(&cashflows.cashflows, curve, target_pv, quote.settlement)?;
+    let z_spread_bp = calculate_tranche_z_spread(
+        &cashflows.cashflows,
+        curve,
+        target_pv,
+        quote.settlement,
+        deal.quote_compounding,
+    )?;
     let cs01 = calculate_tranche_cs01(
         &cashflows.cashflows,
         curve,
         z_spread_bp * ONE_BASIS_POINT,
         quote.settlement,
+        deal.quote_compounding,
     )?;
     let spread_duration = -cs01 / (target_value * ONE_BASIS_POINT);
     let spread_convexity = calculate_tranche_spread_convexity(
@@ -493,6 +499,7 @@ pub fn tranche_metrics(
         curve,
         z_spread_bp * ONE_BASIS_POINT,
         quote.settlement,
+        deal.quote_compounding,
     )?;
     // The discount margin is the z-spread of a floater's projected flows, solved
     // above against the same target and settlement.
@@ -515,8 +522,13 @@ pub fn tranche_metrics(
         None => (None, None, None),
         Some(flows) => {
             let wal = calculate_tranche_wal(&flows, valuation_date)?;
-            let z_spread =
-                calculate_tranche_z_spread(&flows.cashflows, curve, target_pv, quote.settlement)?;
+            let z_spread = calculate_tranche_z_spread(
+                &flows.cashflows,
+                curve,
+                target_pv,
+                quote.settlement,
+                deal.quote_compounding,
+            )?;
             // The discount margin is the z-spread of a floater's projected flows.
             let dm = matches!(tranche.coupon, RateSpec::Floating(_)).then_some(z_spread);
             (Some(wal), Some(z_spread), dm)

@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditCalibrationConfig, CreditCalibrationInputs, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardRateAgreement, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditCalibrationConfig, CreditCalibrationInputs, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardRateAgreement, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationCapFloor, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -7456,7 +7456,10 @@ export interface MarketQuoteOverrides {
    */
   quoted_japanese_simple_yield?: number | null;
   /**
-   * Quoted OAS (option-adjusted spread) in decimal.
+   * Quoted OAS (option-adjusted spread) in decimal: the whole spread over the
+   * risk-free curve after the instrument's options. A credit curve adds nothing
+   * to it. It has the instrument's `quote_compounding`, unless
+   * `model_config.oas_quote_compounding` is set.
    */
   quoted_oas?: number | null;
   /**
@@ -7523,8 +7526,26 @@ export interface ModelConfig {
    *
    * The friction affects the **exercise decision threshold**, but redemption still occurs
    * at the contractual call price.
+   *
+   * On a term loan this selects the price-friction call rule. Set
+   * [`Self::call_rate`] instead to select the call-rate rule; setting both is
+   * an error.
    */
   call_friction_cents?: number | null;
+  /**
+   * Call-rate rule for borrower calls on a term loan priced on a tree.
+   *
+   * Selects how the borrower uses the loan's call schedule:
+   * - unset, with `call_friction_cents` unset or zero: an optimal call as soon
+   *   as the loan is worth more than its call price;
+   * - `call_friction_cents` set: a call once the loan is worth that much more
+   *   than its call price;
+   * - `call_rate` set: a yearly call rate that moves smoothly with the loan's
+   *   value, so price has no jump at a cutoff.
+   *
+   * It has no effect on a loan without a call schedule. Bonds reject it.
+   */
+  call_rate?: CallRateModel | null;
   /**
    * Optional government discount curve identifier for the bond `g_spread` metric.
    *
@@ -7670,13 +7691,17 @@ export interface ModelConfig {
    */
   mc_target_ci_half_width?: number | null;
   /**
-   * Quote compounding convention for OAS inputs and outputs.
+   * Compounding of the OAS, when it differs from the instrument's other
+   * spread quotes. Unset, the OAS uses the instrument's `quote_compounding`;
+   * agency MBS and structured-credit tranches, which state none, use semiannual.
    *
-   * The OAS is added to each short rate on this basis: a semiannual
+   * The OAS is added to the risk-free rate on its compounding: a semiannual
    * (`{"periodic": 2}`) OAS discounts at `1 + (z + oas) / 2` per half
-   * year, the bond-equivalent convention of the Bloomberg OAS screen.
+   * year. Must be `"continuous"` or periodic. The Bloomberg OAS screen shows
+   * a semiannual curve for a euro bond too, whose Z-spread is annual, so set
+   * this to `{"periodic": 2}` to compare such a bond with it.
    */
-  oas_quote_compounding?: Compounding;
+  oas_quote_compounding?: Compounding | null;
   /**
    * Instantaneous correlation between the short-rate and hazard-rate
    * shocks on the rates-credit lattice, in `[-1, 1]`.
@@ -7727,6 +7752,55 @@ export interface ModelConfig {
    * Volatility surface extrapolation policy when `implied_volatility` is not set.
    */
   vol_surface_extrapolation?: VolSurfaceExtrapolation;
+}
+/**
+ * How often borrowers call a term loan, as a yearly rate that depends on the
+ * loan's value and its time to maturity.
+ *
+ * The borrower does not call at a fixed cutoff. With `x` the loan's value if
+ * held less its call price, in points per 100 of outstanding principal, and
+ * `tau` the years to maturity, loans are called at a yearly rate that
+ *
+ * - equals `base_rate` at the call price;
+ * - halves for every `discount_halving_points * tau` points of discount, so a
+ *   distressed loan is rarely repaid at par;
+ * - gains `(x / premium_scale_points)^2` above the call price, so a loan worth
+ *   well above it is almost certain to be refinanced;
+ * - rises inside the last two years, so that `maturity_refinanced_share` of the
+ *   loans at the call price are refinanced between two years and one year
+ *   before maturity, on top of `base_rate`.
+ *
+ * The four inputs describe the market rather than one borrower, so the same
+ * set serves premium, par and distressed loans. All four are required and none
+ * has a default. The lender receives the contractual call price. Yearly rates
+ * run on actual days over 365. Where calls are allowed only on coupon dates,
+ * each date covers the time up to the next one.
+ */
+export interface CallRateModel {
+  /**
+   * Share of loans called in a year when the loan is worth its call price,
+   * as a decimal in `[0, 1)`: `0.22` means 22% a year. Raise it when
+   * acquisition and refinancing activity is high.
+   */
+  base_rate: number;
+  /**
+   * Discount to the call price that halves the call rate, in points per 100
+   * of outstanding principal **for each year to maturity**. Must be positive.
+   */
+  discount_halving_points: number;
+  /**
+   * Share of loans worth their call price that are refinanced between two
+   * years and one year before maturity, beyond `base_rate`, as a decimal in
+   * `[0, 1)`. The same yearly rate continues to maturity.
+   */
+  maturity_refinanced_share: number;
+  /**
+   * Premium over the call price, in points per 100 of outstanding principal,
+   * that adds a continuously compounded call rate of 100% a year. Twice the
+   * premium adds four times the rate. Must be positive; smaller values move
+   * the rule towards an optimal call.
+   */
+  premium_scale_points: number;
 }
 /**
  * A finite, right-continuous piecewise-constant curve.
@@ -9290,8 +9364,8 @@ export interface Bond {
    */
   notional: Money;
   /**
-   * Quote compounding of the z-spread (spread pricing, quote inversion
-   * and CS01), stated independently of the coupon frequency (record
+   * Quote compounding of the z-spread and OAS (spread pricing, quote
+   * inversion and CS01), stated independently of the coupon frequency (record
    * CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
    */
   quote_compounding: Compounding;
@@ -11325,7 +11399,7 @@ export interface TermLoan {
    */
   prepayment_application_order?: PrepaymentApplicationOrder;
   /**
-   * Quote compounding of the discount margin and z-spread (pricing,
+   * Quote compounding of the discount margin, z-spread and OAS (pricing,
    * quote inversion and CS01), stated independently of `frequency`
    * (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
    */
@@ -12656,6 +12730,13 @@ export interface ConvertibleBond {
    */
   notional: Money;
   /**
+   * Quote compounding of the OAS, stated independently of the coupon
+   * frequency. Required: there is no default. US issues are usually
+   * semiannual (`{"periodic": 2}`) and European ones annual
+   * (`{"periodic": 1}`).
+   */
+  quote_compounding: Compounding;
+  /**
    * Fraction of outstanding principal paid immediately on default, in
    * `[0, 1]`; includes capitalized PIK and excludes prior amortization.
    * Default extinguishes coupons and the conversion right. Required with a
@@ -13719,97 +13800,4 @@ export interface YoYInflationSwap {
    * Start date of the first accrual period
    */
   start_date: DateWire;
-}
-/**
- * YoY inflation cap/floor instrument.
- */
-export interface InflationCapFloor {
-  /**
-   * Attributes for scenario selection and tagging.
-   */
-  attributes: Attributes;
-  /**
-   * Business day convention for schedule and payments.
-   */
-  business_day_convention?: BusinessDayConvention;
-  /**
-   * Optional holiday calendar identifier.
-   */
-  calendar_id?: Id | null;
-  /**
-   * Day count convention for accrual. Option quote time always uses ACT/365F.
-   */
-  day_count: DayCount;
-  /**
-   * Discount curve identifier.
-   */
-  discount_curve_id: Id;
-  /**
-   * Payment frequency (ignored for caplet/floorlet).
-   */
-  frequency: Tenor;
-  /**
-   * Unique instrument identifier.
-   */
-  id: Id;
-  /**
-   * Inflation index/curve identifier (e.g., US-CPI-U).
-   */
-  inflation_index_id: Id;
-  /**
-   * Instrument-owned pricing inputs.
-   */
-  instrument_pricing_overrides?: InstrumentPricingOverrides;
-  /**
-   * Explicit contractual monthly CPI interpolation; no source default is used.
-   * Defaults to monthly step interpolation when neither source supplies it.
-   */
-  interpolation?: SeriesInterpolation | null;
-  /**
-   * Explicit contractual CPI observation lag; missing terms fail reference resolution.
-   */
-  lag?: InflationLag | null;
-  /**
-   * End date of the final inflation period.
-   */
-  maturity: DateWire;
-  /**
-   * Metric-time pricing configuration.
-   */
-  metric_pricing_overrides?: MetricPricingOverrides;
-  /**
-   * Notional amount in quote currency.
-   */
-  notional: Money;
-  /**
-   * Cap/floor type (cap, floor, caplet, floorlet). Caplet and floorlet price a
-   * single period.
-   */
-  rate_option_type: RateOptionType;
-  /**
-   * Scenario-only pricing adjustments.
-   */
-  scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Start date of the first inflation period.
-   */
-  start_date: DateWire;
-  /**
-   * Strike (annualized, decimal).
-   */
-  strike: DecimalWire;
-  /**
-   * Schedule stub convention.
-   */
-  stub?: StubKind;
-  /**
-   * Volatility surface identifier.
-   */
-  vol_surface_id: Id;
-  /**
-   * Clock used by the volatility surface's annualized quotes. This is
-   * independent of CPI publication policy; changing it requires matching
-   * quotes, not merely relabelling the old surface.
-   */
-  volatility_expiry?: InflationVolatilityExpiry;
 }

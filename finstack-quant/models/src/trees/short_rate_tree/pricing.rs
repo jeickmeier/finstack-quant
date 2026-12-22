@@ -4,7 +4,7 @@ use finstack_quant_core::{Error, Result};
 use crate::capture::{TreeNode, TreeRecorder};
 use crate::trees::tree_framework::{
     LevelResolveScratch, NodeClaim, NodeState, TreeValuator, checked_node,
-    resolve_level_with_scratch, tree_oas_rate,
+    resolve_level_with_scratch, tree_oas_rate, tree_oas_shift,
 };
 
 use super::black_karasinski::{BkTrinomialLattice, transition_index, transition_offsets};
@@ -26,7 +26,7 @@ impl NodeDiscount {
         if self.basis == Compounding::Continuous || self.oas == 0.0 {
             return Ok((self.oas, self.bp));
         }
-        let shift = self.basis.continuous_spread_shift(continuous, self.oas)?;
+        let shift = tree_oas_shift(continuous, self.oas, self.basis)?;
         Ok((
             shift,
             finstack_quant_core::types::Rate::from_decimal(shift)?.as_bp()?,
@@ -290,7 +290,7 @@ impl ShortRateTree {
     /// spread quoted on `oas_compounding`.
     ///
     /// The spread is added to each node's short rate restated on
-    /// `oas_compounding` (see [`Compounding::continuous_spread_shift`]), so
+    /// `oas_compounding` (see [`tree_oas_shift`]), so
     /// a semiannual bond-equivalent OAS discounts each node at
     /// `1 + (z + oas) / 2` per half year. The valuator receives the node's
     /// continuous shift as [`NodeState::oas_bp`].

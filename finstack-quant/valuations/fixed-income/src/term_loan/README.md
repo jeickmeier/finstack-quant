@@ -142,6 +142,19 @@ volatility; positive rate volatility is rejected because an exercise-date
 reference-curve process is not modeled. Make-whole provisions are not removed
 from the call schedule.
 
+**Borrower call rule**: `instrument_pricing_overrides.model_config` selects how
+the borrower uses the call schedule. The lender receives the contractual call
+price under each rule.
+
+| Input set | Rule |
+|---|---|
+| neither | Optimal call as soon as the loan is worth more than its call price |
+| `call_friction_cents` | Call once the loan is worth that much more than its call price |
+| `call_rate` | A yearly call rate that moves smoothly with the loan's value, the discount to its call price and the time to maturity |
+
+Setting both is an error. The four `call_rate` inputs describe the market rather
+than one borrower and have no defaults.
+
 **Floating + rates-only tree**: a positive `hw1f_sigma` without
 `credit_curve_id` is rejected. An unset volatility uses a frozen projection;
 supply a hazard curve so stochastic future resets can re-fix on the
@@ -164,13 +177,16 @@ Registered for `InstrumentType::TermLoan` in `metrics/mod.rs`:
 | `Ytm` | IRR to final maturity |
 | `Ytc` | Yield to first call |
 | `Ytw` | Minimum yield across call dates and maturity |
-| `Yt2y`, `Yt3y`, `Yt4y` | IRR to fixed 2/3/4-year horizons |
+| `Yt2y`, `Yt3y`, `Yt4y` | Yield to a par repayment 2, 3 or 4 years after settlement; unavailable past maturity |
+| `Dm3y`, `Dm4y` | Discount margin to a par repayment 3 or 4 years after settlement; unavailable past maturity |
+| `CallProbability`, `DefaultProbability`, `MaturityProbability` | How the loan ends on the pricing tree; they add to 1 and are not forecasts. Need `credit_curve_id` |
+| `ExpectedCallTime`, `ExpectedLife` | Years from the trade date to a call (given one), and to whichever end comes first |
 | `DiscountMargin` | Additive spread for floating-rate loans that reproduces the price |
 | `AllInRate` | Effective borrower cost including fees |
 | `OidEirAmortization` | Total OID effective-interest-rate amortization; stores the dated amortization and carrying-value series |
 | `OidEirRate` | Fee-inclusive effective interest rate, decimal; one solve shared with `oid_eir_amortization` |
-| `Oas`, `EmbeddedOptionValue` | Callable-tree metrics. OAS is quoted or solved; `EmbeddedOptionValue` is holder `P_callable − P_straight`. |
-| `Dv01`, `BucketedDv01` | Parallel and key-rate risk on the selected model. Quoted callable loans freeze the solved OAS under curve bumps. |
+| `Oas`, `EmbeddedOptionValue` | Callable-tree metrics. `Oas`, quoted or solved, is the whole spread over the risk-free curve after the borrower's call, with or without a credit curve, on the loan's `quote_compounding`; `EmbeddedOptionValue` is holder `P_callable − P_straight` at that OAS. |
+| `Dv01`, `BucketedDv01` | Parallel and key-rate risk on the selected model. A quoted loan holds one spread under curve bumps: its OAS, or with a credit curve the spread at which the default model reproduces the quote. |
 | `Cs01`, `BucketedCs01` | Parallel and key-rate credit risk on the selected model. The credit tree re-bootstraps par spreads; discounting uses z-spread. |
 
 `Theta` is registered universally by `pricer::STANDARD.metrics()`.

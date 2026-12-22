@@ -6,8 +6,19 @@ use rust_decimal::prelude::ToPrimitive;
 
 use super::CashflowSpec;
 use super::definitions::Bond;
+use crate::rates_credit::CreditFactor;
 
 impl Bond {
+    /// Compounding of the bond's OAS: `oas_quote_compounding` when set, else the
+    /// bond's own `quote_compounding`.
+    pub(crate) fn oas_compounding(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::math::Compounding> {
+        self.instrument_pricing_overrides
+            .model_config
+            .oas_compounding(self.quote_compounding)
+    }
+
     /// Whether instrument-owned inputs request the joint rates-credit family
     /// on the native default path, including short-rate inputs of other
     /// models (`implied_volatility`, `bdt_sigma`, `bk_*`) that the joint resolver must
@@ -120,12 +131,36 @@ impl Bond {
 
     /// Price one explicit bond model at a supplied OAS without consulting any
     /// price-driving quote stored on the instrument.
+    ///
+    /// The OAS is the whole spread over the risk-free curve. A model that reads a
+    /// hazard curve therefore prices the promised cash, without charging default
+    /// losses again.
     pub(crate) fn price_at_oas_for_model_outcome(
         &self,
         model: finstack_quant_valuations_core::pricer::ModelKey,
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
         oas_quote_decimal: f64,
+    ) -> Result<crate::bond::pricing::tree::TreePriceOutcome> {
+        self.price_at_spread(
+            model,
+            CreditFactor::Spread,
+            curves,
+            as_of,
+            oas_quote_decimal,
+        )
+    }
+
+    /// Price one explicit bond model at a spread whose meaning `factor` gives.
+    ///
+    /// The choice matters only to the models that read a hazard curve.
+    fn price_at_spread(
+        &self,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        factor: CreditFactor,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        spread: f64,
     ) -> Result<crate::bond::pricing::tree::TreePriceOutcome> {
         use crate::bond::pricing::{
             discount, hazard,
@@ -135,20 +170,20 @@ impl Bond {
 
         self.validate_model_contract(model, curves)?;
         match model {
-            ModelKey::Discounting => Ok(TreePriceOutcome {
-                amount: discount::price_with_oas(self, curves, as_of, oas_quote_decimal)?,
+            ModelKey::HazardRate if factor == CreditFactor::Default => Ok(TreePriceOutcome {
+                amount: hazard::price_raw_with_spread(self, curves, as_of, spread)?,
                 lsmc: None,
             }),
-            ModelKey::HazardRate => Ok(TreePriceOutcome {
-                amount: hazard::price_raw_with_oas(self, curves, as_of, oas_quote_decimal)?,
+            ModelKey::Discounting | ModelKey::HazardRate => Ok(TreePriceOutcome {
+                amount: discount::price_with_oas(self, curves, as_of, spread)?,
                 lsmc: None,
             }),
             ModelKey::Tree => TreePricer::with_config(bond_tree_config(self, curves)?)
                 .prepare(self, curves, as_of)?
-                .price(oas_quote_decimal * 10_000.0),
-            ModelKey::RatesCredit => TreePricer::rates_credit(bond_tree_settings(self))
+                .price(spread * 10_000.0),
+            ModelKey::RatesCredit => TreePricer::rates_credit(bond_tree_settings(self), factor)
                 .prepare(self, curves, as_of)?
-                .price(oas_quote_decimal * 10_000.0),
+                .price(spread * 10_000.0),
             _ => Err(finstack_quant_core::Error::Validation(format!(
                 "Bond '{}' does not support pricing model '{}'",
                 self.id,
@@ -206,8 +241,8 @@ impl Bond {
             return Ok(TreePriceOutcome { amount, lsmc: None });
         }
 
-        // OAS is a model input. Every supported model applies it inside its
-        // own kernel; no model is silently substituted.
+        // OAS is a model input. Every supported model applies it as the whole
+        // spread over the risk-free curve; no model is silently substituted.
         if let Some(oas) = self.instrument_pricing_overrides.market_quotes.quoted_oas {
             return self.price_at_oas_for_model_outcome(model, curves, as_of, oas);
         }
@@ -224,7 +259,13 @@ impl Bond {
             return Ok(TreePriceOutcome { amount, lsmc: None });
         }
 
-        self.price_at_oas_for_model_outcome(model, curves, as_of, 0.0)
+        self.price_at_spread(
+            model,
+            CreditFactor::Default,
+            curves,
+            as_of,
+            self.curve_fit_spread.unwrap_or(0.0),
+        )
     }
 
     /// Price the bond through one explicit model as an unrounded scalar.
@@ -442,6 +483,17 @@ impl Bond {
     /// ```
     pub fn validate(&self) -> Result<()> {
         self.instrument_pricing_overrides.validate()?;
+        validation::require_with(
+            self.instrument_pricing_overrides
+                .model_config
+                .call_rate
+                .is_none(),
+            || {
+                "Bond does not support model_config.call_rate, which is a term-loan rule; \
+                 use call_friction_cents"
+                    .to_string()
+            },
+        )?;
         self.metric_pricing_overrides.validate()?;
         self.scenario_pricing_overrides.validate()?;
         if let Some(ref merton_mc_config) = self.merton_mc_config {

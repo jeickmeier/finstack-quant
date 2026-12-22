@@ -83,8 +83,8 @@ pub(crate) use price_yield_spread::{
 };
 pub(crate) use price_yield_spread::{DiscountMarginCalculator, ZSpreadCalculator};
 pub(crate) use register::{
-    YieldRiskBasis, active_model, bond_risk_basis, context_workout_path, oas_pinned,
-    register_bond_metrics, reprice_selected, yield_risk_basis, z_pinned,
+    YieldRiskBasis, active_model, bond_risk_basis, context_workout_path, curve_fit_pinned,
+    oas_pinned, register_bond_metrics, reprice_selected, yield_risk_basis, z_pinned,
 };
 pub(crate) use spread_duration::BondSpreadDurationCalculator;
 pub(crate) use wal::BondWalCalculator;

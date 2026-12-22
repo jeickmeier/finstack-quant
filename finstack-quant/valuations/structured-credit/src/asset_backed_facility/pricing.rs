@@ -192,6 +192,7 @@ impl AssetBackedFacility {
             .first_payment_date(self.closing_date.add_months(months)?)
             .maturity(self.maturity)
             .frequency(self.frequency)
+            .quote_compounding(self.quote_compounding)
             .discount_curve_id(self.discount_curve_id.clone())
             .credit_model(self.credit_model.clone())
             .market_conditions(MarketConditions::default())

@@ -44,6 +44,9 @@ getters!(JsConvertibleBond, "ConvertibleBond", |i| {
         /// Scheduled redemption date on which principal is repaid.
         /// @returns Unadjusted calendar maturity; payment dates derived from it are rolled by the instrument's business-day convention.
         maturity as maturity: "string" => date(i.maturity),
+        /// Quote compounding of the OAS, stated independently of the coupon frequency.
+        /// @returns The `Compounding` wire value.
+        quote_compounding as quoteCompounding: "generated.valuations.ConvertibleBond['quote_compounding']" => json(i.quote_compounding),
         /// Discount curve identifier for the debt component.
         /// @returns The curve id.
         discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
@@ -227,6 +230,11 @@ setters!(JsConvertibleBondBuilder, "ConvertibleBondBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         maturity as maturity: "string" => js_date,
+        /// Set the quote compounding of the OAS (required; never derived from the coupon frequency).
+        /// @param value - `Compounding` wire value: `"continuous"` or `{ periodic: n }`. US issues are usually `{ periodic: 2 }` and European ones `{ periodic: 1 }`.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        quote_compounding as quoteCompounding: "generated.valuations.ConvertibleBond['quote_compounding']" => js_wire,
         /// Set the discount curve identifier for the debt component.
         /// @param value - Discount curve identifier (risk-free or funding).
         /// @returns The builder, for chaining.

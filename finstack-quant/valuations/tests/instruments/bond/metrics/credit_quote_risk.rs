@@ -1,8 +1,9 @@
 //! Quoted credit-bond risk regression.
 //!
 //! A bond with a replayably calibrated hazard curve and a `quoted_clean_price_pct`
-//! must retain non-zero canonical CS01. The risk view pins the observed quote
-//! with OAS while par-spread shocks rebootstrap the source hazard calibration.
+//! must retain non-zero canonical CS01. The risk view holds the spread at which
+//! the default model matches the quote while par-spread shocks rebootstrap the
+//! source hazard calibration.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -63,10 +64,13 @@ fn build_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
 }
 
 #[test]
-fn quoted_credit_risk_matches_explicit_pin_for_every_bucket_and_menu_order() {
+fn quoted_credit_risk_matches_the_same_bond_quoted_by_oas_in_every_menu_order() {
     let as_of = date!(2025 - 01 - 01);
     let market = build_market(as_of);
     let mut quoted = build_credit_bond(as_of);
+    // A price is matched at settlement and an OAS on the valuation date. Without
+    // a settlement lag they are the same quote.
+    quoted.settlement_convention = None;
     quoted.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.0);
     let price = |bond: &Bond, menu: &[MetricId]| {
@@ -101,10 +105,12 @@ fn quoted_credit_risk_matches_explicit_pin_for_every_bucket_and_menu_order() {
             menu.contains(&MetricId::Oas)
         );
         for (id, value) in &reference.measures {
-            assert_eq!(
-                result.measures.get(id),
-                Some(value),
-                "menu {menu:?}, key {id}"
+            // Each quote solves its own spread to 1e-10. On USD 1m for five years
+            // that moves a figure per bp by at most 1e6 * 5^2 * 1e-4 * 2e-10.
+            let actual = result.measures[id];
+            assert!(
+                (actual - value).abs() <= 5e-7,
+                "menu {menu:?}, key {id}: {actual} and {value}"
             );
         }
         if order == 0 {

@@ -11,8 +11,11 @@
 //! proceeds excluding friction (`exercise`). The following decision reports
 //! the selected right, or the sole rejected right if the bond stays outstanding.
 //!
-//! A path samples factors while integrating default continuously. Promised cash
-//! uses survival-weighted discount factors including OAS. Each `expected_recovery`
+//! The credit factor is either the default intensity or, at an OAS, the bond's own
+//! spread ([`crate::rates_credit::CreditFactor`]). With a default intensity a path
+//! integrates default continuously, and promised cash uses survival-weighted
+//! discount factors including any constant spread. At an OAS there is no default
+//! or recovery. Each `expected_recovery`
 //! row pairs recoverable principal with the interval's discounted default weight,
 //! so summing amount times factor across all rows recovers path PV. Recovery
 //! rows have no single payment instant. Their PV subtotal is `recovery_pv`.
@@ -32,4 +35,6 @@ pub(super) mod state;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use engine::{BondLsmcConfig, BondLsmcResult, price_bond_lsmc};
+pub(crate) use engine::{
+    BondLsmcConfig, BondLsmcResult, price_bond_lsmc, price_bond_lsmc_held_today,
+};

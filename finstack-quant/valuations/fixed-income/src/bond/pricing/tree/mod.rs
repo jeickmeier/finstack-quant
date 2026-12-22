@@ -16,7 +16,9 @@
 //!
 //! ## Rates+Credit Tree
 //! Selected only by `ModelKey::RatesCredit`. It models both interest-rate and
-//! credit-risk evolution, including default events and recovery payments.
+//! credit-risk evolution, including default events and recovery payments. At an
+//! OAS, the whole spread over the risk-free curve, the credit factor is the bond's
+//! spread instead, with no default or recovery.
 //!
 //! # See Also
 //!

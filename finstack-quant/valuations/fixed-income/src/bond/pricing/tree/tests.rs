@@ -229,7 +229,6 @@ fn test_windowed_call_lowers_pv_vs_endpoint_only_exercise() {
         tree_steps: 200,
         tree_model: super::TreeModelChoice::HoLee { sigma: 0.01 },
         tree_discount_curve_id: None,
-        oas_quote_compounding: finstack_quant_core::math::Compounding::Continuous,
         tree_compounding: finstack_quant_core::math::Compounding::Continuous,
     });
 
@@ -330,6 +329,7 @@ fn test_bond_valuator_street_call_redemption_includes_accrued_interest() {
 #[test]
 fn test_rates_credit_default_lowers_price() {
     use finstack_quant_core::market_data::term_structures::HazardCurve;
+    use finstack_quant_models::trees::tree_framework::LatticeSpread;
     use finstack_quant_models::trees::two_factor_rates_credit::{
         RatesCreditConfig, RatesCreditTree,
     };
@@ -455,11 +455,11 @@ fn test_rates_credit_default_lowers_price() {
     let oas_bp = 0.0;
 
     let pv_low = tree_low
-        .price_with_node_coupons(oas_bp, &valuator_low, &[])
+        .price_with_node_coupons(LatticeSpread::continuous(oas_bp), &valuator_low, &[])
         .expect("price low");
 
     let pv_high = tree_high
-        .price_with_node_coupons(oas_bp, &valuator_high, &[])
+        .price_with_node_coupons(LatticeSpread::continuous(oas_bp), &valuator_high, &[])
         .expect("price high");
 
     assert!(pv_high < pv_low, "pv_high={} pv_low={}", pv_high, pv_low);

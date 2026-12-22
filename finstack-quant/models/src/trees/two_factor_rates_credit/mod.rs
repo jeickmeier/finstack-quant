@@ -111,9 +111,10 @@
 //!
 //! # OAS
 //!
-//! Option-adjusted spread is passed to pricing as `oas_bp` (basis points) and
-//! applied as a parallel shift to calibrated short rates during backward induction.
-//! This matches the `ShortRateTree` convention.
+//! Option-adjusted spread is passed to pricing as a
+//! [`LatticeSpread`](super::tree_framework::LatticeSpread) and added to each
+//! calibrated short rate on its own compounding during backward induction. This
+//! matches the `ShortRateTree` convention.
 //!
 //! # Node-dependent floating resets
 //!

@@ -1365,7 +1365,7 @@
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
-          "description": "Quote compounding of the z-spread (spread pricing, quote inversion\nand CS01), stated independently of the coupon frequency (record\nCORE-CONVENTIONS-007 #9, O6). Required: there is no default."
+          "description": "Quote compounding of the z-spread and OAS (spread pricing, quote\ninversion and CS01), stated independently of the coupon frequency (record\nCORE-CONVENTIONS-007 #9, O6). Required: there is no default."
         },
         "repo_curve_id": {
           "anyOf": [
@@ -1513,7 +1513,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Option-adjusted spread (decimal).",
+          "description": "Option-adjusted spread (decimal): the whole spread over the risk-free curve.",
           "properties": {
             "oas": {
               "format": "double",
@@ -6487,7 +6487,7 @@
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
-          "description": "Quote compounding of the discount margin and z-spread (pricing,\nquote inversion and CS01), stated independently of `frequency`\n(record CORE-CONVENTIONS-007 #9, O6). Required: there is no default."
+          "description": "Quote compounding of the discount margin, z-spread and OAS (pricing,\nquote inversion and CS01), stated independently of `frequency`\n(record CORE-CONVENTIONS-007 #9, O6). Required: there is no default."
         },
         "rate": {
           "$ref": "#/$defs/RateSpec",

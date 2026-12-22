@@ -1015,6 +1015,12 @@
   "CallExercisePolicy": ["policy"],
   "CallPut": ["end", "make_whole", "price_pct_of_par", "start"],
   "CallPutSchedule": ["calls", "puts"],
+  "CallRateModel": [
+    "base_rate",
+    "discount_halving_points",
+    "maturity_refinanced_share",
+    "premium_scale_points"
+  ],
   "CallScope": [],
   "CallableRangeAccrual": [
     "attributes",
@@ -2095,6 +2101,7 @@
     "maturity",
     "metric_pricing_overrides",
     "notional",
+    "quote_compounding",
     "recovery_rate",
     "resolved_settlement",
     "scenario_pricing_overrides",
@@ -6172,6 +6179,7 @@
     "bk_mean_reversion",
     "bk_sigma",
     "call_friction_cents",
+    "call_rate",
     "government_curve_id",
     "hazard_mean_reversion",
     "hazard_sigma",
@@ -8675,6 +8683,7 @@
     "pool",
     "prepayment_spec",
     "principal_covers_senior_interest",
+    "quote_compounding",
     "quote_settlement_date",
     "recovery_spec",
     "scenario_pricing_overrides",
@@ -9115,6 +9124,7 @@
   "TreeEdge": ["child", "log_probability", "parent", "probability", "step"],
   "TreeNode": [
     "call_friction",
+    "call_probability",
     "call_value",
     "cash_discount_factor",
     "cash_value",

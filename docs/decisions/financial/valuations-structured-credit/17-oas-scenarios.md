@@ -6,6 +6,19 @@
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
+> **Amended 2026-12-22 (owner: "semi-annual for US securities"; tranches too).** A
+> tranche's OAS has the deal's `quote_compounding`, not a continuous one:
+> quarterly in the standard CLO profile (owner, 2026-12-22: "Make it quarterly"),
+> semiannual in the ABS, RMBS and CMBS ones, annual for most European deals.
+> `model_config.oas_quote_compounding` changes the OAS alone. In item 5, replace `exp(−s t)` by
+> `(1 + z/m)^(m t) / (1 + (z + s)/m)^(m t)` for `m` periods a year, where
+> `t = ACT/365F(S,T)` and `z` is the curve's zero rate from `S` to `T` on the same
+> basis. The factor is the same on every path, so the cached cash-discount
+> products are unchanged. The spread arithmetic below is continuous. With both
+> stochastic switches off the OAS equals the
+> [Z-spread](20-quotes-and-inverse-pricing.md), which has the same basis. No vendor
+> screen for a tranche OAS was available to confirm the basis.
+
 ## Accepted decision for structured-credit OAS and settlement spread fitting
 
 1. **Elect the OAS scenario composition explicitly.** Select deterministic
@@ -64,8 +77,8 @@
    [Accepted original-origin buyer bridge](../valuations-bonds/12-spread-quotes.md) ·
    [Change of numeraire](https://www.cambridge.org/core/journals/journal-of-applied-probability/article/abs/changes-of-numeraire-changes-of-probability-measure-and-option-pricing/EA730D6C18D56426D491B6A25563C0B3).
 
-5. **Fit a continuous spread on frozen scenarios.** Apply
-   `exp(−s × ACT/365F(S,T))` once to each already path-discounted flow.
+5. **Fit a constant spread on frozen scenarios.** Apply the spread
+   factor of the 2026-12-22 amendment above once to each already path-discounted flow.
    Same-day settlement cash has unit spread multiplier. Cache the
    cash-discount product by exact date, preserving their covariance.
    The supported inverse requires nonnegative mean discounted cash
@@ -123,7 +136,7 @@ Default configuration is 256 scenarios, stochastic credit true, stochastic rates
 
 Monthly forward rates anchor the short-rate path. A mean-zero OU deviation starts at zero and advances by its exact Gaussian step. Absolute rate is forward plus Hull-White deterministic alpha plus deviation. The path rate shifts floating coupons and prepayment; prepayment responds to `exp(-beta × (rate - initial monthly forward))` with clamps. A single Gaussian credit factor persists over each path: default receives `exp(-loading Z - loading²/2)`, prepayment the opposite sign with the same mean correction. Rate and credit streams are independent; instrument revolvers use another disjoint stream.
 
-Each future cashflow uses the settlement-relative curve DF, multiplied by `exp(-monthly sum of OU deviations)` and the discrete-integral variance correction `exp(-Var/2)`. This correction targets the curve DF in expectation for the simulated monthly grid. Cached pairs `(Act365F settlement time, cash × path DF)` then receive `exp(-spread × time)`. Brent starts at zero with initial ±0.05 bracket size. The result is annual decimal OAS; model/market prices and standard error are percent of current face. Clean target adds accrued once.
+Each future cashflow uses the settlement-relative curve DF, multiplied by `exp(-monthly sum of OU deviations)` and the discrete-integral variance correction `exp(-Var/2)`. This correction targets the curve DF in expectation for the simulated monthly grid. Cached triples `(Act365F settlement time, curve zero rate, cash × path DF)` then receive the spread's discount factor, semiannual by default. Brent starts at zero with initial ±0.05 bracket size. The result is annual decimal OAS; model/market prices and standard error are percent of current face. Clean target adds accrued once.
 
 ## Limitations, failures and alternatives
 

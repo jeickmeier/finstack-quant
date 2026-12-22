@@ -7,6 +7,7 @@ use crate::rates_credit::continuous_frp_weight;
 use finstack_quant_cashflows::builder::{CompiledFloatingCoupon, FloatingCouponReplayState};
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::{Error, Result};
+use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_models::trees::two_factor_rates_credit::{
     BandTable, RatesCreditPathCheckpoint, RatesCreditPathState, RatesCreditTree,
 };
@@ -334,11 +335,60 @@ pub(super) struct IntervalTerms {
     pub(super) frp_weight: f64,
 }
 
+/// Discount factor, over each interval, of the OAS on the short rate.
+enum OasDiscount {
+    /// One factor per interval: a continuous spread moves every rate alike.
+    Constant(Vec<f64>),
+    /// A periodic spread moves the continuous rate by an amount that depends on
+    /// its level.
+    ByRate {
+        oas: LatticeSpread,
+        years: Vec<f64>,
+        /// Factors of the rate nodes paths usually visit.
+        usual: BandTable<f64>,
+    },
+}
+
+impl OasDiscount {
+    /// `years` are the interval lengths; `tree` holds the nodes to tabulate.
+    fn new(oas: LatticeSpread, years: Vec<f64>, tree: Option<&RatesCreditTree>) -> Result<Self> {
+        if oas.is_constant() {
+            let shift = oas.shift(0.0)?;
+            return Ok(Self::Constant(
+                years.iter().map(|dt| (-shift * dt).exp()).collect(),
+            ));
+        }
+        let usual = match tree {
+            Some(tree) => {
+                let bands = (0..years.len()).map(|step| tree.usual_rate_nodes(step));
+                BandTable::build(bands, |step, node| {
+                    let rate = tree.state_at(step, node, 0)?.short_rate;
+                    Ok::<_, Error>((-oas.shift(rate)? * years[step]).exp())
+                })?
+            }
+            None => BandTable::default(),
+        };
+        Ok(Self::ByRate { oas, years, usual })
+    }
+
+    /// Factor over the interval starting at `factor`.
+    #[inline]
+    fn at(&self, factor: &RatesCreditPathState) -> Result<f64> {
+        match self {
+            Self::Constant(factors) => Ok(factors[factor.step]),
+            Self::ByRate { oas, years, usual } => match usual.get(factor.step, factor.rate_node) {
+                Some(discount) => Ok(discount),
+                None => Ok((-oas.shift(factor.short_rate)? * years[factor.step]).exp()),
+            },
+        }
+    }
+}
+
 /// Everything one pricing run reuses across paths: the replay's arithmetic with
 /// the run's OAS, minus whatever depends on the sampled path.
 pub(super) struct ReplayTerms {
-    /// `exp(-oas * dt)` per interval.
-    oas_df: Vec<f64>,
+    /// Discount factor of the OAS on the short rate.
+    oas_df: OasDiscount,
     /// Product state per step, when no coupon re-fixes on the path: a fixed
     /// coupon bond's balance and cash are the same on every path.
     static_steps: Option<Vec<StepReplay>>,
@@ -356,28 +406,27 @@ impl ReplayTerms {
         bond: &Bond,
         config: &BondLsmcConfig,
     ) -> Result<Self> {
-        let oas = config.oas_bp / 10_000.0;
-        let oas_df = template
-            .times
-            .windows(2)
-            .map(|pair| (-oas * (pair[1] - pair[0])).exp())
-            .collect::<Vec<_>>();
         let static_steps = if template.floating.is_empty() {
             let mut cursor = ReplayCursor::new(template)?;
             Some(
                 (0..template.times.len())
-                    .map(|step| cursor.advance_step(template, bond, &[], config, step))
+                    .map(|step| cursor.advance_step(template, bond, &[], step))
                     .collect::<Result<Vec<_>>>()?,
             )
         } else {
             None
         };
         let model = tree.get_config();
-        let intervals = if model.hazard_vol == 0.0 && model.rate_vol > 0.0 {
-            let bands = (0..oas_df.len()).map(|step| tree.usual_rate_nodes(step));
+        let tabled = model.hazard_vol == 0.0 && model.rate_vol > 0.0;
+        let years: Vec<f64> = template.times.windows(2).map(|t| t[1] - t[0]).collect();
+        let steps = years.len();
+        // The interval table already holds the OAS of the usual nodes.
+        let oas_df = OasDiscount::new(config.oas, years, (!tabled).then_some(tree))?;
+        let intervals = if tabled {
+            let bands = (0..steps).map(|step| tree.usual_rate_nodes(step));
             Some(BandTable::build(bands, |step, node| {
                 let factor = tree.state_at(step, node, 0)?;
-                let interval_df = factor.discount_to_next * oas_df[step];
+                let interval_df = factor.discount_to_next * oas_df.at(&factor)?;
                 Ok::<_, finstack_quant_core::Error>(IntervalTerms {
                     risky_df: interval_df * factor.survival_to_next,
                     frp_weight: continuous_frp_weight(interval_df, factor.survival_to_next)
@@ -402,12 +451,11 @@ impl ReplayTerms {
         template: &ReplayTemplate,
         bond: &Bond,
         path: &[RatesCreditPathState],
-        config: &BondLsmcConfig,
         step: usize,
     ) -> Result<StepReplay> {
         match &self.static_steps {
             Some(steps) => Ok(steps[step]),
-            None => cursor.advance_step(template, bond, path, config, step),
+            None => cursor.advance_step(template, bond, path, step),
         }
     }
 
@@ -443,7 +491,7 @@ impl ReplayTerms {
         {
             return Ok(terms);
         }
-        let interval_df = factor.discount_to_next * self.oas_df[factor.step];
+        let interval_df = factor.discount_to_next * self.oas_df.at(factor)?;
         Ok(IntervalTerms {
             risky_df: interval_df * factor.survival_to_next,
             frp_weight: continuous_frp_weight(interval_df, factor.survival_to_next)?,

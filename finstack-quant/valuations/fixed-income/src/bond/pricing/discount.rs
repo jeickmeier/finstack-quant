@@ -97,7 +97,7 @@ pub(crate) fn price_with_oas(
     pv.get_total()
 }
 
-/// Discount factor including the bond's OAS in its declared quote compounding.
+/// Discount factor including the bond's OAS in its quote compounding.
 pub(crate) fn cash_factor(
     bond: &Bond,
     discount: &dyn Discounting,
@@ -118,9 +118,7 @@ pub(crate) fn cash_factor(
         0.0
     };
     let oas_shift = bond
-        .instrument_pricing_overrides
-        .model_config
-        .oas_quote_compounding
+        .oas_compounding()?
         .continuous_spread_shift(zero_rate, oas_quote_decimal)?;
     Ok(curve_df * (-oas_shift * time).exp())
 }

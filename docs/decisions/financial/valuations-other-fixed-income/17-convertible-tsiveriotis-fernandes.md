@@ -12,7 +12,7 @@
 2. **Discount cash at the credit-risky rate and equity at the risk-free rate.** Each node carries its total value and the part of it that is cash. Over one step the cash part is discounted at `DF × C` and the remainder at `DF`, where `DF` is the risk-free factor and `C` the step's credit factor.
 3. **Take the credit spread from the hazard curve as `hazard × (1 − recovery)`.** The step credit factor is `survival^(1 − recovery)`. Equity does not jump on default and the stock drifts at `r − q`: the hazard curve is a spread source only. Recovery is not paid separately, because it is already inside the spread.
 4. **A claim redeemed in cash is all cash; a converted claim has none.** An issuer call the holder does not convert into, and a holder put, set the cash part to the redemption price. Conversion sets it to zero.
-5. **Use the same model for every price a valuation reports.** The bond floor, Greeks, OAS, implied volatility, conversion and dividend sensitivities, the z-spread fallback of CS01 and the spot ladder all price on the model the valuation selected.
+5. **Use the same model for every price a valuation reports.** The bond floor, Greeks, implied volatility, conversion and dividend sensitivities, the z-spread fallback of CS01 and the spot ladder all price on the model the valuation selected. The OAS is the exception: since 2026-12-22 it is one constant spread on the cash part under either model ([record 03](03-convertible-quotes-risk.md)).
 
 ## Observed behavior
 

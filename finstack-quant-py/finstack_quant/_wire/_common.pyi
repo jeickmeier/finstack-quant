@@ -1030,7 +1030,7 @@ class BondQuoteInputDiscountMargin(TypedDict):
 
 class BondQuoteInputOas(TypedDict):
     """
-    Option-adjusted spread (decimal).
+    Option-adjusted spread (decimal): the whole spread over the risk-free curve.
     """
 
     oas: float
@@ -1452,6 +1452,56 @@ Rule the pool engine applies to issuer call options on the collateral.
 Set at the deal level on [`InstrumentCollateral::call_exercise`] and
 overridable per instrument through [`InstrumentExerciseOverride`].
 """
+
+class CallRateModel(TypedDict):
+    """
+    How often borrowers call a term loan, as a yearly rate that depends on the
+    loan's value and its time to maturity.
+
+    The borrower does not call at a fixed cutoff. With `x` the loan's value if
+    held less its call price, in points per 100 of outstanding principal, and
+    `tau` the years to maturity, loans are called at a yearly rate that
+
+    - equals `base_rate` at the call price;
+    - halves for every `discount_halving_points * tau` points of discount, so a
+      distressed loan is rarely repaid at par;
+    - gains `(x / premium_scale_points)^2` above the call price, so a loan worth
+      well above it is almost certain to be refinanced;
+    - rises inside the last two years, so that `maturity_refinanced_share` of the
+      loans at the call price are refinanced between two years and one year
+      before maturity, on top of `base_rate`.
+
+    The four inputs describe the market rather than one borrower, so the same
+    set serves premium, par and distressed loans. All four are required and none
+    has a default. The lender receives the contractual call price. Yearly rates
+    run on actual days over 365. Where calls are allowed only on coupon dates,
+    each date covers the time up to the next one.
+    """
+
+    base_rate: float
+    """
+    Share of loans called in a year when the loan is worth its call price,
+    as a decimal in `[0, 1)`: `0.22` means 22% a year. Raise it when
+    acquisition and refinancing activity is high.
+    """
+    discount_halving_points: float
+    """
+    Discount to the call price that halves the call rate, in points per 100
+    of outstanding principal **for each year to maturity**. Must be positive.
+    """
+    maturity_refinanced_share: float
+    """
+    Share of loans worth their call price that are refinanced between two
+    years and one year before maturity, beyond `base_rate`, as a decimal in
+    `[0, 1)`. The same yearly rate continues to maturity.
+    """
+    premium_scale_points: float
+    """
+    Premium over the call price, in points per 100 of outstanding principal,
+    that adds a continuously compounded call rate of 100% a year. Twice the
+    premium adds four times the rate. Must be positive; smaller values move
+    the rule towards an optimal call.
+    """
 
 class CallScopeTranche(TypedDict):
     """
@@ -5600,7 +5650,10 @@ class MarketQuoteOverrides(TypedDict):
     """
     quoted_oas: NotRequired[float | None]
     """
-    Quoted OAS (option-adjusted spread) in decimal.
+    Quoted OAS (option-adjusted spread) in decimal: the whole spread over the
+    risk-free curve after the instrument's options. A credit curve adds nothing
+    to it. It has the instrument's `quote_compounding`, unless
+    `model_config.oas_quote_compounding` is set.
     """
     quoted_premium: NotRequired[float | None]
     """
@@ -10335,6 +10388,12 @@ class TreeNode(TypedDict):
     """
     Extra amount above call proceeds required for the issuer to call,
     in the same price units as `call_value`. This amount is never paid.
+    Absent when the issuer follows a call rate.
+    """
+    call_probability: NotRequired[float | None]
+    """
+    Chance that an issuer following a call rate calls at this node, in
+    `[0, 1]`. `raw_value` blends `call_value` and the held value by it.
     """
     call_value: NotRequired[float | None]
     """
@@ -15427,6 +15486,24 @@ class ModelConfig(TypedDict):
 
     The friction affects the **exercise decision threshold**, but redemption still occurs
     at the contractual call price.
+
+    On a term loan this selects the price-friction call rule. Set
+    [`Self::call_rate`] instead to select the call-rate rule; setting both is
+    an error.
+    """
+    call_rate: NotRequired[CallRateModel | None]
+    """
+    Call-rate rule for borrower calls on a term loan priced on a tree.
+
+    Selects how the borrower uses the loan's call schedule:
+    - unset, with `call_friction_cents` unset or zero: an optimal call as soon
+      as the loan is worth more than its call price;
+    - `call_friction_cents` set: a call once the loan is worth that much more
+      than its call price;
+    - `call_rate` set: a yearly call rate that moves smoothly with the loan's
+      value, so price has no jump at a cutoff.
+
+    It has no effect on a loan without a call schedule. Bonds reject it.
     """
     government_curve_id: NotRequired[Id | None]
     """
@@ -15572,13 +15649,17 @@ class ModelConfig(TypedDict):
     their full budgets. They reject the completed estimate if its
     95% confidence interval exceeds this positive finite half-width.
     """
-    oas_quote_compounding: NotRequired[Compounding]
+    oas_quote_compounding: NotRequired[Compounding | None]
     """
-    Quote compounding convention for OAS inputs and outputs.
+    Compounding of the OAS, when it differs from the instrument's other
+    spread quotes. Unset, the OAS uses the instrument's `quote_compounding`;
+    agency MBS and structured-credit tranches, which state none, use semiannual.
 
-    The OAS is added to each short rate on this basis: a semiannual
+    The OAS is added to the risk-free rate on its compounding: a semiannual
     (`{"periodic": 2}`) OAS discounts at `1 + (z + oas) / 2` per half
-    year, the bond-equivalent convention of the Bloomberg OAS screen.
+    year. Must be `"continuous"` or periodic. The Bloomberg OAS screen shows
+    a semiannual curve for a euro bond too, whose Z-spread is annual, so set
+    this to `{"periodic": 2}` to compare such a bond with it.
     """
     rate_credit_correlation: NotRequired[float | None]
     """
@@ -21443,7 +21524,7 @@ class TermLoanDict(TypedDict):
     """
     quote_compounding: Compounding
     """
-    Quote compounding of the discount margin and z-spread (pricing,
+    Quote compounding of the discount margin, z-spread and OAS (pricing,
     quote inversion and CS01), stated independently of `frequency`
     (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
     """
@@ -29463,8 +29544,8 @@ class BondDict(TypedDict):
     """
     quote_compounding: Compounding
     """
-    Quote compounding of the z-spread (spread pricing, quote inversion
-    and CS01), stated independently of the coupon frequency (record
+    Quote compounding of the z-spread and OAS (spread pricing, quote
+    inversion and CS01), stated independently of the coupon frequency (record
     CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
     """
     repo_curve_id: NotRequired[Id | None]
@@ -29770,6 +29851,13 @@ class ConvertibleBondDict(TypedDict):
     notional: Money
     """
     Principal amount.
+    """
+    quote_compounding: Compounding
+    """
+    Quote compounding of the OAS, stated independently of the coupon
+    frequency. Required: there is no default. US issues are usually
+    semiannual (`{"periodic": 2}`) and European ones annual
+    (`{"periodic": 1}`).
     """
     recovery_rate: NotRequired[float | None]
     """
@@ -30731,6 +30819,14 @@ class StructuredCreditDict(TypedDict):
     [`Waterfall::fund_senior_interest_from_principal`] and
     [`Self::effective_principal_covers_senior_interest`].
     """
+    quote_compounding: Compounding
+    """
+    Compounding of the deal's spread quotes: the Z-spread, discount margin
+    and spread risk of every note, and the OAS unless
+    `model_config.oas_quote_compounding` is set. Semiannual for US
+    securities, annual for most European ones, quarterly for CLOs and many
+    other floating notes. Never derived from the payment frequency.
+    """
     quote_settlement_date: NotRequired[DateWire | None]
     """
     Buyer settlement date for clean/dirty price and spread metrics.
@@ -31390,6 +31486,7 @@ __all__ = [
     "CallExercisePolicy",
     "CallPut",
     "CallPutSchedule",
+    "CallRateModel",
     "CallScope",
     "CallableRangeAccrual",
     "CapFloor",

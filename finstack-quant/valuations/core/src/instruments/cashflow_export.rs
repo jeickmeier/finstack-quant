@@ -838,7 +838,7 @@ fn envelope_for_priced(
             .or_insert_with(|| curve_id.clone());
     }
     let credit = if model_key == ModelKey::HazardRate {
-        Some(instrument.credit_cashflow_attribution(market, as_of_date, &schedule)?)
+        instrument.credit_cashflow_attribution(market, as_of_date, &schedule)?
     } else {
         None
     };

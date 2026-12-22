@@ -8,13 +8,13 @@
 //! without publishing an unrequested spread or pricing an unused base leg.
 //!
 //! Routing:
-//! - **Embedded options** (call, put, or return floor) → OAS-pinned clone, base
-//!   market. Every reprice preserves the caller-selected model; under
-//!   `rates_credit`, CS01 bumps the hazard curve and DV01 bumps the discount
-//!   curve while holding the calibrated OAS constant.
-//! - **Credit** (hazard curve, non-callable) → OAS-pinned clone on the original
-//!   market for rate and par-spread risk. This retains the calibrated hazard
-//!   recipe and holds the bond-specific quote adjustment constant.
+//! - **Credit** (`hazard_rate` or `rates_credit`, callable or not) → a clone on
+//!   the default model at the spread that reproduces the quote, original market.
+//!   CS01 bumps the hazard curve and DV01 the discount curve while that spread is
+//!   held. An OAS already contains the default risk that CS01 moves, so it cannot
+//!   be held here, and a bond quoted by its OAS is converted too.
+//! - **Embedded options** (call, put, or return floor) on `tree` → OAS-pinned
+//!   clone, base market.
 //! - **Plain rate** → periodic `quoted_z_spread` clone, base market (the convention
 //!   used by `ZSpread`/`price_from_z_spread`; a continuous curve shift is deliberately
 //!   NOT used — wrong compounding basis).
@@ -34,7 +34,7 @@ pub(super) fn uses_standard_hazard_fast_path(context: &MetricContext, bond: &Bon
             .scenario_spread_shock_bp
             .is_some()
         || bond.has_exercise_rights()
-        || (quotes.has_price_driver() && quotes.quoted_oas.is_none())
+        || quotes.has_price_driver()
     {
         return false;
     }
@@ -67,7 +67,8 @@ struct PinnedBond {
     prepared_hazard: Option<Arc<PreparedHazardBond>>,
 }
 
-/// An OAS requested after a rate or credit shock is the same calibrated pin.
+/// An OAS requested after a rate shock is the same calibrated pin. Models that
+/// read a hazard curve pin another spread, and then this is `None`.
 ///
 /// # Arguments
 ///
@@ -105,7 +106,10 @@ fn resolve_pinned_bond(context: &MetricContext) -> finstack_quant_core::Result<O
     if !quotes.has_price_driver() {
         return Ok(None);
     }
-    let pinned = if bond.uses_oas_risk_view(super::active_model(context, bond)) {
+    let pinned = if active_model_consumes_credit(context, bond) {
+        let spread = super::price_yield_spread::oas::curve_fit_spread(bond, context)?;
+        super::curve_fit_pinned(bond.clone(), spread)
+    } else if bond.uses_oas_risk_view(super::active_model(context, bond)) {
         let oas = match quotes
             .quoted_oas
             .or_else(|| context.computed.get(&MetricId::Oas).copied())
@@ -171,8 +175,9 @@ impl<C: MetricCalculator> MetricCalculator for InBondRiskView<C> {
 
 /// Run rate or quote-space spread risk against the quote-reproducing view.
 ///
-/// Quoted credit bonds retain the source hazard calibration recipe and pin the
-/// observed bond price with OAS. The original context is restored on all paths.
+/// Quoted credit bonds retain the source hazard calibration recipe and hold the
+/// spread that reproduces the quote. The original context is restored on all
+/// paths.
 pub(crate) fn with_bond_risk_view<R>(
     context: &mut MetricContext,
     f: impl FnOnce(&mut MetricContext) -> finstack_quant_core::Result<R>,

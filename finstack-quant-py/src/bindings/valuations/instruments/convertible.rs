@@ -8,6 +8,7 @@ use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 
+use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::serde_to_py;
@@ -226,6 +227,8 @@ impl PyConvertibleBond {
 py_getters!(PyConvertibleBond("ConvertibleBond", module = "finstack_quant.valuations.instruments._convertible") |s| {
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
 
+    quote_compounding -> PyCompounding = PyCompounding::from_inner(s.inner.quote_compounding);
+
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     credit_curve_id -> Option<String> = s.inner.credit_curve_id.as_ref().map(|id| id.to_string());
@@ -282,6 +285,9 @@ py_builder_setters!(PyConvertibleBondBuilder("ConvertibleBondBuilder", module = 
     maturity(value: &Bound<'_, PyAny>) {
         let maturity = py_to_date(value)?;
     } => |b| b.maturity(maturity);
+    quote_compounding(value: &Bound<'_, PyAny>) {
+        let compounding = extract_compounding(value)?;
+    } => |b| b.quote_compounding(compounding);
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
     credit_curve_id(value: &str) => |b| b.credit_curve_id(CurveId::new(value.to_string()));
     conversion(value: &Bound<'_, PyAny>) {

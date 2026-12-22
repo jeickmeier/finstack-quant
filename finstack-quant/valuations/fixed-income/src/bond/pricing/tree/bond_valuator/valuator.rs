@@ -68,6 +68,9 @@ pub struct BondValuator {
     /// This raises the exercise threshold (issuer calls only when continuation exceeds
     /// `call_price + friction_amount`), but redemption still occurs at `call_price`.
     pub(super) call_friction_cents: f64,
+    /// Whether calls and puts on the first step may be exercised. The OAS
+    /// search turns this off to price the bond held through today.
+    pub(in super::super) exercise_today: bool,
 }
 
 impl BondValuator {
@@ -192,12 +195,18 @@ impl BondValuator {
     /// Check if there's a call option at this time step.
     #[inline]
     pub(super) fn call_at(&self, step: usize) -> Option<f64> {
+        if step == 0 && !self.exercise_today {
+            return None;
+        }
         self.call_vec.get(step).copied().flatten()
     }
 
     /// Check if there's a put option at this time step.
     #[inline]
     pub(super) fn put_at(&self, step: usize) -> Option<f64> {
+        if step == 0 && !self.exercise_today {
+            return None;
+        }
         self.put_vec.get(step).copied().flatten()
     }
 

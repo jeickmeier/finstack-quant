@@ -71,13 +71,16 @@ impl MetricId {
     /// Loan yield to first call, as a decimal.
     pub const Ytc: Self = Self(Cow::Borrowed("ytc"));
 
-    /// Loan yield to a two-year horizon, as a decimal.
+    /// Loan yield to a par repayment two years after settlement, as a decimal.
+    /// Unavailable when that date is after maturity.
     pub const Yt2y: Self = Self(Cow::Borrowed("yt2y"));
 
-    /// Loan yield to a three-year horizon, as a decimal.
+    /// Loan yield to a par repayment three years after settlement, as a decimal.
+    /// Unavailable when that date is after maturity.
     pub const Yt3y: Self = Self(Cow::Borrowed("yt3y"));
 
-    /// Loan yield to a four-year horizon, as a decimal.
+    /// Loan yield to a par repayment four years after settlement, as a decimal.
+    /// Unavailable when that date is after maturity.
     pub const Yt4y: Self = Self(Cow::Borrowed("yt4y"));
 
     /// Loan cash-cost all-in rate (cash interest plus fees over time-weighted
@@ -145,7 +148,9 @@ impl MetricId {
     /// Z-spread - Zero-vol spread
     pub const ZSpread: Self = Self(Cow::Borrowed("z_spread"));
 
-    /// OAS - Option-adjusted spread
+    /// OAS - Option-adjusted spread (decimal; 0.01 = 100 bp): the whole spread over
+    /// the risk-free curve after the instrument's options, credit risk included, on
+    /// the instrument's quote compounding (semiannual on an agency MBS)
     pub const Oas: Self = Self(Cow::Borrowed("oas"));
 
     /// Embedded option value for callable/putable bonds (in currency units)
@@ -171,6 +176,41 @@ impl MetricId {
 
     /// Discount margin for floating-rate bonds (decimal; 0.01 = 100 bp)
     pub const DiscountMargin: Self = Self(Cow::Borrowed("discount_margin"));
+
+    /// Loan discount margin to a par repayment three years after settlement
+    /// (decimal; 0.01 = 100 bp), the market quote for a loan expected to be
+    /// refinanced. Unavailable when that date is after maturity.
+    pub const Dm3y: Self = Self(Cow::Borrowed("dm3y"));
+
+    /// Loan discount margin to a par repayment four years after settlement
+    /// (decimal; 0.01 = 100 bp). Unavailable when that date is after maturity.
+    pub const Dm4y: Self = Self(Cow::Borrowed("dm4y"));
+
+    /// Chance that the issuer or borrower calls the instrument (decimal).
+    ///
+    /// This chance, [`Self::DefaultProbability`] and
+    /// [`Self::MaturityProbability`] exclude each other and add to one. They
+    /// follow the decisions that price the instrument at its quote, so they
+    /// belong to the pricing measure and are not forecasts.
+    pub const CallProbability: Self = Self(Cow::Borrowed("call_probability"));
+
+    /// Chance that the instrument defaults before it is called or matures
+    /// (decimal, pricing measure).
+    pub const DefaultProbability: Self = Self(Cow::Borrowed("default_probability"));
+
+    /// Chance that the instrument is repaid at maturity (decimal, pricing
+    /// measure).
+    pub const MaturityProbability: Self = Self(Cow::Borrowed("maturity_probability"));
+
+    /// Expected time of the call given that the instrument is called, in years
+    /// of 365 days from the valuation date. Unavailable when it is never called.
+    pub const ExpectedCallTime: Self = Self(Cow::Borrowed("expected_call_time"));
+
+    /// Expected time until the instrument is called, defaults or matures, in
+    /// years of 365 days from the valuation date. It is not weighted by
+    /// principal, so it differs from a weighted average life when principal
+    /// amortizes.
+    pub const ExpectedLife: Self = Self(Cow::Borrowed("expected_life"));
 
     /// Par asset swap spread at a price of par: the coupon less the par
     /// swap rate on the bond's fixed-leg schedule (or, with an ASW forward curve, the

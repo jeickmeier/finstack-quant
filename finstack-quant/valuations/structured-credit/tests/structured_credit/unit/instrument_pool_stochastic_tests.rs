@@ -348,7 +348,10 @@ fn same_seed_is_bit_identical_across_thread_counts() {
 /// Independent CPython reference for a clean par quote at closing.
 /// The 5% ACT/360 senior receives USD 3m on July 15, 2025 and USD 8.7m on
 /// January 15, 2027. Discount quarterly payments at 3% continuous ACT/360
-/// and solve the ACT/365F spread by bisection. For the eight rate paths,
+/// and solve the ACT/365F spread by bisection. The curve is flat at
+/// `z = 3% * 365/360`, so a continuous spread `c` is `4 (e^((z+c)/4) - e^(z/4))`
+/// quarterly, the CLO default: 0.019959017670 and 0.020909700693 continuous become
+/// the values below. For the eight rate paths,
 /// use Philox4x32-10 seed 42 (even streams) and Box-Muller normals. The
 /// monthly OU discount shocks use closed-form geometric weights and their
 /// squared norm for the variance correction (kappa 0.05, sigma 0.01).
@@ -373,7 +376,7 @@ fn oas_solves_on_instrument_collateral() {
     )
     .expect("deterministic oas");
     // Default OAS solver tolerance is 1e-7 in decimal spread units.
-    assert!((deterministic.oas - 0.019_959_017_670_252_262).abs() < 1e-7);
+    assert!((deterministic.oas - 0.020_161_626_833_070_66).abs() < 1e-7);
     assert_eq!(deterministic.price_std_error, 0.0);
 
     let stochastic = tranche_oas(
@@ -392,7 +395,7 @@ fn oas_solves_on_instrument_collateral() {
     )
     .expect("stochastic-rate oas");
     assert_eq!(stochastic.num_paths, 8);
-    assert!((stochastic.oas - 0.020_909_700_693_429_59).abs() < 1e-7);
+    assert!((stochastic.oas - 0.021_124_472_808_764_95).abs() < 1e-7);
     // Price error in points per 100, allowing for the spread solve.
     assert!((stochastic.price_std_error - 0.738_185_996_749_82).abs() < 1e-6);
 }

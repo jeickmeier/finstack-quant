@@ -330,7 +330,7 @@ class Bond(_FactoryOnly):
               ``{"count": 3, "unit": "months"}``.
             - ``day_count`` (DayCount | str): coupon accrual day count
               (``DayCount.ACT_360`` or its label ``"act_360"``).
-            - ``quote_compounding`` (str | dict): z-spread quote compounding
+            - ``quote_compounding`` (str | dict): z-spread and OAS quote compounding
               such as ``"continuous"`` or ``{"periodic": 4}``.
             - ``discount_curve_id`` (str): discount curve used for pricing.
 
@@ -408,7 +408,7 @@ class Bond(_FactoryOnly):
               ``{"count": 3, "unit": "months"}``.
             - ``day_count`` (DayCount | str): coupon accrual day count
               (``DayCount.ACT_360`` or its label ``"act_360"``).
-            - ``quote_compounding`` (str | dict): z-spread quote compounding
+            - ``quote_compounding`` (str | dict): z-spread and OAS quote compounding
               such as ``"continuous"`` or ``{"periodic": 4}``.
             - ``discount_curve_id`` (str): discount curve used for pricing.
         convention : str
@@ -476,7 +476,7 @@ class Bond(_FactoryOnly):
         maturity : datetime.date | datetime.datetime | pd.Timestamp | str
             Maturity (redemption) date.
         quote_compounding : Compounding | str
-            Compounding of the bond's z-spread quotes as a :class:`Compounding`
+            Compounding of the bond's z-spread and OAS quotes as a :class:`Compounding`
             instance or label (``"continuous"``, ``"simple"``, ``"semi_annual"``,
             ``"quarterly"``, ``"monthly"`` or ``"periodic(n)"``). Required; never
             derived from the coupon grid.
@@ -819,7 +819,7 @@ class Bond(_FactoryOnly):
     @property
     def quote_compounding(self) -> Compounding:
         """
-        Quote compounding of the z-spread.
+        Quote compounding of the z-spread and OAS.
 
         Shared by spread pricing, quote inversion and CS01; stated
         independently of the coupon frequency, never derived from it.
@@ -1363,7 +1363,7 @@ class BondBuilder(_FactoryOnly):
         ...
     def quote_compounding(self, value: Compounding | str) -> BondBuilder:
         """
-        Set the quote compounding of the z-spread (required).
+        Set the quote compounding of the z-spread and OAS (required).
 
         Parameters
         ----------

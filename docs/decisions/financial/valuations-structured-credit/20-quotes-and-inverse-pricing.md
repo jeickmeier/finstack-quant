@@ -6,6 +6,21 @@
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
+> **Amended 2026-12-22 (owner: "fix all of the spreads to use specific
+> compounding", market conventions "are typically not continuous").** A deal
+> states `quote_compounding`, a required field, for every note's Z-spread and
+> discount margin and for the deal's own Z-spread. The standard profiles are
+> for US securities: the CLO one states quarterly (owner: "Make it quarterly"), the
+> ABS, RMBS and CMBS ones semiannual. Set annual on most European deals. It is
+> never read from the payment frequency. In item 5, replace `exp(−z × τ)` by
+> `(1 + r/m)^(m τ) / (1 + (r + z)/m)^(m τ)` for `m` periods a year, where `r` is
+> the zero rate from `S` to the payment on the same basis. The 1 bp of CS01,
+> spread duration and spread convexity ([record 21](21-risk-bumps-and-scenarios.md))
+> is on that basis too. The spread arithmetic below is continuous: the curve margin
+> of −1.2073% is −1.2349% semiannual. The CLO basis follows dealers, who
+> commonly quote the discount margin of a floating CLO note quarterly. No vendor
+> screen for a tranche spread was available to confirm either basis.
+
 ## Accepted decision for structured-credit settlement quotes and inversion
 
 1. **Prepare one signed ledger and identify the buyer claim.** Require

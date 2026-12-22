@@ -11,9 +11,17 @@ const ALLOWED: &[(&str, usize)] = &[
     // `VarianceSwap::theta_observations` holds the opening volatility origin
     // and simulated closes from one held-market horizon roll.
     ("equity/src/variance_swap/types.rs", 1),
+    // `Bond::curve_fit_spread` is the spread at which the default model
+    // reproduces the bond's quote. Risk metrics set it on their own copy of the
+    // bond and hold it while curves move. It is not a term of the bond.
+    ("fixed-income/src/bond/types/definitions.rs", 1),
     // `FiIndexTotalReturnSwap::theta_fixings` holds opening index levels for
     // reset boundaries crossed during a single held-market horizon roll.
     ("fixed-income/src/fi_trs/types.rs", 1),
+    // `TermLoan::curve_fit_spread` is the spread at which the default model
+    // reproduces the loan's quote. Risk metrics set it on their own copy of the
+    // loan and hold it while curves move. It is not a term of the loan.
+    ("fixed-income/src/term_loan/types.rs", 1),
     // `FxVarianceSwap::theta_observations` holds the opening volatility origin
     // and simulated FX closes from one held-market horizon roll.
     ("fx/src/fx_variance_swap/types.rs", 1),

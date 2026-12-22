@@ -2,8 +2,14 @@
 //!
 use crate::term_loan::TermLoan;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_valuations_core::pricer::ModelKey;
+use std::borrow::Cow;
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static OAS_SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 pub(super) fn require_tree_model(
     loan: &TermLoan,
@@ -16,10 +22,55 @@ pub(super) fn require_tree_model(
         Ok(())
     } else {
         Err(finstack_quant_core::Error::Validation(format!(
-            "TermLoan '{}' OAS and embedded option value require the Tree model",
+            "TermLoan '{}' OAS, option value and call, default and maturity chances require the Tree model",
             loan.id
         )))
     }
+}
+
+/// Whether the borrower can still call the loan before it matures.
+pub(super) fn has_live_call(loan: &TermLoan) -> bool {
+    loan.call_schedule
+        .as_ref()
+        .is_some_and(|schedule| schedule.calls.iter().any(|call| call.date < loan.maturity))
+}
+
+/// The `oas` metric when a quoted loan with a live call must be valued at its
+/// OAS, so one solve serves every metric in the request that needs it.
+pub(super) fn quoted_oas_dependency(context: &MetricContext) -> Cow<'static, [MetricId]> {
+    let needs_oas = context.instrument_as::<TermLoan>().is_ok_and(|loan| {
+        has_live_call(loan)
+            && require_tree_model(loan, context).is_ok()
+            && loan
+                .instrument_pricing_overrides
+                .market_quotes
+                .has_price_driver()
+    });
+    Cow::Borrowed(if needs_oas { &[MetricId::Oas] } else { &[] })
+}
+
+/// Reject an option statistic on a callable loan whose volatility was never
+/// chosen, because the default would decide the answer without saying so.
+///
+/// # Errors
+///
+/// Returns a validation error naming the fields to set when the loan has a live
+/// call and neither volatility is given. An explicit `0.0` is accepted.
+pub(super) fn require_option_volatility(loan: &TermLoan) -> finstack_quant_core::Result<()> {
+    let model = &loan.instrument_pricing_overrides.model_config;
+    if !has_live_call(loan) || model.hazard_sigma.is_some() || model.hw1f_sigma.is_some() {
+        return Ok(());
+    }
+    let fields = if loan.credit_curve_id.is_some() {
+        "hazard_sigma or hw1f_sigma"
+    } else {
+        "hw1f_sigma"
+    };
+    Err(finstack_quant_core::Error::Validation(format!(
+        "TermLoan '{}' has a call whose value depends on volatility. Set {fields} in \
+         model_config; 0.0 is a valid choice",
+        loan.id
+    )))
 }
 
 /// Quoted OAS if present, otherwise the OAS inverted from `quoted_clean_price_pct`.
@@ -38,6 +89,8 @@ pub(crate) fn oas_decimal_from_quote_overrides(
         return Ok(None);
     };
 
+    #[cfg(test)]
+    OAS_SOLVES.with(|solves| solves.set(solves.get() + 1));
     let pricer = crate::term_loan::pricing::TermLoanTreePricer;
     let oas_bp = pricer.calculate_oas(loan, context.curves.as_ref(), context.as_of, clean_price)?;
     Ok(Some(oas_bp / 10_000.0))
@@ -46,15 +99,14 @@ pub(crate) fn oas_decimal_from_quote_overrides(
 /// Calculates Option-Adjusted Spread (OAS) for callable term loans.
 ///
 /// Uses tree-based callable pricing and solves for the constant spread (returned in **decimal**
-/// units, e.g. `0.01 = 100bp`) that makes the model price equal to the market price.
+/// units, e.g. `0.01 = 100bp`) at which the promised cash and the call are worth the market price.
 ///
 /// # OAS Convention
 ///
-/// OAS is a **parallel shift to the calibrated risk-free short rate lattice** (in basis points).
-/// When the rates+credit two-factor tree is used (i.e. a hazard curve is present in
-/// the market context), the hazard tree captures the credit spread independently, so
-/// the OAS represents the spread **over the risk-free curve** — consistent with the
-/// Bloomberg OAS convention for risky instruments.
+/// The OAS is the whole spread over the risk-free curve after the call, with or
+/// without a credit curve. See [`TermLoanTreePricer::calculate_oas`].
+///
+/// [`TermLoanTreePricer::calculate_oas`]: crate::term_loan::TermLoanTreePricer::calculate_oas
 ///
 /// # Dependencies
 ///
@@ -72,5 +124,62 @@ impl MetricCalculator for OasCalculator {
                     .to_string(),
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OAS_SOLVES;
+    use crate::term_loan::{LoanCall, LoanCallSchedule, LoanCallType, TermLoan};
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+
+    #[test]
+    fn oas_and_option_metrics_share_one_solve_in_any_order() {
+        let mut loan = TermLoan::example().expect("example loan");
+        let as_of = loan.issue_date;
+        loan.credit_curve_id = Some("HAZ".into());
+        loan.call_schedule = Some(LoanCallSchedule {
+            calls: vec![LoanCall {
+                date: as_of,
+                price_pct_of_par: 101.0,
+                call_type: LoanCallType::Hard,
+            }],
+        });
+        let model = &mut loan.instrument_pricing_overrides.model_config;
+        model.hazard_sigma = Some(0.02);
+        model.tree_steps = Some(20);
+        loan.instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = Some(99.0);
+        let market = MarketContext::new()
+            .insert(flat_discount_curve(
+                0.04,
+                as_of,
+                loan.discount_curve_id.as_str(),
+            ))
+            .and_then(|market| {
+                market.insert(HazardCurve::flat(
+                    "HAZ",
+                    as_of,
+                    0.03,
+                    0.4,
+                    DayCount::Act365F,
+                )?)
+            })
+            .expect("market");
+        for metrics in [
+            [MetricId::Oas, MetricId::EmbeddedOptionValue],
+            [MetricId::EmbeddedOptionValue, MetricId::Oas],
+        ] {
+            OAS_SOLVES.with(|solves| solves.set(0));
+            loan.price_with_metrics(&market, as_of, &metrics, PricingOptions::default())
+                .expect("metrics");
+            assert_eq!(OAS_SOLVES.with(std::cell::Cell::get), 1, "{metrics:?}");
+        }
     }
 }

@@ -1077,6 +1077,7 @@ test('resolved convertible delivery survives typed builder and snapshot replay',
     .notional(original.notional)
     .issueDate(original.issueDate)
     .maturity(original.maturity)
+    .quoteCompounding(original.quoteCompounding)
     .discountCurveId(original.discountCurveId)
     .conversion(original.conversion)
     .cashflowSpec(original.cashflowSpec)

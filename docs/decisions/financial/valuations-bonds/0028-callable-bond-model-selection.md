@@ -34,7 +34,8 @@ configurations, required inputs and supported cashflow domains; a private
 configuration is not evidence of public selection or adoption.
 
 A price/yield quote may pin settlement value while the chosen model remains
-relevant to risk. OAS is applied within the selected model. As explained by
+relevant to risk. OAS is the whole spread over the risk-free curve under every
+model ([record 12](12-spread-quotes.md), amended 2026-12-22). As explained by
 [PV selection and quote handling](03-pv-models.md), a successful quoted PV does
 not establish model calibration or accuracy.
 

@@ -9,28 +9,54 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
+/// Principal that has left the interest-bearing balance by `date` but is paid
+/// later, because its due date is not a business day.
+pub(crate) fn principal_due_unpaid(schedule: &CashFlowSchedule, date: Date) -> f64 {
+    schedule
+        .get_flows()
+        .iter()
+        .filter(|flow| {
+            flow.get_balance_date()
+                .is_some_and(|balance| balance <= date)
+                && flow.get_date() > date
+        })
+        // The pending par is the explicit principal decrease.
+        .map(|flow| {
+            flow.get_principal_delta()
+                .map_or(0.0, |delta| (-delta.amount()).max(0.0))
+        })
+        .sum()
+}
+
 /// Exercise-date claims on one loan schedule. The outstanding path and the native
 /// coupon observations are built once, so pricing every tree step or candidate
 /// exercise date does not rebuild them.
-pub(crate) struct ExerciseClaims {
+pub(crate) struct ExerciseClaims<'a> {
+    schedule: &'a CashFlowSchedule,
     outstanding: Vec<(Date, Money)>,
     earned: EarnedCoupons,
 }
 
-impl ExerciseClaims {
-    pub(crate) fn new(loan: &TermLoan, schedule: &CashFlowSchedule) -> Result<Self> {
+impl<'a> ExerciseClaims<'a> {
+    pub(crate) fn new(loan: &TermLoan, schedule: &'a CashFlowSchedule) -> Result<Self> {
         Ok(Self {
+            schedule,
             outstanding: schedule.outstanding_by_date()?,
             earned: EarnedCoupons::new(schedule, loan.currency)?,
         })
     }
 
-    /// Remaining principal and cash accrual after scheduled exercise-date events.
-    /// Earned but not yet capitalized PIK belongs to the principal exercise claim.
+    /// Remaining principal, and the cash already owed, after scheduled
+    /// exercise-date events. Earned but not yet capitalized PIK belongs to the
+    /// principal. The cash is earned interest plus any instalment due but not yet
+    /// paid, which the borrower owes at par whatever the call price.
     pub(crate) fn at(&self, exercise: Date) -> Result<(f64, f64)> {
         let principal = outstanding_on(&self.outstanding, exercise, self.earned.initial.amount());
         let (cash, uncapitalized_pik) = self.earned.at(exercise, &self.outstanding)?;
-        Ok((principal + uncapitalized_pik, cash))
+        Ok((
+            principal + uncapitalized_pik,
+            cash + principal_due_unpaid(self.schedule, exercise),
+        ))
     }
 }
 
@@ -44,7 +70,8 @@ impl ExerciseClaims {
 /// * `exercise` - Exercise date, which excludes already-due flows from the reference PV.
 /// * `outstanding` - Remaining principal after scheduled events plus earned PIK,
 ///   in loan currency. Scheduled cash principal is paid separately.
-/// * `accrued` - Cash interest accrued to exercise, subtracted before applying the clean floor.
+/// * `accrued` - Cash already owed at exercise from [`ExerciseClaims::at`], subtracted
+///   from the reference PV before applying the clean floor.
 pub(crate) fn clean_call_price(
     call: &LoanCall,
     schedule: &CashFlowSchedule,

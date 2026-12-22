@@ -156,22 +156,22 @@ fn xccy_flat_leg_keys_are_rejected() {
 }
 
 #[test]
-fn oas_quote_compounding_rejects_labels_and_unsupported_periodicity() {
+fn oas_quote_compounding_takes_core_periodic_values_and_rejects_simple() {
     let json = serde_json::json!({ "oas_quote_compounding": "semi_annual" });
     // schema-rejection-test: OasQuoteCompounding's `semi_annual` is core `{"periodic": 2}`.
     assert!(serde_json::from_value::<ModelConfig>(json).is_err());
-    let canonical = serde_json::json!({ "oas_quote_compounding": { "periodic": 2 } });
-    let config: ModelConfig = serde_json::from_value(canonical).expect("core periodic basis");
-    config
-        .validate()
-        .expect("semiannual OAS basis is supported");
+    for payments in [1, 2, 4, 12] {
+        let periodic = serde_json::json!({ "oas_quote_compounding": { "periodic": payments } });
+        let config: ModelConfig = serde_json::from_value(periodic).expect("core periodic basis");
+        config.validate().expect("any periodic OAS basis");
+    }
     let retired = serde_json::json!({ "oas_quote_compounding": "annual" });
     assert!(serde_json::from_value::<ModelConfig>(retired).is_err());
-    let annual = serde_json::json!({ "oas_quote_compounding": { "periodic": 1 } });
-    let config: ModelConfig = serde_json::from_value(annual).expect("core annual periodic basis");
+    let simple = serde_json::json!({ "oas_quote_compounding": "simple" });
+    let config: ModelConfig = serde_json::from_value(simple).expect("core simple basis");
     let err = config
         .validate()
-        .expect_err("annual OAS basis is not supported");
+        .expect_err("a spread cannot be quoted on a simple basis");
     assert!(
         err.to_string()
             .contains("instrument_pricing_overrides.model_config.oas_quote_compounding"),

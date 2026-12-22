@@ -6,11 +6,11 @@
     "description": "Synthetic CLO mezzanine structured credit base-case fixture. Two-step calibration: USD-SOFR-DISC bootstrapped from synthetic SOFR OIS quotes, SOFR-3M bootstrapped from synthetic 3M-Term-SOFR IRS quotes against the calibrated discount curve. SOFR-1M auxiliary forward curve preserved in prior_market. Self-test contract: re-running calibration + waterfall pricing must reproduce the recorded values within solver tolerance.",
     "valuation_date": "2026-04-30",
     "source": "formula",
-    "source_detail": "2026-12-22: loan index periods run from the coupon date for three months on US business days (they started on the fixing date); values recomputed outside the engine from the loan's own cash flows. 2026-12-18: regression pin with market dirty price quote of USD 11,250,000.0 (z_spread = 0.08713967806201428, forward-difference cs01 = -2361.287821084261 alongside npv, expected_loss, and central dv01). 2026-09-09 input reconciliation: BOND1 defaulted on 2026-04-01 with USD 8m defaulted par and USD 1m unreceived recovery claim due 2027-01-01; USD 7m historical loss is already reflected in tranche balances (equity 0, senior USD 43m).",
+    "source_detail": "2026-12-22: loan index periods run from the coupon date for three months on US business days (they started on the fixing date); values recomputed outside the engine from the loan's own cash flows. 2026-12-22: z_spread and cs01 moved to the deal's quarterly quote compounding, solved outside the engine from the projected cash and discount factors; the same solve on a continuous spread reproduces the previous pins. 2026-12-18: regression pin with market dirty price quote of USD 11,250,000.0 (z_spread = 0.08901874759593878, forward-difference cs01 = -2286.4704675376415 alongside npv, expected_loss, and central dv01). 2026-09-09 input reconciliation: BOND1 defaulted on 2026-04-01 with USD 8m defaulted par and USD 1m unreceived recovery claim due 2027-01-01; USD 7m historical loss is already reflected in tranche balances (equity 0, senior USD 43m).",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-01",
     "last_reviewed_by": "jeickmeier",
-    "last_reviewed_on": "2026-12-18",
+    "last_reviewed_on": "2026-12-22",
     "review_interval_months": 6,
     "regen_command": "",
     "screenshots": []
@@ -1106,6 +1106,9 @@
           ]
         },
         "closing_date": "2024-01-01",
+        "quote_compounding": {
+          "periodic": 4
+        },
         "first_payment_date": "2024-04-01",
         "maturity": "2034-01-01",
         "frequency": {
@@ -1164,14 +1167,14 @@
     "npv": 13606714.02402289,
     "expected_loss": 37114835.63152879,
     "dv01": -257.1504019116983,
-    "cs01": -2361.287821084261,
-    "z_spread": 0.08713967806201428
+    "cs01": -2286.4704675376415,
+    "z_spread": 0.08901874759593878
   },
   "tolerances": {
     "z_spread": {
       "abs": 1e-10,
       "rel": 5e-09,
-      "tolerance_reason": "Independently solved continuous Z-spread (Act365F) matching the USD 11,250,000.0 market dirty quote on the parameter-driven waterfall ledger."
+      "tolerance_reason": "Independently solved quarterly Z-spread (Act365F) matching the USD 11,250,000.0 market dirty quote on the parameter-driven waterfall ledger."
     },
     "npv": {
       "abs": 1e-09,

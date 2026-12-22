@@ -8,6 +8,7 @@ use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, R
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::embedded_registry::EmbeddedJsonRegistry;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
@@ -253,6 +254,7 @@ impl StructuredCreditAssumptionRegistry {
         let profile = self.deal_profile(id)?;
         Ok(ConstructorDefaults {
             frequency: profile.constructor.frequency.tenor(),
+            quote_compounding: profile.constructor.quote_compounding,
             prepayment_spec: profile.constructor.prepayment.spec(),
             default_spec: DefaultModelSpec::constant_cdr(profile.constructor.default_cdr),
             recovery_spec: RecoveryModelSpec::with_lag(
@@ -367,6 +369,7 @@ impl StructuredCreditAssumptionRegistry {
 
 pub(crate) struct ConstructorDefaults {
     pub(crate) frequency: Tenor,
+    pub(crate) quote_compounding: Compounding,
     pub(crate) prepayment_spec: PrepaymentModelSpec,
     pub(crate) default_spec: DefaultModelSpec,
     pub(crate) recovery_spec: RecoveryModelSpec,
@@ -487,6 +490,7 @@ struct FeeRecord {
 #[serde(deny_unknown_fields)]
 struct ConstructorRecord {
     frequency: ConstructorFrequency,
+    quote_compounding: Compounding,
     prepayment: ConstructorPrepaymentRecord,
     default_cdr: f64,
     recovery_rate: f64,

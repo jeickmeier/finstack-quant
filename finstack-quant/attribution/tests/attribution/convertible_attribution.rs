@@ -79,6 +79,7 @@ pub(super) fn convertible_with_credit() -> Arc<dyn Instrument> {
         notional: Money::new(1000.0, Currency::USD).expect("valid money fixture"),
         issue_date: Date::from_calendar_date(2025, Month::January, 1).unwrap(),
         maturity: Date::from_calendar_date(2030, Month::January, 1).unwrap(),
+        quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: Some("USD-CREDIT".into()),
         settlement_days: None,

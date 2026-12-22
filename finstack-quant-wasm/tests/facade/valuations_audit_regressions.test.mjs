@@ -1057,3 +1057,25 @@ test('credit enhancement uses current debt, collateral and funded reserves', () 
   );
   assert.ok(Math.abs(result.measures.abs_ce_level - 33.333333333333336) < 1e-12);
 });
+
+test('callable loan outcomes and option-adjusted spread match the independent program', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL(
+        '../../../finstack-quant/valuations/tests/fixtures/production_term_loan.json',
+        import.meta.url
+      )
+    )
+  );
+  const expected = referenceValues.term_loan_outcomes.measures;
+  const result = valuations.instruments.priceInstrument(
+    JSON.stringify(fixture.instrument),
+    JSON.stringify(fixture.market),
+    fixture.as_of,
+    'tree',
+    Object.keys(expected)
+  );
+  for (const [metric, value] of Object.entries(expected)) {
+    assert.ok(Math.abs(result.measures[metric] - value) < 1e-8, metric);
+  }
+});

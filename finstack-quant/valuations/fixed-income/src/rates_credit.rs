@@ -9,8 +9,94 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditCalibrationTargets;
+use finstack_quant_models::capture::TreeDataset;
+use finstack_quant_models::trees::two_factor_rates_credit::{
+    RatesCreditCalibrationTargets, RatesCreditConfig,
+};
 use time::Duration;
+
+/// Meaning of the second factor of the rates-credit lattice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CreditFactor {
+    /// Default intensity fitted to the hazard curve, with its recovery. It values
+    /// an instrument from its curves.
+    Default,
+    /// Movement of the instrument's own spread around its OAS, with no default.
+    ///
+    /// An OAS is the whole spread over the risk-free curve, so every promised
+    /// payment is made and default losses are not charged again. A default
+    /// intensity `h` with recovery `R` costs a holder about `(1 - R) * h` a year,
+    /// so the spread moves by `1 - R` times `hazard_sigma`.
+    Spread,
+}
+
+impl CreditFactor {
+    /// Set a lattice up for this use of its second factor.
+    ///
+    /// The lattice cannot carry a factor below zero. A spread can fall below its
+    /// OAS by any amount, so [`Self::Spread`] raises the factor until its lowest
+    /// node is zero, and the caller lowers the spread on the short rate to match.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Lattice settings; [`Self::Spread`] turns the hazard volatility
+    ///   into the spread's.
+    /// * `targets` - Curve targets of the lattice; [`Self::Spread`] replaces the
+    ///   survival targets and sets the recovery to zero.
+    ///
+    /// # Returns
+    ///
+    /// The part of the OAS that the factor carries, as a continuously compounded
+    /// decimal rate. Zero for [`Self::Default`].
+    pub(crate) fn configure(
+        self,
+        config: &mut RatesCreditConfig,
+        targets: &mut RatesCreditCalibrationTargets,
+    ) -> f64 {
+        if self == Self::Default {
+            return 0.0;
+        }
+        config.hazard_vol *= 1.0 - targets.recovery_rate.clamp(0.0, 1.0);
+        targets.recovery_rate = 0.0;
+        // The lowest node lies `steps` down moves of `vol * sqrt(dt)` below the
+        // start.
+        let horizon = targets.times.last().copied().unwrap_or(0.0);
+        let raised = config.hazard_vol * (config.steps as f64 * horizon).sqrt();
+        for (target, time) in targets
+            .survival_probabilities
+            .iter_mut()
+            .zip(&targets.times)
+        {
+            *target = (-raised * time).exp();
+        }
+        raised
+    }
+}
+
+/// Report a lattice priced under [`CreditFactor::Spread`] without default terms.
+///
+/// The interval factor of the spread moves into each node's discount factor.
+///
+/// # Arguments
+///
+/// * `tree` - Captured lattice whose second factor is a spread.
+/// * `rate_spread_factor` - One-step discount factor of the spread on a node's
+///   short rate, given that rate, when the captured factors leave it out; one
+///   when they contain it.
+pub(crate) fn report_spread_factor(
+    tree: &mut TreeDataset,
+    rate_spread_factor: impl Fn(Option<f64>) -> Option<f64>,
+) {
+    for node in &mut tree.nodes {
+        let spread_factor = node.survival_probability.take();
+        node.discount_factor = node
+            .discount_factor
+            .zip(spread_factor)
+            .zip(rate_spread_factor(node.short_rate))
+            .map(|((rate, spread), on_rate)| rate * spread * on_rate);
+        (node.hazard_rate, node.recovery) = (None, None);
+    }
+}
 
 /// Exact discounted default-probability weight for one constant-forward step.
 ///

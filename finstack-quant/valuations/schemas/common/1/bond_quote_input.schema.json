@@ -100,7 +100,7 @@
     },
     {
       "additionalProperties": false,
-      "description": "Option-adjusted spread (decimal).",
+      "description": "Option-adjusted spread (decimal): the whole spread over the risk-free curve.",
       "properties": {
         "oas": {
           "format": "double",

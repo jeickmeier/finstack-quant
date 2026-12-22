@@ -1,13 +1,27 @@
 //! Tree-based pricing engine for callable term loans.
 //!
 //! This module provides market-style optionality pricing for term loans with borrower
-//! call schedules, using backward induction on a tree and a frictional exercise rule.
+//! call schedules, using backward induction on a tree.
+//!
+//! # Borrower call rule
+//!
+//! `ModelConfig` selects one of three rules for using a live call: an optimal
+//! call at the call price (neither input set), a cutoff above it
+//! (`call_friction_cents`), or a yearly call rate that moves smoothly with the
+//! loan's value ([`CallRateModel`] in `call_rate`). The lender receives the
+//! contractual call price under each.
 //!
 //! # Model routing
 //!
 //! A loan with an explicit `credit_curve_id` prices on the two-factor
 //! rates-credit lattice; without one it prices on the risk-free short-rate
 //! tree. Nothing is inferred from curve naming conventions.
+//!
+//! On that lattice the second factor has two uses ([`CreditFactor`]). To value a
+//! loan from its curves it is the default intensity, with recovery. To price at
+//! an OAS, which is the loan's whole spread over the risk-free curve, it is the
+//! movement of that spread: every promised payment is made and discounted at the
+//! risk-free rate plus the spread, so no default loss is counted twice.
 //!
 //! On the rates-credit path every model input comes from
 //! [`resolve_rates_credit_config`], so the four volatility regimes
@@ -42,18 +56,24 @@
 mod cashflow_accrual_owner;
 
 use crate::bond::pricing::tree::config::resolve_rates_credit_config;
-use crate::rates_credit::{build_rates_credit_targets, continuous_frp_weight};
+use crate::oas_solve::{check_held_today, largest_oas_bp, solve_oas_bp};
+use crate::rates_credit::{
+    CreditFactor, build_rates_credit_targets, continuous_frp_weight, report_spread_factor,
+};
 use crate::term_loan::TermLoan;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
-use finstack_quant_models::trees::tree_framework::{CallCap, NodeClaim, NodeState, TreeValuator};
+use finstack_quant_models::trees::tree_framework::{
+    CallCap, CallExercise, CallRate, LatticeSpread, NodeClaim, NodeState, TreeValuator,
+};
 use finstack_quant_models::trees::two_factor_rates_credit::{NodeCoupon, RatesCreditTree};
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::pricing_overrides::CallRateModel;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError,
 };
@@ -189,12 +209,6 @@ const DEFAULT_TREE_STEPS: usize = 100;
 /// rates-credit path takes its volatilities from
 /// [`resolve_rates_credit_config`].
 const DEFAULT_RATE_VOLATILITY: f64 = 0.01;
-/// OAS solve tolerance, in basis points.
-const OAS_TOLERANCE_BP: f64 = 1e-6;
-/// OAS solve iteration cap.
-const OAS_MAX_ITERATIONS: usize = 50;
-/// Initial Brent bracket half-width for the OAS solve, in basis points.
-const OAS_INITIAL_BRACKET_BP: f64 = 1000.0;
 
 /// Calibrated tree plus valuator shared by direct PV and OAS solves.
 enum PreparedTree {
@@ -212,20 +226,28 @@ enum PreparedTree {
 }
 
 impl PreparedTree {
+    fn valuator(&self) -> &TermLoanValuator {
+        match self {
+            Self::RatesCredit { valuator, .. } | Self::ShortRate { valuator, .. } => valuator,
+        }
+    }
+
+    fn valuator_mut(&mut self) -> &mut TermLoanValuator {
+        match self {
+            Self::RatesCredit { valuator, .. } | Self::ShortRate { valuator, .. } => valuator,
+        }
+    }
+
     /// Pricing schedule the valuator was built from.
     fn schedule(&self) -> &finstack_quant_cashflows::builder::CashFlowSchedule {
-        match self {
-            Self::RatesCredit { valuator, .. } | Self::ShortRate { valuator, .. } => {
-                &valuator.schedule
-            }
-        }
+        &self.valuator().schedule
     }
 }
 
 /// Term loan valuator for tree-based callable pricing.
 ///
 /// Implements `TreeValuator` by mapping dated loan cashflows and call schedules into
-/// step-indexed vectors and applying borrower call exercise with friction costs.
+/// step-indexed vectors and applying the selected borrower call rule.
 /// Call redemption is dirty: clean strike plus cash accrued at the step date.
 struct TermLoanValuator {
     loan: TermLoan,
@@ -251,10 +273,24 @@ struct TermLoanValuator {
     /// Outstanding after scheduled payments at this step (recovery over the
     /// next interval if the loan is held).
     recovery_outstanding_vec: Vec<f64>,
-    /// Optional recovery rate from hazard curve.
+    /// Recovery rate of the hazard curve; `None` when the tree has no default.
     recovery_rate: Option<f64>,
-    /// Call friction in cents per 100 of outstanding.
+    /// Part of the OAS that the tree's second factor carries, as a decimal rate.
+    /// The factor cannot go below zero, so under [`CreditFactor::Spread`] it is
+    /// raised by this much and the OAS on the short rate lowered to match.
+    spread_in_factor: f64,
+    /// Compounding of the spread the tree is priced at.
+    spread_compounding: Compounding,
+    /// Call friction in cents per 100 of outstanding, used when `call_rate` is
+    /// unset.
     call_friction_cents: f64,
+    /// Call-rate rule selected in place of friction.
+    call_rate: Option<CallRateModel>,
+    /// Resolved call rate by step under `call_rate`; empty otherwise. `None`
+    /// where the loan cannot be called or has nothing outstanding to call.
+    call_rate_vec: Vec<Option<CallRate>>,
+    /// Calendar date of each step.
+    step_dates: Vec<Date>,
     /// Uniform tree time grid, kept for node-coupon descriptor
     /// construction on the stochastic-rate rates-credit path.
     time_steps: Vec<f64>,
@@ -505,13 +541,11 @@ impl TermLoanValuator {
             }
         }
 
-        let call_friction_cents = loan
-            .instrument_pricing_overrides
-            .model_config
-            .call_friction_cents
-            .unwrap_or(0.0);
+        let model_config = &loan.instrument_pricing_overrides.model_config;
+        let call_friction_cents = model_config.call_friction_cents.unwrap_or(0.0);
+        let call_rate = model_config.call_rate;
 
-        Ok(Self {
+        let mut valuator = Self {
             loan,
             coupon_fee_vec,
             coupon_fee_components,
@@ -523,11 +557,43 @@ impl TermLoanValuator {
             outstanding_vec,
             recovery_outstanding_vec,
             recovery_rate,
+            spread_in_factor: 0.0,
+            spread_compounding: Compounding::Continuous,
             call_friction_cents,
+            call_rate,
+            call_rate_vec: Vec::new(),
+            step_dates,
             time_steps,
             origin,
             schedule,
-        })
+        };
+        valuator.resolve_call_rates();
+        Ok(valuator)
+    }
+
+    /// Give each callable step the call exposure up to the next callable step,
+    /// or to maturity after the last one.
+    ///
+    /// Runs again whenever the callable steps change, so that the yearly rate
+    /// covers the same total time however few steps allow a call.
+    fn resolve_call_rates(&mut self) {
+        let Some(model) = self.call_rate else {
+            return;
+        };
+        let maturity = self.loan.maturity;
+        let mut covered_to = maturity;
+        let mut rates = vec![None; self.call_vec.len()];
+        for (step, rate) in rates.iter_mut().enumerate().rev() {
+            let Some(outstanding) = self.call_outstanding_at(step) else {
+                continue;
+            };
+            let date = self.step_dates[step];
+            if outstanding > 0.0 {
+                *rate = Some(model.over_interval(date, covered_to, maturity, outstanding));
+            }
+            covered_to = date;
+        }
+        self.call_rate_vec = rates;
     }
 
     /// Build node-coupon descriptors for stochastic future floating resets.
@@ -587,6 +653,10 @@ impl TermLoanValuator {
     /// prepayment on coupon dates. Steps outside node-dependent periods
     /// (in particular the current, already-fixed period) keep every-step
     /// exercise, matching the deterministic engine.
+    ///
+    /// Under a call rate, each remaining step covers the time up to the next
+    /// one. A right that starts inside a floating period begins at that
+    /// period's payment date.
     fn restrict_exercise_to_reset_boundaries(&mut self, coupons: &[NodeCoupon]) {
         if coupons.is_empty() {
             return;
@@ -601,6 +671,22 @@ impl TermLoanValuator {
                 self.call_outstanding_vec[step] = None;
             }
         }
+        self.resolve_call_rates();
+    }
+
+    /// A spread in basis points as the lattice applies it.
+    fn lattice_spread(&self, bp: f64) -> LatticeSpread {
+        LatticeSpread {
+            bp,
+            compounding: self.spread_compounding,
+            in_factor: self.spread_in_factor,
+        }
+    }
+
+    /// Whole OAS at a node, as a continuously compounded decimal rate.
+    #[inline]
+    fn oas_rate(&self, state: &NodeState) -> f64 {
+        state.oas_bp / 10_000.0 + self.spread_in_factor
     }
 
     #[inline]
@@ -659,6 +745,26 @@ impl TermLoanValuator {
         self.call_outstanding_vec.get(step).copied().flatten()
     }
 
+    /// Rule the borrower follows at a callable step; `None` when a call rate has
+    /// no outstanding principal to act on.
+    #[inline]
+    fn call_exercise_at(&self, step: usize) -> Option<CallExercise> {
+        if self.call_rate.is_some() {
+            return self
+                .call_rate_vec
+                .get(step)
+                .copied()
+                .flatten()
+                .map(CallExercise::Rate);
+        }
+        Some(CallExercise::Threshold {
+            friction: self
+                .call_outstanding_at(step)
+                .unwrap_or_else(|| self.outstanding_at(step))
+                * (self.call_friction_cents / 10_000.0),
+        })
+    }
+
     #[inline]
     fn outstanding_at(&self, step: usize) -> f64 {
         self.outstanding_vec
@@ -679,7 +785,7 @@ impl TermLoanValuator {
 impl TreeValuator for TermLoanValuator {
     fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
         let step = state.step;
-        let oas_rate = state.oas_bp / 10_000.0;
+        let oas_rate = self.oas_rate(state);
         Ok(self.coupon_fee_at(step, oas_rate) + self.principal_cf_at(step, oas_rate))
     }
 
@@ -694,7 +800,7 @@ impl TreeValuator for TermLoanValuator {
         dt: f64,
     ) -> Result<NodeClaim> {
         let step = state.step;
-        let oas_rate = state.oas_bp / 10_000.0;
+        let oas_rate = self.oas_rate(state);
         let coupon_fee = self.coupon_fee_at(step, oas_rate);
         let principal_cf = self.principal_cf_at(step, oas_rate);
 
@@ -721,22 +827,36 @@ impl TreeValuator for TermLoanValuator {
         };
 
         // The borrower's call is left unresolved so the lattice can take the
-        // decision across the whole level. Friction raises only the exercise
-        // threshold; the lender still receives the call price.
+        // decision across the whole level. Friction and the call rate decide
+        // only whether or how often the borrower calls; the lender still
+        // receives the call price.
         Ok(NodeClaim {
             hold: risky_continuation,
             recovery,
             floor: None,
-            cap: self.call_at(step, oas_rate).map(|price| CallCap {
-                price,
-                friction: self
-                    .call_outstanding_at(step)
-                    .unwrap_or_else(|| self.outstanding_at(step))
-                    * (self.call_friction_cents / 10_000.0),
-            }),
+            cap: self
+                .call_at(step, oas_rate)
+                .zip(self.call_exercise_at(step))
+                .map(|(price, exercise)| CallCap { price, exercise }),
             cashflow: coupon_fee + principal_cf,
         })
     }
+}
+
+/// How and when a loan ends. The three chances add to one; times are in years
+/// of 365 days from the trade date.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LoanOutcomes {
+    /// Chance that the borrower calls the loan.
+    pub(crate) call: f64,
+    /// Chance that the loan defaults before a call or maturity.
+    pub(crate) default: f64,
+    /// Chance that the loan is repaid at maturity.
+    pub(crate) maturity: f64,
+    /// Expected time of the call given a call; `None` when there is never one.
+    pub(crate) call_time: Option<f64>,
+    /// Expected time until the loan ends.
+    pub(crate) life: f64,
 }
 
 /// Tree-based pricer for callable term loans.
@@ -779,20 +899,16 @@ impl TermLoanTreePricer {
             })
     }
 
-    fn quoted_oas_bp(loan: &TermLoan) -> f64 {
-        loan.instrument_pricing_overrides
-            .market_quotes
-            .quoted_oas
-            .unwrap_or(0.0)
-            * 10_000.0
-    }
-
+    /// Fit the tree and book the loan on it; `None` once the loan has matured
+    /// by settlement. `credit_factor` matters only with a credit curve.
     fn prepare(
         &self,
         loan: &TermLoan,
         market: &MarketContext,
         as_of: Date,
+        credit_factor: CreditFactor,
     ) -> Result<Option<PreparedTree>> {
+        loan.instrument_pricing_overrides.model_config.validate()?;
         let origin = loan.settlement_date(as_of)?;
         if origin >= loan.maturity {
             return Ok(None);
@@ -862,13 +978,21 @@ impl TermLoanTreePricer {
             origin,
             time_to_maturity,
             steps,
-            hazard_curve.as_ref().map(|hc| hc.recovery_rate()),
+            hazard_curve
+                .as_ref()
+                .filter(|_| credit_factor == CreditFactor::Default)
+                .map(|hc| hc.recovery_rate()),
         )?;
+        // A spread on top of the hazard curve is never a quote.
+        valuator.spread_compounding = match credit_factor {
+            CreditFactor::Spread => loan.oas_compounding()?,
+            CreditFactor::Default => Compounding::Continuous,
+        };
 
         if let Some(hc) = hazard_curve.as_ref() {
-            let tree_cfg = resolve_rates_credit_config(&loan.instrument_pricing_overrides, steps)?;
-            let mut tree = RatesCreditTree::new(tree_cfg);
-            let targets = build_rates_credit_targets(
+            let mut tree_cfg =
+                resolve_rates_credit_config(&loan.instrument_pricing_overrides, steps)?;
+            let mut targets = build_rates_credit_targets(
                 disc.as_ref(),
                 hc.as_ref(),
                 origin,
@@ -876,6 +1000,8 @@ impl TermLoanTreePricer {
                 time_to_maturity,
                 steps,
             )?;
+            valuator.spread_in_factor = credit_factor.configure(&mut tree_cfg, &mut targets);
+            let mut tree = RatesCreditTree::new(tree_cfg);
             tree.calibrate(&targets)?;
             let node_coupons = if tree.get_config().rate_vol > 0.0 {
                 let coupons = valuator.stochastic_node_coupons(market)?;
@@ -911,20 +1037,99 @@ impl TermLoanTreePricer {
                 tree,
                 valuator,
                 node_coupons,
-            } => tree.price_with_node_coupons(oas_bp, valuator, node_coupons),
-            PreparedTree::ShortRate { tree, valuator } => tree.price(
-                oas_bp,
-                finstack_quant_core::math::Compounding::Continuous,
+            } => tree.price_with_node_coupons(
+                valuator.lattice_spread(oas_bp),
                 valuator,
+                node_coupons,
             ),
+            PreparedTree::ShortRate { tree, valuator } => {
+                tree.price(oas_bp, valuator.spread_compounding, valuator)
+            }
         }
+    }
+
+    /// How and when the loan ends on the default model.
+    ///
+    /// Calls are decided at the loan's `curve_fit_spread`, or on the curves
+    /// alone when it is unset. A quote on the loan itself is not read.
+    ///
+    /// The tree starts at settlement, so the settlement lag is added to both
+    /// times and the chances assume that the loan reaches settlement.
+    ///
+    /// # Arguments
+    ///
+    /// * `loan` - Term loan with a `credit_curve_id`, callable or not.
+    /// * `market` - Discount and hazard curves.
+    /// * `as_of` - Trade date the times are measured from.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the loan has no credit curve, matures by
+    /// settlement or is fully repaid before its maturity date, and propagates
+    /// tree and market-data failures.
+    pub(crate) fn outcomes(
+        &self,
+        loan: &TermLoan,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<LoanOutcomes> {
+        let unavailable = |reason: &str| {
+            finstack_quant_core::Error::Validation(format!(
+                "TermLoan '{}' has no call, default and maturity chances: {reason}",
+                loan.id
+            ))
+        };
+        let Some(prepared) = self.prepare(loan, market, as_of, CreditFactor::Default)? else {
+            return Err(unavailable("it matures by its settlement date"));
+        };
+        let PreparedTree::RatesCredit {
+            tree,
+            valuator,
+            node_coupons,
+        } = &prepared
+        else {
+            return Err(unavailable("they need a credit_curve_id"));
+        };
+        // Less than a cent left before the last step.
+        let repaid_early = valuator
+            .recovery_outstanding_vec
+            .iter()
+            .rev()
+            .nth(1)
+            .is_some_and(|outstanding| *outstanding < 0.01);
+        if repaid_early {
+            return Err(unavailable(
+                "its principal is repaid before the maturity date; set maturity to the last \
+                 repayment",
+            ));
+        }
+        let (_, outcomes) = finstack_quant_models::capture::without_capture(|| {
+            let spread_bp = loan.curve_fit_spread.unwrap_or(0.0) * 10_000.0;
+            tree.price_with_outcomes(valuator.lattice_spread(spread_bp), valuator, node_coupons)
+        })?;
+
+        // Tree time follows the discount curve's day count. Report actual days.
+        let actual_years = |from: Date, to: Date| (to - from).whole_days() as f64 / 365.0;
+        let lag = actual_years(as_of, valuator.origin);
+        let tree_years = valuator.time_steps.last().copied().unwrap_or(0.0);
+        let scale = actual_years(valuator.origin, loan.maturity) / tree_years;
+        Ok(LoanOutcomes {
+            call: outcomes.call,
+            default: outcomes.default,
+            maturity: outcomes.maturity,
+            call_time: outcomes.call_time().map(|time| lag + time * scale),
+            life: lag + outcomes.life * scale,
+        })
     }
 
     /// Price a callable term loan using tree-based backward induction.
     ///
-    /// Uses `quoted_oas` (decimal) when present; otherwise prices at a zero OAS.
-    /// The tree values the loan on its settlement date; the result is carried
-    /// to the PV on `as_of` like the discounting engine's.
+    /// With `quoted_oas` (decimal) the loan is priced at that whole spread over
+    /// the risk-free curve, and the hazard curve's default losses are not charged
+    /// again. Without a quote it is priced on its curves: at the hazard curve's
+    /// default risk with a `credit_curve_id`, and risk-free without one. The tree
+    /// values the loan on its settlement date; the result is carried to the PV on
+    /// `as_of` like the discounting engine's.
     ///
     /// # Arguments
     ///
@@ -957,14 +1162,19 @@ impl TermLoanTreePricer {
                 settlement_value,
             );
         }
-        let oas_bp = Self::quoted_oas_bp(loan);
+        let quoted_oas = loan.instrument_pricing_overrides.market_quotes.quoted_oas;
+        let (credit_factor, spread) = match quoted_oas {
+            Some(oas) => (CreditFactor::Spread, oas),
+            None => (CreditFactor::Default, loan.curve_fit_spread.unwrap_or(0.0)),
+        };
+        let oas_bp = spread * 10_000.0;
         if !oas_bp.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "TermLoan '{}' OAS must be finite, got {oas_bp}",
                 loan.id
             )));
         }
-        let Some(prepared) = self.prepare(loan, market, as_of)? else {
+        let Some(prepared) = self.prepare(loan, market, as_of, credit_factor)? else {
             if as_of >= loan.maturity {
                 return Ok(Money::from((0_i64, loan.currency)));
             }
@@ -996,28 +1206,44 @@ impl TermLoanTreePricer {
             tree.settlement_discount_factor = Some(carry.discount_factor);
             tree.pre_settlement_pv = Some(carry.pre_settlement_pv.amount());
             tree.basis = Some("settlement value before carry to valuation date".into());
+            if credit_factor == CreditFactor::Spread && loan.credit_curve_id.is_some() {
+                report_spread_factor(tree, |_| Some(1.0));
+            }
         });
         Ok(pv)
     }
 
     /// Calculate OAS (in bp) for a callable term loan given a market clean price (% of par).
     ///
-    /// Mirrors bond OAS: solves for the constant spread that matches market dirty price.
-    ///
     /// # OAS Convention
     ///
-    /// OAS is a **parallel shift to the calibrated risk-free short rate lattice**.
-    /// When the rates+credit two-factor tree is used (hazard curve present), the
-    /// hazard tree captures credit spread independently, so OAS represents the
-    /// option-adjusted spread **over the risk-free curve** — consistent with
-    /// Bloomberg OAS convention.
+    /// The OAS is the loan's **whole spread** over the risk-free curve after
+    /// removing the borrower's call, the market-standard figure: one constant
+    /// spread at which the promised cash, discounted through the tree with the
+    /// call, is worth the quote. It is compounded like the loan's other spreads,
+    /// by its `quote_compounding`, unless `oas_quote_compounding` is set. It pays for default
+    /// risk as well as everything else, so the level of a hazard curve does not
+    /// enter it. With a `credit_curve_id` the spread also moves over time, by
+    /// `(1 - recovery) * hazard_sigma` a year, which gives the call its value on
+    /// a floating-rate loan. Without one only rates move.
+    ///
+    /// A call exercisable at settlement is withheld while solving, because it
+    /// makes the price flat at the call price. With call friction the price also
+    /// jumps, and the result is the largest OAS found that reproduces the quote
+    /// to 5 cents per 100. See the `oas_solve` module.
     ///
     /// # Arguments
     ///
     /// * `loan` - Term loan whose tree model is calibrated once and then shifted.
-    /// * `market` - Discount curve and optional hazard curve used for that model.
+    /// * `market` - Discount curve and, with a `credit_curve_id`, the hazard curve
+    ///   that supplies the recovery rate.
     /// * `as_of` - Trade/valuation date used to convert the clean quote to settlement dirty.
     /// * `clean_price_pct_of_par` - Market clean price as a percent of funded outstanding.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the borrower would call at settlement at
+    /// the OAS that matches the quote, or when friction jumps pass over it.
     pub fn calculate_oas(
         &self,
         loan: &TermLoan,
@@ -1025,31 +1251,136 @@ impl TermLoanTreePricer {
         as_of: Date,
         clean_price_pct_of_par: f64,
     ) -> Result<f64> {
-        let Some(prepared) = self.prepare(loan, market, as_of)? else {
+        let Some(prepared) = self.prepare(loan, market, as_of, CreditFactor::Spread)? else {
             return Ok(0.0);
         };
+        let dirty_target = Self::settlement_dirty(loan, &prepared, as_of, clean_price_pct_of_par)?;
+        Self::solve_spread_bp(loan, prepared, dirty_target)
+    }
 
-        let dirty_target = crate::term_loan::metrics::irr_helpers::quoted_dirty_from_clean_px(
+    /// Spread, as a decimal, at which the default model reproduces the loan's
+    /// quoted price or OAS.
+    ///
+    /// It is what the quote pays beyond the hazard curve's default losses, so it
+    /// is near zero when the loan trades in line with its curve. Risk metrics and
+    /// call and default chances need the default model at the market price and
+    /// hold this spread. It is not an OAS and is never reported.
+    ///
+    /// # Arguments
+    ///
+    /// * `loan` - Term loan with a `credit_curve_id` and one of
+    ///   `quoted_clean_price_pct` and `quoted_oas`.
+    /// * `market` - Discount and hazard curves.
+    /// * `as_of` - Trade date used to resolve settlement and the schedule.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error without a quote, and in the cases of
+    /// [`Self::calculate_oas`].
+    pub(crate) fn curve_fit_spread(
+        &self,
+        loan: &TermLoan,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<f64> {
+        let Some(mut prepared) = self.prepare(loan, market, as_of, CreditFactor::Default)? else {
+            return Ok(0.0);
+        };
+        let quotes = &loan.instrument_pricing_overrides.market_quotes;
+        let dirty_target = match (quotes.quoted_clean_price_pct, quotes.quoted_oas) {
+            (Some(clean), _) => Self::settlement_dirty(loan, &prepared, as_of, clean)?,
+            (None, Some(oas)) => {
+                let Some(mut at_oas) = self.prepare(loan, market, as_of, CreditFactor::Spread)?
+                else {
+                    return Ok(0.0);
+                };
+                // A loan called today is worth its call price at every spread.
+                // Its value if held still depends on the spread.
+                // A call rate has no such cutoff.
+                if at_oas.valuator().call_rate.is_none() {
+                    prepared.valuator_mut().call_vec[0] = None;
+                    at_oas.valuator_mut().call_vec[0] = None;
+                }
+                finstack_quant_models::capture::without_capture(|| {
+                    Self::price_on_tree(&at_oas, oas * 10_000.0)
+                })?
+            }
+            (None, None) => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "TermLoan '{}' tree risk needs quoted_clean_price_pct or quoted_oas",
+                    loan.id
+                )));
+            }
+        };
+        Ok(Self::solve_spread_bp(loan, prepared, dirty_target)? / 10_000.0)
+    }
+
+    /// Dirty settlement value of a clean quote, in the loan currency.
+    fn settlement_dirty(
+        loan: &TermLoan,
+        prepared: &PreparedTree,
+        as_of: Date,
+        clean_price_pct_of_par: f64,
+    ) -> Result<f64> {
+        let dirty = crate::term_loan::metrics::irr_helpers::quoted_dirty_from_clean_px(
             loan,
             prepared.schedule(),
             as_of,
             clean_price_pct_of_par,
-        )?
-        .amount();
+        )?;
+        Ok(dirty.amount())
+    }
 
-        let objective_fn = |oas_bp: f64| -> Result<f64> {
-            Ok(Self::price_on_tree(&prepared, oas_bp)? - dirty_target)
-        };
-
+    /// Spread, in basis points, at which `prepared` is worth `dirty_target`.
+    fn solve_spread_bp(
+        loan: &TermLoan,
+        mut prepared: PreparedTree,
+        dirty_target: f64,
+    ) -> Result<f64> {
         finstack_quant_models::capture::without_capture(|| {
-            BrentSolver::new(OAS_TOLERANCE_BP, OAS_MAX_ITERATIONS)?.solve(
-                objective_fn,
-                0.0,
-                -10_000.0,
-                20_000.0,
-                OAS_INITIAL_BRACKET_BP,
-                20,
-            )
+            // A call rate has no cutoff, so its price is never flat.
+            if prepared.valuator().call_rate.is_some() {
+                return solve_oas_bp(|oas| Self::price_on_tree(&prepared, oas), dirty_target);
+            }
+            let instrument = format!("TermLoan '{}'", loan.id);
+            let friction_cents = prepared.valuator().call_friction_cents;
+            let without_calls = if friction_cents > 0.0 {
+                let calls = std::mem::take(&mut prepared.valuator_mut().call_vec);
+                let oas_bp = solve_oas_bp(|oas| Self::price_on_tree(&prepared, oas), dirty_target)?;
+                prepared.valuator_mut().call_vec = calls;
+                Some(oas_bp)
+            } else {
+                None
+            };
+            let call_today = prepared.valuator_mut().call_vec[0].take();
+            prepared.valuator_mut().call_friction_cents = 0.0;
+            let mut oas_bp = solve_oas_bp(|oas| Self::price_on_tree(&prepared, oas), dirty_target)?;
+            prepared.valuator_mut().call_friction_cents = friction_cents;
+            if let Some(without_calls) = without_calls {
+                let horizon = prepared.valuator().time_steps.last().copied();
+                oas_bp = largest_oas_bp(
+                    &instrument,
+                    |oas| Self::price_on_tree(&prepared, oas),
+                    dirty_target,
+                    (oas_bp, without_calls),
+                    horizon.unwrap_or(0.0),
+                )?;
+            }
+            if call_today.is_some() {
+                let held_today = Self::price_on_tree(&prepared, oas_bp)?;
+                prepared.valuator_mut().call_vec[0] = call_today;
+                let repriced = Self::price_on_tree(&prepared, oas_bp)?;
+                check_held_today(
+                    &instrument,
+                    oas_bp,
+                    dirty_target,
+                    held_today,
+                    repriced,
+                    "A borrower who does not call at this price needs call_rate or \
+                     call_friction_cents",
+                )?;
+            }
+            Ok(oas_bp)
         })
     }
 }
@@ -1119,7 +1450,12 @@ mod tests {
             outstanding_vec: vec![outstanding, 0.0],
             recovery_outstanding_vec: vec![recovery_outstanding, 0.0],
             recovery_rate,
+            spread_in_factor: 0.0,
+            spread_compounding: Compounding::Continuous,
             call_friction_cents,
+            call_rate: None,
+            call_rate_vec: Vec::new(),
+            step_dates: vec![date!(2025 - 01 - 01), date!(2026 - 01 - 01)],
             time_steps: vec![0.0, 1.0],
             origin: date!(2025 - 01 - 01),
             schedule: finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(

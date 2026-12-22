@@ -23,7 +23,20 @@ fn prepared_path_pv(
         super::super::PREPAY_RATE_SENSITIVITY,
         steps,
     );
-    spread_value(&coefficients, &steps.spread_times, oas)
+    continuous_spread_value(&coefficients, &steps.spread_times, oas)
+}
+
+/// Production value at a continuous spread, which does not depend on zero rates.
+fn continuous_spread_value(coefficients: &[f64], times: &[f64], spread: f64) -> f64 {
+    let zero_rates = vec![0.0; times.len()];
+    spread_value(
+        coefficients,
+        times,
+        &zero_rates,
+        Compounding::Continuous,
+        spread,
+    )
+    .expect("continuous spread value")
 }
 
 fn create_test_mbs() -> AgencyMbsPassthrough {
@@ -180,8 +193,8 @@ fn monthly_aggregation_is_identical_across_thread_counts() {
     let times = &steps.spread_times;
     for spread in [-0.10, -0.05, -0.01, 0.0, 0.01, 0.05, 0.10, 0.20] {
         assert_eq!(
-            spread_value(&serial, times, spread).to_bits(),
-            spread_value(&parallel, times, spread).to_bits()
+            continuous_spread_value(&serial, times, spread).to_bits(),
+            continuous_spread_value(&parallel, times, spread).to_bits()
         );
     }
 }
@@ -201,7 +214,7 @@ fn mc_oas_rejects_zero_paths() {
 
 #[test]
 fn paid_off_months_do_not_evaluate_spread_discount() {
-    let pv = spread_value(&[100.0, 0.0], &[0.25, 1e6], -0.10);
+    let pv = continuous_spread_value(&[100.0, 0.0], &[0.25, 1e6], -0.10);
     // Single USD 100 payment discounted for one quarter at -10%.
     let expected = 102.531_512_052_442_89_f64;
     assert_eq!(pv.to_bits(), expected.to_bits());
@@ -255,7 +268,7 @@ fn prepayment_uses_post_amortization_balance_not_gross() {
     assert!((payments[0] - 129_402.650_216_682).abs() < 1e-6);
     assert!(payments[..136].iter().all(|&v| v > 0.0));
     assert!(payments[136..].iter().all(|&v| v == 0.0));
-    let pv = spread_value(&payments, &steps.spread_times, 0.0);
+    let pv = continuous_spread_value(&payments, &steps.spread_times, 0.0);
     assert!((pv - 1_004_390.398_957_444).abs() < 1e-6, "USD {pv}");
 
     // A zero pass-through coupon and zero discounting isolate all principal
@@ -287,6 +300,45 @@ fn test_mc_oas_at_model_price() {
     let oas =
         calculate_mc_oas(&mbs, 91.514_922_636_846_12, &market, as_of, &config).expect("mc oas");
     assert!(oas.abs() <= 1e-7, "OAS {oas}");
+}
+
+/// With no prepayment and no rate volatility the pool pays a fixed level-pay
+/// schedule, and its OAS is the spread over the zero rate of each payment. An
+/// independent program amortizes the pool, rolls the agency payment dates over
+/// New York holidays, discounts on the same sloped curve and bisects the spread
+/// at a clean price of 88. An agency pool's OAS is semiannual by default.
+#[test]
+fn mc_oas_is_semiannual_unless_the_pool_says_otherwise() {
+    let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
+    let market = create_test_market(as_of);
+    let mut mbs = create_test_mbs();
+    mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
+    let model = &mut mbs.instrument_pricing_overrides.model_config;
+    model.mc_paths = Some(1);
+    model.hw1f_mean_reversion = Some(0.05);
+    model.hw1f_sigma = Some(0.0);
+    let monthly = Compounding::MONTHLY;
+    for (compounding, expected) in [
+        (None, 0.008_157_033_127_518),
+        (Some(Compounding::Continuous), 0.007_970_497_041_257),
+        (Some(monthly), 0.008_001_288_220_347),
+    ] {
+        mbs.instrument_pricing_overrides
+            .model_config
+            .oas_quote_compounding = compounding;
+        let config = McOasConfig::resolve(&mbs).expect("config");
+        let oas = calculate_mc_oas(&mbs, 88.0, &market, as_of, &config).expect("mc oas");
+        assert!((oas - expected).abs() <= 1e-7, "{compounding:?}: {oas}");
+    }
+
+    mbs.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(Compounding::Simple);
+    let error = McOasConfig::resolve(&mbs).expect_err("simple compounding");
+    assert!(
+        error.to_string().contains("oas_quote_compounding"),
+        "{error}"
+    );
 }
 
 /// Finding 14 regression: longer agency payment delay must lower path PV.

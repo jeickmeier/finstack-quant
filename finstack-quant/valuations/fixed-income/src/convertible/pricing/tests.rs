@@ -63,6 +63,7 @@ fn create_test_bond() -> ConvertibleBond {
         notional: Money::from((1000_i64, Currency::USD)),
         issue_date: issue,
         maturity,
+        quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: None,
         settlement_days: None,
@@ -729,6 +730,7 @@ fn test_thirty_360_day_count_corporate_convention() {
         notional: Money::from((1000_i64, Currency::USD)),
         issue_date: issue,
         maturity,
+        quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: None,
         settlement_days: None,
@@ -1237,7 +1239,6 @@ fn convertible_forced_delivery_overrides_put_and_retains_risky_coupon() {
                     steps,
                     time_to_maturity: inputs.time_to_maturity,
                     model: super::ConvertibleModel::DefaultableEquity,
-                    recovery_rate: bond.recovery_rate.expect("explicit credit inputs"),
                 };
                 let (total, cash) = engine
                     .price(CreditTreeMarketInputs {

@@ -3,6 +3,7 @@ use super::engine::*;
 use super::policy::*;
 use super::state::*;
 use crate::bond::{Bond, CallPut, CashflowSpec, ReturnFloorKind};
+use crate::rates_credit::CreditFactor;
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::FloatingCouponReplayState;
 use finstack_quant_core::cashflow::CFKind;
@@ -10,6 +11,7 @@ use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_models::monte_carlo::pricer::polynomial::PolynomialDegree;
+use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_models::trees::two_factor_rates_credit::{
     RatesCreditPathCheckpoint, RatesCreditTree,
 };
@@ -59,7 +61,8 @@ fn bond_lsmc_requires_two_independent_pricing_estimators() {
                 paths,
                 antithetic,
                 seed: 1,
-                oas_bp: 0.0,
+                oas: LatticeSpread::continuous(0.0),
+                credit_factor: CreditFactor::Default,
                 target_ci_half_width: None,
             };
             match config.validate() {
@@ -449,18 +452,11 @@ fn early_overnight_payment_finishes_published_lookback_carry() {
     // Each daily index is capped at 3% before compounding the 16 single
     // days, four weekends and final two-day slice. Add 200 bp simple spread.
     let expected = 0.41695993668413206;
-    let config = BondLsmcConfig {
-        paths: 2,
-        antithetic: false,
-        seed: 41,
-        oas_bp: 0.0,
-        target_ci_half_width: None,
-    };
     let mut cursor = ReplayCursor::new(&template).expect("cursor");
     cursor.floating_cash = Some(Vec::new());
     for step in 0..=coupon.payment_step {
         cursor
-            .advance_step(&template, &bond, &path, &config, step)
+            .advance_step(&template, &bond, &path, step)
             .expect("coupon replay");
     }
     let payments = cursor.floating_cash.expect("floating payments");
@@ -612,20 +608,13 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
         .expect("fully determined weekend carry replays pending PIK");
     assert_eq!(template.floating.len(), 1);
     let coupon = &template.floating[0];
-    let config = BondLsmcConfig {
-        paths: 64,
-        antithetic: true,
-        seed: 23,
-        oas_bp: 0.0,
-        target_ci_half_width: None,
-    };
     let mut sampled = Vec::new();
     tree.sample_path_into(23, 0, false, &mut sampled)
         .expect("factor path");
     let mut cursor = ReplayCursor::new(&template).expect("cursor");
     for step in 0..=coupon.effective_end_step {
         cursor
-            .advance_step(&template, &bond, &sampled, &config, step)
+            .advance_step(&template, &bond, &sampled, step)
             .expect("replay through capitalization");
     }
     // Sixteen one-day weekday weights, four full Friday weekends, and the
@@ -709,19 +698,12 @@ fn term_act365l_balance_segments_replay_the_full_coupon_leap_denominator() {
     // plus 200 bp, on USD 100 for 14 days then USD 50 for 77 days.
     // Both ACT/365L segments use the full period's 366-day denominator.
     let expected = [0.22816721934143133, 0.6274598531889363];
-    let config = BondLsmcConfig {
-        paths: 2,
-        antithetic: false,
-        seed: 41,
-        oas_bp: 0.0,
-        target_ci_half_width: None,
-    };
     let payment_step = template.floating[0].payment_step;
     let mut cursor = ReplayCursor::new(&template).expect("cursor");
     cursor.floating_cash = Some(Vec::new());
     for step in 0..=payment_step {
         cursor
-            .advance_step(&template, &bond, &path, &config, step)
+            .advance_step(&template, &bond, &path, step)
             .expect("replay");
     }
     let payments = cursor.floating_cash.expect("floating payments");
@@ -842,17 +824,10 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
         let mut path = Vec::new();
         tree.sample_path_into(57, 0, false, &mut path)
             .expect("path");
-        let config = BondLsmcConfig {
-            paths: 2,
-            antithetic: false,
-            seed: 57,
-            oas_bp: 0.0,
-            target_ci_half_width: None,
-        };
         let mut cursor = ReplayCursor::new(&template).expect("cursor");
         for step in 0..=first.effective_end_step {
             let state = cursor
-                .advance_step(&template, &bond, &path, &config, step)
+                .advance_step(&template, &bond, &path, step)
                 .expect("replay");
             if step == first.payment_step {
                 assert!((state.current_cash - first_cash).abs() < 1e-10);
@@ -887,7 +862,7 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
             assert!((accrued.0 - first_cash).abs() < 1e-10);
             for step in first.effective_end_step + 1..=first.payment_step {
                 let state = cursor
-                    .advance_step(&template, &bond, &path, &config, step)
+                    .advance_step(&template, &bond, &path, step)
                     .expect("lagged cash replay");
                 if step == first.payment_step {
                     assert!((state.current_cash - first_cash).abs() < 1e-10);
@@ -899,7 +874,7 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
             let mut terminal = StepReplay::default();
             for step in first.effective_end_step + 1..=redemption_step {
                 terminal = cursor
-                    .advance_step(&template, &bond, &path, &config, step)
+                    .advance_step(&template, &bond, &path, step)
                     .expect("replay");
             }
             let last_id = template.floating.len() - 1;
@@ -977,17 +952,10 @@ fn scheduled_amortization_reduces_balance_before_lagged_cash_settlement() {
     let mut path = Vec::new();
     tree.sample_path_into(59, 0, false, &mut path)
         .expect("path");
-    let config = BondLsmcConfig {
-        paths: 2,
-        antithetic: false,
-        seed: 59,
-        oas_bp: 0.0,
-        target_ci_half_width: None,
-    };
     let mut cursor = ReplayCursor::new(&template).expect("cursor");
     for step in 0..=effective_step {
         cursor
-            .advance_step(&template, &bond, &path, &config, step)
+            .advance_step(&template, &bond, &path, step)
             .expect("replay");
     }
     assert_eq!(cursor.outstanding, 75.0);
@@ -1253,7 +1221,8 @@ fn stochastic_option_ordering_is_reproducible_with_exact_stage_counts() {
         paths: 128,
         antithetic: true,
         seed: 0x5eed_cafe,
-        oas_bp: 17.0,
+        oas: LatticeSpread::continuous(17.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let bullet_result = price_fixture(&tree, &bullet, &market, as_of, &config).expect("bullet");
@@ -1446,7 +1415,8 @@ fn captured_bond_pricing_legs_follow_the_frozen_policy_only() {
         paths: 128,
         antithetic: true,
         seed: 0x5eed_cafe,
-        oas_bp: 17.0,
+        oas: LatticeSpread::continuous(17.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let price = || price_fixture(&tree, &bond, &market, as_of, &config);
@@ -1507,7 +1477,8 @@ fn captured_bond_coupon_and_redemption_stay_separate_on_the_same_date() {
         paths: 8,
         antithetic: false,
         seed: 902,
-        oas_bp: 0.0,
+        oas: LatticeSpread::continuous(0.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let request = CaptureRequest {
@@ -1565,7 +1536,8 @@ fn issue_date_initial_exchange_does_not_double_replay_outstanding() {
         paths: 1,
         antithetic: false,
         seed: 1,
-        oas_bp: 0.0,
+        oas: LatticeSpread::continuous(0.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let mut path = Vec::new();
@@ -1575,7 +1547,6 @@ fn issue_date_initial_exchange_does_not_double_replay_outstanding() {
         .replay(
             &bond,
             &path,
-            &config,
             None,
             &ReplayTerms::new(&template, &tree, &bond, &config).expect("terms"),
             &mut ReplayBuffers::default(),
@@ -1681,13 +1652,14 @@ fn lagged_term_reset_uses_curve_tenor_and_captures_post_pik_start_balance() {
         paths: 64,
         antithetic: true,
         seed: 23,
-        oas_bp: 0.0,
+        oas: LatticeSpread::continuous(0.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let mut cursor = ReplayCursor::new(&template).expect("cursor");
     for step in 0..=coupon.accrual_start_step {
         cursor
-            .advance_step(&template, &bullet, &sampled, &config, step)
+            .advance_step(&template, &bullet, &sampled, step)
             .expect("forward replay");
     }
     let captured = cursor.floating[coupon_id]
@@ -1740,7 +1712,8 @@ fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
         paths: 64,
         antithetic: true,
         seed: 0x0a11_ce55,
-        oas_bp: 0.0,
+        oas: LatticeSpread::continuous(0.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let capped_template = replay_template(&tree, &capped, &market, as_of).expect("capped template");
@@ -1753,7 +1726,6 @@ fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
         .replay(
             &capped,
             &sampled,
-            &config,
             None,
             &ReplayTerms::new(&capped_template, &tree, &capped, &config).expect("terms"),
             &mut ReplayBuffers::default(),
@@ -1763,7 +1735,6 @@ fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
         .replay(
             &uncapped,
             &sampled,
-            &config,
             None,
             &ReplayTerms::new(&uncapped_template, &tree, &uncapped, &config).expect("terms"),
             &mut ReplayBuffers::default(),
@@ -1800,7 +1771,6 @@ fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
         .replay(
             &callable,
             &sampled,
-            &config,
             None,
             &ReplayTerms::new(&callable_template, &tree, &callable, &config).expect("terms"),
             &mut ReplayBuffers::default(),
@@ -1844,7 +1814,8 @@ fn fixed_budget_rejects_unmet_final_confidence_target() {
         paths: 32,
         antithetic: true,
         seed: 11,
-        oas_bp: 0.0,
+        oas: LatticeSpread::continuous(0.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: Some(f64::MIN_POSITIVE),
     };
     let error = price_fixture(&tree, &bond, &market, as_of, &config)
@@ -1911,7 +1882,8 @@ fn stochastic_maturity_make_whole_uses_contractual_floor_without_training_target
         paths: 32,
         antithetic: true,
         seed: 91,
-        oas_bp: 0.0,
+        oas: LatticeSpread::continuous(0.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let result =
@@ -1949,7 +1921,8 @@ fn rolled_maturity_make_whole_retains_later_reference_cash() {
         paths: 16,
         antithetic: true,
         seed: 92,
-        oas_bp: 0.0,
+        oas: LatticeSpread::continuous(0.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let result = price_fixture(&tree, &bond, &market, as_of, &config)
@@ -1983,7 +1956,8 @@ fn option_bearing_custom_cashflows_are_rejected_before_replay() {
         paths: 8,
         antithetic: true,
         seed: 5,
-        oas_bp: 0.0,
+        oas: LatticeSpread::continuous(0.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let error = price_fixture(&tree, &bond, &market, as_of, &config)
@@ -2029,7 +2003,8 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
         paths: 1,
         antithetic: false,
         seed: 77,
-        oas_bp: 125.0,
+        oas: LatticeSpread::continuous(125.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let seed = 0x1234_5678;
@@ -2040,7 +2015,6 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
         .replay(
             &bond,
             &full_path,
-            &config,
             None,
             &ReplayTerms::new(&template, &tree, &bond, &config).expect("terms"),
             &mut ReplayBuffers::default(),
@@ -2055,7 +2029,7 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
     let mut boundary_cursor = ReplayCursor::new(&template).expect("boundary cursor");
     for step in 0..2 {
         boundary_cursor
-            .advance_step(&template, &bond, &full_path, &config, step)
+            .advance_step(&template, &bond, &full_path, step)
             .expect("prefix replay");
     }
     let checkpoint_two = TrainingCheckpoint {
@@ -2229,7 +2203,8 @@ fn make_whole_reference_target_uses_rates_but_not_hazard_or_oas() {
             paths: 4,
             antithetic: true,
             seed: 77,
-            oas_bp,
+            oas: LatticeSpread::continuous(oas_bp),
+            credit_factor: CreditFactor::Default,
             target_ci_half_width: None,
         };
         let run = TrainingRun {
@@ -2339,7 +2314,8 @@ fn replay_terms_match_calibrated_interval_references() {
         paths: 1,
         antithetic: false,
         seed: 77,
-        oas_bp: 125.0,
+        oas: LatticeSpread::continuous(125.0),
+        credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
     let tabled = ReplayTerms::new(&template, &tree, &bond, &config).expect("terms");
@@ -2348,14 +2324,7 @@ fn replay_terms_match_calibrated_interval_references() {
         tree.sample_path_into(9, path_index, false, &mut path)
             .expect("factor path");
         let result = template
-            .replay(
-                &bond,
-                &path,
-                &config,
-                None,
-                &tabled,
-                &mut ReplayBuffers::default(),
-            )
+            .replay(&bond, &path, None, &tabled, &mut ReplayBuffers::default())
             .expect("replay");
         assert_eq!(result.snapshots.len(), 3);
         for (snapshot, step, cash, balance) in [

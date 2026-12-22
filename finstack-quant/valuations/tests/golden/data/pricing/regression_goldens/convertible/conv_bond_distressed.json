@@ -552,6 +552,9 @@
           "currency": "USD"
         },
         "maturity": "2029-04-30",
+        "quote_compounding": {
+          "periodic": 2
+        },
         "discount_curve_id": "USD-OIS",
         "credit_curve_id": "ACME-HZD",
         "recovery_rate": 0.0,

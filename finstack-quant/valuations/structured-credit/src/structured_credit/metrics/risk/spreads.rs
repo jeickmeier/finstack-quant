@@ -1,6 +1,7 @@
 //! Structured-credit Z-spread and spread risk on projected waterfall cashflows.
 //!
-//! CS01 uses a forward 1 bp widening of the continuous discount spread.
+//! Every spread adds to the zero rate of each payment in the deal's
+//! `quote_compounding`. CS01 is a forward 1 bp widening of that spread.
 //! The deal and each standalone note use their own projected cashflows.
 //! Their collateral assumptions and funding curve stay fixed throughout.
 
@@ -17,6 +18,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
+use finstack_quant_core::math::{Compounding, z_spread_discount_factor};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
@@ -56,8 +58,10 @@ fn quoted_target_value(context: &mut MetricContext) -> Result<(f64, f64)> {
 ///
 /// Z-spread is the constant additive spread `z` such that:
 /// ```text
-/// Σ CF_i × DF(t_i) × exp(-z × t_i) = Market Price
+/// Σ CF_i × (1 + (r_i + z) / m)^(-m × t_i) = Market Price
 /// ```
+/// `r_i` is the zero rate of payment `i` compounded `m` times a year, the
+/// deal's `quote_compounding`.
 ///
 /// # Returns
 ///
@@ -90,6 +94,7 @@ impl MetricCalculator for ZSpreadCalculator {
             &curve,
             Money::from_model_value(target, deal.pool.get_currency())?,
             settlement,
+            deal.quote_compounding,
         )? * ONE_BASIS_POINT;
         if !(Z_SPREAD_MIN..=Z_SPREAD_MAX).contains(&spread) {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -149,6 +154,7 @@ impl MetricCalculator for Cs01Calculator {
             disc.as_ref(),
             base_spread,
             settlement,
+            deal.quote_compounding,
         )?;
         let component = MetricId::composite(&MetricId::Cs01, &[context.instrument.id()]);
         context.computed.insert(component, cs01);
@@ -240,15 +246,25 @@ impl MetricCalculator for SpreadDurationCalculator {
 /// * `discount_curve` - The discount curve for PV calculation
 /// * `target_pv` - The target present value to solve for
 /// * `as_of` - The valuation date
+/// * `compounding` - Quote compounding of the spread: it adds to each
+///   payment's zero rate on this basis (semiannual for US securities, annual
+///   for most European ones)
 ///
 /// # Returns
 ///
 /// Z-spread in basis points
+///
+/// # Errors
+///
+/// Returns an error when the target is not finite and positive, a payment has
+/// another currency, a discount factor is invalid or no spread reprices the
+/// target.
 pub fn calculate_tranche_z_spread(
     cashflows: &[(Date, Money)],
     discount_curve: &DiscountCurve,
     target_pv: Money,
     as_of: Date,
+    compounding: Compounding,
 ) -> Result<f64> {
     if !target_pv.amount().is_finite() || target_pv.amount() <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(
@@ -267,9 +283,8 @@ pub fn calculate_tranche_z_spread(
 
     let objective = |z: f64| -> Result<f64> {
         let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for (t_from_as_of, df, amount) in &cached_flows {
-            let df_z = *df * (-z * *t_from_as_of).exp();
-            pv.add(*amount * df_z)?;
+        for &(t, df, amount) in &cached_flows {
+            pv.add(amount * z_spread_discount_factor(df, t, z, compounding)?)?;
         }
         Ok(pv.get_total()? / target_pv.amount() - 1.0)
     };
@@ -288,13 +303,18 @@ pub fn calculate_tranche_z_spread(
     Ok(z_spread * BASIS_POINTS_PER_UNIT)
 }
 
-/// Signed spread change on one discounted cashflow. exp_m1 preserves small
-/// changes for cashflows close to settlement.
-fn spread_change(t: f64, df: f64, amount: f64, spread: f64) -> f64 {
-    amount * df * (-spread * t).exp() * (-ONE_BASIS_POINT * t).exp_m1()
+/// Signed change in one cashflow's value when `spread` widens by 1 bp.
+fn spread_change(
+    (t, df, amount): (f64, f64, f64),
+    spread: f64,
+    compounding: Compounding,
+) -> Result<f64> {
+    let base = z_spread_discount_factor(df, t, spread, compounding)?;
+    let wider = z_spread_discount_factor(df, t, spread + ONE_BASIS_POINT, compounding)?;
+    Ok(amount * (wider - base))
 }
 
-/// Calculate the signed currency change from widening the continuous
+/// Calculate the signed currency change from widening the
 /// Z-spread by 1 bp: `PV(z + 1bp) − PV(z)`. The projected waterfall stays
 /// fixed. A long tranche with positive receipts has negative CS01.
 ///
@@ -303,8 +323,9 @@ fn spread_change(t: f64, df: f64, amount: f64, spread: f64) -> f64 {
 /// * `cashflows` - Projected payments in one currency. Payments on or before
 ///   settlement are excluded.
 /// * `discount_curve` - Base discount factors from settlement to payment dates.
-/// * `z_spread` - Annual continuous spread as a decimal, zero at model value.
+/// * `z_spread` - Annual spread as a decimal in `compounding`, zero at model value.
 /// * `as_of` - Settlement date from which the spread accrues on Act/365F.
+/// * `compounding` - Quote compounding of `z_spread` and of its 1 bp widening.
 ///
 /// # Errors
 ///
@@ -314,10 +335,11 @@ pub fn calculate_tranche_cs01(
     discount_curve: &DiscountCurve,
     z_spread: f64,
     as_of: Date,
+    compounding: Compounding,
 ) -> Result<f64> {
     let mut change = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-    for (t, df, amount) in discounted_flows(cashflows, discount_curve, as_of)? {
-        change.add(spread_change(t, df, amount, z_spread))?;
+    for flow in discounted_flows(cashflows, discount_curve, as_of)? {
+        change.add(spread_change(flow, z_spread, compounding)?)?;
     }
     change.get_total()
 }
@@ -326,9 +348,9 @@ pub fn calculate_tranche_cs01(
 ///
 /// Central second difference of the spread-discounted PV,
 /// `(PV(z + 1bp) + PV(z − 1bp) − 2·PV(z)) / (PV(z) · 1bp²)`, with the same
-/// continuous-compounding spread kernel as the z-spread solver and CS01, so
-/// the spread duration and this convexity form one consistent second-order
-/// price expansion in the spread.
+/// quote compounding as the z-spread solver and CS01, so the spread duration
+/// and this convexity form one consistent second-order price expansion in the
+/// spread.
 ///
 /// # Arguments
 ///
@@ -336,6 +358,7 @@ pub fn calculate_tranche_cs01(
 /// * `discount_curve` - The discount curve for PV calculation
 /// * `z_spread` - The Z-spread in decimal (not basis points)
 /// * `as_of` - The settlement date; flows on or before it are excluded
+/// * `compounding` - Quote compounding of the spread and of its shifts
 ///
 /// # Returns
 ///
@@ -350,14 +373,18 @@ pub(crate) fn calculate_tranche_spread_convexity(
     discount_curve: &DiscountCurve,
     z_spread: f64,
     as_of: Date,
+    compounding: Compounding,
 ) -> Result<f64> {
     let mut base = finstack_quant_core::math::summation::NeumaierAccumulator::new();
     let mut up = finstack_quant_core::math::summation::NeumaierAccumulator::new();
     let mut down = finstack_quant_core::math::summation::NeumaierAccumulator::new();
     for (t, df, amount) in discounted_flows(cashflows, discount_curve, as_of)? {
-        base.add(amount * df * (-z_spread * t).exp())?;
-        up.add(amount * df * (-(z_spread + ONE_BASIS_POINT) * t).exp())?;
-        down.add(amount * df * (-(z_spread - ONE_BASIS_POINT) * t).exp())?;
+        let value = |spread| -> Result<f64> {
+            Ok(amount * z_spread_discount_factor(df, t, spread, compounding)?)
+        };
+        base.add(value(z_spread)?)?;
+        up.add(value(z_spread + ONE_BASIS_POINT)?)?;
+        down.add(value(z_spread - ONE_BASIS_POINT)?)?;
     }
     let pv = base.get_total()?;
     if pv <= 0.0 {
@@ -380,8 +407,8 @@ pub(crate) fn calculate_tranche_spread_convexity(
 /// is not the pure spread-over-index quote a dealer run shows. On a
 /// consistent curve setup where the discount curve equals the index curve, a
 /// tranche priced at par solves to (approximately) its contractual quoted
-/// margin. Discounting uses the continuous-compounding spread kernel shared
-/// with the tranche Z-spread solver.
+/// margin. The margin is in the deal's `quote_compounding`, like the tranche
+/// Z-spread.
 ///
 /// The returned decimal is zero when the quoted price equals the model price.
 /// A richer (higher) price produces a negative margin; a cheaper (lower)
@@ -449,6 +476,7 @@ pub fn tranche_discount_margin(
         discount_curve.as_ref(),
         target_pv,
         quote.settlement,
+        deal.quote_compounding,
     )?;
 
     Ok(checked_discount_margin_bp(z_spread_bp)? * ONE_BASIS_POINT)
@@ -532,9 +560,9 @@ impl MetricCalculator for BucketedCs01Calculator {
         // the surrounding standard tenor buckets.
         let buckets = STANDARD_BUCKETS_YEARS;
         let mut bucket_pnl = vec![0.0_f64; buckets.len()];
-        for (t, df, amt) in cached {
-            let sens = spread_change(t, df, amt, base_spread);
-            let (lo, hi, w_hi) = locate_bucket(t, &buckets);
+        for flow in cached {
+            let sens = spread_change(flow, base_spread, deal.quote_compounding)?;
+            let (lo, hi, w_hi) = locate_bucket(flow.0, &buckets);
             bucket_pnl[lo] += sens * (1.0 - w_hi);
             if hi != lo {
                 bucket_pnl[hi] += sens * w_hi;
@@ -639,11 +667,12 @@ mod zspread_quote_tests {
 
     #[test]
     fn cs01_reprices_a_single_receipt_at_model_or_quoted_settlement_value() {
-        // Closed-form USD change for a 1 bp continuous shock to a single
-        // one-year receipt valued at 95 model or 90 quoted, evaluated offline.
+        // Closed-form USD change for a 1 bp quarterly shock to a single
+        // one-year receipt valued at 95 model or 90 quoted, evaluated offline
+        // as 100 / (1 + (z + s) / 4)^4.
         for (mut context, quoted, expected) in [
-            (context_without_quote(), false, -0.009_499_525_015_832_939),
-            (context_with_quote(90.0), true, -0.008_999_550_014_999_625),
+            (context_without_quote(), false, -0.009_378_377_489_215_28),
+            (context_with_quote(90.0), true, -0.008_765_500_109_459_506),
         ] {
             crate::STRUCTURED_CREDIT
                 .metrics()
@@ -683,9 +712,9 @@ mod zspread_quote_tests {
             .expect("quoted spread duration");
 
         // One-year receipt, forward 1 bp spread shock normalized by the
-        // 90 quote. Using the 95 model PV instead would give 0.947321 years.
+        // 90 quote. Using the 95 model PV instead would give 0.922684 years.
         let spread_duration = context.computed[&MetricId::SpreadDuration];
-        let expected = 0.999_950_001_666_625_1;
+        let expected = 0.973_944_456_606_611_7;
 
         assert!(
             (spread_duration - expected).abs() < 1e-12,

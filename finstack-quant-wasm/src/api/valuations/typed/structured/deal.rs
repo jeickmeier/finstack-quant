@@ -103,6 +103,9 @@ getters!(JsStructuredCredit, "StructuredCredit", |i| {
         /// Discount curve identifier.
         /// @returns Curve id used for discounting.
         discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
+        /// Compounding of the deal's spread quotes: the z-spread, discount margin and spread risk of every note, and the OAS unless `model_config.oas_quote_compounding` is set.
+        /// @returns The `Compounding` wire value.
+        quote_compounding as quoteCompounding: "generated.valuations.StructuredCredit['quote_compounding']" => json(i.quote_compounding),
         /// Payment frequency.
         /// @returns The tranche payment tenor.
         frequency as frequency: "Tenor" => tenor(i.frequency),
@@ -254,6 +257,11 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         quote_settlement_date as quoteSettlementDate: "string" => js_date,
+        /// Set the compounding of the deal's spread quotes (required; never derived from the payment frequency).
+        /// @param value - `Compounding` wire value: `{ periodic: 2 }` for US securities, `{ periodic: 1 }` for most European ones, `{ periodic: 4 }` for many floating notes; `"continuous"` and `"simple"` are accepted too.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        quote_compounding as quoteCompounding: "generated.valuations.StructuredCredit['quote_compounding']" => from_js_json,
         /// Set the legal final maturity date.
         /// @param value - Legal final maturity date.
         /// @returns The builder, for chaining.

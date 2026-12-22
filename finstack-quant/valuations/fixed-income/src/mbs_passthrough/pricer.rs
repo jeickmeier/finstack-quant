@@ -439,28 +439,18 @@ pub(crate) fn first_unpaid_accrual_start(mbs: &AgencyMbsPassthrough, as_of: Date
 
 /// Discount a set of MBS cashflows to present value.
 ///
-/// Uses the curve's own day count for time calculation, applying an optional
-/// spread adjustment: `DF_spread = DF_base × exp(-spread × t)`.
+/// Flows on or before `as_of` are excluded.
 fn discount_schedule(
     schedule: &CashFlowSchedule,
     curve: &DiscountCurve,
     as_of: Date,
-    spread: f64,
 ) -> Result<f64> {
-    let day_count = curve.day_count();
     let mut pv = 0.0;
     for cf in schedule.get_flows() {
         if cf.get_date() <= as_of {
             continue;
         }
-        let years = day_count.year_fraction(as_of, cf.get_date(), DayCountContext::default())?;
-        let base_df = curve.df_between_dates(as_of, cf.get_date())?;
-        let df = if spread.abs() > f64::EPSILON {
-            base_df * elementary::exp(-spread * years)
-        } else {
-            base_df
-        };
-        pv += cf.get_amount().amount() * df;
+        pv += cf.get_amount().amount() * curve.df_between_dates(as_of, cf.get_date())?;
     }
     Ok(pv)
 }
@@ -481,7 +471,7 @@ pub(crate) fn price_mbs(
     }
 
     let discount_curve = market.get_discount(&mbs.discount_curve_id)?;
-    let pv = discount_schedule(&schedule, &discount_curve, as_of, 0.0)?;
+    let pv = discount_schedule(&schedule, &discount_curve, as_of)?;
 
     Money::from_model_value(pv, mbs.current_face.currency())
 }
@@ -820,19 +810,6 @@ mod tests {
         assert!(pv.amount() > 0.0);
         assert!(pv.amount() > 500_000.0);
         assert!(pv.amount() < 1_500_000.0);
-    }
-
-    #[test]
-    fn test_price_with_spread() {
-        let mbs = create_test_mbs();
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-        let market = create_test_market(as_of);
-
-        let curve = market.get_discount("USD-OIS").expect("discount curve");
-        let schedule = build_projected_schedule(&mbs, as_of, None).expect("schedule");
-        let pv_base = discount_schedule(&schedule, &curve, as_of, 0.0).expect("base");
-        let pv_spread = discount_schedule(&schedule, &curve, as_of, 0.01).expect("spread");
-        assert!(pv_spread < pv_base);
     }
 
     #[test]

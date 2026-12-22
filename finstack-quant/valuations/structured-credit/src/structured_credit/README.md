@@ -50,7 +50,7 @@ There is **no `prelude` module** — import the names you need directly.
 | `execute_waterfall`, `WaterfallContext`, `WaterfallDistribution` | Waterfall execution. |
 | `CoverageTest`, `TestContext`, `TestResult` | Coverage-test evaluation. |
 | `tranche_metrics`, `TrancheMetrics`, `tranche_scenario_table`, `ScenarioTable`/`ScenarioGrid`/`ScenarioCell` | The one per-tranche API (clean/dirty price, accrued, WAL, yield, z-spread, CS01, spread duration and convexity, effective duration and convexity from ±1 bp re-projection, discount margin for floaters, plus requested registry metrics valued on the note) and scenario grids (one projection per cell, clean settlement price per current face). |
-| `tranche_discount_margin`, `tranche_oas` (+ `OasConfig`, `OasResult`), `tranche_breakeven_cdr` | Individual tranche analytics, bound under the same names in Python and (camelCase) in WASM. |
+| `tranche_discount_margin`, `tranche_oas` (+ `OasConfig`, `OasResult`), `tranche_breakeven_cdr` | Individual tranche analytics, bound under the same names in Python and (camelCase) in WASM. Every spread has the deal's `quote_compounding`: quarterly in the standard CLO profile and semiannual in the ABS, RMBS and CMBS ones, for US securities. Set annual (`{"periodic": 1}`) on most European deals. `model_config.oas_quote_compounding` changes the OAS alone. |
 | `calculate_tranche_wal`, `_duration`, `_convexity`, `_spread_convexity`, `_z_spread`, `_cs01` | Individual tranche analytics used by `tranche_metrics` (Rust-only). |
 | Cashflow rate helpers | Import `annual_to_monthly`, `monthly_to_annual`, and `psa_cpr` from `finstack_quant_cashflows::builder`. |
 | `validate_tiers` | Waterfall validation (returns diagnostic messages). |
@@ -866,8 +866,8 @@ bumped ±1 bp, so a floater's resets shorten its duration while
 `spread_duration` / `spread_convexity` keep the spread-DV01 life; `dm_bp` is
 the floater's discount margin to maturity at `target_price_pct`.
 
-`Cs01` measures the signed change in settlement currency when the continuous
-Z-spread widens by 1 bp. Both the deal and standalone notes hold their own
+`Cs01` measures the signed change in settlement currency when the Z-spread,
+on the deal's `quote_compounding`, widens by 1 bp. Both the deal and standalone notes hold their own
 projected payments fixed. A clean or dirty quote sets the starting spread.
 Unquoted instruments start at zero incremental spread over the model's
 discount curve. The registry still requires a quote for `ZSpread` and

@@ -30,7 +30,7 @@ pub enum BondQuoteInput {
     ZSpread(f64),
     /// Discount margin for FRNs (decimal).
     DiscountMargin(f64),
-    /// Option-adjusted spread (decimal).
+    /// Option-adjusted spread (decimal): the whole spread over the risk-free curve.
     Oas(f64),
     /// Asset swap market spread (decimal).
     AswMarket(f64),

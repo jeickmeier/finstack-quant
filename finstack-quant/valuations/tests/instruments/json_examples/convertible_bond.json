@@ -37,6 +37,9 @@
         "amount": "1000000",
         "currency": "USD"
       },
+      "quote_compounding": {
+        "periodic": 2
+      },
       "recovery_rate": 0.0,
       "spot_id": "TECH",
       "vol_surface_id": "TECH-VOL"

@@ -104,9 +104,9 @@ impl ReplayTemplate {
         let TrainingRun {
             tree,
             bond,
-            config,
             seed,
             terms,
+            ..
         } = run;
         let low_step = self.decision_steps[low_decision];
         let high_step = self.decision_steps[high_decision];
@@ -127,7 +127,7 @@ impl ReplayTemplate {
         let mut decision_snapshots = Vec::with_capacity(high_decision - low_decision + 1);
         let mut next_decision = low_decision;
         for step in low_step..=high_step {
-            let state = terms.advance(&mut cursor, self, bond, path, config, step)?;
+            let state = terms.advance(&mut cursor, self, bond, path, step)?;
             if !terms.product_is_static() {
                 step_states.push(state);
             }
@@ -186,7 +186,6 @@ impl ReplayTemplate {
         &self,
         bond: &Bond,
         path: &[RatesCreditPathState],
-        config: &BondLsmcConfig,
         make_whole_policies: Option<&[RegressionPolicy]>,
         terms: &ReplayTerms,
         buffers: &mut ReplayBuffers,
@@ -216,7 +215,7 @@ impl ReplayTemplate {
         let mut next_decision = 0_usize;
 
         for step in 0..self.times.len() {
-            let state = terms.advance(&mut cursor, self, bond, path, config, step)?;
+            let state = terms.advance(&mut cursor, self, bond, path, step)?;
             step_cash[step] = state.current_cash;
             outstanding_after_events[step] = state.outstanding;
             if next_decision < self.decision_steps.len()

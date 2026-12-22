@@ -3,6 +3,7 @@
 use super::engine::BondLsmcConfig;
 use super::policy::ResolvedDecision;
 use super::state::{ReplayBuffers, ReplayTemplate, ReplayTerms};
+use crate::rates_credit::CreditFactor;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
@@ -25,13 +26,31 @@ pub(super) fn recorder(
     let Some(request) = path_request() else {
         return Ok(None);
     };
+    let is_spread = config.credit_factor == CreditFactor::Spread;
+    let (rate, node, factor_to_next, vol, mean_reversion) = if is_spread {
+        (
+            "spread",
+            "spread_node",
+            "spread_factor_to_next",
+            "spread_vol",
+            "spread_mean_reversion",
+        )
+    } else {
+        (
+            "hazard_rate",
+            "hazard_node",
+            "survival_to_next",
+            "hazard_vol",
+            "hazard_mean_reversion",
+        )
+    };
     let factors = [
         "short_rate",
-        "hazard_rate",
+        rate,
         "rate_node",
-        "hazard_node",
+        node,
         "discount_to_next",
-        "survival_to_next",
+        factor_to_next,
         "outstanding",
     ];
     let model = tree.get_config();
@@ -54,20 +73,23 @@ pub(super) fn recorder(
     });
     data.parameters.extend([
         ("rate_vol".into(), model.rate_vol),
-        ("hazard_vol".into(), model.hazard_vol),
+        (vol.into(), model.hazard_vol),
         ("rate_mean_reversion".into(), model.rate_mean_reversion),
-        ("hazard_mean_reversion".into(), model.hazard_mean_reversion),
+        (mean_reversion.into(), model.hazard_mean_reversion),
         ("correlation".into(), model.correlation),
-        ("recovery_rate".into(), tree.recovery_rate()),
-        ("oas_bp".into(), config.oas_bp),
+        ("oas_bp".into(), config.oas.bp),
     ]);
+    if !is_spread {
+        data.parameters
+            .insert("recovery_rate".into(), tree.recovery_rate());
+    }
     for (factor, unit) in data.factors.iter_mut().zip([
         "decimal",
         "decimal",
         "index",
         "index",
         "factor",
-        "probability",
+        if is_spread { "factor" } else { "probability" },
         "currency",
     ]) {
         factor.unit = unit.into();
@@ -79,7 +101,7 @@ pub(super) struct PricingPath<'a> {
     pub request: &'a PathRequest,
     pub template: &'a ReplayTemplate,
     pub terms: &'a ReplayTerms,
-    pub oas: f64,
+    pub config: &'a BondLsmcConfig,
     pub states: &'a [RatesCreditPathState],
     pub buffers: &'a ReplayBuffers,
     pub currency: Currency,
@@ -136,11 +158,22 @@ impl PricingPath<'_> {
     ) -> Result<CapturedPath> {
         let mut decisions = decisions.into_iter().rev().peekable();
         let mut floating_cash = self.buffers.floating_cash.iter().flatten();
+        let is_spread = self.config.credit_factor == CreditFactor::Spread;
         let mut risky_df = 1.0;
         let mut recovery_pv = 0.0;
         for factor in self.states {
             let step = factor.step;
             let time = factor.time;
+            // The spread is the factor plus the part of the OAS on the short rate.
+            let spread_on_factor = if is_spread {
+                self.config.oas.shift(factor.short_rate)?
+            } else {
+                0.0
+            };
+            let step_years = self
+                .states
+                .get(step + 1)
+                .map_or(0.0, |next| next.time - time);
             let decision = decisions.next_if(|entry| entry.step == step);
             let current = self.buffers.step_cash[step];
             let payment_date = self.template.step_dates[step];
@@ -150,11 +183,11 @@ impl PricingPath<'_> {
                     time,
                     &[
                         factor.short_rate,
-                        factor.hazard_rate,
+                        factor.hazard_rate + spread_on_factor,
                         factor.rate_node as f64,
                         factor.hazard_node as f64,
                         factor.discount_to_next,
-                        factor.survival_to_next,
+                        factor.survival_to_next * (-spread_on_factor * step_years).exp(),
                         self.buffers.outstanding_after_events[step],
                     ],
                     if self.request.payoffs { payoff } else { None },
@@ -179,7 +212,7 @@ impl PricingPath<'_> {
                         flow.amount_at_step,
                         flow.kind.to_string(),
                         time + flow.event_minus_step,
-                        risky_df * (-self.oas * flow.event_minus_step).exp(),
+                        risky_df,
                     )?;
                 }
                 for _ in &self.template.floating_payment_ids[step] {

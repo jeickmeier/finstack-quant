@@ -2,12 +2,15 @@
 //!
 //! DV01, bucketed DV01, CS01, bucketed CS01, carry and breakeven all reprice
 //! through the caller-selected model. A quoted loan converts its price to a
-//! spread (OAS on the tree, Z-spread on discounting) that every bump and
-//! horizon reprice holds fixed.
+//! spread that every bump and horizon reprice holds fixed: a Z-spread on
+//! discounting, the OAS on the tree without a credit curve, and with one the
+//! spread that makes the default model reproduce the quote. The OAS already
+//! contains the default risk that CS01 moves, so it cannot be held there.
 
 use super::oas::oas_decimal_from_quote_overrides;
 use crate::cs01_z_spread::{ZSpreadBucketedCs01, ZSpreadParallelCs01, quoted_z_spread};
 use crate::term_loan::TermLoan;
+use crate::term_loan::pricing::TermLoanTreePricer;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::sensitivities::cs01::{
     GenericBucketedCs01, GenericParallelCs01,
@@ -20,19 +23,49 @@ use finstack_quant_valuations_core::pricer::ModelKey;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-fn tree_pinned_loan(
+/// The spread of [`TermLoanTreePricer::curve_fit_spread`], kept so that one solve
+/// serves every metric in the request.
+struct CurveFitSpread(f64);
+
+/// The loan with its quote replaced by its OAS.
+fn oas_pinned_loan(
     loan: &TermLoan,
     context: &MetricContext,
 ) -> finstack_quant_core::Result<TermLoan> {
-    let oas = oas_decimal_from_quote_overrides(loan, context)?.ok_or_else(|| {
-        finstack_quant_core::Error::Internal(
-            "term-loan option risk found a price quote but could not resolve its OAS".into(),
-        )
-    })?;
+    // An OAS already solved in this request belongs to the same loan and market.
+    let oas = match context.computed.get(&MetricId::Oas) {
+        Some(oas) => *oas,
+        None => oas_decimal_from_quote_overrides(loan, context)?.ok_or_else(|| {
+            finstack_quant_core::Error::Internal(
+                "term-loan option risk found a price quote but could not resolve its OAS".into(),
+            )
+        })?,
+    };
     let mut pinned = loan.clone();
     let quotes = &mut pinned.instrument_pricing_overrides.market_quotes;
     quotes.clear_price_drivers();
     quotes.quoted_oas = Some(oas);
+    Ok(pinned)
+}
+
+/// The loan with its quote replaced by the spread that risk holds on the tree.
+fn tree_pinned_loan(
+    loan: &TermLoan,
+    context: &MetricContext,
+) -> finstack_quant_core::Result<TermLoan> {
+    if loan.credit_curve_id.is_none() {
+        return oas_pinned_loan(loan, context);
+    }
+    let spread = match context.ext::<CurveFitSpread>() {
+        Some(CurveFitSpread(spread)) => *spread,
+        None => TermLoanTreePricer.curve_fit_spread(loan, &context.curves, context.as_of)?,
+    };
+    let mut pinned = loan.clone();
+    pinned
+        .instrument_pricing_overrides
+        .market_quotes
+        .clear_price_drivers();
+    pinned.curve_fit_spread = Some(spread);
     Ok(pinned)
 }
 
@@ -98,10 +131,31 @@ pub(super) fn with_term_loan_risk_view<R>(
         let loan: &TermLoan = context.instrument_as()?;
         pinned_loan(loan, context)?
     };
-    match pinned {
-        Some(risk_loan) => context.with_instrument(Arc::new(risk_loan), f),
-        None => f(context),
+    let Some(risk_loan) = pinned else {
+        return f(context);
+    };
+    let spread = risk_loan.curve_fit_spread;
+    let result = context.with_instrument(Arc::new(risk_loan), f);
+    // `with_instrument` drops the caches, and this one belongs to the original
+    // loan, which has now been restored.
+    if let Some(spread) = spread {
+        context.set_ext(CurveFitSpread(spread));
     }
+    result
+}
+
+/// Run `f` on the loan held at its OAS, or on the loan itself without a quote.
+pub(super) fn with_loan_at_oas<R>(
+    context: &mut MetricContext,
+    f: impl FnOnce(&mut MetricContext) -> finstack_quant_core::Result<R>,
+) -> finstack_quant_core::Result<R> {
+    let loan: &TermLoan = context.instrument_as()?;
+    let quotes = &loan.instrument_pricing_overrides.market_quotes;
+    if !quotes.has_price_driver() {
+        return f(context);
+    }
+    let pinned = oas_pinned_loan(loan, context)?;
+    context.with_instrument(Arc::new(pinned), f)
 }
 
 /// A shared calculator run on the quote-reproducing view of a loan.

@@ -3161,7 +3161,7 @@
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
-          "description": "Quote compounding of the z-spread (spread pricing, quote inversion\nand CS01), stated independently of the coupon frequency (record\nCORE-CONVENTIONS-007 #9, O6). Required: there is no default."
+          "description": "Quote compounding of the z-spread and OAS (spread pricing, quote\ninversion and CS01), stated independently of the coupon frequency (record\nCORE-CONVENTIONS-007 #9, O6). Required: there is no default."
         },
         "repo_curve_id": {
           "anyOf": [
@@ -3380,7 +3380,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Option-adjusted spread (decimal).",
+          "description": "Option-adjusted spread (decimal): the whole spread over the risk-free curve.",
           "properties": {
             "oas": {
               "format": "double",
@@ -7813,6 +7813,10 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
           "description": "Principal amount."
         },
+        "quote_compounding": {
+          "$ref": "#/$defs/Compounding",
+          "description": "Quote compounding of the OAS, stated independently of the coupon\nfrequency. Required: there is no default. US issues are usually\nsemiannual (`{\"periodic\": 2}`) and European ones annual\n(`{\"periodic\": 1}`)."
+        },
         "recovery_rate": {
           "description": "Fraction of outstanding principal paid immediately on default, in\n`[0, 1]`; includes capitalized PIK and excludes prior amortization.\nDefault extinguishes coupons and the conversion right. Required with a\ncredit curve; recovery is an explicit cashflow, not a discount blend.",
           "format": "double",
@@ -7870,6 +7874,7 @@
         "notional",
         "issue_date",
         "maturity",
+        "quote_compounding",
         "discount_curve_id",
         "conversion",
         "spot_id",
@@ -23225,6 +23230,10 @@
             "null"
           ]
         },
+        "quote_compounding": {
+          "$ref": "#/$defs/Compounding",
+          "description": "Compounding of the deal's spread quotes: the Z-spread, discount margin\nand spread risk of every note, and the OAS unless\n`model_config.oas_quote_compounding` is set. Semiannual for US\nsecurities, annual for most European ones, quarterly for CLOs and many\nother floating notes. Never derived from the payment frequency."
+        },
         "quote_settlement_date": {
           "anyOf": [
             {
@@ -23334,6 +23343,7 @@
         "closing_date",
         "first_payment_date",
         "maturity",
+        "quote_compounding",
         "frequency",
         "discount_curve_id",
         "attributes",
@@ -23783,7 +23793,7 @@
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
-          "description": "Quote compounding of the discount margin and z-spread (pricing,\nquote inversion and CS01), stated independently of `frequency`\n(record CORE-CONVENTIONS-007 #9, O6). Required: there is no default."
+          "description": "Quote compounding of the discount margin, z-spread and OAS (pricing,\nquote inversion and CS01), stated independently of `frequency`\n(record CORE-CONVENTIONS-007 #9, O6). Required: there is no default."
         },
         "rate": {
           "$ref": "#/$defs/RateSpec",

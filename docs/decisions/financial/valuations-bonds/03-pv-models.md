@@ -5,6 +5,12 @@
 **Validation status:** Source, published references and independent arithmetic reviewed. Runtime, market, model and host qualification pending.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
+> **Amended 2026-12-22 (owner).** A quoted OAS is the bond's whole spread over
+> the risk-free curve. It discounts promised cash only: items 4 and 7 no longer
+> add it to hazard-weighted cash and recovery. The spread `s` in those formulas is
+> the internal one that ties the default model to a quote. HazardRate then takes
+> an OAS in any admitted quote compounding. See [record 12](12-spread-quotes.md).
+
 ## Accepted decision for checked bond PV selection and fractional recovery of par
 
 1. **Select one exact valuation model.** Preserve an explicitly
@@ -215,13 +221,13 @@
 
 Native model selection is joint `RatesCredit` when credit-factor inputs exist, or a credit curve accompanies exercise/rate-factor inputs; otherwise attached credit selects `HazardRate`, exercise selects `Tree`, and remaining bonds select `Discounting`. Explicit registry selection preserves its model family. Hazard-consuming models require an explicit hazard ID; Discounting/HazardRate reject exercise rights. `Tree` does not consume a hazard curve. Structural Merton is a distinct explicit registry model (record 08). [ADR 0028](0028-callable-bond-model-selection.md) documents selection rationale without adopting it.
 
-Validation precedes quote handling. A finite quoted OAS prices inside the selected model. Other mutually exclusive price drivers convert to settlement dirty, then carry to `as_of`; a quoted PV therefore need not exercise the model's numerical kernel. Scenario spread shock is allowed only on Discounting without another non-Z price driver, and adds bp/10,000 to quoted Z-spread (default zero). Quote conversion computes all applicable quote metrics after converting the input to a common clean-price driver; applicable errors propagate, explicitly inapplicable fields and nonfinite returned metrics become `None`.
+Validation precedes quote handling. A finite quoted OAS discounts promised cash at the risk-free rate plus the OAS, without default or recovery, under every model (amended 2026-12-22). Other mutually exclusive price drivers convert to settlement dirty, then carry to `as_of`; a quoted PV therefore need not exercise the model's numerical kernel. Scenario spread shock is allowed only on Discounting without another non-Z price driver, and adds bp/10,000 to quoted Z-spread (default zero). Quote conversion computes all applicable quote metrics after converting the input to a common clean-price driver; applicable errors propagate, explicitly inapplicable fields and nonfinite returned metrics become `None`.
 
 ### Algorithms and conventions
 
 **Discounting:** sum entitled signed holder flows `Σ CF_i D(as_of,T_i)`. For OAS `s`, at each cashflow derive continuous base zero rate `r=−ln D/t`, convert the configured quote-compounding spread to its continuous shift, and multiply by `exp(−shift·t)`. Time follows the discount curve. Neumaier compensated sums accumulate PV.
 
-**Hazard FRP:** build dated discount/survival targets from `as_of` through the final adjusted cash-settlement date; include every calendar day, with `tree_steps` a minimum resolution (default one for this leaf). Add promised cash `CF_k D_k S_k exp(−s t_k)`. For each interval add `D_k S_k exp(−s t_k) R N_k W_k`, with `W_k=λ(1−exp(−(r+s+λ)Δt))/(r+s+λ)` through the shared stable FRP helper. `N_k` is after-event outstanding, replayed on actual repayment dates and including PIK/draws; recovery is clamped to [0,1]. No accrued-on-default recovery is added. OAS is continuous only; other quote compounding errors. No future cash gives zero. The same daily target helper is used by deterministic joint rollback.
+**Hazard FRP:** build dated discount/survival targets from `as_of` through the final adjusted cash-settlement date; include every calendar day, with `tree_steps` a minimum resolution (default one for this leaf). Add promised cash `CF_k D_k S_k exp(−s t_k)`. For each interval add `D_k S_k exp(−s t_k) R N_k W_k`, with `W_k=λ(1−exp(−(r+s+λ)Δt))/(r+s+λ)` through the shared stable FRP helper. `N_k` is after-event outstanding, replayed on actual repayment dates and including PIK/draws; recovery is clamped to [0,1]. No accrued-on-default recovery is added. Here `s` is zero, or the continuous spread that ties the model to a quote; it is not an OAS. A quoted OAS takes the Discounting formula instead. No future cash gives zero. The same daily target helper is used by deterministic joint rollback.
 
 ### Limitations and alternatives
 
@@ -245,12 +251,12 @@ Owning code: [native dispatch](../../../../finstack-quant/valuations/fixed-incom
   same decimal spread under the continuous law gives
   approximately 96.17664870085.
 - For recoverable par 100, promised 3 at .75 years and
-  103 at two years, flat discount rate .02, continuous OAS .01,
+  103 at two years, flat discount rate .02, continuous spread .01,
   hazard .04 and recovery .40, promised PV is
   92.3904612092444 and prompt recovery PV is
   2.98609747659872. Total PV is 95.3765586858431. With
   a separate terminal cash of 102 at one year, rate .02,
-  hazard .03 and OAS −.05 make the total log-weight increment
+  hazard .03 and spread −.05 make the total log-weight increment
   zero. For par 100 and recovery .40 the recovery is exactly
   1.20, giving PV 103.20.
 - With no discount or spread, hazard .1 and recovery .4,

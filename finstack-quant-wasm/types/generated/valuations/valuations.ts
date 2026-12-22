@@ -56,6 +56,7 @@ export type {
   CallExercisePolicy,
   CallPut,
   CallPutSchedule,
+  CallRateModel,
   CallScope,
   CallableRangeAccrual,
   CapFloor,
@@ -3709,7 +3710,8 @@ export interface MertonMcResult {
    */
   dirty_price_pct: number;
   /**
-   * Effective spread in basis points against the same no-default payments.
+   * Effective spread in basis points against the same no-default payments,
+   * in the bond's `quote_compounding`.
    * Null when the benchmark is unavailable.
    */
   effective_spread_bp?: number | null;
@@ -3997,7 +3999,8 @@ export interface OasResult {
    */
   num_paths: number;
   /**
-   * Option-adjusted spread (decimal; `0.01` = 100 bp).
+   * Option-adjusted spread (decimal; `0.01` = 100 bp) on the deal's
+   * `quote_compounding`, unless `model_config.oas_quote_compounding` is set.
    */
   oas: number;
   /**

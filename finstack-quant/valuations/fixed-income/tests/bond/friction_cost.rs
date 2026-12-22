@@ -191,7 +191,10 @@ fn callable_bond_tree_prices_are_bit_pinned() {
         .instrument_pricing_overrides
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
-    for bond in [bdt_bond, hw_bond] {
+    for mut bond in [bdt_bond, hw_bond] {
+        bond.instrument_pricing_overrides
+            .model_config
+            .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
         bits.push(
             price_from_oas(&bond, &market, as_of, ModelKey::Tree, 0.0075)
                 .unwrap()

@@ -83,7 +83,8 @@ finstack_quant_core::wire_fields! {
         pub expected_shortfall_95: Option<f64>,
         /// Average PIK fraction across all coupon dates and paths.
         pub average_pik_fraction: f64,
-        /// Effective spread in basis points against the same no-default payments.
+        /// Effective spread in basis points against the same no-default payments,
+        /// in the bond's `quote_compounding`.
         /// Null when the benchmark is unavailable.
         pub effective_spread_bp: Option<f64>,
         /// Path-level statistics.

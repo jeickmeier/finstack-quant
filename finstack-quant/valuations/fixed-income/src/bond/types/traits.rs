@@ -121,27 +121,31 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         as_of: Date,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
     ) -> finstack_quant_core::Result<
-        finstack_quant_valuations_core::instruments::cashflow_export::CreditAttribution,
+        Option<finstack_quant_valuations_core::instruments::cashflow_export::CreditAttribution>,
     > {
         use crate::bond::pricing::hazard;
         use finstack_quant_valuations_core::instruments::cashflow_export::CreditAttribution;
 
         let hazard = hazard::require_hazard_curve(self, market)?;
+        // At a quoted OAS the price is that of the promised cash.
+        if self
+            .instrument_pricing_overrides
+            .market_quotes
+            .quoted_oas
+            .is_some()
+        {
+            return Ok(None);
+        }
         let mut cash = Vec::with_capacity(schedule.get_flows().len());
         let mut recovery = Vec::new();
         let mut source = schedule.get_flows().iter().peekable();
         let ex_coupon = self.accrual_config().ex_coupon;
         let currency = self.notional.currency();
-        let oas = self
-            .instrument_pricing_overrides
-            .market_quotes
-            .quoted_oas
-            .unwrap_or(0.0);
         hazard::price_with_components(
             self,
             market,
             as_of,
-            oas,
+            self.curve_fit_spread.unwrap_or(0.0),
             |date, factor, survival, default_pv| {
                 while let Some(flow) = source.next_if(|row| row.get_date() <= date) {
                     let value = if flow.get_date() > as_of
@@ -160,12 +164,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
             },
         )?;
         cash.extend(source.map(|_| (None, 1.0)));
-        Ok(CreditAttribution {
+        Ok(Some(CreditAttribution {
             curve_id: hazard.id().clone(),
             recovery_rate: hazard.recovery_rate(),
             cash,
             recovery,
-        })
+        }))
     }
 
     fn validate_cashflow_export(
@@ -565,6 +569,7 @@ impl Bond {
                 .map(|(&(t, accrual, _), &rate)| (t, accrual, rate))
                 .collect(),
             accrued: schedule.accrued,
+            quote_compounding: self.quote_compounding,
         };
 
         // If the config uses the default schedule, derive from bond's CouponType

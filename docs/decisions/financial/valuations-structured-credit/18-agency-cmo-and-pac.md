@@ -6,6 +6,13 @@
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
+> **Amended 2026-12-22 (owner: "semi-annual for US securities").** The static
+> Z-spread of item 7 compounds semiannually, as the agency MBS OAS does
+> ([record 14](../valuations-other-fixed-income/14-mbs-risk-oas.md)). Agency CMOs are
+> always US securities, so there is no field for it. It adds to the zero rate of
+> each payment over the 30/360 spread time that the implementation uses. No vendor
+> screen for a CMO spread was available to confirm the basis.
+
 ## Accepted decision for agency CMO waterfalls and dated PAC contracts
 
 1. **Require authoritative collateral and opening state.** Use one
@@ -125,7 +132,7 @@ For each collateral period, current-pay interest is allocated by priority on beg
 
 PAC construction projects the collateral principal stream at lower and upper PSA speeds, using actual age and the shared level-pay pool step. It takes the periodwise minimum of the two streams and caps cumulative targets at PAC face. Targets retain actual delayed/adjusted payment dates; date misses return zero. The algorithm is an endpoint-collar construction, not a proof that all intermediate/path-varying speeds are protected.
 
-Reference cashflow tags retain scheduled/prepayment breakdown; funded accretion becomes scheduled principal attribution. Ordinary PV uses relative discount factors. CMO z-spread uses settlement-month quote-basis collateral, accrued on current face from month start/issue date, continuous spread with 30/360 time, Brent tolerance 1e-8, 100 iterations and bounds [-10%,20%].
+Reference cashflow tags retain scheduled/prepayment breakdown; funded accretion becomes scheduled principal attribution. Ordinary PV uses relative discount factors. CMO z-spread uses settlement-month quote-basis collateral, accrued on current face from month start/issue date, a semiannual spread with 30/360 time, Brent tolerance 1e-8, 100 iterations and bounds [-10%,20%].
 
 ## Domain, failures and alternatives
 
