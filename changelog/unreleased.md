@@ -62,6 +62,23 @@
 - **In Rust,** `RangeAccrualTerms::effective_bounds()` returns the resolved band
   and replaces `effective_lower_bound(spot)` and `effective_upper_bound(spot)`.
 
+### Variance swaps on a narrow range of strikes
+
+- **Equity and FX variance swaps no longer miss the options beyond three times
+  the outer quoted strikes.** The replication stopped at a third of the lowest
+  strike and three times the highest, so long-dated or high-volatility swaps
+  on a narrow grid were valued too low, with no error. For a flat 50%
+  volatility, five years and strikes from 80% to 120% of the spot, the fair
+  volatility was 47.2%. It is now 50.1%.
+- **The two wings are now complete.** Volatility is held flat at each outer
+  strike, as before, but down to a strike of zero and up to infinity. Values
+  also move slightly on coarse grids, because the old wing sum was itself
+  approximate: a one-year swap on five SPX strikes moves by about 0.00001 to
+  0.00004 in variance.
+- **In Rust,** `carr_madan_option_evaluations` returns `strike_count + 130`:
+  the wings price no options, so they no longer count towards the work limit.
+  The narrow-grid warning is gone.
+
 ### Rough Heston Monte Carlo
 
 - **Prices were too high.** The simulation floored a Gaussian variance at zero,
@@ -478,8 +495,7 @@ was derived outside the engine, unless it is marked as measured.
   short-expiry variance by multiples (a one-day 20% strip on seven strikes
   annualized to 0.088 instead of 0.028). Values on coarse grids move; on a
   0.25-spaced grid they moved by about 1e-7 in variance.
-  `carr_madan_option_evaluations` bounds the larger strip
-  (`strike_count + 258`).
+  `carr_madan_option_evaluations` bounds the larger strip.
 - **`Money.round(mode)`** rounds to the currency's minor units (two decimals
   for USD, none for JPY). Rounding to another scale is
   `round_to_scale(scale, mode)` (WASM `roundToScale`). Rust callers of

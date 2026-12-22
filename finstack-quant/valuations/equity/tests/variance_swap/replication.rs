@@ -283,14 +283,14 @@ fn coarse_grid_daily_swap_and_market(
 /// between consecutive days at 5100 and 5500.
 ///
 /// Flat 20%: independent erfc Black strips on the forward-split refined mesh
-/// (`fixtures.py`, `coarse_daily`), 261 weekday returns annualized at 252,
+/// with truncated-moment flat wings, 261 weekday returns annualized at 252,
 /// so the fair variance sits near 0.04 x 252/261 plus squared carry.
 #[test]
 fn coarse_five_strike_surface_prices_daily_strips_inside_its_range() {
     for (spot, expected) in [
-        (4700.0, 0.03869025097880429),
-        (5100.0, 0.03869276428419958),
-        (5500.0, 0.03869248595679685),
+        (4700.0, 0.03867658364922935),
+        (5100.0, 0.038669427346831264),
+        (5500.0, 0.03865554028367059),
     ] {
         let (swap, market) = coarse_grid_daily_swap_and_market(spot, [[0.20; 5]; 4]);
         let fair = swap
@@ -304,15 +304,15 @@ fn coarse_five_strike_surface_prices_daily_strips_inside_its_range() {
 /// The skewed grid samples the interpolated smile (linear in volatility
 /// between quotes) at off-grid strikes. One skew row repeated at every
 /// expiry isolates the strike interpolation; independent erfc Black strips
-/// on the same forward-split refined mesh (`fixtures.py`,
-/// `coarse_skew_daily`) give the pinned fair variances.
+/// on the same forward-split refined mesh, with truncated-moment flat
+/// wings, give the pinned fair variances.
 #[test]
 fn coarse_skewed_surface_prices_interpolated_smile() {
     const ROW: [f64; 5] = [0.248, 0.225, 0.206, 0.192, 0.183];
     for (spot, expected) in [
-        (4700.0, 0.0485295210485418),
-        (5100.0, 0.04475142263453731),
-        (5500.0, 0.04131558573678096),
+        (4700.0, 0.04851848958692125),
+        (5100.0, 0.044732405286783225),
+        (5500.0, 0.041287918964969514),
     ] {
         let (swap, market) = coarse_grid_daily_swap_and_market(spot, [ROW; 4]);
         let fair = swap

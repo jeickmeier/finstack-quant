@@ -70,11 +70,8 @@ fn check_metrics(metrics: &PortfolioMetrics, valuation: &PortfolioValuation) {
     assert_eq!(group.basis.aggregation, MetricAggregation::NativeMoney);
     // Independent full-book USD DV01 rollups (central ±1 bp continuous zero
     // shifts, EUR 1.10 / GBP 1.25). Every book holds the two variance swaps
-    // (FUND_1, FUND_2). Their forward-split strip central DV01 is
-    // .019463821673110 each; each pin is the former rollup less the former
-    // one-sided K0 .14071462985305 per swap plus the new value (see
-    // varswap-references/portfolio_benches.py). A cent covers quadrature
-    // and spread-solve tolerances on options and tranches.
+    // (FUND_1, FUND_2), whose central DV01 is .019402652661206 each. A cent
+    // covers quadrature and spread-solve tolerances on options and tranches.
     let (expected_total, tol, expected_entities): (f64, f64, &[(&str, f64)]) =
         match valuation.position_values.len() {
             3 => (
@@ -87,22 +84,22 @@ fn check_metrics(metrics: &PortfolioMetrics, valuation: &PortfolioValuation) {
                 ],
             ),
             63 => (
-                -8_504.108_827_731_3,
+                -8_504.108_950_069_3,
                 0.01,
                 &[
-                    ("FUND_1", -2_453.387_720_120_6),
-                    ("FUND_2", -10_017.835_376_025_5),
+                    ("FUND_1", -2_453.387_781_289_6),
+                    ("FUND_2", -10_017.835_437_194_5),
                     ("FUND_3", 4_125.388_936_136_5),
                     ("FUND_4", -79.137_333_860_9),
                     ("FUND_5", -79.137_333_860_9),
                 ],
             ),
             64 => (
-                -8_523.893_161_196_5,
+                -8_523.893_283_534_5,
                 0.01,
                 &[
-                    ("FUND_1", -2_453.387_720_120_6),
-                    ("FUND_2", -10_017.835_376_025_5),
+                    ("FUND_1", -2_453.387_781_289_6),
+                    ("FUND_2", -10_017.835_437_194_5),
                     ("FUND_3", 4_125.388_936_136_5),
                     ("FUND_4", -98.921_667_326_1),
                     ("FUND_5", -79.137_333_860_9),
@@ -110,11 +107,11 @@ fn check_metrics(metrics: &PortfolioMetrics, valuation: &PortfolioValuation) {
             ),
             250 => (TRACE_DV01_USD, 0.01, TRACE_ENTITY_DV01_USD),
             3_000 => (
-                -8_186_539.517_512_922,
+                -8_186_539.517_635_260,
                 0.01,
                 &[
-                    ("FUND_1", -1_735_004.889_573_791),
-                    ("FUND_2", -1_414_043.183_148_351),
+                    ("FUND_1", -1_735_004.889_634_960),
+                    ("FUND_2", -1_414_043.183_209_520),
                     ("FUND_3", -1_769_766.610_683_753),
                     ("FUND_4", -1_452_331.248_614_195),
                     ("FUND_5", -1_815_393.585_491_856),

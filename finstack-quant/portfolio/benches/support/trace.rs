@@ -47,9 +47,8 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
     // errors, including the independent Gaussian quadrature below.
     let reference = match label.split_once('/').expect("named trace").0 {
         "full" | "separated" => Some(TRACE_NAV_USD),
-        // The trace less both tranches: the former 214,527,278.32186533
-        // moves with the variance pair exactly as TRACE_NAV_USD does.
-        "no_tranches" => Some(214_527_149.628_360_1),
+        // The trace less both tranches.
+        "no_tranches" => Some(214_527_149.594_051_3),
         // 730 days at 4% ACT/360 with linear two-year discount factors.
         "DEPOSIT_164" => Some(102_321_761.111_111_12),
         // USNY-adjusted cash flows as in the key-rate worksheet below.
@@ -71,7 +70,7 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
         "FXOPTION_2" => Some(92_537.798_717_022_46),
         "CDSOPTION_2" => Some(279_783.789_971_789_1),
         // Two identical swaps, per-swap worksheet below.
-        "VARSWAP_2" => Some(127.356_673_218_035),
+        "VARSWAP_2" => Some(127.322_364_435_796),
         "single_tranche" => Some(4_041_230.202_321_41),
         "tranches" => Some(8_082_460.404_642_82),
         // ACT/365F semiannual coupons, three-month lagged linear CPI.
@@ -115,26 +114,25 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
             // VALUATIONS-EQUITY-AND-COMPOSITION-15 uses the daily squared
             // log-return forecast instead of the terminal annualized strip.
             // Offline erfc Black-76 forward-split strip: the 11 quoted
-            // strikes, F, 64 flat-vol panels per wing to k_min/3 and
-            // 3*k_max, and F*exp(j*s/8) for |j| <= 64, s = vol*sqrt(T),
-            // cash-strike trapezoids; ACT/365F, 25% vol, q=2%, linear
-            // discount factors (varswap-references/portfolio_benches.py,
-            // whose K0 mode reproduces the former 128.025089225502).
+            // strikes, F and F*exp(j*s/8) for |j| <= 64, s = vol*sqrt(T),
+            // cash-strike trapezoids, and flat wings from truncated
+            // lognormal moments; ACT/365F, 25% vol, q=2%, linear discount
+            // factors.
             // USNY Jan 2 2025 to Jan 4 2027 gives 501 daily returns.
-            // W(1)=.000171678872104999, W(733)=.125811121449420900.
-            // Squared interval drifts sum to .000000660540232160.
-            // At 252 samples/year this gives .0631962195321798,
+            // W(1)=.000171678872104999, W(733)=.125810748576946740.
+            // Squared interval drifts sum to .000000660534512994.
+            // At 252 samples/year this gives .0631960319766814,
             // strike .0625, USD 100k notional, D(733)=.9146301369863014.
             // Allow one micro-dollar for the normal CDF and summation.
             assert!(
-                (mark.value.amount() - 63.678_336_609_017).abs() < 1e-6,
+                (mark.value.amount() - 63.661_182_217_898).abs() < 1e-6,
                 "{:?}",
                 mark.value
             );
             if let Some(dv01) = mark.measures.get(&MetricId::Dv01) {
                 // The same independent strips at continuous zero shifts
-                // of ±1 bp give USD 63.698192921201 and 63.659265277855.
-                assert!((dv01 - 0.019_463_821_673_110).abs() < 1e-6, "{dv01}");
+                // of ±1 bp give USD 63.680975400839 and 63.642170095517.
+                assert!((dv01 - 0.019_402_652_661_206).abs() < 1e-6, "{dv01}");
             }
         }
         for id in menu {

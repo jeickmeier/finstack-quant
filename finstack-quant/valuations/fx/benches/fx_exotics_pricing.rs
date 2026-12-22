@@ -593,21 +593,21 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
     // 493 joint returns. The sum of squared carry-minus-half-variance terms
     // is 0.00000253829743496825 before opening. The released path adds the
     // move from 1.09 to 1.10. Log-linear payment DF 0.9046760966191473.
-    // Allow USD 1 for the discrete strike mesh and modeled wing quadrature.
+    // Allow USD 1 for the discrete strike mesh.
     // The second control independently integrates erfc premiums over the
-    // forward-split refined mesh and both wings, pinning PV to USD 0.00001.
+    // forward-split refined mesh, pinning PV to USD 0.00001.
     for (label, phase, target, mesh) in [
         (
             "released_2Y",
             VariancePhase::Released,
             -26885.67055983136,
-            -26_885.613_020_072_78,
+            -26_885.613_302_759_393,
         ),
         (
             "before_open_2Y",
             VariancePhase::BeforeClose,
             -26924.585068007145,
-            -26_924.527_335_909_657,
+            -26_924.527_618_596_27,
         ),
     ] {
         let mut swap = inst.clone();
@@ -618,7 +618,7 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
             Case::new(&dates, &[])
         };
         group.bench_function(label, |b| {
-            case.strips(&dates[1..], 990_437, 2009).run(
+            case.strips(&dates[1..], 927_333, 1881).run(
                 b,
                 &format!("fx_variance_swap/tenor/{label}"),
                 || {
@@ -653,8 +653,8 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
     // Match the SPX opening and closing dates. TARGET closes on Good
     // Friday, Easter Monday and May 1, leaving 122 joint dates in 6M.
     // External erfc Black prices on the forward-split strip refined around
-    // the forward, two 64-panel wings, cash spot 1.10, ACT/365F log-linear
-    // carry and A=252 (varswap-references/benches.py).
+    // the forward, truncated-moment flat wings, cash spot 1.10, ACT/365F log-linear
+    // carry and A=252.
     let as_of = date!(2025 - 01 - 01);
     let dates = &dates[247..370];
     let jan2 = date!(2025 - 01 - 02);
@@ -665,8 +665,8 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
             jan2,
             date!(2025 - 01 - 03),
             &dates[..2],
-            4_018,
-            2009,
+            3_762,
+            1881,
             -33_074.565_498_458_8,
         ),
         (
@@ -674,8 +674,8 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
             jul1,
             date!(2025 - 07 - 02),
             &dates[121..123],
-            4_018,
-            2009,
+            3_762,
+            1881,
             -32_279.868_336_788_57,
         ),
         (
@@ -683,8 +683,8 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
             jan2,
             jul1,
             &dates[..122],
-            245_098,
-            2009,
+            229_482,
+            1881,
             -28_999.474_277_509_51,
         ),
         (
@@ -724,7 +724,7 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
             let market = if id == "cap_1000000" {
                 variance_market(
                     as_of,
-                    (1500..=11241).map(|i| f64::from(i) * 0.0002).collect(),
+                    (1500..=11369).map(|i| f64::from(i) * 0.0002).collect(),
                 )
             } else {
                 dense_market(as_of)
@@ -766,7 +766,7 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
         let swap = make_variance_swap(jan2, date!(2025 - 05 - 30), as_of);
         let market = variance_market(
             as_of,
-            (1500..=11142).map(|i| f64::from(i) * 0.0002).collect(),
+            (1500..=11270).map(|i| f64::from(i) * 0.0002).collect(),
         );
         Case::new(&dates[..101], &[]).run(
             b,
@@ -799,7 +799,7 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
         // observed move from 1.11 to 1.10 plus one day's Black strip.
         Case::new(dates, &dates[..2])
             .history("EURUSD", &dates[..2])
-            .strips(&dates[2..], 2009, 2009)
+            .strips(&dates[2..], 1881, 1881)
             .run(
                 b,
                 "fx_variance_swap/tenor/partial",
