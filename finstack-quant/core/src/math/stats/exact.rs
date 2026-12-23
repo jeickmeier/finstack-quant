@@ -359,11 +359,6 @@ impl WeightedTotals {
         self.pairs
     }
 
-    /// Whether a previous mean request has initialized the exact totals.
-    pub fn is_fitted(&self) -> bool {
-        self.totals.get().is_some()
-    }
-
     fn fit(&self) -> WeightSums {
         let pairs = &self.pairs;
         let weight = pairs[0].1;
@@ -1274,11 +1269,11 @@ mod tests {
         // and 30, for a mean of 25. The full result rounds to MAX.
         let dominant = (f64::MAX, f64::MAX);
         let fitted = WeightedTotals::new(vec![(10.0, 1.0), dominant, (30.0, 3.0)]).unwrap();
-        assert!(!fitted.is_fitted());
+        assert!(fitted.totals.get().is_none());
         assert!(fitted.mean(Some(3)).is_err());
-        assert!(!fitted.is_fitted());
+        assert!(fitted.totals.get().is_none());
         assert_eq!(fitted.mean(Some(1)).unwrap(), 25.0);
-        assert!(fitted.is_fitted());
+        assert!(fitted.totals.get().is_some());
         assert_eq!(fitted.mean(None).unwrap(), f64::MAX);
         assert_eq!(fitted.mean(Some(1)).unwrap(), 25.0);
         let equal = WeightedTotals::new(vec![(10.0, 3.0), (20.0, 3.0), (30.0, 3.0)]).unwrap();

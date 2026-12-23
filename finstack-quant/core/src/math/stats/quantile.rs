@@ -677,37 +677,18 @@ impl ScaledMedianMad {
         (dev(value), (dev(x).abs() + dev(y).abs()) / BigInt::from(2))
     }
 
-    /// Compute the signed deviation divided by MAD with a final scale factor.
-    ///
-    /// Constant samples produce zero. A varying sample with zero MAD
-    /// makes the score unavailable. Range checks apply to the final score.
-    ///
-    /// # Arguments
-    ///
-    /// * `value` - Finite observation in the fitted sample's units.
-    /// * `multiplier` - Finite nonnegative score multiplier, such as the
-    ///   normal consistency factor for a robust z-score.
-    pub fn standardized_deviation(
-        &self,
-        value: f64,
-        multiplier: f64,
-    ) -> crate::Result<Option<f64>> {
-        // Preserve the scalar API's first-invalid-input precedence.
-        if !value.is_finite() {
-            validate_finite_slice(&[value])?;
-        }
-        self.scorer(multiplier)?(value)
-    }
-
     /// Prepare a reusable score function for a fixed MAD multiplier.
     ///
-    /// The returned function accepts a finite observation and uses the same
-    /// range and missing-result rules as [Self::standardized_deviation].
+    /// The returned function gives the signed deviation of a finite observation
+    /// from the median, divided by the MAD and scaled by `multiplier`. Constant
+    /// samples produce zero. A varying sample with zero MAD makes the score
+    /// unavailable (`None`). Range checks apply to the final score.
     ///
     /// # Arguments
     ///
     /// * `multiplier` - Finite nonnegative factor applied after dividing the
-    ///   centered observation by the median absolute deviation.
+    ///   centered observation by the median absolute deviation, such as the
+    ///   normal consistency factor for a robust z-score.
     pub fn scorer(
         &self,
         multiplier: f64,
@@ -796,47 +777,33 @@ impl ScaledMedianMad {
     }
 }
 
-/// Fit a Type-7 median and MAD for a finite sample, returning None for no rows.
-///
-/// # Arguments
-///
-/// * `values` - Unordered observations in a common unit. The input is not mutated.
-///
-/// # Errors
-///
-/// Returns an input error for nonfinite observations or an invalid sample size.
-pub fn scaled_median_mad(values: &[f64]) -> crate::Result<Option<ScaledMedianMad>> {
-    validate_finite_slice(values)?;
-    Ok(fit_median_mad(&mut values.to_vec()))
-}
-
 /// Fit a Type-7 median and MAD using the caller's sortable workspace.
 ///
 /// # Arguments
 ///
 /// * `values` - Finite observations in one unit. Sorted in ascending total
 ///   order after validation. An empty slice returns `None`.
+///
+/// # Errors
+///
+/// Returns an input error for nonfinite observations or an invalid sample size.
 pub fn scaled_median_mad_in_place(values: &mut [f64]) -> crate::Result<Option<ScaledMedianMad>> {
     validate_finite_slice(values)?;
-    Ok(fit_median_mad(values))
-}
-
-fn fit_median_mad(sorted: &mut [f64]) -> Option<ScaledMedianMad> {
-    if sorted.is_empty() {
-        return None;
+    if values.is_empty() {
+        return Ok(None);
     }
-    sorted.sort_unstable_by(f64::total_cmp);
-    let n = sorted.len();
-    let middle = [sorted[(n - 1) / 2], sorted[n / 2]];
-    let mad_points = middle_deviations(sorted, middle);
+    values.sort_unstable_by(f64::total_cmp);
+    let n = values.len();
+    let middle = [values[(n - 1) / 2], values[n / 2]];
+    let mad_points = middle_deviations(values, middle);
     let [x, y] = mad_points.map(|v| midpoint_distance(v, middle).abs());
     let spread = x.add_scaled(y).mul_scaled(ScaledFloat::new(0.5));
-    Some(ScaledMedianMad {
+    Ok(Some(ScaledMedianMad {
         middle,
         mad_points,
         spread,
-        is_constant: exact_f64_eq(sorted[0], sorted[n - 1]),
-    })
+        is_constant: exact_f64_eq(values[0], values[n - 1]),
+    }))
 }
 
 /// Sample median (R-7 0.5-quantile) over finite observations.
@@ -981,6 +948,13 @@ fn empirical_tail_mean_unchecked(sorted: &[f64], p: f64) -> crate::Result<f64> {
 /// `(sorted.len() - 1) * p` and the empirical mean of the lowest `p` mass,
 /// and checks `tail_mean <= quantile` before returning.
 ///
+/// With `mass = p * sorted.len()`, the tail mean includes every observation
+/// below `floor(mass)` and exactly the required fraction of the next one.
+/// Ties do not expand the tail, and a mass smaller than one observation gives
+/// the smallest observation. Counts and supplied binary64 values are evaluated
+/// exactly before the final rounding. The result is an empirical tail mean, not
+/// an integral of the R-7 quantile curve.
+///
 /// # Arguments
 ///
 /// * `sorted` - Nonempty finite observations in ascending order.
@@ -1009,51 +983,10 @@ pub fn quantile_and_tail_mean_sorted(sorted: &[f64], p: f64) -> crate::Result<(f
     Ok((q, tail_mean))
 }
 
-/// Mean of exactly the lowest `p` mass of an equal-weight empirical sample.
-///
-/// With `mass = p * sorted.len()`, the calculation includes every observation
-/// below `floor(mass)` and exactly the required fraction of the next one.
-/// Ties do not expand the tail. Integer counts and supplied binary64 values
-/// are evaluated exactly before the final rounding, preserving consequential
-/// near-integer mass residuals, cancellation and subnormal observations.
-/// This is an empirical tail mean, not an integral of the R-7 quantile curve.
-///
-/// # Arguments
-///
-/// * `sorted` - Nonempty finite observations in ascending order. The slice
-///   is validated and is not modified; values can be positive or negative.
-/// * `p` - Strictly positive selected probability mass, at most `1.0`.
-///   A mass smaller than one observation returns the smallest observation.
-///
-/// # Errors
-///
-/// Returns [`crate::Error::Validation`] for an empty, nonfinite or unordered
-/// sample or a probability outside `(0, 1]`. Returns
-/// [`crate::Error::Internal`] for an unrepresentable nonzero requested mean.
-/// Genuine zero means remain valid; no floor or clipping is applied.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::math::stats::empirical_tail_mean;
-/// assert!((empirical_tail_mean(&[-0.2, -0.1, 0.0], 0.5)? + 1.0 / 6.0).abs() < 1e-15);
-/// let tiny = f64::from_bits(1);
-/// assert_eq!(empirical_tail_mean(&[tiny; 5], 0.4)?, tiny);
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-pub fn empirical_tail_mean(sorted: &[f64], p: f64) -> crate::Result<f64> {
-    validate_sorted_sample(sorted)?;
-    if !(p > 0.0 && p <= 1.0) {
-        return Err(crate::Error::Validation(
-            "Empirical tail probability must be in (0, 1]".into(),
-        ));
-    }
-    empirical_tail_mean_unchecked(sorted, p)
-}
-
 /// Mean of exactly the highest `p` mass of an equal-weight empirical sample.
 ///
-/// Upper-tail twin of [`empirical_tail_mean`] for positive loss distributions.
+/// Upper-tail twin of the tail mean in [`quantile_and_tail_mean_sorted`], for
+/// positive loss distributions.
 /// With `mass = p * sorted.len()`, the calculation includes the largest
 /// `floor(mass)` observations and exactly the required fraction of the next
 /// observation below them. Ties do not expand the tail. Integer counts and

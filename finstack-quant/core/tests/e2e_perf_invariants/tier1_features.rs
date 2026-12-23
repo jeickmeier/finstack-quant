@@ -1089,7 +1089,7 @@ fn fa5_t1_quantiles_median_and_tail_means_exact_r7() -> Res {
     let (ret, rs) = ([0.1, -0.2, 0.0, -0.1], [-0.2, -0.1, 0.0, 0.1]);
     let (es, etm) = (
         expected_shortfall(&ret, 0.625)?,
-        empirical_tail_mean(&rs, 0.375)?,
+        quantile_and_tail_mean_sorted(&rs, 0.375)?.1,
     );
     assert!(es.to_bits() == etm.to_bits());
     near(es, -0.16666666666666666, 1e-15);
@@ -1100,7 +1100,7 @@ fn fa5_t1_quantiles_median_and_tail_means_exact_r7() -> Res {
         1e-15,
     );
     near(
-        empirical_tail_mean(&[-0.1, 0.0, 0.1, 0.2], 0.375)?,
+        quantile_and_tail_mean_sorted(&[-0.1, 0.0, 0.1, 0.2], 0.375)?.1,
         -0.06666666666666667,
         1e-15,
     );
@@ -1111,7 +1111,7 @@ fn fa5_t1_quantiles_median_and_tail_means_exact_r7() -> Res {
     let mut srt10 = raw10;
     srt10.sort_by(f64::total_cmp);
     let es10 = expected_shortfall(&raw10, 0.625)?;
-    let etm10 = empirical_tail_mean(&srt10, 0.375)?;
+    let (_, etm10) = quantile_and_tail_mean_sorted(&srt10, 0.375)?;
     assert!(es10.to_bits() == etm10.to_bits());
     near(es10, -0.17, 1e-15);
     Ok(())

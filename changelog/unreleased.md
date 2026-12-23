@@ -79,6 +79,17 @@
   an R-squared of 3 or a negative volatility, is rejected.
 - **Python:** `ticker_idx` accepts NumPy integers.
 
+### Unused core statistics functions removed (Rust)
+
+- **Removed from `finstack_quant_core::math::stats`,** with no production
+  caller: `scaled_std_dev`, `empirical_tail_mean`, `scaled_median_mad`,
+  `ScaledMedianMad::standardized_deviation`, `CenterScale::inverse_sample`,
+  `EwmaMoments::is_mature` and `WeightedTotals::is_fitted`.
+- **Use instead:** `quantile_and_tail_mean_sorted` for a lower-tail mean, and
+  `scaled_median_mad_in_place` with `ScaledMedianMad::scorer` for a robust
+  score. `EwmaMoments::vol` is `None` until the state is mature.
+- Python and WASM never exposed these functions. No result changes.
+
 ### Range accruals with bounds relative to the initial spot
 
 - **Breaking.** `bounds_type: "relative_to_initial_spot"` requires the new

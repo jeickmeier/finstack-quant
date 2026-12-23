@@ -44,7 +44,8 @@ use finstack_quant_core::math::linalg::{
 use finstack_quant_core::math::random::SobolRng;
 use finstack_quant_core::math::solver_multi::{LevenbergMarquardtSolver, LmTerminationReason};
 use finstack_quant_core::math::stats::{
-    OnlineStats, correlation, empirical_tail_mean, expected_shortfall, mean, quantile, variance,
+    OnlineStats, correlation, expected_shortfall, mean, quantile, quantile_and_tail_mean_sorted,
+    variance,
 };
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::math::time_grid::TimeGrid;
@@ -730,7 +731,9 @@ fn t4_qmc_32d_correlation_and_scenario_statistics() {
     let mut sorted = pnls;
     sorted.sort_by(f64::total_cmp);
     assert_close(
-        empirical_tail_mean(&sorted, 0.05).expect("tail"),
+        quantile_and_tail_mean_sorted(&sorted, 0.05)
+            .expect("tail")
+            .1,
         -23.649579018040953,
         1e-11,
         "sorted lower tail",

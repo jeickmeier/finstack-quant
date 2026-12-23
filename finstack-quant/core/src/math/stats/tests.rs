@@ -530,7 +530,7 @@ fn empirical_tail_means_widen_fractional_products_before_multiplication() {
     // the 53-bit mantissa of the boundary observation exceeds u128.
     let sorted = vec![1.75; 16_777_217];
     let p = 1.0430812835693361e-7;
-    assert_eq!(empirical_tail_mean(&sorted, p).unwrap(), 1.75);
+    assert_eq!(quantile_and_tail_mean_sorted(&sorted, p).unwrap().1, 1.75);
     assert_eq!(empirical_upper_tail_mean(&sorted, p).unwrap(), 1.75);
 }
 
@@ -538,13 +538,16 @@ fn empirical_tail_means_widen_fractional_products_before_multiplication() {
 fn empirical_tail_mean_preserves_fractional_mass_and_subnormal_constants() {
     let mut sorted = [2.0_f64.powi(53); 10];
     sorted[0] = 0.0;
-    assert_eq!(super::empirical_tail_mean(&sorted, 0.1).expect("tail"), 0.5);
+    let (_, tail) = super::quantile_and_tail_mean_sorted(&sorted, 0.1).expect("tail");
+    assert_eq!(tail, 0.5);
     let tiny = f64::from_bits(1);
+    let (_, tail) = super::quantile_and_tail_mean_sorted(&[tiny; 5], 0.4).expect("tiny constant");
+    assert_eq!(tail, tiny);
     assert_eq!(
-        super::empirical_tail_mean(&[tiny; 5], 0.4).expect("tiny constant"),
-        tiny
+        super::quantile_sorted(&[0.0, tiny], 1.0).unwrap(),
+        Some(tiny)
     );
-    assert!(super::empirical_tail_mean(&[0.0, tiny], 1.0).is_err());
+    assert!(super::quantile_and_tail_mean_sorted(&[0.0, tiny], 1.0).is_err());
 }
 
 #[test]
@@ -554,19 +557,19 @@ fn checked_quantiles_and_tail_means_reject_invalid_requests_and_samples() {
         None
     );
     assert!(super::quantile_ratio(&[], 0.75, 0.25).is_err());
-    assert!(super::empirical_tail_mean(&[], 0.5).is_err());
+    assert!(super::quantile_and_tail_mean_sorted(&[], 0.5).is_err());
     for sorted in [&[1.0, 0.0][..], &[0.0, f64::INFINITY]] {
         assert!(super::quantile_ratio(sorted, 0.75, 0.25).is_err());
         assert!(super::quantile_sorted(sorted, 0.5).is_err());
-        assert!(super::empirical_tail_mean(sorted, 0.5).is_err());
+        assert!(super::quantile_and_tail_mean_sorted(sorted, 0.5).is_err());
     }
     for p in [f64::NAN, -0.1, 1.1] {
         assert!(super::quantile_ratio(&[0.0, 1.0], p, 0.25).is_err());
         assert!(super::quantile_ratio(&[0.0, 1.0], 0.75, p).is_err());
         assert!(super::quantile_sorted(&[0.0, 1.0], p).is_err());
-        assert!(super::empirical_tail_mean(&[0.0, 1.0], p).is_err());
+        assert!(super::quantile_and_tail_mean_sorted(&[0.0, 1.0], p).is_err());
     }
-    assert!(super::empirical_tail_mean(&[0.0, 1.0], 0.0).is_err());
+    assert!(super::quantile_and_tail_mean_sorted(&[0.0, 1.0], 0.0).is_err());
 }
 
 // ── RealizedVarMethod FromStr / Display roundtrip ──
@@ -996,10 +999,9 @@ fn centering_extrema_preserve_coordinates_and_first_anchor_estimators() {
     assert_eq!(fit.origin(), 0.);
     assert_eq!(fit.exponent(), 1024);
     assert_eq!(fit.mean(), 0.);
-    assert_eq!(
-        scaled_std_dev(&extremes, true, 0.5).unwrap(),
-        Some(8.988_465_674_311_579e307)
-    );
+    // Deviations (MAX, 0, -MAX) give a sample SD of exactly MAX.
+    let score = fit.standardize_sample(f64::MAX).unwrap().unwrap();
+    assert!((score - 1.0).abs() < 1e-15, "score={score}");
     assert_eq!(correlation(&extremes, &[-1., 0., 1.]).unwrap(), Some(-1.));
 }
 
@@ -1198,13 +1200,12 @@ fn ewma_moments_handles_maturity_extreme_scales_and_calendar_weights() {
     use super::EwmaMoments;
 
     let mut st = EwmaMoments::first(f64::MAX).unwrap();
-    assert!(!st.is_mature());
     assert_eq!(st.vol(), None);
     assert_eq!(st.standardized_diff(f64::MAX).unwrap(), None);
 
     // span = 19 -> alpha = 0.1
     st = st.update(-f64::MAX, 0.1).unwrap();
-    assert!(st.is_mature());
+    assert!(st.vol().is_some());
     let z = st.standardized_diff(-f64::MAX).unwrap().unwrap();
     assert!((z + 3.0).abs() < 1e-14, "z={z}");
 
@@ -1226,34 +1227,33 @@ fn ewma_moments_handles_maturity_extreme_scales_and_calendar_weights() {
 
 #[test]
 fn scaled_median_mad_and_quantile_bounds_cover_ties_and_extremes() {
-    use super::{quantile_bounds_sorted, scaled_median_mad};
+    use super::{quantile_bounds_sorted, scaled_median_mad_in_place};
 
-    let zero_mad = scaled_median_mad(&[0.0, 0.0, 1.0]).unwrap().unwrap();
+    let zero_mad = scaled_median_mad_in_place(&mut [0.0, 0.0, 1.0])
+        .unwrap()
+        .unwrap();
     assert!(!zero_mad.is_constant());
     assert_eq!(zero_mad.median(), 0.0);
     assert_eq!(zero_mad.mad().unwrap(), 0.0);
-    assert_eq!(zero_mad.standardized_deviation(0.0, 1.0).unwrap(), None);
-    assert_eq!(zero_mad.standardized_deviation(1.0, 1.0).unwrap(), None);
+    let score = zero_mad.scorer(1.0).unwrap();
+    assert_eq!(score(0.0).unwrap(), None);
+    assert_eq!(score(1.0).unwrap(), None);
     assert!(zero_mad.exceeds_scaled_threshold(1.0, 3.0, 1.0).unwrap());
     assert!(!zero_mad.exceeds_scaled_threshold(0.0, 3.0, 1.0).unwrap());
 
-    let constant = scaled_median_mad(&[4.0, 4.0, 4.0]).unwrap().unwrap();
+    let constant = scaled_median_mad_in_place(&mut [4.0, 4.0, 4.0])
+        .unwrap()
+        .unwrap();
     assert!(constant.is_constant());
-    assert_eq!(
-        constant.standardized_deviation(4.0, 1.0).unwrap(),
-        Some(0.0)
-    );
+    assert_eq!(constant.scorer(1.0).unwrap()(4.0).unwrap(), Some(0.0));
     assert!(!constant.exceeds_scaled_threshold(4.0, 0.0, 1.0).unwrap());
 
-    let extreme = scaled_median_mad(&[-1.0e308, 0.0, 1.0e308])
+    let extreme = scaled_median_mad_in_place(&mut [-1.0e308, 0.0, 1.0e308])
         .unwrap()
         .unwrap();
     assert_eq!(extreme.median(), 0.0);
     assert_eq!(extreme.mad().unwrap(), 1.0e308);
-    assert_eq!(
-        extreme.standardized_deviation(1.0e308, 1.0).unwrap(),
-        Some(1.0)
-    );
+    assert_eq!(extreme.scorer(1.0).unwrap()(1.0e308).unwrap(), Some(1.0));
     assert!(!extreme.exceeds_scaled_threshold(1.0e308, 1.0, 1.0).unwrap());
 
     let bounds1 = quantile_bounds_sorted(&[0.0, 4.0, 8.0], 0.25, 0.75)
@@ -1334,7 +1334,7 @@ fn rank_order_and_bucket_boundaries_match_exact_461_cases() {
 #[test]
 fn core_order_statistics_cover_prefix_multi_prob_and_tails() {
     use super::{
-        empirical_tail_mean, empirical_upper_tail_mean, expected_shortfall, median, quantile,
+        empirical_upper_tail_mean, expected_shortfall, median, quantile,
         quantile_and_tail_mean_sorted, quantile_copy, quantile_sorted, quantiles_sorted,
         split_dyadic_product,
     };
@@ -1351,14 +1351,13 @@ fn core_order_statistics_cover_prefix_multi_prob_and_tails() {
     let tiny = f64::from_bits(1);
     assert!(quantile_copy(&[0.0, tiny], 0.25).is_err());
     assert_eq!(expected_shortfall(&[0.0, tiny], 0.75).unwrap(), 0.0);
-    assert_eq!(empirical_tail_mean(&[0.0, tiny], 0.25).unwrap(), 0.0);
 
     // Reflection symmetry between lower and upper tail means.
     let sample = [-10.0, -4.0, -4.0, 0.0, 3.0, 10.0];
     let neg_sample: Vec<f64> = sample.iter().rev().map(|&x| -x).collect();
     for p in [0.05, 0.25, 0.5, 0.75, 1.0] {
         assert_eq!(
-            empirical_tail_mean(&sample, p).unwrap(),
+            quantile_and_tail_mean_sorted(&sample, p).unwrap().1,
             -empirical_upper_tail_mean(&neg_sample, p).unwrap()
         );
     }
@@ -1387,11 +1386,8 @@ fn core_order_statistics_cover_prefix_multi_prob_and_tails() {
         quantile_sorted(&large_sorted, 0.05).unwrap().unwrap()
     );
     let p95 = 1.0 - 0.95;
-    assert_eq!(
-        expected_shortfall(&large, 0.95).unwrap(),
-        empirical_tail_mean(&large_sorted, p95).unwrap()
-    );
-    assert_eq!(empirical_tail_mean(&large_sorted, 0.05).unwrap(), -83.0);
+    let (_, tail) = quantile_and_tail_mean_sorted(&large_sorted, 0.05).unwrap();
+    assert_eq!(tail, -83.0);
     let (var, es) = quantile_and_tail_mean_sorted(&large_sorted, p95).unwrap();
     assert_eq!(var, quantile_copy(&large, p95).unwrap().unwrap());
     assert_eq!(es, expected_shortfall(&large, 0.95).unwrap());
@@ -1406,7 +1402,6 @@ fn core_order_statistics_cover_prefix_multi_prob_and_tails() {
 fn log_ratios_growth_and_excess_risk_match_reference_values() {
     use super::{
         ScaledRatioOutcome, downside_deviation_scaled, downside_risk_ratio, excess_risk_ratio,
-        scaled_std_dev,
     };
     use crate::math::{
         growth::{
@@ -1451,10 +1446,12 @@ fn log_ratios_growth_and_excess_risk_match_reference_values() {
 
     // Slice 20: scaled volatility & Sharpe / Sortino ratios
     let u = f64::from_bits(1);
-    let sub_vol = scaled_std_dev(&[0.0, u], true, 15.874507866387544)
-        .unwrap()
-        .unwrap();
-    assert_eq!(sub_vol, f64::from_bits(11));
+    // u/sqrt(2) * sqrt(252) is 11.22 u. Rounding the deviation before
+    // annualizing it would give 16 u instead.
+    assert_eq!(
+        downside_deviation_scaled(&[0.0, -u], 0.0, 15.874507866387544).unwrap(),
+        Some(f64::from_bits(11))
+    );
 
     // Fixed binary64 sample inputs and a 90-digit decimal worksheet.
     // Mean alone rounds to zero for [0, ±u], yet its risk ratio survives.

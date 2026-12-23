@@ -1013,12 +1013,6 @@ impl EwmaMoments {
         self.std_dev
     }
 
-    /// Return `true` once at least two finite observations have updated the state.
-    #[must_use]
-    pub const fn is_mature(&self) -> bool {
-        self.mature
-    }
-
     /// Biased EWMA volatility once mature; `None` before the second finite
     /// observation.
     #[must_use]

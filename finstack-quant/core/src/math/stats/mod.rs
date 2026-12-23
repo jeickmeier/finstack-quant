@@ -80,10 +80,9 @@ pub(crate) use numerics::{
 };
 pub use online::{EwmaMoments, OnlineCovariance, OnlineStats};
 pub use quantile::{
-    DyadicSplit, ScaledMedianMad, empirical_tail_mean, empirical_upper_tail_mean,
-    expected_shortfall, median, quantile, quantile_and_tail_mean_sorted, quantile_bounds_sorted,
-    quantile_copy, quantile_ratio, quantile_sorted, quantiles_sorted, scaled_median_mad,
-    scaled_median_mad_in_place, split_dyadic_product,
+    DyadicSplit, ScaledMedianMad, empirical_upper_tail_mean, expected_shortfall, median, quantile,
+    quantile_and_tail_mean_sorted, quantile_bounds_sorted, quantile_copy, quantile_ratio,
+    quantile_sorted, quantiles_sorted, scaled_median_mad_in_place, split_dyadic_product,
 };
 pub use ranks::{
     RankedOrder, TieGroup, closed_rank, closed_rank_bucket, count_less_and_equal, midrank,
@@ -95,5 +94,4 @@ pub use realized::{
 pub use risk_ratios::{
     ScaledRatioOutcome, downside_deviation_and_ratio, downside_deviation_scaled,
     downside_risk_ratio, excess_risk_ratio, excess_risk_ratio_with_error, scaled_mean_excess,
-    scaled_std_dev,
 };

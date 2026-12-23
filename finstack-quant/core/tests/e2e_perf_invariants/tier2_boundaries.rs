@@ -1114,7 +1114,7 @@ fn fa5_t2_quantiles_and_tail_means_boundaries_and_errors() -> Res {
             && median(&[])?.is_none()
     );
     is_val(expected_shortfall(&[], 0.95));
-    is_val(empirical_tail_mean(&[], 0.1));
+    is_val(quantile_and_tail_mean_sorted(&[], 0.1));
     is_val(empirical_upper_tail_mean(&[], 0.1));
     is_val(quantile_ratio(&[], 0.5, 0.5));
     for p in [-0.1, 1.1, f64::NAN] {
@@ -1123,15 +1123,15 @@ fn fa5_t2_quantiles_and_tail_means_boundaries_and_errors() -> Res {
     for c in [0.0, 1.0, -0.1, f64::NAN] {
         is_val(expected_shortfall(&[1.0, 2.0], c));
     }
-    is_val(empirical_tail_mean(&[1.0, 2.0], 0.0));
-    assert!(empirical_tail_mean(&[1.0, 3.0], 1.0)? == 2.0);
+    is_val(quantile_and_tail_mean_sorted(&[1.0, 2.0], 0.0));
+    assert!(quantile_and_tail_mean_sorted(&[1.0, 3.0], 1.0)?.1 == 2.0);
     is_val(quantile_sorted(&[2.0, 1.0], 0.5));
-    is_val(empirical_tail_mean(&[2.0, 1.0], 0.5));
+    is_val(quantile_and_tail_mean_sorted(&[2.0, 1.0], 0.5));
     let mut u = [3.0, f64::NAN, 1.0];
     err_in!(quantile(&mut u, 0.5), InputError::NonFiniteValue { .. });
     assert!(u[0] == 3.0 && u[2] == 1.0);
     assert!(expected_shortfall(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.8)? == 1.0);
-    assert!(empirical_tail_mean(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.05)? == 1.0);
+    assert!(quantile_and_tail_mean_sorted(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.05)?.1 == 1.0);
     Ok(())
 }
 
