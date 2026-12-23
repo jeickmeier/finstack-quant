@@ -46,7 +46,8 @@ pub(crate) struct CohortDesign {
     range: (f64, f64),
 }
 
-/// A level a term's training rows did not hold, met under `unseen: error`.
+/// A level a term's training rows did not hold: a prediction under `unseen:
+/// error` meets it, and so does a hypothetical observation under either policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UnseenLevel {
     /// Index of the term in the spec.
@@ -197,9 +198,10 @@ impl CohortDesign {
     /// `effects` says how each categorical term enters, one entry per
     /// categorical term in term order: `average` leaves the term's entries
     /// zero, `level` gives them the level's design row, and `mix` the
-    /// share-weighted sum of its levels' rows. A level the term did not see
-    /// contributes zero under `unseen: zero` and is returned as an error
-    /// under `unseen: error`, as in [`Self::row`].
+    /// share-weighted sum of its levels' rows. A level the term did not see is
+    /// returned as an error whatever the term's `unseen` policy: the policy
+    /// says what a prediction uses in place of the level's effect, and there
+    /// is no estimate of it to compare.
     pub(crate) fn template(
         &self,
         effects: &[&TemplateEffect],
@@ -215,26 +217,18 @@ impl CohortDesign {
                 term: index,
                 categorical,
             };
-            let seen = |level: &str| match levels.level_index(level) {
-                Some(seen) => Ok(Some(seen)),
-                None if levels.unseen() == Unseen::Zero => Ok(None),
-                None => Err(unseen),
-            };
+            let seen = |level: &str| levels.level_index(level).ok_or(unseen);
             match effects.get(categorical) {
                 Some(TemplateEffect::Average { .. }) | None => {}
                 Some(TemplateEffect::Level { level, .. }) => {
-                    if let Some(seen) = seen(level)? {
-                        levels.row(seen, out);
-                    }
+                    levels.row(seen(level)?, out);
                 }
                 Some(TemplateEffect::Mix { shares, .. }) => {
                     let mut row = vec![0.0; levels.width()];
                     for (level, share) in shares {
-                        if let Some(seen) = seen(level)? {
-                            levels.row(seen, &mut row);
-                            for (entry, value) in out.iter_mut().zip(&row) {
-                                *entry += share * value;
-                            }
+                        levels.row(seen(level)?, &mut row);
+                        for (entry, value) in out.iter_mut().zip(&row) {
+                            *entry += share * value;
                         }
                     }
                 }

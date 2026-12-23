@@ -6599,7 +6599,7 @@
             "$id": "https://finstack_quant.dev/schemas/curve_fit/1/diagnostics.schema.json",
             "type_name": "Diagnostics",
             "kind": "output",
-            "bytes": 31372
+            "bytes": 31311
           },
           {
             "domain": "curve_fit",
@@ -6607,7 +6607,7 @@
             "$id": "https://finstack_quant.dev/schemas/curve_fit/1/model_spec.schema.json",
             "type_name": "ModelSpec",
             "kind": "input",
-            "bytes": 37269
+            "bytes": 37361
           },
           {
             "domain": "curve_fit",
@@ -6615,7 +6615,7 @@
             "$id": "https://finstack_quant.dev/schemas/curve_fit/1/published_curve.schema.json",
             "type_name": "PublishedCurve",
             "kind": "output",
-            "bytes": 60350
+            "bytes": 60381
           },
           {
             "domain": "econ",

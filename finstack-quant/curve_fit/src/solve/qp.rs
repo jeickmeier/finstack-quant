@@ -14,7 +14,7 @@
 //! a row's whitened normal and `s0` its slack at `theta0`: an identity for
 //! a quadratic term, whatever the conditioning of `G`.
 //!
-//! Five rules fix what the library leaves open:
+//! Six rules fix what the library leaves open:
 //!
 //! - **The unconstrained minimizer is tried first.** When it satisfies
 //!   every row within the tolerance it is returned unchanged, to the bit,
@@ -36,13 +36,23 @@
 //!   decided by a few well-separated rows and not by its first few
 //!   neighbors. The threshold is the distance below which the library
 //!   itself stops telling two equalities apart.
+//! - **The scale the library works at.** `d` grows with the square root of
+//!   the weights and `s0` with the unit of the response, while the library
+//!   reads the size of both: a program too large is called infeasible, and
+//!   one too small stops short or leaves a binding row slack. So `d` is
+//!   divided by a length that puts the step the broken rows ask for near
+//!   [`STEP`], and every row by the largest miss at `theta0`. The answer is
+//!   scaled back, and neither the scale of the weights nor the unit of the
+//!   response changes the program the library is handed.
 //! - **How closely the library runs.** Its gap and feasibility tolerances
-//!   are [`LIBRARY_FACTOR`] times the feasibility tolerance, and no less
-//!   than [`LIBRARY_FLOOR`]. An interior point leaves a binding row a slack
-//!   of the gap over the row's multiplier, so the library has to run closer
-//!   than the tolerance for a binding row to read as binding. Its answer is
-//!   then checked in original units, and a row left outside the tolerance is
-//!   a failed solve.
+//!   are [`LIBRARY_FACTOR`] times the feasibility tolerance on the scale of
+//!   the rows, and no less than [`LIBRARY_FLOOR`]. An interior point leaves
+//!   a binding row a slack of the gap over the row's multiplier, so the
+//!   library has to run closer than the tolerance for a binding row to read
+//!   as binding. That is close to what its arithmetic resolves, so an answer
+//!   it cannot improve is taken within [`ACCEPTED`] times those tolerances.
+//!   Every answer is then checked in original units, and a row left outside
+//!   the feasibility tolerance is a failed solve.
 //! - **Which row an infeasible program names.** The inequality with the
 //!   largest weight in the library's certificate of infeasibility, the first
 //!   in the order given on a tie, when that weight is at least half the
@@ -73,14 +83,24 @@ use finstack_quant_core::{Error, Result};
 /// equalities that differ by less, when their bounds differ.
 const DEPENDENT: f64 = 1e-10;
 
+/// The length, in the library's units, of the step the broken rows ask for.
+/// At 30 and below the library stops short of a solution on programs it
+/// solves at this value, and at 300 and above it calls infeasible some pairs
+/// of equalities that nearly repeat one another.
+const STEP: f64 = 100.0;
+
 /// The library's gap and feasibility tolerances as a multiple of the
 /// feasibility tolerance.
-const LIBRARY_FACTOR: f64 = 1e-3;
+const LIBRARY_FACTOR: f64 = 1e-4;
 
 /// The smallest gap and feasibility tolerance the library is asked for.
 /// Below it the library stops short of a solution on problems it solves at
 /// this value.
 const LIBRARY_FLOOR: f64 = 1e-13;
+
+/// How far beyond those tolerances, as a multiple of them, an answer may lie
+/// that the library cannot improve.
+const ACCEPTED: f64 = 10.0;
 
 /// The share of the largest weight in a certificate of infeasibility from
 /// which a row counts as one the certificate leans on.
@@ -262,10 +282,29 @@ fn constrain_within(
     let equalities = order.len();
     order.extend((0..rows.len()).filter(|row| !rows[*row].equality && !empty(&rows[*row])));
 
-    // The library's form is `A d + s = b` with `s` zero for an equality and
-    // not negative for an inequality: `n' d = -s0`, and `-n' d + s = s0`.
+    // The scale of the program: `miss` is the largest slack to make up, and
+    // `reach` the step that asks for, the longer of the step to the chosen
+    // equalities and of those to each broken inequality alone. Both are
+    // positive: a row is broken, and if it is an equality the chosen ones
+    // are not all met, or it would not have agreed with them above.
+    let broken = |row: &usize| !satisfied(&rows[*row], start[*row], tolerance);
+    let miss = (0..rows.len())
+        .filter(broken)
+        .fold(0.0_f64, |most, row| most.max(start[row].abs()));
+    let reach = order[equalities..]
+        .iter()
+        .filter(|row| broken(row))
+        .map(|row| start[*row].abs() / dot(&normals[*row], &normals[*row]).sqrt())
+        .fold(dot(&moved, &moved).sqrt(), f64::max);
+    let length = reach / STEP;
+
+    // The library's form is `A x + s = b` with `s` zero for an equality and
+    // not negative for an inequality. With `d = length x` and each row over
+    // `miss` it is `n' d = -s0`, and `-n' d + s = s0`.
     let sign = |position: usize| if position < equalities { 1.0 } else { -1.0 };
-    let entry = |position: usize, column: usize| sign(position) * normals[order[position]][column];
+    let entry = |position: usize, column: usize| {
+        sign(position) * length / miss * normals[order[position]][column]
+    };
     let mut pointers = vec![0];
     let mut indices = Vec::with_capacity(order.len() * width);
     let mut values = Vec::with_capacity(order.len() * width);
@@ -279,7 +318,7 @@ fn constrain_within(
     let bound: Vec<f64> = order
         .iter()
         .enumerate()
-        .map(|(position, row)| -sign(position) * start[*row])
+        .map(|(position, row)| -sign(position) * start[*row] / miss)
         .collect();
     let mut cones = Vec::new();
     if equalities > 0 {
@@ -288,13 +327,16 @@ fn constrain_within(
     if order.len() > equalities {
         cones.push(SupportedConeT::NonnegativeConeT(order.len() - equalities));
     }
-    let library = (LIBRARY_FACTOR * tolerance).max(LIBRARY_FLOOR);
+    let library = (LIBRARY_FACTOR * tolerance / miss).max(LIBRARY_FLOOR);
     let settings = DefaultSettingsBuilder::default()
         .verbose(false)
         .max_iter(iterations)
         .tol_gap_abs(library)
         .tol_gap_rel(library)
         .tol_feas(library)
+        .reduced_tol_gap_abs(ACCEPTED * library)
+        .reduced_tol_gap_rel(ACCEPTED * library)
+        .reduced_tol_feas(ACCEPTED * library)
         .build()
         .map_err(|error| failure(format!("the constrained solve was not set up: {error}")))?;
     let mut solver = DefaultSolver::new(
@@ -310,10 +352,11 @@ fn constrain_within(
 
     let found = &solver.solution;
     match found.status {
-        SolverStatus::Solved => {
+        SolverStatus::Solved | SolverStatus::AlmostSolved => {
             // A step the library reports as solved and that is not finite
             // leaves every row outside the tolerance.
-            let Ok(change) = solution.unwhiten(&found.x) else {
+            let step: Vec<f64> = found.x.iter().map(|value| length * value).collect();
+            let Ok(change) = solution.unwhiten(&step) else {
                 return Ok(Program::Failed(SolveFailure::RowOutsideTolerance));
             };
             let coefficients: Vec<f64> = solution
@@ -326,10 +369,10 @@ fn constrain_within(
             if (0..rows.len()).any(|row| !satisfied(&rows[row], slacks[row], tolerance)) {
                 return Ok(Program::Failed(SolveFailure::RowOutsideTolerance));
             }
-            // The library's multiplier `z` enters as `d + A' z = 0`.
+            // The library's multiplier `z` enters as `x + A' z = 0`.
             let mut multipliers = vec![0.0; rows.len()];
             for (position, row) in order.iter().enumerate() {
-                multipliers[*row] = -sign(position) * found.z[position];
+                multipliers[*row] = -sign(position) * length * length / miss * found.z[position];
             }
             Ok(Program::Solved(Constrained {
                 coefficients,
@@ -460,16 +503,26 @@ mod tests {
     /// Twenty-four small problems with one to eight rows, some of them
     /// equalities, small enough to enumerate every active set.
     fn small_cases() -> Vec<Case> {
+        small_cases_at(1.0, 1.0)
+    }
+
+    /// [`small_cases`] with the weights and the penalty times the square of
+    /// `root` and every number on the response's scale times `unit`.
+    fn small_cases_at(root: f64, unit: f64) -> Vec<Case> {
         (0..24_usize)
             .map(|seed| {
                 let mut sequence = Sequence(seed as u64 + 1);
                 let width = 2 + seed % 5;
                 let observations = width + 4;
-                let design: Vec<f64> = (0..observations * width).map(|_| sequence.next()).collect();
-                let response: Vec<f64> = (0..observations).map(|_| 2.0 * sequence.next()).collect();
+                let design: Vec<f64> = (0..observations * width)
+                    .map(|_| root * sequence.next())
+                    .collect();
+                let response: Vec<f64> = (0..observations)
+                    .map(|_| root * unit * 2.0 * sequence.next())
+                    .collect();
                 let mut penalty = vec![0.0; width * width];
                 for index in 0..width {
-                    penalty[index * width + index] = 0.05;
+                    penalty[index * width + index] = root * root * 0.05;
                 }
                 let equalities = match seed % 8 {
                     3 => 1,
@@ -479,7 +532,7 @@ mod tests {
                 let rows = (0..1 + seed % 8)
                     .map(|row| Row {
                         coefficients: (0..width).map(|_| sequence.next()).collect(),
-                        bound: 0.5 * sequence.next(),
+                        bound: unit * 0.5 * sequence.next(),
                         equality: row < equalities,
                     })
                     .collect();
@@ -771,6 +824,44 @@ mod tests {
             assert_eq!(constrained.coefficients, start, "{}", case.name);
             assert_eq!(constrained.iterations, None);
             assert!(constrained.multipliers.iter().all(|value| *value == 0.0));
+        }
+    }
+
+    #[test]
+    fn the_scale_of_the_weights_and_the_unit_of_the_response_change_no_digit() {
+        // Powers of two, so scaling a number rounds nothing: the program
+        // handed to the library is the same one, and so is its answer.
+        for (root, unit) in [
+            (2f64.powi(-20), 1.0),
+            (2f64.powi(20), 1.0),
+            (1.0, 2f64.powi(-13)),
+            (1.0, 2f64.powi(13)),
+            (2f64.powi(15), 2f64.powi(-13)),
+        ] {
+            let (weight, mut called) = (root * root, 0);
+            for (plain, scaled) in small_cases().iter().zip(small_cases_at(root, unit)) {
+                let name = format!("{} at {root} and {unit}", plain.name);
+                let times = |values: &[f64], by: f64| -> Vec<f64> {
+                    values.iter().map(|value| value * by).collect()
+                };
+                let plain = constrain(&plain.solution, &plain.rows, TOLERANCE).expect("a verdict");
+                let expected = match plain {
+                    Program::Solved(plain) => {
+                        called += usize::from(plain.iterations.is_some());
+                        Program::Solved(Constrained {
+                            coefficients: times(&plain.coefficients, unit),
+                            slacks: times(&plain.slacks, unit),
+                            multipliers: times(&plain.multipliers, weight * unit),
+                            iterations: plain.iterations,
+                        })
+                    }
+                    other => other,
+                };
+                let scaled =
+                    constrain(&scaled.solution, &scaled.rows, unit * TOLERANCE).expect("a verdict");
+                assert_eq!(scaled, expected, "{name}");
+            }
+            assert!(called >= 10, "{called} programs reach the library");
         }
     }
 

@@ -98,6 +98,37 @@
 - **In Rust,** `RangeAccrualTerms::effective_bounds()` returns the resolved band
   and replaces `effective_lower_bound(spot)` and `effective_upper_bound(spot)`.
 
+### Constrained curve fits: weight scale, response unit and levels not held
+
+- **`curve_fit.fit` under constraints** no longer depends on the scale of the
+  weights or the unit of the response. With `raw` weights near `1e8`, such as
+  amounts outstanding in USD, constraints a curve can meet were often refused
+  as constraints that "cannot all hold". Weights near `1e-6` lost the binding
+  flags and multipliers, and spreads stated as decimals often ended as
+  `solve_failed`. The rare `solve_failed` outcomes at ordinary weights are gone
+  from the samples tested as well, except for some fits with two pins very close
+  together.
+- **Changed rule:** a constraint or ladder step that names a level its cohort
+  holds no rows of is skipped with the reason `unseen_level` under
+  `unseen: "zero"` too. The level was compared at an effect of zero, so a
+  ladder over notches set every notch effect of a rating to zero when the
+  rating held no bond in the first or last notch, an error of 5 to 20 bp in the
+  cases measured. `unseen` still governs prediction and serving. A rating that
+  lacks an end notch is not ordered against its neighbor on that side; the
+  diagnostics list the skipped step.
+- **Two sides that are the same observation**, such as a cohort's average and
+  the mix of its own level shares, ask nothing at a gap of zero and are refused
+  by name at a positive gap.
+- **An answer the solver could not improve**, just short of its own target, is
+  accepted when every row holds within `feasibility_tolerance`. It was reported
+  as `solve_failed`.
+- When constraints cannot all hold, the error may name another of the rows that
+  conflict than before. Where rows depend on one another, as on a grid with more
+  points than the curve has coefficients, the multipliers may be another valid
+  set.
+- Constrained fits otherwise move in their last digits. Fits without
+  constraints, and fits whose constraints do not bind, are unchanged.
+
 ### Labelled tables for transition, generator and covariance matrices
 
 - **New error:** `TransitionMatrix(...)`, `TransitionMatrix.from_labeled`,

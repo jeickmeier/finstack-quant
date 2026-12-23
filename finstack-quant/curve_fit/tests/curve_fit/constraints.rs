@@ -803,6 +803,71 @@ fn a_robust_fit_under_binding_constraints_converges_inside_the_budget() {
     }
 }
 
+/// The solver's answer is taken when rounding stops it just short of its own
+/// target. On these rows it cannot reach the target at most of the weights
+/// below, and every one of the fits exists.
+#[test]
+fn a_fit_rounding_stops_just_short_of_the_solver_target_converges() {
+    let rows: [(f64, f64, f64); 30] = [
+        (1.501, 77.6, 1.0),
+        (1.607, 67.5, 3.0),
+        (1.682, 80.7, 3.0),
+        (1.932, 83.8, 0.5),
+        (2.101, 91.7, 1.5),
+        (2.107, 72.2, 0.75),
+        (2.163, 86.5, 3.0),
+        (2.615, 92.0, 0.3),
+        (3.355, 80.4, 1.5),
+        (3.509, 85.4, 3.0),
+        (5.315, 91.1, 0.5),
+        (6.216, 87.1, 1.5),
+        (7.303, 93.8, 1.5),
+        (7.472, 96.4, 1.5),
+        (7.644, 103.9, 0.3),
+        (8.043, 107.2, 0.3),
+        (8.608, 103.0, 1.5),
+        (8.614, 103.0, 0.75),
+        (9.263, 96.8, 2.5),
+        (10.588, 95.2, 3.0),
+        (10.650, 105.3, 0.5),
+        (10.748, 90.9, 0.75),
+        (11.058, 88.1, 0.75),
+        (11.236, 100.7, 0.75),
+        (11.246, 82.6, 1.0),
+        (11.611, 97.8, 0.5),
+        (12.124, 81.5, 3.0),
+        (13.589, 87.5, 0.5),
+        (13.808, 91.4, 0.3),
+        (13.862, 102.7, 1.0),
+    ];
+    let x: Vec<f64> = rows.iter().map(|row| row.0).collect();
+    let y: Vec<f64> = rows.iter().map(|row| row.1).collect();
+    let all = row("ALL", json!([]));
+    let mut grid = union(0.5);
+    grid["pairing"] = json!("consecutive");
+    for multiple in 1..=20 {
+        let multiple = f64::from(multiple);
+        let w: Vec<f64> = rows.iter().map(|row| multiple * row.2).collect();
+        let mut value = pooled(&[1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 14.0], multiple);
+        value["loss"] = huber();
+        value["constraints"] = json!([compare(
+            "not_falling",
+            all.clone(),
+            all.clone(),
+            grid.clone()
+        )]);
+        let model = fit(&spec(value), &xyw(&x, &y, &w)).unwrap();
+        let diagnostics = model.get_diagnostics();
+        assert!(
+            matches!(diagnostics.cohorts[0].outcome, Outcome::Converged { .. }),
+            "weights times {multiple}: {:?}",
+            diagnostics.cohorts[0].outcome
+        );
+        let slacks = diagnostics.constraints[0].rows.iter().map(|row| row.slack);
+        assert!(slacks.fold(f64::INFINITY, f64::min) >= -FEASIBILITY);
+    }
+}
+
 #[test]
 fn independent_cohorts_are_each_held_to_their_own_constraints() {
     let rows = rows();
@@ -889,9 +954,8 @@ fn a_comparison_that_cannot_be_made_is_skipped_and_reported() {
         SkipReason::CohortNotFitted
     ));
 
-    // A level one side's cohort never saw. Under `unseen: error` it cannot
-    // be served, and the comparison is skipped; under `unseen: zero` it is
-    // served at an effect of zero, and compared there.
+    // A level one side's cohort never saw: there is no estimate of it to
+    // compare, whatever the policy for predicting it.
     let rows: Vec<Row> = all
         .iter()
         .filter(|row| !(row.0 == "BB" && row.4 == "EUR"))
@@ -911,21 +975,14 @@ fn a_comparison_that_cannot_be_made_is_skipped_and_reported() {
             union(0.5)
         ),
     ]);
-    let held = fitted(rated("joint", squared(), euros.clone()), &rows);
-    let constraints = &held.get_diagnostics().constraints;
-    assert!(skipped(&constraints[0], SkipReason::UnseenLevel));
-    assert!(enforced(&constraints[1]));
-
-    let mut lenient = rated("joint", squared(), euros);
-    lenient["terms"][1]["unseen"] = json!("zero");
-    let held = fitted(lenient, &rows);
-    let constraints = &held.get_diagnostics().constraints;
-    assert!(enforced(&constraints[0]) && enforced(&constraints[1]));
-    let curve = published(&held);
-    let first = &constraints[0].rows[0];
-    let direct =
-        served(&curve, "BB", first.high_x, None) - served(&curve, "BBB", first.low_x, Some("EUR"));
-    assert!((first.slack - direct).abs() < 1e-9);
+    for unseen in ["error", "zero"] {
+        let mut value = rated("joint", squared(), euros.clone());
+        value["terms"][1]["unseen"] = json!(unseen);
+        let held = fitted(value, &rows);
+        let constraints = &held.get_diagnostics().constraints;
+        assert!(skipped(&constraints[0], SkipReason::UnseenLevel));
+        assert!(enforced(&constraints[1]));
+    }
 
     // Ranges that do not meet: the overlap grid is empty.
     let rows: Vec<Row> = all
@@ -952,6 +1009,105 @@ fn a_comparison_that_cannot_be_made_is_skipped_and_reported() {
         &held.get_diagnostics().constraints[0],
         SkipReason::EmptyGrid
     ));
+}
+
+#[test]
+fn a_level_a_cohort_does_not_hold_leaves_the_effects_of_the_levels_it_holds_alone() {
+    let rows = rows();
+    let with = |mode: &str, constraints: Value| {
+        let mut value = rated(mode, squared(), constraints);
+        value["terms"][1]["unseen"] = json!("zero");
+        fitted(value, &rows)
+    };
+    // No cohort holds GBP. Its effect is not known to lie above that of EUR,
+    // so the steps that name it ask for nothing; read at zero, the average
+    // of the levels held, they would push the effects of USD and EUR to
+    // zero, and with a gap no fit would meet them.
+    let ladder = |name: &str, across: Value, gap: f64| {
+        json!({
+            "kind": "ordered_ladder", "name": name, "across": across,
+            "within": { "term": "ccy", "levels": ["USD", "EUR", "GBP"] },
+            "others": [], "grid": union(1.0), "gap": gap
+        })
+    };
+    for gap in [0.0, 2.0] {
+        for (mode, constraints) in [
+            ("joint", json!([ladder("both", json!(["A", "BBB"]), gap)])),
+            (
+                "independent",
+                json!([
+                    ladder("first", json!(["A"]), gap),
+                    ladder("second", json!(["BBB"]), gap)
+                ]),
+            ),
+        ] {
+            let free = with(mode, json!([]));
+            let held = with(mode, constraints);
+            for summary in &held.get_diagnostics().constraints {
+                let comparison = serde_json::to_string(&summary.comparison).expect("JSON");
+                if comparison.contains("GBP") {
+                    assert!(skipped(summary, SkipReason::UnseenLevel), "{comparison}");
+                } else {
+                    assert!(enforced(summary), "{comparison}");
+                }
+            }
+            assert_eq!(predictions(&held, &rows), predictions(&free, &rows));
+        }
+    }
+
+    // A mix that holds a share of such a level is no more known than it is.
+    let mix = json!([{
+        "kind": "mix", "term": "ccy", "shares": { "USD": 0.5, "GBP": 0.5 }
+    }]);
+    let held = with(
+        "independent",
+        json!([compare(
+            "capped_mix",
+            constant(50.0),
+            row("A", mix),
+            union(1.0)
+        )]),
+    );
+    assert!(skipped(
+        &held.get_diagnostics().constraints[0],
+        SkipReason::UnseenLevel
+    ));
+}
+
+#[test]
+fn two_sides_that_are_alike_ask_nothing_of_the_curve_and_cannot_hold_a_gap() {
+    // The levels' shares of the weight of `BBB`. The effects average to zero
+    // over them, so this mix is the average, and what rounding leaves of
+    // the difference is not a coefficient a fit can use.
+    let own_mix = json!([{
+        "kind": "mix", "term": "ccy",
+        "shares": { "EUR": 0.2122905027932961, "USD": 0.7877094972067038 }
+    }]);
+    let alike = |gap: f64| {
+        let mut constraint = compare(
+            "alike",
+            row("BBB", own_mix.clone()),
+            row("BBB", average()),
+            fixed(&[4.0]),
+        );
+        constraint["gap"] = json!(gap);
+        json!([constraint])
+    };
+    let rows = rows();
+    let free = fitted(rated("independent", squared(), json!([])), &rows);
+    let held = fitted(rated("independent", squared(), alike(0.0)), &rows);
+    assert_eq!(predictions(&held, &rows), predictions(&free, &rows));
+    let summary = &held.get_diagnostics().constraints[0];
+    assert!(enforced(summary) && !summary.rows[0].binding);
+
+    let error = fit(
+        &spec(rated("independent", squared(), alike(1.0))),
+        &table_of(&rows),
+    )
+    .expect_err("no fit parts a curve from itself");
+    let message = error.to_string();
+    assert!(message.contains("constraint 'alike'"), "{message}");
+    assert!(message.contains("cannot all hold"), "{message}");
 }
 
 #[test]
