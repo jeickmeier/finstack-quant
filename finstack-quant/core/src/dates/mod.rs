@@ -44,9 +44,10 @@
 //!
 //! ## Features
 //!
-//! - **Built-in calendars** include 25 named market calendars and a weekends-only
-//!   convention, generated at build time from `data/calendars/*.json`
-//!   (see [`available_calendars`] for the exact identifier list)
+//! - **Built-in calendars** include 26 named market calendars and the date
+//!   conventions `weekends_only` and `weekday-me`, generated at build time from
+//!   `data/calendars/*.json` (see [`available_calendars`] for the exact
+//!   identifier list)
 //! - **Rule-based definitions**: JSON-defined rules for transparency and auditability
 //! - **Cached rule evaluation**: each calendar year is evaluated on first use
 //!   and kept as process-wide holiday and business-day bitsets
@@ -73,7 +74,8 @@
 //! A point query, roll or business-day count returns a validation error when
 //! it needs an uncovered date. Joint calendar coverage is the intersection of
 //! all member intervals. Market purpose, sources and exceptions are maintained
-//! in `data/calendars/*.json`. The `weekends_only` calendar is unrestricted.
+//! in `data/calendars/*.json`. The `weekends_only` and `weekday-me` calendars are
+//! unrestricted.
 //!
 //! ## Holidays and Business Days
 //!
@@ -92,6 +94,9 @@
 //!   recommendations (`sifma`) and SOFR repo value dates (`sofr`).
 //! - **Country calendars**: banking holidays such as `gblo` (London), `jpto`
 //!   (Tokyo) and `defr` (Frankfurt); see [`available_calendars`] for the full list
+//! - **Date conventions** belong to no market: `weekends_only` has no holidays,
+//!   and `weekday-me` opens every weekday except December 25 and January 1, plus
+//!   the last calendar day of every month even on a weekend
 
 pub use time::Date;
 
