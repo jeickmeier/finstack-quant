@@ -1036,7 +1036,7 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
         },
     };
 
-    // Build with float_margin_steps + quarterly resets + payment_split_program + PrincipalExchange::None + build_as_of.
+    // Build with float_margin_steps + quarterly resets + payment_split_program + PrincipalExchange::None + a dated build.
     let mut b = CashFlowSchedule::builder();
     let _ = b
         .principal(usd_i(100_000), issue, mat)
