@@ -130,6 +130,9 @@
   `DatedSeries` JSON with impossible values, such as a negative standard error,
   an R-squared of 3 or a negative volatility, is rejected.
 - **Python:** `ticker_idx` accepts NumPy integers.
+- **WASM:** `analytics.validateSummary` throws a `TypeError` for an argument
+  that is neither a table object nor its JSON text. The message for a malformed
+  table object now starts with the argument's name, as it did for JSON text.
 
 ### Unused core functions removed (Rust)
 

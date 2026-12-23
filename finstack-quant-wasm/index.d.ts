@@ -1902,8 +1902,8 @@ export interface AnalyticsNamespace {
    * Structural table validity does not establish the summary's financial metadata.
    * This checks identities, units, required policy inputs, field-specific result
    * availability and sample provenance; it does not recalculate the underlying data.
-   * @param table - Native TableEnvelope object preserving numeric NaN/infinity, or canonical JSON text using the established nan/inf/-inf numeric-result sentinels. Unknown fields, inappropriate nulls and inconsistent metadata are rejected.
-   * @throws Error - Rejects malformed generic envelopes or an invalid analytics summary shape, column order, required inputs, sample provenance or result domain.
+   * @param table - Native TableEnvelope object preserving numeric NaN/infinity, or canonical JSON text using the established nan/inf/-inf numeric-result sentinels. Inappropriate nulls and inconsistent metadata are rejected. An unknown field is rejected in JSON text and ignored on a native object.
+   * @throws A `FinstackError` of kind `validation` when `table` does not have the shape of a table, or has an invalid analytics summary shape, column order, required input, sample provenance or result domain. A `TypeError` (kind `invalid_type`) when `table` is neither an object nor a string.
    * @example
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
