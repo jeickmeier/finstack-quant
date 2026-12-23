@@ -16,7 +16,6 @@ use crate::quotes::InflationQuote;
 use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
 use crate::quotes::{Pillar, QuoteId};
-use crate::recalibration::bump_hazard_spreads;
 use crate::{CalibrationConfig, CalibrationMethod};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
@@ -1132,13 +1131,26 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
         recipe.spread_risk_inputs()[0].quote["type"],
         "cds_par_spread"
     );
-    let spread_bumped = bump_hazard_spreads(
-        hazard.as_ref(),
-        &ctx,
-        &QuoteBump::ParallelBp(1.0),
-        &CurveId::new("USD-OIS"),
+    use finstack_quant_valuations_core::recalibration::{
+        HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
+    };
+    let provider = crate::recalibration::CachedRecalibrationProvider::default();
+    let market = std::sync::Arc::new(ctx.clone());
+    let replay = |cds_valuation_convention, action| {
+        provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
+            hazard: std::sync::Arc::clone(&hazard),
+            source_market: std::sync::Arc::clone(&market),
+            target_market: std::sync::Arc::clone(&market),
+            discount_curve_id: CurveId::new("USD-OIS"),
+            doc_clause: None,
+            cds_valuation_convention,
+            deal_quote_override: None,
+            action,
+        })
+    };
+    let spread_bumped = replay(
         None,
-        None,
+        HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(1.0)),
     )
     .expect("upfront-calibrated curve should support par-space CS01 replay");
     assert!(spread_bumped.hazard_calibration().is_some());
@@ -1149,22 +1161,11 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
     let build_ctx = BuildCtx::new(base_date, cal_utils::STANDARD_NOTIONAL, curve_ids)
         .with_cds_valuation_convention(Some(convention));
 
-    use finstack_quant_valuations_core::recalibration::{
-        HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
-    };
-    let market = std::sync::Arc::new(ctx.clone());
-    let restored = crate::recalibration::CachedRecalibrationProvider::default()
-        .rebuild_hazard_curve(&HazardRecalibrationRequest {
-            hazard: std::sync::Arc::clone(&hazard),
-            source_market: std::sync::Arc::clone(&market),
-            target_market: market,
-            discount_curve_id: CurveId::new("USD-OIS"),
-            doc_clause: None,
-            cds_valuation_convention: Some(convention),
-            deal_quote_override: None,
-            action: HazardRecalibrationAction::RecoveryRateReplay { recovery_rate: 0.2 },
-        })
-        .expect("reprice original upfronts at changed recovery");
+    let restored = replay(
+        Some(convention),
+        HazardRecalibrationAction::RecoveryRateReplay { recovery_rate: 0.2 },
+    )
+    .expect("reprice original upfronts at changed recovery");
     let recovery_market = ctx
         .clone()
         .insert(restored.as_ref().clone())

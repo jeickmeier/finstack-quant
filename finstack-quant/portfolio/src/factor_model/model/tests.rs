@@ -3,6 +3,7 @@ use crate::Portfolio;
 use crate::position::{Position, PositionUnit};
 use crate::sensitivity::DeltaBasedEngine;
 use crate::types::{DUMMY_ENTITY_ID, PositionId};
+use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::BumpUnits;
@@ -782,7 +783,9 @@ fn credit_exposures_use_spread_quotes_and_reporting_currency() {
     fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])
         .unwrap();
     let market = credit_market(as_of, id.clone()).insert_fx(FxMatrix::new(fx, None));
-    let bumped = bump_credit_spreads(&market, &id, 1.0).unwrap();
+    let provider = CachedRecalibrationProvider::default();
+    let shared = Arc::new(market.clone());
+    let bumped = bump_credit_spreads(&provider, &shared, &id, 1.0).unwrap();
     let base = market.get_hazard(id.as_str()).unwrap();
     let base_recipe = base.hazard_calibration().unwrap();
     let bumped_recipe = bumped.hazard_calibration().unwrap();
@@ -822,7 +825,8 @@ fn credit_exposures_use_spread_quotes_and_reporting_currency() {
         .build()
         .unwrap();
     let error = bump_credit_spreads(
-        &market.insert(raw).expect("insert market curve"),
+        &provider,
+        &Arc::new(market.insert(raw).expect("insert market curve")),
         &CurveId::new("RAW"),
         1.0,
     )

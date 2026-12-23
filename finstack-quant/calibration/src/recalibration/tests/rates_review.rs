@@ -3,7 +3,6 @@
 #![allow(clippy::expect_used)]
 
 use super::discount::*;
-use super::forward_ois::*;
 use crate::CalibrationConfig;
 use crate::api::engine;
 use crate::api::schema::DiscountCurveParams;
@@ -15,7 +14,7 @@ use crate::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, RateCalibrationRecipe};
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::types::{CurveId, IndexId};
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -202,7 +201,7 @@ fn linked_rate_quote_replay_composes_both_curve_recipes()
 
 fn discount_floor_fixture(
     rate: f64,
-) -> std::result::Result<(DiscountCurve, RateCalibrationRecipe), Box<dyn std::error::Error>> {
+) -> std::result::Result<DiscountCurve, Box<dyn std::error::Error>> {
     let base_date = Date::from_calendar_date(2025, time::Month::January, 2)?;
     let mut quotes = Vec::new();
     for tenor in ["1Y", "2Y"] {
@@ -227,24 +226,21 @@ fn discount_floor_fixture(
             ois_compounding: None,
         },
     };
-    let curve = solve_discount_curve(
+    Ok(solve_discount_curve(
         &quotes,
         &params,
         &MarketContext::new(),
         &CalibrationConfig::default(),
-    )?;
-    let recipe = required_discount_rate_calibration(&curve)?.clone();
-    Ok((curve, recipe))
+    )?)
 }
 
 #[test]
 fn discount_replay_preserves_absent_forward_floor_in_negative_rate_market()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let (source, recipe) = discount_floor_fixture(-0.015)?;
-    let replay = bump_discount_curve_from_rate_calibration_cached(
+    let source = discount_floor_fixture(-0.015)?;
+    let replay = bump_discount_curve(
         &RateRecalibrationCache::default(),
         &source,
-        &recipe,
         &MarketContext::new(),
         &QuoteBump::ParallelBp(0.0),
     )?;
@@ -262,11 +258,10 @@ fn discount_replay_preserves_absent_forward_floor_in_negative_rate_market()
 #[test]
 fn discount_replay_supports_negative_shifted_positive_curve()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let (source, recipe) = discount_floor_fixture(0.03)?;
-    let replay = bump_discount_curve_from_rate_calibration_cached(
+    let source = discount_floor_fixture(0.03)?;
+    let replay = bump_discount_curve(
         &RateRecalibrationCache::default(),
         &source,
-        &recipe,
         &MarketContext::new(),
         &QuoteBump::ParallelBp(0.0),
     )?;
@@ -278,10 +273,9 @@ fn discount_replay_supports_negative_shifted_positive_curve()
         );
     }
 
-    let down = bump_discount_curve_from_rate_calibration_cached(
+    let down = bump_discount_curve(
         &RateRecalibrationCache::default(),
         &source,
-        &recipe,
         &MarketContext::new(),
         &QuoteBump::ParallelBp(-400.0),
     )?;

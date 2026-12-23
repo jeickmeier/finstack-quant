@@ -325,8 +325,8 @@ mod unit_tests {
     /// A genuinely converged root with no grid/iterate sign-change evidence
     /// (valid scan points all one-sided because the other side is penalized)
     /// must be certified exact via the local ±δ sign-change probe — not left
-    /// flagged approximate, which would hard-fail strict targets through the
-    /// `allow_approximate_knots` gate despite a machine-precision residual.
+    /// uncertified, which would fail the knot despite a machine-precision
+    /// residual.
     #[test]
     fn converged_root_without_grid_straddle_is_certified_exact() {
         // Root at 0.5; everything below 0.4995 is penalized, so all *valid*

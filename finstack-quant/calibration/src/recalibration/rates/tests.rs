@@ -51,6 +51,34 @@ fn bump_market_via_rate_quote_shock(
     )
 }
 
+/// Replay `curve` from its own recipe with nothing cached yet.
+fn bump_discount(
+    curve: &DiscountCurve,
+    context: &MarketContext,
+    bump: &QuoteBump,
+) -> finstack_quant_core::Result<Arc<DiscountCurve>> {
+    bump_discount_curve(&RateRecalibrationCache::default(), curve, context, bump)
+}
+
+/// Give a curve a calibration recipe it was not fitted from.
+fn with_recipe(curve: &DiscountCurve, recipe: &RateCalibrationRecipe) -> DiscountCurve {
+    curve
+        .to_builder_with_id(curve.id().clone())
+        .rate_calibration(recipe.clone())
+        .build()
+        .expect("curve carrying a recipe")
+}
+
+/// Shock of one recorded quote of `curve_id` by one basis point.
+fn exact_quote(curve_id: &CurveId, quote_id: &str, pillar_date: Date) -> QuoteBump {
+    QuoteBump::RateQuoteBp {
+        curve_id: curve_id.clone(),
+        quote_id: quote_id.into(),
+        pillar_date,
+        bp: 1.0,
+    }
+}
+
 fn fixing_seed(
     id: &str,
     base_date: Date,
@@ -165,11 +193,12 @@ fn exact_discount_rate_replay_moves_only_the_matched_quote() {
     let context = MarketContext::new();
     let config = CalibrationConfig::default();
     let center = solve_discount_curve(&quotes, &params, &context, &config).unwrap();
-    let target = CalibrationQuoteCoordinate {
-        quote_id: "LONG".into(),
-        pillar_date: long,
-    };
-    let raised = bump_discount_rate_quote(&center, &context, &target, 1.0).unwrap();
+    let raised = bump_discount(
+        &center,
+        &context,
+        &exact_quote(&params.curve_id, "LONG", long),
+    )
+    .unwrap();
     let expected = [quotes[0].clone(), quotes[1].bump_rate_bp(1.0)];
     let rebuilt = solve_discount_curve(&expected, &params, &context, &config).unwrap();
     assert_eq!(raised.dfs(), rebuilt.dfs());
@@ -181,12 +210,9 @@ fn exact_discount_rate_replay_moves_only_the_matched_quote() {
     assert!((center.df_on_date(long).unwrap() - 0.946073793755913).abs() < 1e-10);
     assert!((raised.df_on_date(long).unwrap() - 0.9459842966606755).abs() < 1e-10);
     assert!((raised.df_on_date(short).unwrap() - 0.9800736263529715).abs() < 1e-10);
-    let wrong_date = CalibrationQuoteCoordinate {
-        pillar_date: short,
-        ..target
-    };
+    let wrong_date = exact_quote(&params.curve_id, "LONG", short);
     assert!(
-        bump_discount_rate_quote(&center, &context, &wrong_date, 1.0)
+        bump_discount(&center, &context, &wrong_date)
             .unwrap_err()
             .to_string()
             .contains("resolved pillar")
@@ -206,13 +232,17 @@ fn exact_shared_ois_rate_reprices_one_quote_in_both_views() {
         .iter()
         .find(|binding| binding.quote_id == "USD-DEP-1Y")
         .expect("qualified 1Y binding");
-    let quote = CalibrationQuoteCoordinate {
-        quote_id: row.quote_id.clone(),
-        pillar_date: row.pillar_date,
+    let pillar_date = row.pillar_date;
+    let replay = |quote_id| {
+        bump_single_ois_market_via_rate_quote_shock_cached(
+            &RateRecalibrationCache::default(),
+            &market,
+            &discount_id,
+            &exact_quote(&discount_id, quote_id, pillar_date),
+        )
     };
 
-    let shocked = bump_linked_ois_rate_quote(&market, &discount_id, &forward_id, &quote, 1.0)
-        .expect("one selected OIS quote shock");
+    let shocked = replay("USD-DEP-1Y").expect("one selected OIS quote shock");
     let raised = shocked
         .get_discount(discount_id.as_str())
         .expect("shocked discount");
@@ -220,17 +250,13 @@ fn exact_shared_ois_rate_reprices_one_quote_in_both_views() {
         .get_forward(forward_id.as_str())
         .expect("shocked projection");
     assert!(
-        raised.df_on_date(quote.pillar_date).expect("raised DF")
-            < discount.df_on_date(quote.pillar_date).expect("original DF")
+        raised.df_on_date(pillar_date).expect("raised DF")
+            < discount.df_on_date(pillar_date).expect("original DF")
     );
     for t in [0.0, 0.2149, 0.8911, 1.012, 2.5] {
         assert_eq!(projected.df(t).unwrap(), raised.df(t).unwrap());
     }
-    let wrong = CalibrationQuoteCoordinate {
-        quote_id: "USD-DEP-2Y".into(),
-        ..quote
-    };
-    assert!(bump_linked_ois_rate_quote(&market, &discount_id, &forward_id, &wrong, 1.0).is_err());
+    assert!(replay("USD-DEP-2Y").is_err());
 }
 
 #[test]
@@ -599,11 +625,11 @@ fn single_ois_cache_uses_current_source_quotes() {
 }
 
 #[test]
-fn discount_cache_uses_source_curve_and_explicit_recipe() {
+fn discount_cache_separates_source_curves_and_their_recipes() {
     let market = single_ois_example_market(OIS_QUOTES);
     let source = market.get_discount("USD-OIS").expect("source curve");
     let recipe = source.rate_calibration().expect("recipe");
-    let different_curve = source
+    let shifted = source
         .rebuild_with_knots(
             source
                 .knots()
@@ -612,24 +638,13 @@ fn discount_cache_uses_source_curve_and_explicit_recipe() {
                 .zip([1.0, 0.993, 0.98, 0.93, 0.87, 0.77, 0.6]),
         )
         .expect("different stored source curve");
+    let different_curve = with_recipe(&shifted, recipe);
     let cache = RateRecalibrationCache::default();
     let bump = QuoteBump::ParallelBp(1.0);
-    let first = bump_discount_curve_from_rate_calibration_cached(
-        &cache,
-        source.as_ref(),
-        recipe,
-        &market,
-        &bump,
-    )
-    .expect("first source curve replay");
-    let different = bump_discount_curve_from_rate_calibration_cached(
-        &cache,
-        &different_curve,
-        recipe,
-        &market,
-        &bump,
-    )
-    .expect_err("stored curve differs from quote fit");
+    let first =
+        bump_discount_curve(&cache, &source, &market, &bump).expect("first source curve replay");
+    let different = bump_discount_curve(&cache, &different_curve, &market, &bump)
+        .expect_err("stored curve differs from quote fit");
     assert!(different.to_string().contains("source factor"));
     assert!((first.df(1.0).expect("valid") - 0.95070730424054).abs() < 1e-12);
 
@@ -641,10 +656,9 @@ fn discount_cache_uses_source_curve_and_explicit_recipe() {
             *rate = other_rate;
         }
     }
-    let mismatch = bump_discount_curve_from_rate_calibration_cached(
+    let mismatch = bump_discount_curve(
         &cache,
-        source.as_ref(),
-        &different_recipe,
+        &with_recipe(&source, &different_recipe),
         &market,
         &bump,
     )
@@ -823,8 +837,13 @@ fn parallel_bump_shifts_futures_implied_rate_up() {
         },
     ];
 
-    let bumped =
-        apply_bump_to_rate_quotes(quotes, &QuoteBump::ParallelBp(1.0), &[]).expect("parallel bump");
+    let bumped = shock_rate_quotes(
+        &CurveId::new("USD-OIS"),
+        quotes,
+        &[],
+        &QuoteBump::ParallelBp(1.0),
+    )
+    .expect("parallel bump");
 
     assert_eq!(bumped.len(), 3);
     assert!(matches!(&bumped[0], RateQuote::Deposit{rate,..} if (*rate-0.0501).abs()<1e-12));
@@ -882,14 +901,13 @@ fn projection_replay_returns_the_accepted_solve_and_rejects_a_shifted_source() {
     let bump = QuoteBump::ParallelBp(1.0);
     let shifted = source
         .rebuild_with_knots(source.knots().iter().copied().zip([1.0, 0.98, 0.955]))
+        .unwrap()
+        .to_builder_with_id(source.id().clone())
+        .rate_calibration(record.clone())
+        .build()
         .unwrap();
-    assert!(
-        bump_forward_curve_from_rate_calibration(&shifted, record, &context, &context, &bump)
-            .is_err()
-    );
-    let actual =
-        bump_forward_curve_from_rate_calibration(&source, record, &context, &context, &bump)
-            .unwrap();
+    assert!(bump_forward_curve(&shifted, &context, &context, &bump).is_err());
+    let actual = bump_forward_curve(&source, &context, &context, &bump).unwrap();
     let fitted = rebootstrap_forward_curve(
         quotes.iter().map(|quote| quote.bump_rate_bp(1.0)).collect(),
         &params,
@@ -907,12 +925,26 @@ fn projection_replay_returns_the_accepted_solve_and_rejects_a_shifted_source() {
         .iter()
         .find(|binding| binding.quote_id == "SOFR-6M")
         .expect("quoted 6M");
-    let target = CalibrationQuoteCoordinate {
-        quote_id: row.quote_id.clone(),
-        pillar_date: row.pillar_date,
+    // Only the projection moves, so its discount curve needs no recipe of its own.
+    assert!(
+        context
+            .get_discount(&params.discount_curve_id)
+            .unwrap()
+            .rate_calibration()
+            .is_none()
+    );
+    let target = exact_quote(&params.curve_id, &row.quote_id, row.pillar_date);
+    let single = |curve: ForwardCurve| {
+        bump_market_via_rate_quote_shock(
+            &context.clone().insert(curve).unwrap(),
+            &params.discount_curve_id,
+            &params.curve_id,
+            &target,
+        )?
+        .get_forward(&params.curve_id)
     };
-    let single =
-        bump_forward_rate_quote(&source, &context, &target, 1.0).expect("admitted 6M quote");
+    let shifted = single(shifted);
+    let single = single(source).expect("admitted 6M quote");
     let expected = rebootstrap_forward_curve(
         vec![quotes[0].clone(), quotes[1].bump_rate_bp(1.0)],
         &params,
@@ -921,7 +953,7 @@ fn projection_replay_returns_the_accepted_solve_and_rejects_a_shifted_source() {
     )
     .expect("independent 6M shock");
     assert_eq!(single.factors(), expected.factors());
-    assert!(bump_forward_rate_quote(&shifted, &context, &target, 1.0).is_err());
+    assert!(shifted.is_err());
 }
 
 #[test]
@@ -958,7 +990,7 @@ fn replay_checks_source_unit_cashflow_before_publishing_target() {
     let source_factor = source.df_on_date(maturity).unwrap();
     assert!((source_factor - 0.95).abs() < 1e-10);
     let bump = QuoteBump::ParallelBp(1.108149888355836);
-    let altered = source
+    let shifted = source
         .rebuild_with_knots(
             source
                 .knots()
@@ -976,23 +1008,10 @@ fn replay_checks_source_unit_cashflow_before_publishing_target() {
                 }),
         )
         .unwrap();
-    let err = bump_discount_curve_from_rate_calibration_cached(
-        &RateRecalibrationCache::default(),
-        &altered,
-        recipe,
-        &context,
-        &bump,
-    )
-    .unwrap_err();
+    let altered = with_recipe(&shifted, recipe);
+    let err = bump_discount(&altered, &context, &bump).unwrap_err();
     assert!(err.to_string().contains("source factor"));
-    let replayed = bump_discount_curve_from_rate_calibration_cached(
-        &RateRecalibrationCache::default(),
-        &source,
-        recipe,
-        &context,
-        &bump,
-    )
-    .unwrap();
+    let replayed = bump_discount(&source, &context, &bump).unwrap();
     let target = replayed.df_on_date(maturity).unwrap();
     assert!((target - 0.9499).abs() < 1e-10);
     // Reprice the one-pound par deposit on its shocked curve.
@@ -1079,17 +1098,12 @@ fn sofr_cutoff_recipe_replays_zero_and_symmetric_quote_shocks() {
         .rate_calibration()
         .cloned()
         .expect("calibrated curve recipe metadata");
-    let altered = source
+    let shifted = source
         .rebuild_with_knots(source.knots().iter().copied().zip([1.0, 0.987, 0.94, 0.9]))
         .expect("valid curve with mismatched prices");
-    let error = bump_discount_curve_from_rate_calibration_cached(
-        &RateRecalibrationCache::default(),
-        &altered,
-        &calibration,
-        &context,
-        &QuoteBump::ParallelBp(1.0),
-    )
-    .expect_err("reject source level before publishing bumped quotes");
+    let altered = with_recipe(&shifted, &calibration);
+    let error = bump_discount(&altered, &context, &QuoteBump::ParallelBp(1.0))
+        .expect_err("reject source level before publishing bumped quotes");
     assert!(error.to_string().contains("source factor"));
     let recipe = source
         .rate_calibration()
@@ -1103,14 +1117,8 @@ fn sofr_cutoff_recipe_replays_zero_and_symmetric_quote_shocks() {
         )
     ));
 
-    let zero = bump_discount_curve_from_rate_calibration_cached(
-        &RateRecalibrationCache::default(),
-        &source,
-        &calibration,
-        &context,
-        &QuoteBump::ParallelBp(0.0),
-    )
-    .expect("zero quote shock");
+    let zero =
+        bump_discount(&source, &context, &QuoteBump::ParallelBp(0.0)).expect("zero quote shock");
     for (&time, &source_df) in source.knots().iter().zip(source.dfs()) {
         assert!(
             (zero.df(time).expect("valid") - source_df).abs() < 1e-12,
@@ -1119,14 +1127,8 @@ fn sofr_cutoff_recipe_replays_zero_and_symmetric_quote_shocks() {
     }
 
     for bump_bp in [-1.0, 1.0] {
-        let replayed = bump_discount_curve_from_rate_calibration_cached(
-            &RateRecalibrationCache::default(),
-            &source,
-            &calibration,
-            &context,
-            &QuoteBump::ParallelBp(bump_bp),
-        )
-        .expect("stored-recipe quote shock");
+        let replayed = bump_discount(&source, &context, &QuoteBump::ParallelBp(bump_bp))
+            .expect("stored-recipe quote shock");
         let direct = solve_discount_curve(
             &quotes
                 .iter()

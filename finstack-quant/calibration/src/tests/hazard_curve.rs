@@ -9,22 +9,44 @@ use crate::build::cds::build_cds_instrument;
 use crate::quotes::CdsQuote;
 use crate::quotes::MarketQuote;
 use crate::quotes::{Pillar, QuoteId};
-use crate::recalibration::bump_hazard_spreads;
+use crate::recalibration::CachedRecalibrationProvider;
 use crate::{CalibrationConfig, CalibrationMethod, ResidualWeightingScheme};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::term_structures::Seniority;
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve, Seniority};
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
-use finstack_quant_valuations_core::recalibration::QuoteBump;
+use finstack_quant_valuations_core::recalibration::{
+    HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
+};
+use std::sync::Arc;
 use time::Month;
 
 use crate::test_support as cal_utils;
+
+/// Replay `curve` from its stored quotes under `bump` in a fresh pricing batch.
+fn bump_spreads(
+    curve: &HazardCurve,
+    market: &MarketContext,
+    bump: QuoteBump,
+    discount_curve_id: &CurveId,
+) -> finstack_quant_core::Result<Arc<HazardCurve>> {
+    let market = Arc::new(market.clone());
+    CachedRecalibrationProvider::default().rebuild_hazard_curve(&HazardRecalibrationRequest {
+        hazard: Arc::new(curve.clone()),
+        source_market: Arc::clone(&market),
+        target_market: market,
+        discount_curve_id: discount_curve_id.clone(),
+        doc_clause: None,
+        cds_valuation_convention: None,
+        deal_quote_override: None,
+        action: HazardRecalibrationAction::SpreadBump(bump),
+    })
+}
 
 fn create_test_discount_curve(base: Date) -> DiscountCurve {
     DiscountCurve::builder("TEST-DISC")
@@ -209,13 +231,11 @@ fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() 
         .hazard_calibration(mismatched_recipe)
         .build()
         .expect("core accepts convention-dependent bindings");
-    let mismatch_error = bump_hazard_spreads(
+    let mismatch_error = bump_spreads(
         &mismatched_curve,
         &ctx,
-        &QuoteBump::ParallelBp(1.0),
+        QuoteBump::ParallelBp(1.0),
         &CurveId::new("TEST-DISC"),
-        None,
-        None,
     )
     .expect_err("valuations replay must reject mismatched pillar time");
     assert!(
@@ -241,13 +261,11 @@ fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() 
         .hazard_calibration(tampered_recipe)
         .build()
         .expect("core accepts structurally coherent serialized quote");
-    let tamper_error = bump_hazard_spreads(
+    let tamper_error = bump_spreads(
         &tampered_curve,
         &ctx,
-        &QuoteBump::ParallelBp(1.0),
+        QuoteBump::ParallelBp(1.0),
         &CurveId::new("TEST-DISC"),
-        None,
-        None,
     )
     .expect_err("valuations replay must reject altered quote pillar");
     assert!(
@@ -294,13 +312,11 @@ fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() 
         "{upfront_error}"
     );
 
-    let zero = bump_hazard_spreads(
-        curve.as_ref(),
+    let zero = bump_spreads(
+        &curve,
         &ctx,
-        &QuoteBump::ParallelBp(0.0),
+        QuoteBump::ParallelBp(0.0),
         &CurveId::new("TEST-DISC"),
-        None,
-        None,
     )
     .expect("zero-shock replay");
     assert_eq!(
@@ -309,25 +325,9 @@ fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() 
         "zero-shock replay must be identical"
     );
 
-    // The direct boundary and independently callable provider must reject the
-    // same malformed quote shocks before an unmatched tenor can become a no-op.
-    use finstack_quant_valuations_core::recalibration::{
-        HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
-    };
-    let provider = crate::recalibration::CachedRecalibrationProvider::default();
-    let market = std::sync::Arc::new(ctx.clone());
-    let replay = |bump: &QuoteBump| {
-        provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
-            hazard: std::sync::Arc::clone(&curve),
-            source_market: std::sync::Arc::clone(&market),
-            target_market: std::sync::Arc::clone(&market),
-            discount_curve_id: CurveId::new("TEST-DISC"),
-            doc_clause: None,
-            cds_valuation_convention: None,
-            deal_quote_override: None,
-            action: HazardRecalibrationAction::SpreadBump(bump.clone()),
-        })
-    };
+    // Malformed quote shocks fail before an unmatched tenor can become a no-op.
+    let replay =
+        |bump: &QuoteBump| bump_spreads(&curve, &ctx, bump.clone(), &CurveId::new("TEST-DISC"));
     for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         for bump in [
             QuoteBump::ParallelBp(invalid),
@@ -335,15 +335,8 @@ fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() 
             QuoteBump::TenorsBp(vec![(invalid, 0.0)]),
             QuoteBump::TenorsBp(vec![(1.0, invalid)]),
         ] {
-            let direct_error =
-                bump_hazard_spreads(&curve, &ctx, &bump, &CurveId::new("TEST-DISC"), None, None)
-                    .expect_err("invalid direct bump");
-            let provider_error = replay(&bump).expect_err("invalid provider bump");
-            assert!(
-                direct_error.to_string().contains("finite"),
-                "{direct_error}"
-            );
-            assert_eq!(direct_error.to_string(), provider_error.to_string());
+            let error = replay(&bump).expect_err("invalid bump");
+            assert!(error.to_string().contains("finite"), "{error}");
         }
     }
     let first_tenor = recipe.spread_risk_inputs()[0].pillar_time;
@@ -352,43 +345,32 @@ fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() 
         QuoteBump::TenorsBp(vec![(first_tenor, 0.0)]),
         QuoteBump::TenorsBp(vec![(first_tenor, 1.0)]),
     ] {
-        let direct =
-            bump_hazard_spreads(&curve, &ctx, &bump, &CurveId::new("TEST-DISC"), None, None)
-                .expect("valid direct bump");
-        let provided = replay(&bump).expect("valid provider bump");
-        assert_eq!(
-            direct.iter_knots().collect::<Vec<_>>(),
-            provided.iter_knots().collect::<Vec<_>>()
-        );
+        let replayed = replay(&bump).expect("valid bump");
         if bump.is_zero() {
             assert_eq!(
-                direct.iter_knots().collect::<Vec<_>>(),
+                replayed.iter_knots().collect::<Vec<_>>(),
                 curve.iter_knots().collect::<Vec<_>>()
             );
         } else {
             assert!(
-                direct.hazard_rate(first_tenor).expect("valid")
+                replayed.hazard_rate(first_tenor).expect("valid")
                     > curve.hazard_rate(first_tenor).expect("valid")
             );
         }
     }
 
-    let up = bump_hazard_spreads(
-        curve.as_ref(),
+    let up = bump_spreads(
+        &curve,
         &ctx,
-        &QuoteBump::ParallelBp(1.0),
+        QuoteBump::ParallelBp(1.0),
         &CurveId::new("TEST-DISC"),
-        None,
-        None,
     )
     .expect("up replay");
-    let down = bump_hazard_spreads(
-        curve.as_ref(),
+    let down = bump_spreads(
+        &curve,
         &ctx,
-        &QuoteBump::ParallelBp(-1.0),
+        QuoteBump::ParallelBp(-1.0),
         &CurveId::new("TEST-DISC"),
-        None,
-        None,
     )
     .expect("down replay");
     // Independent daily four-point Gauss-Legendre worksheet on Tokyo
@@ -821,13 +803,11 @@ fn conventional_spreads_fit_flat_model_upfronts_and_replay_as_term_par() {
         assert!((a.unwrap() - b.unwrap()).abs() < 1e-10);
     }
     let bump = |curve| {
-        bump_hazard_spreads(
+        bump_spreads(
             curve,
             &source,
-            &QuoteBump::ParallelBp(1.0),
+            QuoteBump::ParallelBp(1.0),
             &params.discount_curve_id,
-            None,
-            None,
         )
         .unwrap()
     };

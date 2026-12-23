@@ -4773,3 +4773,9 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   vector in one coordinate and replaces the public `plan_finite_diff_stencil`,
   `fornberg_three_point_derivative`, `one_sided_derivative` and `FiniteDiffStencil`.
   `FiniteDiffError` gains `ProbeFailed`.
+- **calibration (breaking, Rust):** `CachedRecalibrationProvider` is the one route for a quote
+  shock. `recalibration::bump_hazard_spreads`, `bump_discount_rate_quote`,
+  `bump_forward_rate_quote` and `bump_linked_ois_rate_quote` are removed.
+  `DiscountCurveRecalibrationRequest` no longer carries `recipe`, which is read from the curve.
+- **calibration:** hazard recovery-rate and dependency-market replays are cached like spread
+  replays. A horizon replay with a deal quote override is rejected before any curve is solved.

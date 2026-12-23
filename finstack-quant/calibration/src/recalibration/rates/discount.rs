@@ -1,9 +1,7 @@
 //! Discount-curve quote-space replay and recalibration cache keys.
 
 use super::super::cache::KeyedOnceCache;
-use super::forward_ois::{
-    apply_bump_to_rate_quotes, ensure_recipe_has_quotes, required_discount_rate_calibration,
-};
+use super::forward_ois::required_discount_rate_calibration;
 use crate::CalibrationConfig;
 use crate::api::schema::{DiscountCurveParams, StepParams};
 use crate::quotes::MarketQuote;
@@ -51,10 +49,8 @@ pub(super) struct RateMarketRecalibrationKey {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct DiscountRateRecalibrationKey {
-    pub(super) source_market_hash: String,
-    pub(super) source_curve_hash: String,
-    pub(super) recipe_hash: String,
-    pub(super) bump: RateBumpKey,
+    source: DiscountSourceKey,
+    bump: RateBumpKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -94,11 +90,11 @@ impl From<&QuoteBump> for RateBumpKey {
     }
 }
 
+/// The curve hash covers its calibration recipe.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct DiscountSourceKey {
-    pub(super) source_market_hash: String,
-    pub(super) source_curve_hash: String,
-    pub(super) recipe_hash: String,
+    market_hash: String,
+    curve_hash: String,
 }
 
 pub(super) struct ValidatedDiscountSource {
@@ -159,108 +155,85 @@ pub struct CalibrationQuoteCoordinate {
     pub pillar_date: Date,
 }
 
-pub(super) enum RateQuoteShock<'a> {
-    Bucket(&'a QuoteBump),
-    Exact {
-        target: &'a CalibrationQuoteCoordinate,
-        bp: f64,
-    },
-}
-
-impl RateQuoteShock<'_> {
-    pub(super) fn apply(
-        self,
-        curve_id: &CurveId,
-        quotes: Vec<RateQuote>,
-        bindings: &[RateQuoteBinding],
-    ) -> finstack_quant_core::Result<Vec<RateQuote>> {
-        match self {
-            Self::Bucket(QuoteBump::RateQuoteBp {
-                curve_id: target,
-                quote_id,
-                pillar_date,
-                bp,
-            }) => {
-                if target == curve_id {
-                    Self::apply_exact(quotes, bindings, quote_id, *pillar_date, *bp)
-                } else {
-                    Ok(quotes)
-                }
+/// Shift the recorded quotes of `curve_id` that `bump` selects.
+///
+/// An exact quote bump owned by another curve leaves these quotes unchanged.
+pub(super) fn shock_rate_quotes(
+    curve_id: &CurveId,
+    mut quotes: Vec<RateQuote>,
+    bindings: &[RateQuoteBinding],
+    bump: &QuoteBump,
+) -> finstack_quant_core::Result<Vec<RateQuote>> {
+    match bump {
+        QuoteBump::ParallelBp(bp) => {
+            for quote in &mut quotes {
+                *quote = quote.bump_rate_bp(*bp);
             }
-            Self::Bucket(bump) => apply_bump_to_rate_quotes(quotes, bump, bindings),
-            Self::Exact { target, bp } => {
-                Self::apply_exact(quotes, bindings, &target.quote_id, target.pillar_date, bp)
+        }
+        QuoteBump::TenorsBp(targets) => {
+            for &(time, bp) in targets {
+                let mut matches = bindings
+                    .iter()
+                    .filter(|binding| binding.pillar_time.to_bits() == time.to_bits());
+                let target = matches
+                    .next()
+                    .filter(|_| matches.next().is_none())
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "rate quote bump pillar {time} requires one exact executed binding"
+                        ))
+                    })?;
+                shock_exact_quote(
+                    &mut quotes,
+                    bindings,
+                    &target.quote_id,
+                    target.pillar_date,
+                    bp,
+                )?;
+            }
+        }
+        QuoteBump::RateQuoteBp {
+            curve_id: owner,
+            quote_id,
+            pillar_date,
+            bp,
+        } => {
+            if owner == curve_id {
+                shock_exact_quote(&mut quotes, bindings, quote_id, *pillar_date, *bp)?;
             }
         }
     }
-
-    pub(super) fn apply_exact(
-        quotes: Vec<RateQuote>,
-        bindings: &[RateQuoteBinding],
-        quote_id: &str,
-        pillar_date: Date,
-        bp: f64,
-    ) -> finstack_quant_core::Result<Vec<RateQuote>> {
-        let invalid = |detail: &str| {
-            finstack_quant_core::Error::Validation(format!(
-                "Exact rate quote '{}' at {}: {detail}",
-                quote_id, pillar_date
-            ))
-        };
-        if quote_id.trim().is_empty() || !bp.is_finite() {
-            return Err(invalid(
-                "requires a nonempty quote ID and a finite basis-point shock",
-            ));
-        }
-        let mut positions = bindings
-            .iter()
-            .enumerate()
-            .filter(|(_, binding)| binding.quote_id == quote_id);
-        let (index, binding) = positions
-            .next()
-            .ok_or_else(|| invalid("missing executed binding"))?;
-        if positions.next().is_some() || binding.pillar_date != pillar_date {
-            return Err(invalid("ambiguous quote ID or a different resolved pillar"));
-        }
-        let mut quotes = quotes;
-        let quote = quotes
-            .get_mut(index)
-            .filter(|quote| quote.id().as_str() == quote_id)
-            .ok_or_else(|| invalid("quote and executed binding orders differ"))?;
-        *quote = quote.bump_rate_bp(bp);
-        quote.validate()?;
-        Ok(quotes)
-    }
+    Ok(quotes)
 }
 
-/// Reprice one exact rate quote of a calibrated discount curve, holding the supplied dependencies fixed.
-///
-/// The unshocked calibration must reproduce the source curve and quote bindings.
-/// The selected quote ID and contractual pillar must uniquely match the original
-/// execution. A quote's native basis-point map handles futures price direction.
-///
-/// # Arguments
-/// * `curve` - Original discount curve with a qualified and accepted rate calibration recipe.
-/// * `context` - Immutable snapshot supplying the exact held discount, projection and fixing dependencies.
-/// * `target` - Stable quote ID and resolved maturity from the curve's original execution.
-/// * `bp` - Finite additive shock in basis points of the selected quoted rate.
-///
-/// # Errors
-/// Returns an error if the source curve cannot replay, a dependency is absent,
-/// the binding is missing or ambiguous, or the shocked solve fails.
-pub fn bump_discount_rate_quote(
-    curve: &DiscountCurve,
-    context: &MarketContext,
-    target: &CalibrationQuoteCoordinate,
+fn shock_exact_quote(
+    quotes: &mut [RateQuote],
+    bindings: &[RateQuoteBinding],
+    quote_id: &str,
+    pillar_date: Date,
     bp: f64,
-) -> finstack_quant_core::Result<DiscountCurve> {
-    let calibration = required_discount_rate_calibration(curve)?;
-    bump_discount_with_shock(
-        curve,
-        calibration,
-        context,
-        RateQuoteShock::Exact { target, bp },
-    )
+) -> finstack_quant_core::Result<()> {
+    let invalid = |detail: &str| {
+        finstack_quant_core::Error::Validation(format!(
+            "Exact rate quote '{quote_id}' at {pillar_date}: {detail}"
+        ))
+    };
+    let mut positions = bindings
+        .iter()
+        .enumerate()
+        .filter(|(_, binding)| binding.quote_id == quote_id);
+    let (index, binding) = positions
+        .next()
+        .ok_or_else(|| invalid("missing executed binding"))?;
+    if positions.next().is_some() || binding.pillar_date != pillar_date {
+        return Err(invalid("ambiguous quote ID or a different resolved pillar"));
+    }
+    let quote = quotes
+        .get_mut(index)
+        .filter(|quote| quote.id().as_str() == quote_id)
+        .ok_or_else(|| invalid("quote and executed binding orders differ"))?;
+    *quote = quote.bump_rate_bp(bp);
+    quote.validate()
 }
 
 /// Bump a discount curve by shocking its stored market-rate calibration quotes.
@@ -272,13 +245,11 @@ pub fn bump_discount_rate_quote(
 ///
 /// * `cache` - Batch-local cache of proven source fits and shocked curves.
 /// * `curve` - Source discount curve whose factors must reproduce the unshocked fit.
-/// * `calibration` - Exact typed recipe retained when the curve was calibrated.
 /// * `context` - Market context supplying the recipe's pricing dependencies.
 /// * `bump` - Parallel or tenor-specific quote shock in basis points.
-pub(crate) fn bump_discount_curve_from_rate_calibration_cached(
+pub(crate) fn bump_discount_curve(
     cache: &RateRecalibrationCache,
     curve: &DiscountCurve,
-    calibration: &RateCalibrationRecipe,
     context: &MarketContext,
     bump: &QuoteBump,
 ) -> finstack_quant_core::Result<Arc<DiscountCurve>> {
@@ -291,25 +262,23 @@ pub(crate) fn bump_discount_curve_from_rate_calibration_cached(
         )));
     }
     bump.validate()?;
-    let source_key = DiscountSourceKey {
-        source_market_hash: finstack_quant_core::canonical::content_hash(context)?,
-        source_curve_hash: finstack_quant_core::canonical::content_hash(curve)?,
-        recipe_hash: finstack_quant_core::canonical::content_hash(calibration)?,
+    let source = DiscountSourceKey {
+        market_hash: finstack_quant_core::canonical::content_hash(context)?,
+        curve_hash: finstack_quant_core::canonical::content_hash(curve)?,
     };
     let key = DiscountRateRecalibrationKey {
-        source_market_hash: source_key.source_market_hash.clone(),
-        source_curve_hash: source_key.source_curve_hash.clone(),
-        recipe_hash: source_key.recipe_hash.clone(),
+        source: source.clone(),
         bump: bump.into(),
     };
     cache.discount.get_or_compute(key, || {
-        let validated = cache.discount_sources.get_or_compute(source_key, || {
-            validate_discount_source(curve, calibration, context)
-        })?;
-        let quotes = RateQuoteShock::Bucket(bump).apply(
+        let validated = cache
+            .discount_sources
+            .get_or_compute(source, || validate_discount_source(curve, context))?;
+        let quotes = shock_rate_quotes(
             curve.id(),
             validated.quotes.clone(),
             &validated.bindings,
+            bump,
         )?;
         let bumped = solve_discount_curve_with_seed(
             &quotes,
@@ -327,10 +296,9 @@ pub(crate) fn bump_discount_curve_from_rate_calibration_cached(
 
 fn validate_discount_source(
     curve: &DiscountCurve,
-    calibration: &RateCalibrationRecipe,
     context: &MarketContext,
 ) -> finstack_quant_core::Result<ValidatedDiscountSource> {
-    ensure_recipe_has_quotes(curve.id(), calibration)?;
+    let calibration = required_discount_rate_calibration(curve)?;
     let quotes = rate_quotes_from_recipe(calibration, curve.id())?;
 
     let StepParams::Discount(params) = replay_step(calibration)? else {
@@ -370,27 +338,6 @@ fn validate_discount_source(
         bindings,
         unbumped,
     })
-}
-
-pub(super) fn bump_discount_with_shock(
-    curve: &DiscountCurve,
-    calibration: &RateCalibrationRecipe,
-    context: &MarketContext,
-    bump: RateQuoteShock<'_>,
-) -> finstack_quant_core::Result<DiscountCurve> {
-    let validated = validate_discount_source(curve, calibration, context)?;
-    let quotes = bump.apply(curve.id(), validated.quotes, &validated.bindings)?;
-    let bumped = solve_discount_curve_with_seed(
-        &quotes,
-        &validated.params,
-        context,
-        &validated.cfg,
-        Some(&validated.unbumped),
-    )?;
-    bumped
-        .to_builder_with_id(curve.id().clone())
-        .fx_policy_opt(curve.fx_policy().map(str::to_owned))
-        .build()
 }
 
 pub(super) fn verify_replayed_bindings(
