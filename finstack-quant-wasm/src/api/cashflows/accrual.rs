@@ -92,7 +92,7 @@ pub fn accrued_interest_amount(
 ///   day_count: "30_360",
 ///   business_day_convention: "modified_following",
 ///   calendar_id: "weekends_only",
-/// };
+/// } as const;
 /// const schedule = cashflows.CashFlowSchedule.builder()
 ///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2027-01-15")
 ///   .fixedCf(terms)

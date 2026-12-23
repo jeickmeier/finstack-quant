@@ -5,7 +5,7 @@
 
 use crate::builder::date_generation::CompiledPeriod;
 use crate::builder::floating_replay::{floating_interest, settle_floating_rate_amount};
-use crate::builder::index_conventions::{RatePublication, overnight_index_basis, term_reset_date};
+use crate::builder::index_conventions::{RatePublication, overnight_index_basis};
 use crate::builder::legs::{AccrualGrid, CouponLeg, CouponRate, FloatingTerms};
 use crate::builder::orchestrator::BuildState;
 use crate::builder::overnight::{
@@ -218,12 +218,11 @@ fn project_index(
     let index_id = spec.index_id.as_str();
     let convention = grid.schedule.business_day_convention;
     let Some(method) = terms.overnight() else {
-        let reset_date = term_reset_date(
+        let reset_date = terms.term_reset.date(
             index_id,
             reset.accrual_start,
             spec.reset_lag_days,
             Some(convention),
-            Some(spec.get_fixing_calendar_id()?),
         )?;
         let rate = source.term_rate(grid, terms, reset, reset_date)?;
         fixings.push(ProjectedFixing {

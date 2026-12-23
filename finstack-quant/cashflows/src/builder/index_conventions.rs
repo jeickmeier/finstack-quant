@@ -205,19 +205,59 @@ pub fn overnight_index_basis(index_id: &str, overnight_basis: Option<DayCount>) 
     )?)
 }
 
-/// Calendar on which a term benchmark can reset: the contractual fixing calendar
-/// joined with the administrator's publication calendar.
-fn term_reset_calendar(
-    benchmark: &ResolvedIndex,
-    fixing_calendar_id: &str,
-) -> Result<&'static dyn HolidayCalendar> {
-    if fixing_calendar_id == benchmark.publication_calendar_id {
-        return Ok(benchmark.publication_calendar);
+/// Reset rule of an in-advance term rate, resolved once for all its coupons.
+#[derive(Clone, Copy)]
+pub(crate) struct TermResetRule {
+    benchmark: Option<&'static ResolvedIndex>,
+    /// The contractual fixing calendar joined with the administrator's
+    /// publication calendar.
+    calendar: &'static dyn HolidayCalendar,
+}
+
+impl TermResetRule {
+    pub(crate) fn resolve(index_id: &str, fixing_calendar_id: Option<&str>) -> Result<Self> {
+        let benchmark = index(index_id)?.filter(|entry| entry.tenor.is_some());
+        let fixing_calendar_id = index_fixing_calendar_id(index_id, fixing_calendar_id)?;
+        let calendar = match benchmark {
+            Some(entry) if fixing_calendar_id == entry.publication_calendar_id => {
+                entry.publication_calendar
+            }
+            Some(entry) => calendar_by_id_strict(&format!(
+                "{fixing_calendar_id}+{}",
+                entry.publication_calendar_id
+            ))?,
+            None => calendar_by_id_strict(fixing_calendar_id)?,
+        };
+        Ok(Self {
+            benchmark,
+            calendar,
+        })
     }
-    calendar_by_id_strict(&format!(
-        "{fixing_calendar_id}+{}",
-        benchmark.publication_calendar_id
-    ))
+
+    pub(crate) fn date(
+        self,
+        index_id: &str,
+        accrual_start: Date,
+        reset_lag_days: i32,
+        business_day_convention: Option<BusinessDayConvention>,
+    ) -> Result<Date> {
+        let convention = business_day_convention
+            .or_else(|| {
+                self.benchmark
+                    .map(|entry| entry.market_business_day_convention)
+            })
+            .unwrap_or(BusinessDayConvention::Unadjusted);
+        let date =
+            super::compute_reset_date(accrual_start, reset_lag_days, convention, self.calendar)?;
+        // The calendar includes the publication calendar, so a lagged or adjusted reset is already on it.
+        if let Some(entry) = self.benchmark
+            && reset_lag_days == 0
+            && convention == BusinessDayConvention::Unadjusted
+        {
+            entry.validate_term_fixing_key(index_id, date)?;
+        }
+        Ok(date)
+    }
 }
 
 /// Resolve the contractual observation date for an in-advance term benchmark.
@@ -246,24 +286,12 @@ pub fn term_reset_date(
     business_day_convention: Option<BusinessDayConvention>,
     fixing_calendar_id: Option<&str>,
 ) -> Result<Date> {
-    let benchmark = index(index_id)?.filter(|entry| entry.tenor.is_some());
-    let fixing_calendar_id = index_fixing_calendar_id(index_id, fixing_calendar_id)?;
-    let calendar = match benchmark {
-        Some(entry) => term_reset_calendar(entry, fixing_calendar_id)?,
-        None => calendar_by_id_strict(fixing_calendar_id)?,
-    };
-    let convention = business_day_convention
-        .or_else(|| benchmark.map(|entry| entry.market_business_day_convention))
-        .unwrap_or(BusinessDayConvention::Unadjusted);
-    let date = super::compute_reset_date(accrual_start, reset_lag_days, convention, calendar)?;
-    // `calendar` includes the publication calendar, so a lagged or adjusted reset is already on it.
-    if let Some(entry) = benchmark
-        && reset_lag_days == 0
-        && convention == BusinessDayConvention::Unadjusted
-    {
-        entry.validate_term_fixing_key(index_id, date)?;
-    }
-    Ok(date)
+    TermResetRule::resolve(index_id, fixing_calendar_id)?.date(
+        index_id,
+        accrual_start,
+        reset_lag_days,
+        business_day_convention,
+    )
 }
 
 /// Pre-resolved benchmark publication calendar and lag for repeated daily lookups.

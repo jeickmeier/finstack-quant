@@ -55,7 +55,7 @@ pub(crate) fn dated_flows_arg(value: &JsValue, label: &str) -> Result<Vec<(Date,
 ///   day_count: "30_360",
 ///   business_day_convention: "modified_following",
 ///   calendar_id: "weekends_only",
-/// };
+/// } as const;
 /// const schedule = cashflows.CashFlowSchedule.builder()
 ///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2027-01-15")
 ///   .fixedCf(terms)
@@ -259,7 +259,7 @@ impl JsCashFlowSchedule {
 ///   day_count: "30_360",
 ///   business_day_convention: "modified_following",
 ///   calendar_id: "weekends_only",
-/// };
+/// } as const;
 /// const builder = cashflows.CashFlowSchedule.builder()
 ///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2027-01-15")
 ///   .amortization({ linear_to: { final_notional: { amount: "500000", currency: "USD" } } })

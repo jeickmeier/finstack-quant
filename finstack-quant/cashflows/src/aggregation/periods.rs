@@ -374,7 +374,7 @@ pub fn cash_total(
 pub struct CalendarYearCash {
     /// Gregorian year of the payment dates.
     pub year: i32,
-    /// Cash on [`CFKind::is_principal_like`] rows: draws, repayments and exchanges.
+    /// Cash on principal rows: draws, repayments and exchanges.
     pub principal_cash: Money,
     /// Cash on every other kind: coupons, fees, recoveries and settlements.
     pub other_cash: Money,
@@ -396,9 +396,9 @@ pub struct CalendarYearCash {
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] for a row that is not
-/// [`CFKind::is_cash_settlement`] (PIK capitalization, defaulted-notional
-/// write-down), or an arithmetic error when a total loses minor-unit digits.
+/// Returns [`finstack_quant_core::Error::Validation`] for a row that is not a
+/// cash settlement (PIK capitalization, defaulted-notional write-down), or an
+/// arithmetic error when a total loses minor-unit digits.
 ///
 /// # Examples
 ///

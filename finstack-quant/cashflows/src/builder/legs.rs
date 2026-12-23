@@ -1,6 +1,7 @@
 //! Compiled legs: the accrual grid every leg shares, and the terms each kind adds.
 
 use super::date_generation::{CompiledPeriod, icma_coupon_period, icma_sliced_year_fraction};
+use super::index_conventions::TermResetRule;
 use super::periods::{SchedulePeriod, contractual_accrual, schedule_cashflow_accrual};
 use super::rate_helpers::FloatingRateParams;
 use super::specs::{CouponType, FeeAccrualBasis, FeeBase, FloatingRateSpec, ScheduleParams};
@@ -88,7 +89,7 @@ impl AccrualGrid {
         let schedule = &self.schedule;
         let context = self.context(period, end)?;
         let context = DayCountContextState::new(
-            Some(schedule.calendar_id.to_string()),
+            Some(schedule.calendar_id.as_ref().to_owned()),
             matches!(schedule.day_count, DayCount::ActActIsma | DayCount::Act365L)
                 .then_some(schedule.frequency),
             None,
@@ -134,6 +135,7 @@ pub(crate) struct FloatingTerms {
     /// index has already applied its bounds.
     pub(crate) settlement: FloatingCouponEconomics,
     pub(crate) fixing_calendar: &'static dyn HolidayCalendar,
+    pub(super) term_reset: TermResetRule,
     /// Contractual starts of separately observed simple term components.
     pub(crate) reset_starts: Option<std::sync::Arc<[Date]>>,
 }
@@ -154,6 +156,8 @@ impl FloatingTerms {
             settled.all_in_cap_bp = None;
         }
         let (cash_fraction, pik_fraction) = coupon_type.split_parts()?;
+        let term_reset =
+            TermResetRule::resolve(&spec.index_id, Some(spec.get_fixing_calendar_id()?))?;
         Ok(Self {
             spec,
             rate_params,
@@ -163,6 +167,7 @@ impl FloatingTerms {
                 rate_params: settled,
             },
             fixing_calendar,
+            term_reset,
             reset_starts,
         })
     }
