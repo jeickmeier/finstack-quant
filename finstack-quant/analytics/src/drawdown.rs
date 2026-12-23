@@ -62,38 +62,6 @@ impl TryFrom<EpisodeWire> for DrawdownEpisode {
     }
 }
 
-#[cold]
-fn to_drawdown_series_log(returns: &[f64]) -> Result<Vec<f64>> {
-    // Accumulate relative to the latest peak, so a tiny loss following a
-    // large absolute wealth level is not cancelled by subtracting log peaks.
-    let mut relative_log_wealth = NeumaierAccumulator::new();
-    let mut path = Vec::with_capacity(returns.len());
-    for &value in returns {
-        if value <= -1.0 {
-            path.push(-1.0);
-            continue;
-        }
-        relative_log_wealth.add(log1p(value))?;
-        let wealth = relative_log_wealth.get_total()?;
-        if !wealth.is_finite() {
-            return Err(Error::Internal(
-                "drawdown log wealth is not representable".into(),
-            ));
-        }
-        let loss = if wealth >= 0.0 {
-            relative_log_wealth = NeumaierAccumulator::new();
-            0.0
-        } else {
-            expm1(wealth)
-        };
-        if !loss.is_finite() || !(-1.0..=0.0).contains(&loss) {
-            return Err(Error::Internal("drawdown loss is not representable".into()));
-        }
-        path.push(loss);
-    }
-    Ok(path)
-}
-
 /// Construct one peak-relative drawdown per observed investment return.
 ///
 /// # Arguments
@@ -138,77 +106,32 @@ pub(crate) fn level_drawdowns(levels: &[f64]) -> Vec<f64> {
 
 /// Construct one peak-relative drawdown for an already-validated return slice.
 pub(crate) fn to_drawdown_series_validated(returns: &[f64]) -> Result<Vec<f64>> {
+    // Accumulate relative to the latest peak, so a tiny loss following a
+    // large absolute wealth level is not cancelled by subtracting log peaks.
+    let mut relative_log_wealth = NeumaierAccumulator::new();
     let mut path = Vec::with_capacity(returns.len());
-    let mut d = 0.0_f64;
-    let mut w_rel = 1.0_f64;
-    let mut deep = false;
     for &value in returns {
         if value <= -1.0 {
-            d = 0.0;
-            w_rel = 1.0;
-            deep = false;
             path.push(-1.0);
             continue;
         }
-        if deep {
-            if value.abs() > 0.5 || (value != 0.0 && value.abs() < 1e-12) {
-                return to_drawdown_series_log(returns);
-            }
-            let new_w = w_rel * (1.0 + value);
-            if !new_w.is_normal() || new_w <= 1e-200 {
-                return to_drawdown_series_log(returns);
-            }
-            if (new_w - 1.0).abs() <= 1e-13 {
-                return to_drawdown_series_log(returns);
-            }
-            if new_w > 1.0 {
-                deep = false;
-                d = 0.0;
-                w_rel = 1.0;
-                path.push(0.0);
-            } else {
-                w_rel = new_w;
-                path.push(new_w - 1.0);
-            }
-            continue;
+        relative_log_wealth.add(log1p(value))?;
+        let wealth = relative_log_wealth.get_total()?;
+        if !wealth.is_finite() {
+            return Err(Error::Internal(
+                "drawdown log wealth is not representable".into(),
+            ));
         }
-        if d == 0.0 {
-            if value >= 0.0 {
-                path.push(0.0);
-                continue;
-            }
-            if value > -0.5 && value.is_normal() {
-                d = value;
-                path.push(value);
-                continue;
-            }
-            return to_drawdown_series_log(returns);
-        }
-        if value.abs() > 0.5 {
-            return to_drawdown_series_log(returns);
-        }
-        let new_d = (d + value) + d * value;
-        if !new_d.is_finite() {
-            return to_drawdown_series_log(returns);
-        }
-        let scale = d.abs() + value.abs();
-        if new_d.abs() <= 1e-13 * scale && new_d != 0.0 {
-            return to_drawdown_series_log(returns);
-        }
-        if new_d >= 0.0 {
-            d = 0.0;
-            path.push(0.0);
-        } else if !new_d.is_normal() {
-            return to_drawdown_series_log(returns);
-        } else if new_d <= -0.5 {
-            deep = true;
-            w_rel = 1.0 + new_d;
-            d = new_d;
-            path.push(new_d);
+        let loss = if wealth >= 0.0 {
+            relative_log_wealth = NeumaierAccumulator::new();
+            0.0
         } else {
-            d = new_d;
-            path.push(new_d);
+            expm1(wealth)
+        };
+        if !loss.is_finite() || !(-1.0..=0.0).contains(&loss) {
+            return Err(Error::Internal("drawdown loss is not representable".into()));
         }
+        path.push(loss);
     }
     Ok(path)
 }
