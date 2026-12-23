@@ -227,6 +227,13 @@ impl Grid1D {
     ///
     /// `values` must have the same length as the grid. Returns the boundary
     /// value for points outside the grid domain.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - Solution values with one entry per grid point, in grid
+    ///   order.
+    /// * `x` - Interpolation coordinate in the same units as the grid points.
+    ///   Values outside the grid domain use the nearest boundary value.
     pub fn interpolate(&self, values: &[f64], x: f64) -> f64 {
         debug_assert_eq!(values.len(), self.points.len());
 
