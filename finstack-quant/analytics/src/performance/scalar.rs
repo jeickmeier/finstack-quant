@@ -5,6 +5,7 @@ use finstack_quant_core::math::elementary::powi;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use finstack_quant_core::validation::validate_tail_confidence;
 use finstack_quant_core::{Error, Result};
+use std::ops::RangeInclusive;
 
 use super::Performance;
 use crate::drawdown::{
@@ -14,30 +15,46 @@ use crate::drawdown::{
 use crate::returns::{comp_total, validate_cash};
 use crate::risk_metrics::{self, CagrDayCount};
 
-const SUMMARY_METRICS: [&str; 23] = [
-    "cagr",
-    "mean_return",
-    "volatility",
-    "sharpe",
-    "sortino",
-    "calmar",
-    "max_drawdown",
-    "value_at_risk",
-    "expected_shortfall",
-    "tracking_error",
-    "information_ratio",
-    "skewness",
-    "kurtosis",
-    "geometric_mean",
-    "downside_deviation",
-    "omega_ratio",
-    "gain_to_pain",
-    "ulcer_index",
-    "pain_index",
-    "recovery_factor",
-    "tail_ratio",
-    "r_squared",
-    "total_return",
+/// Fewest observations that define a metric, in the ticker's own sample or in
+/// the one it shares with the benchmark.
+enum Needs {
+    Own(u64),
+    Paired(u64),
+}
+use Needs::{Own, Paired};
+
+const FINITE: RangeInclusive<f64> = f64::MIN..=f64::MAX;
+const EXTENDED: RangeInclusive<f64> = f64::NEG_INFINITY..=f64::INFINITY;
+const NONNEGATIVE: RangeInclusive<f64> = 0.0..=f64::MAX;
+const ABOVE_TOTAL_LOSS: RangeInclusive<f64> = -1.0..=f64::MAX;
+const UNIT: RangeInclusive<f64> = 0.0..=1.0;
+
+/// Each summary metric in column order, with the sample it needs and the values
+/// it may hold. Any metric may also be NaN.
+const SUMMARY_METRICS: [(&str, Needs, RangeInclusive<f64>); 23] = [
+    ("cagr", Own(1), ABOVE_TOTAL_LOSS),
+    ("mean_return", Own(1), FINITE),
+    ("volatility", Own(2), NONNEGATIVE),
+    ("sharpe", Own(2), EXTENDED),
+    ("sortino", Own(1), EXTENDED),
+    ("calmar", Own(1), EXTENDED),
+    ("max_drawdown", Own(1), -1.0..=0.0),
+    ("value_at_risk", Own(1), ABOVE_TOTAL_LOSS),
+    ("expected_shortfall", Own(1), ABOVE_TOTAL_LOSS),
+    ("tracking_error", Paired(2), NONNEGATIVE),
+    ("information_ratio", Paired(2), EXTENDED),
+    ("skewness", Own(3), FINITE),
+    ("kurtosis", Own(4), FINITE),
+    ("geometric_mean", Own(1), ABOVE_TOTAL_LOSS),
+    ("downside_deviation", Own(1), NONNEGATIVE),
+    ("omega_ratio", Own(1), 0.0..=f64::INFINITY),
+    ("gain_to_pain", Own(1), EXTENDED),
+    ("ulcer_index", Own(1), UNIT),
+    ("pain_index", Own(1), UNIT),
+    ("recovery_factor", Own(1), EXTENDED),
+    ("tail_ratio", Own(1), 0.0..=f64::INFINITY),
+    ("r_squared", Paired(2), UNIT),
+    ("total_return", Own(1), ABOVE_TOTAL_LOSS),
 ];
 
 fn summary_units() -> serde_json::Value {
@@ -762,7 +779,7 @@ impl Performance {
             TableColumn::new("ticker", TableColumnData::String(self.ticker_names.clone()))
                 .with_role(TableColumnRole::Dimension),
         );
-        for (name, values) in SUMMARY_METRICS.into_iter().zip(metrics) {
+        for ((name, _, _), values) in SUMMARY_METRICS.into_iter().zip(metrics) {
             columns.push(
                 TableColumn::new(name, TableColumnData::Float64(values))
                     .with_role(TableColumnRole::Measure),
@@ -837,7 +854,7 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
     use serde_json::Value;
     let bad = || Error::Validation("malformed canonical analytics summary".into());
     table.validate()?;
-    if table.columns.len() != 24 || table.row_count == 0 {
+    if table.columns.len() != SUMMARY_METRICS.len() + 1 || table.row_count == 0 {
         return Err(bad());
     }
     let ticker_column = &table.columns[0];
@@ -850,15 +867,15 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
     if super::engine::find_invalid_ticker(tickers).is_some() {
         return Err(bad());
     }
-    let mut metric_values = Vec::with_capacity(23);
-    for (column, name) in table.columns[1..].iter().zip(SUMMARY_METRICS) {
+    let mut metrics = Vec::with_capacity(SUMMARY_METRICS.len());
+    for (column, (name, needs, range)) in table.columns[1..].iter().zip(SUMMARY_METRICS) {
         if column.name != name || column.role != Some(TableColumnRole::Measure) {
             return Err(bad());
         }
         let TableColumnData::Float64(values) = &column.data else {
             return Err(bad());
         };
-        metric_values.push(values);
+        metrics.push((needs, range, values));
     }
     let metadata = &table.metadata;
     const KEYS: [&str; 10] = [
@@ -968,30 +985,13 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
         if tickers[i] == benchmark && (paired != count || pair_bounds != own_bounds) {
             return Err(bad());
         }
-        for (m, values) in metric_values.iter().enumerate() {
+        for (needs, range, values) in &metrics {
+            let defined = match *needs {
+                Own(least) => count >= least,
+                Paired(least) => paired >= least,
+            };
             let value = values[i];
-            let permitted_infinity = matches!(m, 3 | 4 | 5 | 10 | 15 | 16 | 19 | 20);
-            if value.is_infinite() && !permitted_infinity {
-                return Err(bad());
-            }
-            if (count == 0
-                || matches!(m, 2 | 3) && count < 2
-                || m == 11 && count < 3
-                || m == 12 && count < 4
-                || matches!(m, 9 | 10 | 21) && paired < 2)
-                && !value.is_nan()
-            {
-                return Err(bad());
-            }
-            if value.is_nan() {
-                continue;
-            }
-            if matches!(m, 0 | 7 | 8 | 13 | 22) && value < -1.0
-                || m == 6 && !(-1.0..=0.0).contains(&value)
-                || matches!(m, 2 | 9 | 14 | 17 | 18 | 21) && value < 0.0
-                || matches!(m, 17 | 18 | 21) && value > 1.0
-                || matches!(m, 15 | 20) && value < 0.0
-            {
+            if !value.is_nan() && !(defined && range.contains(&value)) {
                 return Err(bad());
             }
         }

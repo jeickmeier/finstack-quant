@@ -73,8 +73,9 @@ impl std::fmt::Display for RollingMetric {
 /// (rolling Sharpe, Sortino, volatility, returns) reuse this struct so they
 /// share field names, serde shape, and helper methods; `value_column` names
 /// the metric that produced the values.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "DatedSeriesWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct DatedSeries {
     /// Computed metric values, one per completed rolling window. Undefined
     /// estimates (singleton sample risk or a zero-over-zero ratio) are `NaN`;
@@ -112,19 +113,18 @@ struct DatedSeriesWire {
     value_column: RollingMetric,
 }
 
-impl<'de> serde::Deserialize<'de> for DatedSeries {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let wire = DatedSeriesWire::deserialize(deserializer)?;
-        validate_alignment(&wire.values, &wire.dates).map_err(serde::de::Error::custom)?;
+impl TryFrom<DatedSeriesWire> for DatedSeries {
+    type Error = Error;
+
+    fn try_from(wire: DatedSeriesWire) -> Result<Self> {
+        validate_alignment(&wire.values, &wire.dates)?;
         let admitted = |value: &f64| match wire.value_column {
             RollingMetric::Volatility => value.is_nan() || (value.is_finite() && *value >= 0.0),
             RollingMetric::Return => value.is_finite() && *value >= -1.0,
             RollingMetric::Sortino | RollingMetric::Sharpe => true,
         };
         if !wire.values.iter().all(admitted) {
-            return Err(serde::de::Error::custom(format!(
+            return Err(Error::Validation(format!(
                 "rolling {} holds a value outside its domain: volatility is nonnegative or undefined, and a compounded return is finite and at least -1",
                 wire.value_column
             )));
@@ -165,14 +165,6 @@ fn unavailable(metric: RollingMetric, dates: &[Date]) -> DatedSeries {
         dates: dates.to_vec(),
         value_column: metric,
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Refit {
-    Scheduled,
-    Invalid,
-    Peak,
-    Precision,
 }
 
 /// Centered scaled moments. The absolute forward-error bounds are expressed
@@ -261,8 +253,9 @@ impl RollingMoments {
         (outgoing / scale, incoming / scale)
     }
 
+    /// Move one observation forward; `true` means the window must be rebuilt.
     #[inline(always)]
-    fn slide(&mut self, outgoing: f64, window: &[f64], inv_count: f64) -> Option<Refit> {
+    fn slide(&mut self, outgoing: f64, window: &[f64], inv_count: f64) -> bool {
         let incoming = window[window.len() - 1];
         let new_delta = incoming - self.anchor;
         if new_delta.abs() > self.scale {
@@ -271,7 +264,7 @@ impl RollingMoments {
             // survives. Do not carry a zeroed moment or uncertainty forward.
             let square = ratio * ratio;
             if self.scale != 0.0 && !square.is_normal() {
-                return Some(Refit::Precision);
+                return true;
             }
             self.mean *= ratio;
             self.m2 *= square;
@@ -283,7 +276,7 @@ impl RollingMoments {
             self.inv_scale = inv_scale;
         }
         if self.scale == 0.0 {
-            return None;
+            return false;
         }
         if window.len() <= 3 && self.inv_scale > 0.0 {
             // At widths two and three, a replacement can cancel nearly
@@ -314,17 +307,12 @@ impl RollingMoments {
         if self.m2 > self.peak {
             self.peak = self.m2;
         }
-        if !self.valid() {
-            Some(Refit::Invalid)
-        } else if self.peak > 0.0 && self.m2 <= f64::EPSILON.sqrt() * self.peak {
-            Some(Refit::Peak)
-        } else if !self.m2.is_normal() || self.m2_error > 128.0 * self.m2 {
-            // At most 64 epsilons of relative error in the square root.
-            // The peak safeguard alone cannot limit cancellation error.
-            Some(Refit::Precision)
-        } else {
-            None
-        }
+        // The last test keeps at most 64 epsilons of relative error in the
+        // square root. The peak safeguard alone cannot limit cancellation error.
+        !self.valid()
+            || self.peak > 0.0 && self.m2 <= f64::EPSILON.sqrt() * self.peak
+            || !self.m2.is_normal()
+            || self.m2_error > 128.0 * self.m2
     }
 
     #[inline(always)]
@@ -450,15 +438,11 @@ where
         slides += 1;
         // A scheduled rebuild always replaces both states and resets
         // the clock, even when the discarded slide would have collapsed.
-        let refit = if slides >= ROLLING_KERNEL_RECOMPUTE_INTERVAL {
-            Some(Refit::Scheduled)
-        } else {
-            match state.as_mut() {
-                Some(state) => state.slide(expired, current, inv_count),
-                None => Some(Refit::Invalid),
-            }
-        };
-        if refit.is_some() {
+        if slides >= ROLLING_KERNEL_RECOMPUTE_INTERVAL
+            || state
+                .as_mut()
+                .is_none_or(|state| state.slide(expired, current, inv_count))
+        {
             state = RollingMoments::fit(current)?;
             slides = 0;
         }
@@ -936,7 +920,7 @@ mod tests {
             "161374306091975703549136/1000000000000000000000000",
             "161374306091975703549137/1000000000000000000000000",
         );
-        assert!(state.slide(0.125, &shifted[1..], 0.25).is_none());
+        assert!(!state.slide(0.125, &shifted[1..], 0.25));
         assert_eq!((state.anchor, state.scale), (0.125, 0.75));
         check(
             &state,
@@ -965,7 +949,7 @@ mod tests {
             "688446318410762752575726/1000000000000000000000000",
             "688446318410762752575727/1000000000000000000000000",
         );
-        assert!(state.slide(-0.5, &centered[1..], 0.25).is_none());
+        assert!(!state.slide(-0.5, &centered[1..], 0.25));
         check(
             &state,
             "11/32",
@@ -1008,17 +992,11 @@ mod tests {
         assert!(!certified_width(16_777_217));
         let history = [1e-200, 0.0, 0.0, 0.0, 1.0];
         let mut state = RollingMoments::rebuild(&history[..4]).unwrap();
-        assert!(matches!(
-            state.slide(1e-200, &history[1..], 0.25),
-            Some(Refit::Precision)
-        ));
+        assert!(state.slide(1e-200, &history[1..], 0.25));
         check_annual_windows(&history, 4, 0.0, &[(5e-201, 0.5), (0.5, 0.5)]);
 
         let mut state = RollingMoments::rebuild(&[1.0, 0.0, 0.0, 0.0]).unwrap();
-        assert!(matches!(
-            state.slide(1.0, &[0.0; 4], 0.25),
-            Some(Refit::Peak)
-        ));
+        assert!(state.slide(1.0, &[0.0; 4], 0.25));
         check_annual_windows(
             &[1.0, 0.0, 0.0, 0.0, 0.0],
             4,
