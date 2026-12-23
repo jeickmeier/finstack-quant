@@ -175,6 +175,13 @@
 - Content hashes and volatility surface bumps give the same results. Their
   separate fast paths are gone.
 
+### `WEEKDAY-ME` calendar
+
+- **Rust, Python and WASM:** the new built-in calendar `weekday-me` is open on
+  every weekday except December 25 and January 1, and on the last calendar day
+  of every month even when that is a Saturday or Sunday. A holiday that falls on
+  a weekend has no substitute day. Ids ignore case, so `WEEKDAY-ME` also works.
+
 ### Joint calendar ids resolve more slowly
 
 - Resolving a joined calendar id such as `nyse+gblo` returns the same calendar

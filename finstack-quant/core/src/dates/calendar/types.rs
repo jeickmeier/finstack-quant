@@ -8,6 +8,7 @@
 use super::business_days::{CalendarMetadata, CalendarPeriod, HolidayCalendar};
 use super::rule::Rule;
 use super::year_cache;
+use crate::dates::DateExt;
 use time::Date;
 
 /// A holiday calendar implementation that evaluates holiday rules at runtime.
@@ -30,6 +31,9 @@ pub struct Calendar {
 
     /// Sorted date overrides, with true for an opening and false for a closure.
     pub(super) exceptions: &'static [(Date, bool)],
+
+    /// Whether the last calendar day of a month stays open on a weekend.
+    pub(super) open_month_ends: bool,
 }
 
 impl Calendar {
@@ -49,7 +53,15 @@ impl Calendar {
             rules,
             supported_periods,
             exceptions,
+            open_month_ends: false,
         }
+    }
+
+    /// Open the last calendar day of every month even on a Saturday or Sunday.
+    /// A holiday rule or a dated closure on that day still closes it.
+    pub(crate) const fn with_open_month_ends(mut self) -> Self {
+        self.open_month_ends = true;
+        self
     }
 
     /// Check the entire closed interval, including holes between admitted periods.
@@ -84,16 +96,17 @@ impl Calendar {
             .map(|i| self.exceptions[i].1)
     }
 
-    /// The venue's normal weekend state before dated exceptions and holidays.
+    /// The calendar's normal weekend state before dated exceptions and holidays.
     #[inline]
     pub(super) fn is_closed_weekend(&self, date: Date) -> bool {
-        match date.weekday() {
+        let closed = match date.weekday() {
             time::Weekday::Sunday => true,
             time::Weekday::Saturday => {
                 !super::jurisdictions::tokyo_saturday_is_session(self.id, date)
             }
             _ => false,
-        }
+        };
+        closed && !(self.open_month_ends && date == date.end_of_month())
     }
 }
 
