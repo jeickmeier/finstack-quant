@@ -413,7 +413,7 @@ impl HorizonAnalysis {
                 crate::adapters::time_roll::resolve_roll_dates(as_of_t0, period, mode, calendar)?;
             if horizon_date > as_of_t0 {
                 let observations = instrument.projected_fixing_observations(market_t0, as_of_t0)?;
-                market_t1 = finstack_quant_cashflows::fixings::materialize_fixing_observations(
+                market_t1 = finstack_quant_cashflows::fixings::materialize_fixings(
                     market_t0,
                     &observations,
                     as_of_t0,

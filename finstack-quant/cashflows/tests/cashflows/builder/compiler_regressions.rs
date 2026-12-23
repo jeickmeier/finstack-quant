@@ -26,10 +26,13 @@ fn spec(issue: &str, maturity: &str) -> Value {
     })
 }
 
-fn build(value: Value, market: Option<&MarketContext>) -> CashFlowSchedule {
+fn build(value: Value, market: Option<(&MarketContext, &str)>) -> CashFlowSchedule {
     serde_json::from_value::<CashflowScheduleBuildSpec>(value)
         .expect("valid build spec")
-        .build(market, None)
+        .build(
+            market.map(|(market, _)| market),
+            market.map(|(_, as_of)| date(as_of)),
+        )
         .expect("valid schedule")
 }
 
@@ -642,7 +645,7 @@ fn assert_segment_cash(schedule: &CashFlowSchedule, payment: &str, expected: &[f
 #[test]
 fn overnight_period_bounds_use_final_rate_and_uniform_accrual_adjustment() {
     let market = overnight_market();
-    let unbounded = build(overnight_spec(), Some(&market));
+    let unbounded = build(overnight_spec(), Some((&market, "2025-01-06")));
     // Two daily deposits at 10% and 0%. The period accrues at 5% before
     // bounds. A binding bound shifts each day by 200 bp on USD 1m / 0.5m.
     // Same-date cash rows appear in ascending amount order.
@@ -660,7 +663,7 @@ fn overnight_period_bounds_use_final_rate_and_uniform_accrual_adjustment() {
     ] {
         let mut value = overnight_spec();
         value["coupon_program"][0]["spec"]["rate_spec"][field] = json!(bound);
-        let schedule = build(value, Some(&market));
+        let schedule = build(value, Some((&market, "2025-01-06")));
         assert_segment_cash(&schedule, "2025-01-08", &expected);
     }
 }
@@ -672,7 +675,7 @@ fn overnight_daily_bounds_are_applied_before_compounding() {
     let rate = &mut value["coupon_program"][0]["spec"]["rate_spec"];
     rate["overnight_index_constraints"] = json!("daily");
     rate["index_cap_bp"] = json!("600");
-    let schedule = build(value, Some(&market));
+    let schedule = build(value, Some((&market, "2025-01-06")));
     assert_segment_cash(&schedule, "2025-01-08", &[0.0, 166.66666666666666]);
 }
 
@@ -698,7 +701,7 @@ fn bounded_split_pik_capitalizes_net_coupon_on_one_contractual_boundary() {
         let mut value = overnight_spec();
         value["coupon_program"][0]["spec"]["coupon_type"] = coupon_type;
         value["coupon_program"][0]["spec"]["rate_spec"]["index_cap_bp"] = json!("300");
-        let schedule = build(value, Some(&market));
+        let schedule = build(value, Some((&market, "2025-01-06")));
         assert_segment_cash(&schedule, "2025-01-08", &cash);
         let postings: Vec<_> = schedule
             .get_flows()
@@ -745,11 +748,12 @@ fn overnight_zero_daycount_segment_keeps_its_index_growth() {
         .expect("flat curve");
     let schedule = build(
         value,
-        Some(
+        Some((
             &MarketContext::new()
                 .insert(curve)
                 .expect("insert market curve"),
-        ),
+            "2025-01-30",
+        )),
     );
     let zero = schedule
         .coupons()
@@ -791,7 +795,7 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let schedule = build(value.clone(), Some(&market));
+    let schedule = build(value.clone(), Some((&market, "2025-01-03")));
     let known: Vec<_> = schedule
         .get_meta()
         .projected_fixings
@@ -804,7 +808,7 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
     close(known[0].value.expect("raw fixing"), expected);
     let realized = finstack_quant_cashflows::fixings::materialize_fixings(
         &market,
-        [&schedule],
+        &schedule.get_meta().projected_fixings,
         date("2025-01-02"),
         date("2025-01-07"),
     )
@@ -814,7 +818,7 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
             .expect("post-roll curve"),
     )
     .expect("insert market curve");
-    let replayed = build(value, Some(&realized));
+    let replayed = build(value, Some((&realized, "2025-01-07")));
     // One Friday-weighted day at USD 1m, then the second Friday day
     // and Monday deposit on the USD 0.5m balance.
     let reference = [416.9271918741946, 417.01409393690454];

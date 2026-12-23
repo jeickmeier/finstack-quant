@@ -117,9 +117,10 @@ fn clo(adjust: impl FnOnce(&mut DealFees)) -> StructuredCredit {
     let mut fees = deal.fees.take().expect("standard fees");
     adjust(&mut fees);
     deal.fees = Some(fees);
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
     deal
 }
 
@@ -349,7 +350,8 @@ fn incentive_fee_shares_principal_proceeds_above_the_hurdle() {
             share: 0.20,
         });
     });
-    revolving.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
+    revolving.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
     revolving.pool.reinvestment_period = Some(
         finstack_quant_valuations_structured_credit::structured_credit::ReinvestmentPeriod {
             end: d(2028, 1, 1),

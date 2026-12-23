@@ -83,10 +83,15 @@ pub(super) fn make_discount_market(base: Date) -> MarketContext {
         .expect("insert market curve")
 }
 
+/// Curve origin and valuation date, before issue so T-2 term resets and
+/// 5-business-day overnight lookback observations project instead of requiring
+/// fixings.
+pub(super) fn curve_base(base: Date) -> Date {
+    base + time::Duration::days(-45)
+}
+
 pub(super) fn make_forward_market(base: Date) -> MarketContext {
-    // Curve origin sits before issue so T-2 term resets and 5-business-day
-    // overnight lookback observations project instead of requiring fixings.
-    let curve_base = base + time::Duration::days(-45);
+    let curve_base = curve_base(base);
     let fwd = ForwardCurve::builder(INDEX_ID)
         .base_date(curve_base)
         .day_count(DayCount::Act360)
@@ -106,7 +111,7 @@ pub(super) fn make_forward_market(base: Date) -> MarketContext {
 }
 
 pub(super) fn make_sloped_monthly_forward_market(base: Date, index_id: &str) -> MarketContext {
-    let curve_base = base + time::Duration::days(-45);
+    let curve_base = curve_base(base);
     let knots: Vec<(f64, f64)> =
         serde_json::from_str(include_str!("../data/sloped_monthly.json")).unwrap();
     let fwd = ForwardCurve::builder(index_id)
@@ -124,7 +129,7 @@ pub(super) fn make_sloped_monthly_forward_market(base: Date, index_id: &str) -> 
 }
 
 pub(super) fn make_neg_amort_monthly_forward_market(base: Date, index_id: &str) -> MarketContext {
-    let curve_base = base + time::Duration::days(-45);
+    let curve_base = curve_base(base);
     let knots = [
         (0.0, 1.0),
         (1.0, 0.9801986733067553),
@@ -160,7 +165,7 @@ pub(super) fn make_fixed_schedule(base: Date, years: i32, frequency: Tenor) -> C
             rate: dec!(0.06),
             schedule: weekends_params(frequency),
         })
-        .build(None)
+        .build(None, None)
         .unwrap()
 }
 
@@ -187,7 +192,7 @@ pub(super) fn build_monthly(base: Date, years: i32) -> CashFlowSchedule {
                 roll_rule: RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .unwrap()
 }
 
@@ -219,7 +224,7 @@ pub(super) fn build_adjusted(
                 roll_rule: RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .unwrap()
 }
 
@@ -262,7 +267,7 @@ pub(super) fn make_amortizing_monthly_schedule(
                 roll_rule: RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .expect("valid monthly amortizing schedule")
 }
 
@@ -333,7 +338,7 @@ pub(super) fn build_floating_term(
             maturity_of(base, years),
         )
         .floating_cf(term_float_spec(Tenor::quarterly()))
-        .build(Some(market))
+        .build(Some(market), Some(curve_base(base)))
         .unwrap()
 }
 
@@ -350,7 +355,7 @@ pub(super) fn build_overnight(
             maturity_of(base, years),
         )
         .floating_cf(overnight_float_spec(Tenor::quarterly(), method))
-        .build(Some(market))
+        .build(Some(market), Some(curve_base(base)))
         .unwrap()
 }
 
@@ -369,7 +374,7 @@ pub(super) fn build_amortizing_linear(base: Date, years: i32) -> CashFlowSchedul
             rate: dec!(0.06),
             schedule: weekends_params(Tenor::quarterly()),
         })
-        .build(None)
+        .build(None, None)
         .unwrap()
 }
 
@@ -395,7 +400,7 @@ pub(super) fn build_fixed_with_periodic_fee(base: Date, years: i32) -> CashFlowS
             stub: StubKind::None,
             accrual_basis: Default::default(),
         })
-        .build(None)
+        .build(None, None)
         .unwrap()
 }
 
@@ -523,7 +528,7 @@ pub(super) fn make_heterogeneous_multicurrency_schedules(
                     accrual_basis: FeeAccrualBasis::PointInTime,
                 });
             }
-            let built = builder.build(None).expect("valid heterogeneous leg");
+            let built = builder.build(None, None).expect("valid heterogeneous leg");
             let mut meta = built.get_meta().clone();
             meta.untracked_principal = true;
             if i % 3 == 0 {

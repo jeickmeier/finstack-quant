@@ -40,10 +40,11 @@ pub enum TrsDividendSettlement {
 /// # Construction
 ///
 /// ```
+/// use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
 /// use finstack_quant_core::{
 ///     currency::Currency, dates::DayCount, money::Money, types::InstrumentId,
 /// };
-/// use finstack_quant_cashflows::builder::ScheduleParams;
+/// use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
 /// use finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};
 /// use finstack_quant_valuations_equity::EquityUnderlyingParams;
 /// use finstack_quant_core::types::Attributes;
@@ -66,7 +67,17 @@ pub enum TrsDividendSettlement {
 ///     .schedule(TrsScheduleSpec::from_params(
 ///         date!(2026 - 01 - 02),
 ///         date!(2027 - 01 - 02),
-///         ScheduleParams::quarterly_act360(),
+///         ScheduleParams {
+///             frequency: Tenor::quarterly(),
+///             day_count: DayCount::Act360,
+///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
+///             calendar_id: "weekends_only".into(),
+///             stub: StubKind::ShortFront,
+///             end_of_month: false,
+///             payment_lag_days: 0,
+///             adjust_accrual_dates: false,
+///             roll_rule: RollRule::None,
+///         },
 ///     ))
 ///     .side(PayReceive::Receive)
 ///     .dividend_settlement(TrsDividendSettlement::OnDividendDate)

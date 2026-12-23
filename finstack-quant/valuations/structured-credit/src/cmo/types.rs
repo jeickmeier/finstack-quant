@@ -780,10 +780,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AgencyCmo {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let _ = curves;
-        let schedule = crate::cmo::pricer::build_reference_tranche_schedule(self, as_of, None)?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        crate::cmo::pricer::build_reference_tranche_schedule(self, as_of, None)
     }
 }
 

@@ -112,8 +112,9 @@ fn cmbs(loans: Vec<PoolAsset>, [senior, mezz, equity]: [f64; 3]) -> StructuredCr
     )
     .expect("valid structured-credit dates");
     deal.fees = None;
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
     deal
 }
 
@@ -170,8 +171,8 @@ fn default_in_month(deal: &mut StructuredCredit, month: usize) {
     let mut cdr = vec![0.0; month];
     cdr[month - 1] = 0.12;
     cdr.push(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::vector(cdr);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 0);
+    deal.credit_model.default_spec = DefaultModelSpec::vector(cdr).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 0).expect("valid model");
 }
 
 /// A 30% / 24-month balloon on a loan maturing at the start of 2026: 70% of
@@ -272,7 +273,8 @@ fn appraisal_reduction_shortfall_hits_the_junior_classes_first() {
 fn fixed_prepayment_penalty_enters_interest_collections_inside_its_window() {
     let loan_maturity = d(2029, 1, 1);
     let mut control = cmbs(vec![loan("L1", loan_maturity)], TRANCHES_10M);
-    control.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
+    control.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
     let mut penalised_loan = loan("L1", loan_maturity);
     penalised_loan.prepayment_penalty = Some(PrepaymentPenalty::Fixed {
         pct: 3.0,
@@ -306,7 +308,8 @@ fn fixed_prepayment_penalty_enters_interest_collections_inside_its_window() {
 fn yield_maintenance_premium_is_the_lost_coupon_over_the_remaining_term() {
     let loan_maturity = d(2029, 1, 1);
     let mut control = cmbs(vec![loan("L1", loan_maturity)], TRANCHES_10M);
-    control.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
+    control.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
     let mut penalised_loan = loan("L1", loan_maturity);
     penalised_loan.prepayment_penalty = Some(PrepaymentPenalty::YieldMaintenance {
         discount_curve_id: None,
@@ -841,7 +844,8 @@ fn yield_maintenance_floor_binds_when_rates_rise() {
 fn lockout_stops_the_deal_cpr_on_the_locked_loan() {
     let loan_maturity = d(2029, 1, 1);
     let mut control = cmbs(vec![loan("L1", loan_maturity)], TRANCHES_10M);
-    control.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
+    control.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
     let mut locked_loan = loan("L1", loan_maturity);
     locked_loan.prepayment_penalty = Some(PrepaymentPenalty::Lockout {
         through: Some(d(2024, 12, 31)),

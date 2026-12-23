@@ -14,8 +14,9 @@ use finstack_quant_core::{Error, Result};
 
 /// Polymorphic container for all supported market quote types.
 ///
-/// This enum unifies all quote types into a single type, enabling generic quote processing,
-/// serialization, and calibration workflows. Each variant wraps a specific quote type.
+/// This enum unifies all quote types into a single type for calibration targets and
+/// recalibration. Each variant wraps a specific quote type. Quotes travel on the wire
+/// as [`MarketDatum`](crate::api::market_datum::MarketDatum) entries.
 ///
 /// # Examples
 ///
@@ -39,8 +40,7 @@ use finstack_quant_core::{Error, Result};
 /// # }
 /// ```
 ///
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(tag = "class", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub enum MarketQuote {
     /// Interest rate instruments
     Rates(RateQuote),

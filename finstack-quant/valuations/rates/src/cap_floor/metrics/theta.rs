@@ -8,7 +8,7 @@ use crate::cap_floor::CapFloor;
 use crate::cap_floor::pricing::projection::resolve_optioned_coupon;
 use crate::cap_floor::pricing::settlement::{projected_fixings, settled_payments};
 use finstack_quant_cashflows::builder::rate_publication_date;
-use finstack_quant_cashflows::fixings::project_fixing_observations;
+use finstack_quant_cashflows::fixings::project_fixings;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -115,7 +115,7 @@ fn theta_roll(
             };
         }
     }
-    let mut rolled = project_fixing_observations(market, &fixings, as_of, vintage)?;
+    let mut rolled = project_fixings(market, &fixings, as_of, vintage)?;
     if vintage > rolled_date {
         // Preserve the opening release phase. A marker preloaded for this
         // later date must not reveal the next, still stochastic observation.

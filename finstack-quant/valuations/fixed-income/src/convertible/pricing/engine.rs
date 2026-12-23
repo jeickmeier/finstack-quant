@@ -253,7 +253,7 @@ pub(super) fn prepare_for_pricing(
     ctx: &MarketContext,
     as_of: Date,
 ) -> Result<PricingInputs> {
-    let cashflow_schedule = build_convertible_schedule(bond, ctx)?;
+    let cashflow_schedule = build_convertible_schedule(bond, ctx, as_of)?;
 
     // Get spot price, preserving the original scalar variant for type-safe bumping
     let spot_scalar = ctx.get_price(&bond.spot_id)?.clone();
@@ -520,7 +520,7 @@ fn resolved_value(
     };
     // A same-day conversion/redemption has already settled. Retain only earned
     // coupons whose contractual accrual ended before exercise but pay later.
-    let schedule = build_convertible_schedule(bond, market)?;
+    let schedule = build_convertible_schedule(bond, market, as_of)?;
     let mut value = 0.0;
     for cf in schedule
         .get_flows()
@@ -582,7 +582,7 @@ pub(crate) fn recoverable_principal(
     if mandatory_date.is_some_and(|date| date < as_of) {
         return Ok(0.0);
     }
-    let schedule = build_convertible_schedule(bond, market)?;
+    let schedule = build_convertible_schedule(bond, market, as_of)?;
     if as_of > bond.maturity {
         return Ok(schedule
             .get_flows()
@@ -591,12 +591,9 @@ pub(crate) fn recoverable_principal(
             .map(|cf| cf.get_amount().amount())
             .sum());
     }
-    Ok(finstack_quant_cashflows::builder::outstanding_on(
-        &schedule.outstanding_by_date()?,
-        as_of,
-        bond.notional.amount(),
-    )
-    .max(0.0))
+    Ok(schedule.outstanding_at_dates(&[as_of])?[0]
+        .amount()
+        .max(0.0))
 }
 
 /// Internal pricing function that reuses pre-computed `PricingInputs`.
@@ -784,7 +781,7 @@ pub(crate) fn price_bond_floor(
         return Ok(value.amount());
     }
     if as_of == bond.maturity {
-        let schedule = build_convertible_schedule(bond, market_context)?;
+        let schedule = build_convertible_schedule(bond, market_context, as_of)?;
         return schedule
             .get_flows()
             .iter()
@@ -1006,11 +1003,12 @@ pub(crate) fn calculate_convertible_greeks_with_model(
 pub(crate) fn build_convertible_schedule(
     bond: &ConvertibleBond,
     market: &MarketContext,
+    as_of: Date,
 ) -> Result<CashFlowSchedule> {
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(bond.notional, bond.issue_date, bond.maturity);
     bond.cashflow_spec.add_to_builder(&mut builder)?;
-    builder.build(Some(market))
+    builder.build(Some(market), Some(as_of))
 }
 
 /// Calculate convertible bond parity
@@ -1077,7 +1075,7 @@ pub(crate) fn settlement_dirty_price(
         return Ok(present_value);
     }
     let discount = market.get_discount(bond.discount_curve_id.as_str())?;
-    let schedule = build_convertible_schedule(bond, market)?;
+    let schedule = build_convertible_schedule(bond, market, as_of)?;
     let mut interim = 0.0;
     for cf in schedule.get_flows().iter().filter(|cf| {
         cf.get_date() > as_of && cf.get_date() <= settle && cf.get_kind().is_cash_settlement()
@@ -1116,7 +1114,7 @@ pub fn calculate_accrued_interest(
     bond.validate_for_pricing()?;
     let settle = settlement_date(bond, as_of)?;
 
-    let schedule = build_convertible_schedule(bond, market)?;
+    let schedule = build_convertible_schedule(bond, market, as_of)?;
     Ok(accrual_index(&schedule)?.accrued_at(settle)?.amount())
 }
 

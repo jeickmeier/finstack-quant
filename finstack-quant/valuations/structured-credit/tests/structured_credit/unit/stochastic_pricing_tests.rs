@@ -583,7 +583,7 @@ fn mc_variance_no_catastrophic_cancellation_on_large_pv_deal() {
     // dispersion driven by the systemic factor. Correlation=0.5 means paths
     // span a wide range of CDR outcomes → non-trivial PV variance.
     use finstack_quant_cashflows::builder::DefaultModelSpec;
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
         sc.credit_model.default_spec.clone(),
         1.0, // factor_loading: full single-factor exposure
@@ -695,7 +695,7 @@ fn philox_rng_discipline_determinism_and_stream_sanity() {
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
 
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02);
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
         sc.credit_model.default_spec.clone(),
         1.0,
@@ -949,10 +949,11 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
         // a contractual long first period and 18% annual CPR. Constructor
         // payment-date and monthly-speed defaults have separate regressions.
         sc.first_payment_date = Date::from_calendar_date(2025, Month::February, 1).expect("date");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.18);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.18).expect("valid model");
         if case.stochastic {
             sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
-                PrepaymentModelSpec::constant_cpr(0.15),
+                PrepaymentModelSpec::constant_cpr(0.15).expect("valid model"),
                 0.25,
                 0.15,
             ));
@@ -966,7 +967,8 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
                 Some(CorrelationStructure::sectored(0.30, 0.10).expect("valid correlation"));
         } else if case.label == "factor_correlated_mc" {
             use finstack_quant_cashflows::builder::DefaultModelSpec;
-            sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
+            sc.credit_model.default_spec =
+                DefaultModelSpec::constant_cdr(0.05).expect("valid model");
             sc.credit_model.stochastic_default_spec =
                 Some(StochasticDefaultSpec::factor_correlated(
                     sc.credit_model.default_spec.clone(),
@@ -1115,9 +1117,10 @@ fn stochastic_waterfall_matches_independent_cashflow_vectors() {
         .with_calendar_id("nyse");
         sc.frequency = Tenor::quarterly();
         sc.first_payment_date = date!(2024 - 04 - 02);
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
         let modes = [
             StructuredCreditPricingMode::MonteCarlo {
                 num_paths: 4,
@@ -1165,7 +1168,7 @@ fn stochastic_waterfall_matches_independent_cashflow_vectors() {
 fn stochastic_estimator_count_deal() -> StructuredCredit {
     let mut sc = build_sc("ABS-MC-ESTIMATOR-PIN", 1_000_000.0);
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
-        PrepaymentModelSpec::constant_cpr(0.15),
+        PrepaymentModelSpec::constant_cpr(0.15).expect("valid model"),
         0.25,
         0.15,
     ));

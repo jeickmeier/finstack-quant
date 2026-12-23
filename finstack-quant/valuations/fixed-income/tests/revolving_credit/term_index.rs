@@ -350,8 +350,13 @@ fn rolling_across_a_reset_freezes_one_projection_per_fixing_date() {
         )
         .raw_cashflow_schedule(&market(), AS_OF)
         .expect("schedule");
-        let frozen = project_fixings(&market(), &schedule, AS_OF, rolled)
-            .expect("one projection per fixing date");
+        let frozen = project_fixings(
+            &market(),
+            &schedule.get_meta().projected_fixings,
+            AS_OF,
+            rolled,
+        )
+        .expect("one projection per fixing date");
         let fixing = frozen
             .get_series("FIXING:USD-SOFR-3M")
             .expect("fixing series")

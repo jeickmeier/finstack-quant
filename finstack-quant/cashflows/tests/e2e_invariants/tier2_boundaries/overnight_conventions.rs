@@ -602,7 +602,8 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
                 coupon_type: CouponType::Cash,
                 schedule: quarterly_act360(),
             });
-        b.build(Some(&market)).expect("build overnight schedule")
+        b.build(Some(&market), Some(issue))
+            .expect("build overnight schedule")
     };
 
     let s_daily_2seg = build_2seg(
@@ -711,7 +712,7 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
                 coupon_type: CouponType::Cash,
                 schedule: quarterly_act360(),
             });
-        b.build(Some(&market_tail))
+        b.build(Some(&market_tail), Some(issue))
             .expect("build 1-segment overnight schedule")
     };
 
@@ -991,7 +992,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
 
     // Reversed dates, non-positive accrual_factor, cash+pik != 1, mismatched factor.
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             FloatingCouponPeriod {
                 accrual_start: end,
                 accrual_end: start,
@@ -1004,7 +1005,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         "must follow start",
     );
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             FloatingCouponPeriod {
                 accrual_factor: 0.0,
                 ..valid_period
@@ -1016,7 +1017,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         "accrual factor",
     );
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             valid_period,
             FloatingCouponEconomics {
                 cash_fraction: 0.6,
@@ -1029,7 +1030,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         "must equal 1",
     );
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             FloatingCouponPeriod {
                 accrual_factor: 0.5,
                 ..valid_period
@@ -1050,13 +1051,13 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
     )
     .expect("short ov sched");
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             valid_period,
             valid_econ.clone(),
             FloatingRateObservation::Overnight {
                 schedule: bad_ov_sched,
                 day_count_basis: 360.0,
-                constraints: OvernightRateConstraints::default(),
+                application: OvernightIndexConstraintApplication::default(),
             },
             Vec::new(),
         ),
@@ -1069,45 +1070,17 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         &WEEKENDS_ONLY,
     )
     .expect("ok ov sched");
-    assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
-            valid_period,
-            FloatingCouponEconomics {
-                rate_params: FloatingRateParams {
-                    index_floor_bp: Some(200.0),
-                    ..Default::default()
-                },
-                ..valid_econ
-            },
-            FloatingRateObservation::Overnight {
-                schedule: ok_ov_sched.clone(),
-                day_count_basis: 360.0,
-                constraints: OvernightRateConstraints {
-                    application: OvernightIndexConstraintApplication::Daily,
-                    index_floor_bp: Some(300.0), // contradicts 200.0!
-                    index_cap_bp: None,
-                },
-            },
-            Vec::new(),
-        ),
-        "index_floor_bp",
-    );
-
     // Lifecycle misuse errors: wrong observation method, missing notional, incomplete settle, stale accrued_amount.
-    let term_c = CompiledFloatingCoupon::compile_with_nominal_dates(
-        valid_period,
-        valid_econ.clone(),
-        term_obs,
-        Vec::new(),
-    )
-    .expect("term coupon");
-    let ov_c = CompiledFloatingCoupon::compile_with_nominal_dates(
+    let term_c =
+        CompiledFloatingCoupon::compile(valid_period, valid_econ.clone(), term_obs, Vec::new())
+            .expect("term coupon");
+    let ov_c = CompiledFloatingCoupon::compile(
         valid_period,
         valid_econ.clone(),
         FloatingRateObservation::Overnight {
             schedule: ok_ov_sched,
             day_count_basis: 360.0,
-            constraints: OvernightRateConstraints::default(),
+            application: OvernightIndexConstraintApplication::default(),
         },
         Vec::new(),
     )
@@ -1141,7 +1114,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         ..valid_period
     };
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             act365l_bad,
             valid_econ.clone(),
             FloatingRateObservation::Term {
@@ -1157,7 +1130,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         ..valid_period
     };
     assert!(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             act365l_ok,
             valid_econ,
             FloatingRateObservation::Term {

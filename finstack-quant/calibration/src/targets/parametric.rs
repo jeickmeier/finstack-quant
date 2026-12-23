@@ -5,16 +5,15 @@
 
 use crate::CalibrationReport;
 use crate::api::schema::ParametricCurveParams;
-use crate::build::prepared::PreparedQuote;
+use crate::build::RatesBuildCtx;
+use crate::build::prepared::{PreparedQuote, prepare_rate_quotes};
 use crate::config::CalibrationConfig;
-use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
+use crate::quotes::{ExtractQuotes, MarketQuote};
 use crate::solver::global;
 use crate::solver::traits::GlobalSolveTarget;
 use crate::solver::traits::TimeGridAndGuesses;
-use crate::targets::setup::{
-    ContextScratch, discount_and_forward_curve_ids, prepare_rate_calibration_quotes,
-};
+use crate::targets::setup::ContextScratch;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -137,18 +136,14 @@ impl ParametricCurveTarget {
                 )));
             }
         }
-        let prepared = prepare_rate_calibration_quotes(
-            quotes,
+        let build_ctx = RatesBuildCtx::new(
             schema_params.base_date,
-            discount_and_forward_curve_ids(
-                discount_id.as_ref(),
-                projection.unwrap_or(discount_id).as_ref(),
-            ),
-            Some(DayCount::Act365F),
             residual_notional,
-            None,
-        )?;
-        let prepared_quotes = prepared.quotes;
+            discount_id.clone(),
+            projection.unwrap_or(discount_id).clone(),
+        );
+        let prepared_quotes =
+            prepare_rate_quotes(quotes.extract_quotes(), &build_ctx, DayCount::Act365F)?;
         if projection.is_some() {
             for quote in &prepared_quotes {
                 quote.require_discount_cash_dates()?;

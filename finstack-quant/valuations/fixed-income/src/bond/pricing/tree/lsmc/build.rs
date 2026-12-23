@@ -4,9 +4,7 @@ use super::super::bond_valuator::BondValuator;
 use super::state::*;
 use crate::bond::{Bond, CallPut, ProtectionWindow};
 use finstack_quant_cashflows::builder::{CouponType, FloatingCouponSpec};
-use finstack_quant_cashflows::builder::{
-    FloatingRateObservation, OvernightObservationSchedule, OvernightRateConstraints,
-};
+use finstack_quant_cashflows::builder::{FloatingRateObservation, OvernightObservationSchedule};
 use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::dates::calendar_by_id_strict;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
@@ -55,11 +53,6 @@ pub(super) fn build_overnight_coupon(
     let calendar = calendar_by_id_strict(spec.rate_spec.get_fixing_calendar_id()?)?;
     let observations = OvernightObservationSchedule::compile(start, end, method, calendar)?;
 
-    let constraints = OvernightRateConstraints {
-        application: spec.rate_spec.overnight_index_constraints,
-        index_floor_bp: spec.rate_spec.index_floor_bp.map(|d| d.as_f64()),
-        index_cap_bp: spec.rate_spec.index_cap_bp.map(|d| d.as_f64()),
-    };
     let forward_curve_id = spec.rate_spec.forward_curve_id.as_str();
     let index_id = spec.rate_spec.index_id.as_str();
     let fixing_id = fixing_series_id(index_id);
@@ -74,11 +67,8 @@ pub(super) fn build_overnight_coupon(
         }
         let observation_date = observation.observation_date;
         let observation_end = observation.observation_end;
-        let publication =
-            finstack_quant_cashflows::builder::rate_publication_date(index_id, observation_date)?;
-        let observed = finstack_quant_cashflows::builder::observed_published_fixing(
+        let observed = finstack_quant_cashflows::builder::observed_index_fixing(
             observation_date,
-            publication,
             fixings,
             index_id,
             as_of,
@@ -144,7 +134,7 @@ pub(super) fn build_overnight_coupon(
         FloatingRateObservation::Overnight {
             schedule: observations,
             day_count_basis,
-            constraints,
+            application: spec.rate_spec.overnight_index_constraints,
         },
     ))
 }

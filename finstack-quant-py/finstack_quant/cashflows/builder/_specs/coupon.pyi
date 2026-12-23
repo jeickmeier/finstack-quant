@@ -173,7 +173,14 @@ class FixedCouponSpec:
     --------
     >>> from decimal import Decimal
     >>> from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
-    >>> spec = FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360())
+    >>> from finstack_quant.core.dates import Tenor
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("6M"),
+    ...     day_count="30_360",
+    ...     calendar_id="weekends_only",
+    ...     business_day_convention="modified_following",
+    ... )
+    >>> spec = FixedCouponSpec(rate=Decimal("0.05"), schedule=params)
     >>> spec.rate
     Decimal('0.05')
     """
@@ -268,7 +275,14 @@ class FixedCouponSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
-        >>> isinstance(FixedCouponSpec(0.05, ScheduleParams.quarterly_act360()).to_json(), str)
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("3M"),
+        ...     day_count="act_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
+        >>> isinstance(FixedCouponSpec(0.05, params).to_json(), str)
         True
         """
         ...
@@ -296,7 +310,14 @@ class FixedCouponSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
-        >>> value = FixedCouponSpec(0.05, ScheduleParams.quarterly_act360())
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("3M"),
+        ...     day_count="act_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
+        >>> value = FixedCouponSpec(0.05, params)
         >>> FixedCouponSpec.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -340,7 +361,13 @@ class FloatingCouponSpec:
     ...     spread_bp=Decimal("200"),
     ...     reset_frequency=Tenor.parse("3M"),
     ... )
-    >>> spec = FloatingCouponSpec(rate_spec, ScheduleParams.quarterly_act360())
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("3M"),
+    ...     day_count="act_360",
+    ...     calendar_id="weekends_only",
+    ...     business_day_convention="modified_following",
+    ... )
+    >>> spec = FloatingCouponSpec(rate_spec, params)
     >>> spec.rate_spec.forward_curve_id
     'USD-SOFR-3M'
     """
@@ -434,7 +461,20 @@ class FloatingCouponSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import FloatingCouponSpec, FloatingRateSpec, ScheduleParams
-        >>> isinstance(FloatingCouponSpec(FloatingRateSpec.sofr(50), ScheduleParams.quarterly_act360()).to_json(), str)
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("3M"),
+        ...     day_count="act_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
+        >>> rate_spec = FloatingRateSpec(
+        ...     index_id="USD-SOFR-3M",
+        ...     forward_curve_id="USD-SOFR-3M",
+        ...     spread_bp=50,
+        ...     reset_frequency=Tenor.parse("3M"),
+        ... )
+        >>> isinstance(FloatingCouponSpec(rate_spec, params).to_json(), str)
         True
         """
         ...
@@ -462,7 +502,20 @@ class FloatingCouponSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import FloatingCouponSpec, FloatingRateSpec, ScheduleParams
-        >>> value = FloatingCouponSpec(FloatingRateSpec.sofr(50), ScheduleParams.quarterly_act360())
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("3M"),
+        ...     day_count="act_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
+        >>> rate_spec = FloatingRateSpec(
+        ...     index_id="USD-SOFR-3M",
+        ...     forward_curve_id="USD-SOFR-3M",
+        ...     spread_bp=50,
+        ...     reset_frequency=Tenor.parse("3M"),
+        ... )
+        >>> value = FloatingCouponSpec(rate_spec, params)
         >>> FloatingCouponSpec.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -738,10 +791,20 @@ class FloatingRateSpec:
 
         Examples
         --------
-        >>> from finstack_quant.cashflows.builder import FloatingRateSpec
+        >>> from finstack_quant.cashflows.builder import FloatingLegCompounding, FloatingRateSpec
         >>> from finstack_quant.core.market_data import ForwardCurve, MarketContext
+        >>> from finstack_quant.core.dates import Tenor
         >>> market = MarketContext().insert(ForwardCurve.flat("USD-SOFR", "2025-01-06", 0.05, "act_360"))
-        >>> table = FloatingRateSpec.sofr("0").overnight_fixings("2025-01-06", "2025-01-13", market, "2025-01-06")
+        >>> rate_spec = FloatingRateSpec(
+        ...     index_id="USD-SOFR",
+        ...     forward_curve_id="USD-SOFR",
+        ...     spread_bp=0,
+        ...     reset_frequency=Tenor.parse("3M"),
+        ...     reset_lag_days=0,
+        ...     fixing_calendar_id="sofr",
+        ...     compounding=FloatingLegCompounding.compounded_in_arrears(0),
+        ... )
+        >>> table = rate_spec.overnight_fixings("2025-01-06", "2025-01-13", market, "2025-01-06")
         >>> table.to_pandas()["weight_days"].tolist()
         [1, 1, 1, 1, 3]
         """
@@ -981,94 +1044,6 @@ class FloatingRateSpec:
         """
         ...
 
-    @staticmethod
-    def sofr(spread_bp: Decimal | Rate | Bps | float | str) -> FloatingRateSpec:
-        """
-        USD SOFR compounded in arrears (ARRC / ISDA 2021).
-
-        Uses Act/360 daily compounding, no reset lag, and the dedicated
-        ``sofr`` fixing/value-date calendar, which excludes Good Friday.
-        The coupon schedule independently determines the payment calendar.
-
-        Parameters
-        ----------
-        spread_bp : Decimal | Rate | Bps | float | str
-            Spread over the index in basis points (``50`` means +50 bp per annum).
-
-        Returns
-        -------
-        FloatingRateSpec
-            Spec with ``forward_curve_id`` ``"USD-SOFR"`` and unit gearing, without floors or caps.
-
-        Raises
-        ------
-        ValueError
-            If ``spread_bp`` cannot be represented as a ``Decimal``.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import FloatingRateSpec
-        >>> FloatingRateSpec.sofr(50).forward_curve_id
-        'USD-SOFR'
-        """
-        ...
-
-    @staticmethod
-    def sonia(spread_bp: Decimal | Rate | Bps | float | str) -> FloatingRateSpec:
-        """
-        GBP SONIA compounded in arrears: Act/365F daily compounding, no reset lag, GBLO fixings.
-
-        Parameters
-        ----------
-        spread_bp : Decimal | Rate | Bps | float | str
-            Spread over the index in basis points (``50`` means +50 bp per annum).
-
-        Returns
-        -------
-        FloatingRateSpec
-            Spec with ``forward_curve_id`` ``"GBP-SONIA"`` and unit gearing, without floors or caps.
-
-        Raises
-        ------
-        ValueError
-            If ``spread_bp`` cannot be represented as a ``Decimal``.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import FloatingRateSpec
-        >>> FloatingRateSpec.sonia(50).forward_curve_id
-        'GBP-SONIA'
-        """
-        ...
-
-    @staticmethod
-    def euribor_3m(spread_bp: Decimal | Rate | Bps | float | str) -> FloatingRateSpec:
-        """
-        EUR 3M EURIBOR term rate: one fixing per coupon period at its lagged accrual start, with a 2-business-day TARGET2 lag and an explicit 3M index tenor.
-
-        Parameters
-        ----------
-        spread_bp : Decimal | Rate | Bps | float | str
-            Spread over the index in basis points (``50`` means +50 bp per annum).
-
-        Returns
-        -------
-        FloatingRateSpec
-            Spec with ``forward_curve_id`` ``"EUR-EURIBOR-3M"`` and unit gearing, without floors or caps.
-
-        Raises
-        ------
-        ValueError
-            If ``spread_bp`` cannot be represented as a ``Decimal``.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import FloatingRateSpec
-        >>> FloatingRateSpec.euribor_3m(50).forward_curve_id
-        'EUR-EURIBOR-3M'
-        """
-        ...
-
     def to_json(self) -> str:
         """
         Serialize to the canonical JSON wire form.
@@ -1086,7 +1061,14 @@ class FloatingRateSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import FloatingRateSpec
-        >>> isinstance(FloatingRateSpec.sofr(50).to_json(), str)
+        >>> from finstack_quant.core.dates import Tenor
+        >>> rate_spec = FloatingRateSpec(
+        ...     index_id="USD-SOFR-3M",
+        ...     forward_curve_id="USD-SOFR-3M",
+        ...     spread_bp=50,
+        ...     reset_frequency=Tenor.parse("3M"),
+        ... )
+        >>> isinstance(rate_spec.to_json(), str)
         True
         """
         ...
@@ -1114,8 +1096,14 @@ class FloatingRateSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import FloatingRateSpec
-        >>> value = FloatingRateSpec.sofr(50)
-        >>> FloatingRateSpec.from_json(value.to_json()).to_json() == value.to_json()
+        >>> from finstack_quant.core.dates import Tenor
+        >>> rate_spec = FloatingRateSpec(
+        ...     index_id="USD-SOFR-3M",
+        ...     forward_curve_id="USD-SOFR-3M",
+        ...     spread_bp=50,
+        ...     reset_frequency=Tenor.parse("3M"),
+        ... )
+        >>> FloatingRateSpec.from_json(rate_spec.to_json()).to_json() == rate_spec.to_json()
         True
         """
         ...
@@ -1215,60 +1203,6 @@ class FloatingLegCompounding(_FactoryOnly):
         --------
         >>> from finstack_quant.cashflows.builder import FloatingLegCompounding
         >>> FloatingLegCompounding.compounded_with_observation_shift(2) is not None
-        True
-        """
-        ...
-
-    @staticmethod
-    def sofr_observation_shift() -> FloatingLegCompounding:
-        """
-        USD SOFR FRN convention: ISDA 2021 observation shift of 2 business days.
-
-        Mirrors Rust ``FloatingLegCompounding::sofr_observation_shift``. The preset sets only the compounding method;
-        the leg's day count is configured separately.
-
-        Returns
-        -------
-        FloatingLegCompounding
-            The market-standard convention, equal to ``compounded_with_observation_shift(2)``.
-
-        Notes
-        -----
-        This constructor does not raise.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import FloatingLegCompounding
-        >>> FloatingLegCompounding.sofr_observation_shift() == FloatingLegCompounding.compounded_with_observation_shift(
-        ...     2
-        ... )
-        True
-        """
-        ...
-
-    @staticmethod
-    def sonia_observation_shift() -> FloatingLegCompounding:
-        """
-        GBP SONIA FRN convention: ISDA 2021 observation shift of 5 business days.
-
-        Mirrors Rust ``FloatingLegCompounding::sonia_observation_shift``. The preset sets only the compounding method;
-        the leg's day count is configured separately.
-
-        Returns
-        -------
-        FloatingLegCompounding
-            The market-standard convention, equal to ``compounded_with_observation_shift(5)``.
-
-        Notes
-        -----
-        This constructor does not raise.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import FloatingLegCompounding
-        >>> FloatingLegCompounding.sonia_observation_shift() == FloatingLegCompounding.compounded_with_observation_shift(
-        ...     5
-        ... )
         True
         """
         ...
@@ -1427,10 +1361,17 @@ class StepUpCouponSpec:
     >>> import datetime
     >>> from decimal import Decimal
     >>> from finstack_quant.cashflows.builder import ScheduleParams, StepUpCouponSpec
+    >>> from finstack_quant.core.dates import Tenor
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("6M"),
+    ...     day_count="30_360",
+    ...     calendar_id="weekends_only",
+    ...     business_day_convention="modified_following",
+    ... )
     >>> spec = StepUpCouponSpec(
     ...     initial_rate=Decimal("0.04"),
     ...     step_schedule=[(datetime.date(2027, 1, 1), Decimal("0.045"))],
-    ...     schedule=ScheduleParams.semiannual_30360(),
+    ...     schedule=params,
     ... )
     >>> spec is not None
     True
@@ -1551,7 +1492,14 @@ class StepUpCouponSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import ScheduleParams, StepUpCouponSpec
-        >>> isinstance(StepUpCouponSpec(0.05, [], ScheduleParams.quarterly_act360()).to_json(), str)
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("3M"),
+        ...     day_count="act_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
+        >>> isinstance(StepUpCouponSpec(0.05, [], params).to_json(), str)
         True
         """
         ...
@@ -1579,7 +1527,14 @@ class StepUpCouponSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import ScheduleParams, StepUpCouponSpec
-        >>> value = StepUpCouponSpec(0.05, [], ScheduleParams.quarterly_act360())
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("3M"),
+        ...     day_count="act_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
+        >>> value = StepUpCouponSpec(0.05, [], params)
         >>> StepUpCouponSpec.from_json(value.to_json()).to_json() == value.to_json()
         True
         """

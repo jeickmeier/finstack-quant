@@ -33,7 +33,6 @@ from finstack_quant.calibration.hull_white import SwaptionQuote as _host_Swaptio
 from typing import TypeAlias
 
 from finstack_quant._wire._common import (
-    BusinessDayConvention as BusinessDayConvention,
     CapFloorHullWhiteKey as CapFloorHullWhiteKey,
     CapFloorHullWhiteModel as CapFloorHullWhiteModel,
     CapFloorHullWhiteVolatility as CapFloorHullWhiteVolatility,
@@ -299,6 +298,69 @@ class CalibrationStepInflation(TypedDict):
     source_base_date: DateWire
     """
     Explicit original date of the absolute CPI projection source.
+    """
+
+class CalibrationStepBaseCorrelation(TypedDict):
+    """
+    Base correlation calibration.
+    """
+
+    id: str
+    """
+    Unique identifier for the object being calibrated in this step.
+    """
+    quote_set: str
+    """
+    Reference to a named quote set in the parent plan.
+    """
+    base_date: DateWire
+    """
+    Base date for the calibration.
+    """
+    copula: CopulaSpec
+    """
+    Fixed dependence law used to infer all detachment correlations.
+    """
+    currency: Currency
+    """
+    Currency used for synthetic tranche pricing.
+    """
+    curve_id: Id
+    """
+    Explicit output ID, unique to this fitted index series, version and maturity.
+    """
+    date_regime: CdsDateRegime
+    """
+    Contractual date regime of the synthetic tranches (record
+    CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
+    Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
+    frequency and stub. Required; there is no default regime.
+    """
+    discount_curve_id: Id
+    """
+    Discount curve identifier for pricing.
+    """
+    index_id: str
+    """
+    Credit index identifier (e.g., CDX, iTraxx).
+    """
+    index_version: int
+    """
+    Published version of the series, starting at one.
+    """
+    kind: Literal["base_correlation"]
+    maturity: DateWire
+    """
+    Literal contractual maturity of every calibration tranche.
+    """
+    notional: NotRequired[float]
+    """
+    Positive original pool notional in the pool currency, defaulting to one.
+    Each tranche receives the pool amount times its exact fractional width.
+    """
+    series: int
+    """
+    Series number of the credit index.
     """
 
 class CalibrationStepStudentT(TypedDict):
@@ -634,12 +696,12 @@ class EnvelopeErrorInvalidFxSpotDatum(TypedDict):
 class EnvelopeErrorDuplicateMarketDatumId(TypedDict):
     """
     Two entries in `market_data` share the same `(kind, id)` (or same id
-    within the quote namespace shared by the eight `*_quote` kinds).
+    within the quote namespace shared by the `*_quote` kinds).
     """
 
     datum_kind: str
     """
-    `"quote"` (shared namespace for the eight `*_quote` variants) or
+    `"quote"` (shared namespace for the `*_quote` variants) or
     the specific datum kind name for non-quote variants.
 
     Renamed to `datum_kind` in the Rust struct because the enum's serde
@@ -665,21 +727,6 @@ class EnvelopeErrorQuoteIdNotInMarketData(TypedDict):
     quote_set: str
     """
     The named quote set in `plan.quote_sets`.
-    """
-
-class EnvelopeErrorJsonSerialize(TypedDict):
-    """
-    A JSON response payload could not be serialized.
-    """
-
-    kind: Literal["json_serialize"]
-    message: str
-    """
-    Serializer-provided error description.
-    """
-    target: str
-    """
-    Payload being serialized, e.g. `"CalibrationValidationReport"`.
     """
 
 class ExplainOpts(TypedDict):
@@ -993,11 +1040,6 @@ class MarketFreshnessPolicy(TypedDict):
 NsVariant: TypeAlias = Literal["ns", "nss"]
 """
 Nelson-Siegel model variant selector.
-"""
-
-OpenUnitIntervalF64Wire: TypeAlias = float
-"""
-Finite JSON number in the open interval `(0, 1)`.
 """
 
 class PillarTenor(TypedDict):
@@ -2075,14 +2117,6 @@ class StepParamsBaseCorrelation(TypedDict):
     """
     Base date for the calibration.
     """
-    business_day_convention: NotRequired[BusinessDayConvention | None]
-    """
-    Business day convention for synthetic tranche schedule adjustments.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Optional calendar identifier for schedule generation and date adjustments.
-    """
     copula: CopulaSpec
     """
     Fixed dependence law used to infer all detachment correlations.
@@ -2102,24 +2136,9 @@ class StepParamsBaseCorrelation(TypedDict):
     Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
     frequency and stub. Required; there is no default regime.
     """
-    day_count: NotRequired[DayCount | None]
-    """
-    Day count convention for synthetic tranche premium accrual.
-    """
-    detachment_points: NotRequired[list[OpenUnitIntervalF64Wire]]
-    """
-    Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
-    `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
-    every quote must match one point and every point must be quoted. Distinct
-    fractions must also resolve to distinct percentage-point curve knots.
-    """
     discount_curve_id: Id
     """
     Discount curve identifier for pricing.
-    """
-    frequency: NotRequired[Tenor | None]
-    """
-    Payment frequency for synthetic tranches (e.g., quarterly).
     """
     index_id: str
     """
@@ -3078,92 +3097,6 @@ class CalibrationStepSwaptionVol(TypedDict):
     dimensionless annual volatility. Errors are never scaled by vega.
     """
 
-class CalibrationStepBaseCorrelation(TypedDict):
-    """
-    Base correlation calibration.
-    """
-
-    id: str
-    """
-    Unique identifier for the object being calibrated in this step.
-    """
-    quote_set: str
-    """
-    Reference to a named quote set in the parent plan.
-    """
-    base_date: DateWire
-    """
-    Base date for the calibration.
-    """
-    business_day_convention: NotRequired[BusinessDayConvention | None]
-    """
-    Business day convention for synthetic tranche schedule adjustments.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Optional calendar identifier for schedule generation and date adjustments.
-    """
-    copula: CopulaSpec
-    """
-    Fixed dependence law used to infer all detachment correlations.
-    """
-    currency: Currency
-    """
-    Currency used for synthetic tranche pricing.
-    """
-    curve_id: Id
-    """
-    Explicit output ID, unique to this fitted index series, version and maturity.
-    """
-    date_regime: CdsDateRegime
-    """
-    Contractual date regime of the synthetic tranches (record
-    CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
-    Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
-    frequency and stub. Required; there is no default regime.
-    """
-    day_count: NotRequired[DayCount | None]
-    """
-    Day count convention for synthetic tranche premium accrual.
-    """
-    detachment_points: NotRequired[list[OpenUnitIntervalF64Wire]]
-    """
-    Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
-    `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
-    every quote must match one point and every point must be quoted. Distinct
-    fractions must also resolve to distinct percentage-point curve knots.
-    """
-    discount_curve_id: Id
-    """
-    Discount curve identifier for pricing.
-    """
-    frequency: NotRequired[Tenor | None]
-    """
-    Payment frequency for synthetic tranches (e.g., quarterly).
-    """
-    index_id: str
-    """
-    Credit index identifier (e.g., CDX, iTraxx).
-    """
-    index_version: int
-    """
-    Published version of the series, starting at one.
-    """
-    kind: Literal["base_correlation"]
-    maturity: DateWire
-    """
-    Literal contractual maturity of every calibration tranche.
-    """
-    notional: NotRequired[float]
-    """
-    Positive original pool notional in the pool currency, defaulting to one.
-    Each tranche receives the pool amount times its exact fractional width.
-    """
-    series: int
-    """
-    Series number of the credit index.
-    """
-
 class CalibrationStepCapFloorHullWhite(TypedDict):
     """
     Hull-White 1-factor calibration to cap/floor volatility quotes.
@@ -3751,7 +3684,6 @@ EnvelopeError: TypeAlias = (
     | EnvelopeErrorDuplicateMarketDatumId
     | EnvelopeErrorQuoteIdNotInMarketData
     | EnvelopeErrorStrictLoad
-    | EnvelopeErrorJsonSerialize
 )
 """
 Errors surfaced when an envelope is invalid or calibration fails.
@@ -4374,195 +4306,6 @@ Each variant is tagged via serde as `{"kind": "<snake_case_variant>", ...}`
 so callers can author flat heterogeneous lists in JSON/YAML.
 """
 
-MarketQuoteDeposit = TypedDict(
-    "MarketQuoteDeposit",
-    {
-        "class": Literal["rates"],
-        "id": QuoteId,
-        "index": Id,
-        "pillar": Pillar,
-        "rate": float,
-        "type": Literal["deposit"],
-    },
-)
-
-MarketQuoteFra = TypedDict(
-    "MarketQuoteFra",
-    {
-        "class": Literal["rates"],
-        "end": Pillar,
-        "id": QuoteId,
-        "index": Id,
-        "rate": float,
-        "start": Pillar,
-        "type": Literal["fra"],
-    },
-)
-
-MarketQuoteFutures = TypedDict(
-    "MarketQuoteFutures",
-    {
-        "class": Literal["rates"],
-        "contract": IrFutureContractId,
-        "convexity_adjustment": float,
-        "expiry": DateWire,
-        "id": QuoteId,
-        "price": float,
-        "type": Literal["futures"],
-    },
-)
-
-MarketQuoteSwap = TypedDict(
-    "MarketQuoteSwap",
-    {
-        "class": Literal["rates"],
-        "id": QuoteId,
-        "index": Id,
-        "pillar": Pillar,
-        "rate": float,
-        "spread_decimal": NotRequired[float | None],
-        "type": Literal["swap"],
-    },
-)
-
-MarketQuoteCdsParSpread = TypedDict(
-    "MarketQuoteCdsParSpread",
-    {
-        "class": Literal["cds"],
-        "convention": CdsConventionKey,
-        "entity": str,
-        "id": QuoteId,
-        "pillar": Pillar,
-        "recovery_rate": float,
-        "spread_bp": float,
-        "type": Literal["cds_par_spread"],
-    },
-)
-
-MarketQuoteCdsQuotedSpread = TypedDict(
-    "MarketQuoteCdsQuotedSpread",
-    {
-        "class": Literal["cds"],
-        "convention": CdsConventionKey,
-        "coupon_bp": float,
-        "entity": str,
-        "id": QuoteId,
-        "pillar": Pillar,
-        "recovery_rate": float,
-        "spread_bp": float,
-        "type": Literal["cds_quoted_spread"],
-    },
-)
-
-MarketQuoteCdsUpfront = TypedDict(
-    "MarketQuoteCdsUpfront",
-    {
-        "class": Literal["cds"],
-        "convention": CdsConventionKey,
-        "coupon_bp": float,
-        "entity": str,
-        "id": QuoteId,
-        "pillar": Pillar,
-        "recovery_rate": float,
-        "type": Literal["cds_upfront"],
-        "upfront_basis": CdsUpfrontBasis,
-        "upfront_fraction": float,
-    },
-)
-
-MarketQuoteCdsTranche = TypedDict(
-    "MarketQuoteCdsTranche",
-    {
-        "attachment": float,
-        "class": Literal["cds_tranche"],
-        "convention": CdsConventionKey,
-        "coupon_bp": float,
-        "credit_events": list[TrancheCreditEvent],
-        "detachment": float,
-        "fit_tolerance": float,
-        "id": QuoteId,
-        "index": str,
-        "index_version": int,
-        "maturity": DateWire,
-        "series": int,
-        "settlement_date": DateWire,
-        "upfront_basis": CdsUpfrontBasis,
-        "upfront_fraction": float,
-    },
-)
-
-MarketQuoteInflation = TypedDict(
-    "MarketQuoteInflation",
-    {
-        "class": Literal["inflation"],
-        "inflation_swap": InflationSwap,
-    },
-)
-
-MarketQuoteInflation1 = TypedDict(
-    "MarketQuoteInflation1",
-    {
-        "class": Literal["inflation"],
-        "yoy_inflation_swap": YoyInflationSwap,
-    },
-)
-
-MarketQuoteVol = TypedDict(
-    "MarketQuoteVol",
-    {
-        "class": Literal["vol"],
-        "option_vol": OptionVol,
-    },
-)
-
-MarketQuoteVol1 = TypedDict(
-    "MarketQuoteVol1",
-    {
-        "class": Literal["vol"],
-        "swaption_vol": SwaptionVol,
-    },
-)
-
-MarketQuoteVol2 = TypedDict(
-    "MarketQuoteVol2",
-    {
-        "class": Literal["vol"],
-        "cap_floor_vol": CapFloorVol,
-    },
-)
-
-MarketQuoteXccy = TypedDict(
-    "MarketQuoteXccy",
-    {
-        "basis_spread_bp": float,
-        "class": Literal["xccy"],
-        "convention": XccyConventionId,
-        "far_pillar": Pillar,
-        "id": QuoteId,
-        "spot_fx": NotRequired[float | None],
-    },
-)
-
-MarketQuote: TypeAlias = (
-    MarketQuoteDeposit
-    | MarketQuoteFra
-    | MarketQuoteFutures
-    | MarketQuoteSwap
-    | MarketQuoteCdsParSpread
-    | MarketQuoteCdsQuotedSpread
-    | MarketQuoteCdsUpfront
-    | MarketQuoteCdsTranche
-    | MarketQuoteInflation
-    | MarketQuoteInflation1
-    | MarketQuoteVol
-    | MarketQuoteVol1
-    | MarketQuoteVol2
-    | MarketQuoteXccy
-)
-"""
-Canonical tagged market quote.
-"""
-
 class PiecewiseSigmaCalibrationConfigDict(TypedDict):
     """
     Settings of the piecewise-constant Hull-White sigma bootstrap to cap/floor quotes.
@@ -5175,11 +4918,9 @@ __all__ = [
     "MarketDataTarget",
     "MarketDatum",
     "MarketFreshnessPolicy",
-    "MarketQuote",
     "MarketScalar",
     "NelsonSiegelModel",
     "NsVariant",
-    "OpenUnitIntervalF64Wire",
     "OvernightProjection",
     "PiecewiseConstantCurve",
     "PiecewiseLinearAdjustment",

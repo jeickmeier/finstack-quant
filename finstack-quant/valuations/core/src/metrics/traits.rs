@@ -671,7 +671,7 @@ impl MetricContext {
         let observations = self
             .instrument
             .projected_fixing_observations(&self.curves, self.as_of)?;
-        finstack_quant_cashflows::fixings::project_fixing_observations(
+        finstack_quant_cashflows::fixings::project_fixings(
             &self.curves,
             &observations,
             self.as_of,

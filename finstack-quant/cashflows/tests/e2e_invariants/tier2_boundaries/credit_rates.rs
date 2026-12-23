@@ -65,7 +65,7 @@ fn tier2_credit_rates_signed_zero_endpoints_and_invalid_inputs() {
 #[test]
 fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
     // 1. f64::MAX weights overflow naive f64 sum -> BigRational yields exact 0.5 / 0.5!
-    let huge = DefaultModelSpec::timing(0.20, vec![f64::MAX, f64::MAX]);
+    let huge = DefaultModelSpec::timing(0.20, vec![f64::MAX, f64::MAX]).expect("valid model");
     huge.validate().expect("huge weights validate");
     assert_eq!(
         huge.cumulative_default_fraction(12)
@@ -83,7 +83,7 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
     );
 
     // 2. Tiny 1e-300 weights preserve exact 0.25 / 0.75 ratio without underflow!
-    let tiny = DefaultModelSpec::timing(0.40, vec![1e-300, 3e-300]);
+    let tiny = DefaultModelSpec::timing(0.40, vec![1e-300, 3e-300]).expect("valid model");
     tiny.validate().expect("tiny weights validate");
     assert_eq!(
         tiny.cumulative_default_fraction(12)
@@ -102,7 +102,7 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
 
     // Offline rational weights using the exact binary64 inputs. One final
     // nearest-even conversion for each cumulative and monthly probability.
-    let non_dyadic = DefaultModelSpec::timing(0.35, vec![0.1, 0.2, 0.3]);
+    let non_dyadic = DefaultModelSpec::timing(0.35, vec![0.1, 0.2, 0.3]).expect("valid model");
     non_dyadic.validate().expect("non-dyadic validate");
     let ledger = [
         (1, 0.004861111111111111, 0.004861111111111111),
@@ -153,7 +153,7 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
     // 4. Catastrophic absorption guard: lifetime = 1.0, weights = [1e16, 1.0].
     //    Naive f64 computes 1e16 + 1.0 == 1e16 -> year-1 consumes 100% -> capacity == 0.0 -> spurious Err!
     //    Exact BigRational preserves the residual 1/(1e16 + 1) capacity and yields exact 1/12 at month 13!
-    let absorb = DefaultModelSpec::timing(1.0, vec![1e16, 1.0]);
+    let absorb = DefaultModelSpec::timing(1.0, vec![1e16, 1.0]).expect("valid model");
     absorb.validate().expect("absorb validate");
     let got_m13 = absorb
         .mdr(13)
@@ -166,7 +166,7 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
 
     // 5. Mixed 30-order-of-magnitude weights exact bit-identity against offline rational values.
     let mixed_w = [1e15, 1.0, 1e-15];
-    let mixed = DefaultModelSpec::timing(0.10, mixed_w.to_vec());
+    let mixed = DefaultModelSpec::timing(0.10, mixed_w.to_vec()).expect("valid model");
     mixed.validate().expect("mixed weights");
     let got_mixed = mixed.mdr(25).expect("y3 m1");
     assert!(got_mixed > 0.0);
@@ -174,7 +174,7 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
 
     // 6. Subnormal underflow error on cumulative_default_fraction vs exact rational division on mdr_with_survival.
     let subnormal = f64::from_bits(1);
-    let sub_spec = DefaultModelSpec::timing(subnormal, vec![1.0]);
+    let sub_spec = DefaultModelSpec::timing(subnormal, vec![1.0]).expect("valid model");
     assert_validation_err_contains(sub_spec.cumulative_default_fraction(1), "binary64");
     let exact_ratio = sub_spec
         .mdr_with_survival(1, subnormal)
@@ -185,7 +185,7 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
     );
 
     // 7. Strict capacity check: demand > capacity errors; demand == 0 with capacity == 0.0 -> Ok(0.0).
-    let cap_spec = DefaultModelSpec::timing(0.24, vec![1.0, 0.0]);
+    let cap_spec = DefaultModelSpec::timing(0.24, vec![1.0, 0.0]).expect("valid model");
     assert_validation_err_contains(cap_spec.mdr_with_survival(1, 0.005), "exceeds surviving");
     assert_eq!(
         cap_spec
@@ -199,45 +199,93 @@ fn tier2_default_timing_bigrational_extreme_scales_and_underflow() {
 fn tier2_default_sda_cumulative_loss_and_recovery_validation_errors() {
     // A query in month one still validates future rates and post-lockout terms.
     let bad_prepays = [
-        (PrepaymentModelSpec::constant_cpr(-0.1), "annual"),
-        (PrepaymentModelSpec::constant_cpr(1.2), "annual"),
-        (PrepaymentModelSpec::constant_cpr(f64::NAN), "annual"),
-        (PrepaymentModelSpec::psa(-1.0), "psa"),
-        (PrepaymentModelSpec::psa(f64::NAN), "psa"),
-        (PrepaymentModelSpec::psa(f64::INFINITY), "psa"),
-        (PrepaymentModelSpec::abs(-0.1), "abs"),
-        (PrepaymentModelSpec::abs(1.2), "abs"),
-        (PrepaymentModelSpec::abs(f64::NAN), "abs"),
-        (PrepaymentModelSpec::vector(vec![]), "monthly_cpr"),
+        (PrepaymentModelSpec::Constant { cpr: -0.1 }, "annual"),
+        (PrepaymentModelSpec::Constant { cpr: 1.2 }, "annual"),
+        (PrepaymentModelSpec::Constant { cpr: f64::NAN }, "annual"),
         (
-            PrepaymentModelSpec::vector(vec![1.2, 0.05]),
+            PrepaymentModelSpec::Psa {
+                speed_multiplier: -1.0,
+            },
+            "psa",
+        ),
+        (
+            PrepaymentModelSpec::Psa {
+                speed_multiplier: f64::NAN,
+            },
+            "psa",
+        ),
+        (
+            PrepaymentModelSpec::Psa {
+                speed_multiplier: f64::INFINITY,
+            },
+            "psa",
+        ),
+        (PrepaymentModelSpec::Abs { speed: -0.1 }, "abs"),
+        (PrepaymentModelSpec::Abs { speed: 1.2 }, "abs"),
+        (PrepaymentModelSpec::Abs { speed: f64::NAN }, "abs"),
+        (
+            PrepaymentModelSpec::Vector {
+                monthly_cpr: vec![],
+            },
+            "monthly_cpr",
+        ),
+        (
+            PrepaymentModelSpec::Vector {
+                monthly_cpr: vec![1.2, 0.05],
+            },
             "monthly_cpr[0]",
         ),
         (
-            PrepaymentModelSpec::vector(vec![0.05, 1.2]),
+            PrepaymentModelSpec::Vector {
+                monthly_cpr: vec![0.05, 1.2],
+            },
             "monthly_cpr[1]",
         ),
         (
-            PrepaymentModelSpec::vector(vec![0.05, -0.1]),
+            PrepaymentModelSpec::Vector {
+                monthly_cpr: vec![0.05, -0.1],
+            },
             "monthly_cpr[1]",
         ),
         (
-            PrepaymentModelSpec::cmbs_with_lockout(u32::MAX, 1.5),
+            PrepaymentModelSpec::CmbsLockout {
+                lockout_months: u32::MAX,
+                post_lockout_cpr: 1.5,
+            },
             "annual",
         ),
-        (PrepaymentModelSpec::cmbs_with_lockout(0, 1.5), "annual"),
+        (
+            PrepaymentModelSpec::CmbsLockout {
+                lockout_months: 0,
+                post_lockout_cpr: 1.5,
+            },
+            "annual",
+        ),
     ];
     for (spec, needle) in bad_prepays {
         assert_validation_err_contains(spec.validate(), needle);
         assert_validation_err_contains(spec.smm(1), needle);
         assert_validation_err_contains(spec.smm(2), needle);
     }
-    assert_validation_err_contains(PrepaymentModelSpec::constant_cpr(0.06).smm(0), "seasoning");
+    assert_validation_err_contains(
+        PrepaymentModelSpec::constant_cpr(0.06)
+            .expect("valid model")
+            .smm(0),
+        "seasoning",
+    );
+    // Constructors apply the same checks.
+    assert_validation_err_contains(PrepaymentModelSpec::constant_cpr(1.2), "annual");
+    assert_validation_err_contains(PrepaymentModelSpec::psa(-1.0), "psa");
+    assert_validation_err_contains(DefaultModelSpec::constant_cdr(-0.1), "annual");
+    assert_validation_err_contains(DefaultModelSpec::sda(167.0), "cdr");
+    assert_validation_err_contains(RecoveryModelSpec::with_lag(1.5, 6), "recovery");
 
     // 2. ALL 5 DefaultModelSpec variants: BOTH .validate() AND evaluation (.mdr(1), .mdr_with_survival(1, 1.0),
     //    .cumulative_default_fraction(1)) checked! Critically guards removing `self.validate()?` in M5!
-    assert!(DefaultModelSpec::sda(166.0).validate().is_ok());
-    let sda_over = DefaultModelSpec::sda(167.0);
+    assert!(DefaultModelSpec::sda(166.0).is_ok());
+    let sda_over = DefaultModelSpec::Sda {
+        speed_multiplier: 167.0,
+    };
     assert_validation_err_contains(sda_over.validate(), "cdr");
     // Month 1 CDR is 0.0334 <= 1.0, so ONLY self.validate()? rejects mdr(1) / mdr_with_survival(1, 1.0)!
     assert_validation_err_contains(sda_over.mdr(1), "cdr");
@@ -245,15 +293,40 @@ fn tier2_default_sda_cumulative_loss_and_recovery_validation_errors() {
     assert_validation_err_contains(sda_over.mdr(30), "cdr");
 
     let bad_defaults_rate: Vec<(DefaultModelSpec, &str)> = vec![
-        (DefaultModelSpec::constant_cdr(-0.1), "annual"),
-        (DefaultModelSpec::constant_cdr(1.2), "annual"),
-        (DefaultModelSpec::constant_cdr(f64::NAN), "annual"),
-        (DefaultModelSpec::sda(-1.0), "sda"),
-        (DefaultModelSpec::sda(f64::NAN), "sda"),
-        (DefaultModelSpec::vector(vec![]), "monthly_cdr"),
+        (DefaultModelSpec::Constant { cdr: -0.1 }, "annual"),
+        (DefaultModelSpec::Constant { cdr: 1.2 }, "annual"),
+        (DefaultModelSpec::Constant { cdr: f64::NAN }, "annual"),
+        (
+            DefaultModelSpec::Sda {
+                speed_multiplier: -1.0,
+            },
+            "sda",
+        ),
+        (
+            DefaultModelSpec::Sda {
+                speed_multiplier: f64::NAN,
+            },
+            "sda",
+        ),
+        (
+            DefaultModelSpec::Vector {
+                monthly_cdr: vec![],
+            },
+            "monthly_cdr",
+        ),
         // Month 1 is valid (0.02), month 2 is invalid (1.5 / -0.1) -> mdr(1) MUST still fail via validate()!
-        (DefaultModelSpec::vector(vec![0.02, 1.5]), "monthly_cdr"),
-        (DefaultModelSpec::vector(vec![0.02, -0.1]), "monthly_cdr"),
+        (
+            DefaultModelSpec::Vector {
+                monthly_cdr: vec![0.02, 1.5],
+            },
+            "monthly_cdr",
+        ),
+        (
+            DefaultModelSpec::Vector {
+                monthly_cdr: vec![0.02, -0.1],
+            },
+            "monthly_cdr",
+        ),
     ];
     for (spec, needle) in bad_defaults_rate {
         assert_validation_err_contains(spec.validate(), needle);
@@ -267,43 +340,94 @@ fn tier2_default_sda_cumulative_loss_and_recovery_validation_errors() {
     // AND cumulative_default_fraction(1)!
     let bad_cum_or_timing: Vec<(DefaultModelSpec, &str)> = vec![
         (
-            DefaultModelSpec::cumulative_loss(vec![], 0.5),
+            DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: vec![],
+                severity: 0.5,
+            },
             "cumulative_net_loss_pct",
         ),
         (
-            DefaultModelSpec::cumulative_loss(vec![1.0, 2.0, 1.5], 0.5),
+            DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: vec![1.0, 2.0, 1.5],
+                severity: 0.5,
+            },
             "non-decreasing",
         ),
         (
-            DefaultModelSpec::cumulative_loss(vec![-0.1, 1.0], 0.5),
+            DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: vec![-0.1, 1.0],
+                severity: 0.5,
+            },
             "non-decreasing",
         ),
         (
-            DefaultModelSpec::cumulative_loss(vec![1.0], 0.0),
+            DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: vec![1.0],
+                severity: 0.0,
+            },
             "severity",
         ),
         (
-            DefaultModelSpec::cumulative_loss(vec![1.0], 1.1),
+            DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: vec![1.0],
+                severity: 1.1,
+            },
             "severity",
         ),
         (
-            DefaultModelSpec::cumulative_loss(vec![100.0], f64::from_bits(1)),
+            DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: vec![100.0],
+                severity: f64::from_bits(1),
+            },
             "finite",
         ),
-        (DefaultModelSpec::timing(-0.1, vec![1.0]), "lifetime"),
-        (DefaultModelSpec::timing(1.1, vec![1.0]), "lifetime"),
-        (DefaultModelSpec::timing(f64::NAN, vec![1.0]), "lifetime"),
-        (DefaultModelSpec::timing(0.1, vec![]), "positive total"),
         (
-            DefaultModelSpec::timing(0.1, vec![0.0, 0.0]),
+            DefaultModelSpec::Timing {
+                cumulative_default_rate: -0.1,
+                annual_weights: vec![1.0],
+            },
+            "lifetime",
+        ),
+        (
+            DefaultModelSpec::Timing {
+                cumulative_default_rate: 1.1,
+                annual_weights: vec![1.0],
+            },
+            "lifetime",
+        ),
+        (
+            DefaultModelSpec::Timing {
+                cumulative_default_rate: f64::NAN,
+                annual_weights: vec![1.0],
+            },
+            "lifetime",
+        ),
+        (
+            DefaultModelSpec::Timing {
+                cumulative_default_rate: 0.1,
+                annual_weights: vec![],
+            },
             "positive total",
         ),
         (
-            DefaultModelSpec::timing(0.1, vec![1.0, -1.0]),
+            DefaultModelSpec::Timing {
+                cumulative_default_rate: 0.1,
+                annual_weights: vec![0.0, 0.0],
+            },
+            "positive total",
+        ),
+        (
+            DefaultModelSpec::Timing {
+                cumulative_default_rate: 0.1,
+                annual_weights: vec![1.0, -1.0],
+            },
             "nonnegative",
         ),
         (
-            DefaultModelSpec::timing(0.1, vec![1.0, f64::NAN]),
+            DefaultModelSpec::Timing {
+                cumulative_default_rate: 0.1,
+                annual_weights: vec![1.0, f64::NAN],
+            },
             "nonnegative",
         ),
     ];
@@ -314,27 +438,41 @@ fn tier2_default_sda_cumulative_loss_and_recovery_validation_errors() {
         assert_validation_err_contains(spec.cumulative_default_fraction(1), needle);
     }
 
-    let cl = DefaultModelSpec::cumulative_loss(vec![5.0, 10.0], 0.5);
+    let cl = DefaultModelSpec::cumulative_loss(vec![5.0, 10.0], 0.5).expect("valid model");
     // Month 1 demand = 0.10 > surviving 0.05 -> error!
     assert_validation_err_contains(cl.mdr_with_survival(1, 0.05), "exceeds surviving");
     assert_validation_err_contains(cl.mdr(0), "seasoning");
 
     // 3. RecoveryModelSpec validation matrix: BOTH .validate() AND .recovery_rate(1) checked!
-    let bad_base = RecoveryModelSpec::with_lag(1.5, 6).with_severity_vector(vec![0.4]);
+    let bad_base = RecoveryModelSpec {
+        rate: 1.5,
+        recovery_lag: 6,
+        severity_vector: Some(vec![0.4]),
+    };
     assert_validation_err_contains(bad_base.validate(), "recovery");
     assert_validation_err_contains(bad_base.recovery_rate(1), "recovery");
 
-    let empty_sev = RecoveryModelSpec::with_lag(0.4, 6).with_severity_vector(vec![]);
+    let empty_sev = RecoveryModelSpec {
+        rate: 0.4,
+        recovery_lag: 6,
+        severity_vector: Some(vec![]),
+    };
     assert_validation_err_contains(empty_sev.validate(), "severity");
     assert_validation_err_contains(empty_sev.recovery_rate(1), "severity");
 
     // Month 1 severity (0.3) is valid, month 2 (1.2) is invalid -> recovery_rate(1) MUST still fail!
-    let bad_sev = RecoveryModelSpec::with_lag(0.4, 6).with_severity_vector(vec![0.3, 1.2]);
+    let bad_sev = RecoveryModelSpec {
+        rate: 0.4,
+        recovery_lag: 6,
+        severity_vector: Some(vec![0.3, 1.2]),
+    };
     assert_validation_err_contains(bad_sev.validate(), "severity");
     assert_validation_err_contains(bad_sev.recovery_rate(1), "severity");
 
     assert_validation_err_contains(
-        RecoveryModelSpec::with_lag(0.4, 6).recovery_rate(0),
+        RecoveryModelSpec::with_lag(0.4, 6)
+            .expect("valid model")
+            .recovery_rate(0),
         "seasoning",
     );
 }
@@ -353,8 +491,8 @@ proptest! {
         let scale = 2.0_f64.powi(scale_exp);
         let scaled_weights: Vec<f64> = weights.iter().map(|&w| w * scale).collect();
 
-        let spec = DefaultModelSpec::timing(lifetime, weights.clone());
-        let scaled = DefaultModelSpec::timing(lifetime, scaled_weights);
+        let spec = DefaultModelSpec::timing(lifetime, weights.clone()).expect("valid model");
+        let scaled = DefaultModelSpec::timing(lifetime, scaled_weights).expect("valid model");
 
         let total_months = (weights.len() * 12) as u32;
         let mut prev_cdf = 0.0_f64;
@@ -404,7 +542,7 @@ proptest! {
         sev in 0.1f64..=1.0,
         sevs in prop::collection::vec(0.0f64..=1.0, 1..=18),
     ) {
-        let sda = DefaultModelSpec::sda(sda_speed);
+        let sda = DefaultModelSpec::sda(sda_speed).expect("valid model");
         let r1 = sda.mdr(1).expect("m1");
         let r15 = sda.mdr(15).expect("m15");
         let r30 = sda.mdr(30).expect("m30");
@@ -438,7 +576,7 @@ proptest! {
         }
 
         cum.sort_by(f64::total_cmp);
-        let cl = DefaultModelSpec::cumulative_loss(cum.clone(), sev);
+        let cl = DefaultModelSpec::cumulative_loss(cum.clone(), sev).expect("valid model");
         let tail_m = cum.len() as u32 + 5;
         prop_assert_eq!(cl.mdr(tail_m).expect("post-tail 0"), 0.0);
         let m_full = cl.mdr_with_survival(1, 1.0).expect("full survival");
@@ -449,7 +587,7 @@ proptest! {
         }
 
         let n = sevs.len() as u32;
-        let rec = RecoveryModelSpec::with_lag(0.4, 6).with_severity_vector(sevs.clone());
+        let rec = RecoveryModelSpec::with_lag(0.4, 6).expect("valid model").with_severity_vector(sevs.clone()).expect("valid model");
         for (month, sv) in (1..=n).zip(sevs) {
             let got = rec.recovery_rate(month).expect("recovery");
             prop_assert!((got + sv - 1.0).abs() < 1e-15);
@@ -488,10 +626,13 @@ fn monthly_credit_anchors() {
     ] {
         assert!((abs_to_smm(0.015, month).expect("speed") - monthly).abs() < 1e-12);
     }
-    let losses = DefaultModelSpec::cumulative_loss(vec![1.0, 2.0], 0.5);
+    let losses = DefaultModelSpec::cumulative_loss(vec![1.0, 2.0], 0.5).expect("valid model");
     assert!((losses.mdr_with_survival(1, 1.0).expect("full") - 0.02).abs() < 1e-11);
     assert!((losses.mdr_with_survival(1, 0.5).expect("half") - 0.04).abs() < 1e-11);
-    let recovery = RecoveryModelSpec::with_lag(0.4, 6).with_severity_vector(vec![0.1, 0.5, 0.8]);
+    let recovery = RecoveryModelSpec::with_lag(0.4, 6)
+        .expect("valid model")
+        .with_severity_vector(vec![0.1, 0.5, 0.8])
+        .expect("valid model");
     for (month, expected) in [(1, 0.9), (2, 0.5), (3, 0.2), (53, 0.2)] {
         assert!((recovery.recovery_rate(month).expect("recovery") - expected).abs() < 1e-15);
     }

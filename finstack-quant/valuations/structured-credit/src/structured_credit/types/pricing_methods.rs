@@ -453,8 +453,9 @@ mod production_structured_assumptions {
     #[test]
     fn production_structured_stochastic_uses_credit_model() {
         let mut deal = StructuredCredit::example().expect("example");
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.23);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.23).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");
         deal.credit_model.recovery_spec.rate = 0.71;
         let config = deal
             .build_scenario_tree_config(deal.closing_date)

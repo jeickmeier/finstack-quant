@@ -5,7 +5,7 @@
 //! retains its classification and amount for accrual and balance replay; dated
 //! settlement views omit the non-cash rows.
 
-use finstack_quant_cashflows::builder::CashflowRepresentation;
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -625,7 +625,16 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Bond {
             CashflowRepresentation::Contractual
         };
 
-        Ok(schedule.with_representation(representation))
+        let (flows, notional, day_count, meta) = schedule.into_parts();
+        CashFlowSchedule::from_flows(
+            flows,
+            notional,
+            day_count,
+            CashFlowMeta {
+                representation,
+                ..meta
+            },
+        )
     }
 }
 

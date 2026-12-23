@@ -52,12 +52,7 @@ pub(crate) fn quoted_dirty_from_clean_px(
     px: f64,
 ) -> finstack_quant_core::Result<Money> {
     let settlement = loan.settlement_date(as_of)?;
-    let out_path = schedule.outstanding_by_date()?;
-    let outstanding = finstack_quant_cashflows::builder::outstanding_on(
-        &out_path,
-        settlement,
-        schedule.get_notional().initial.amount(),
-    );
+    let outstanding = schedule.outstanding_at_dates(&[settlement])?[0].amount();
     let pending_principal = super::super::pricing::call::principal_due_unpaid(schedule, settlement);
     let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
         schedule,

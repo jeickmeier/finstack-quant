@@ -63,7 +63,7 @@ fn linear_vs_step_parity() {
             final_notional: Money::new(0.0, Currency::USD).expect("valid money fixture"),
         })
         .fixed_cf(fixed.clone());
-    let s1 = b1.build(None).unwrap();
+    let s1 = b1.build(None, None).unwrap();
 
     // Four equal USD 250 installments on the contractual quarterly dates.
     let pairs = vec![
@@ -77,7 +77,7 @@ fn linear_vs_step_parity() {
         .principal(init, issue, maturity)
         .amortization(AmortizationSpec::StepRemaining { schedule: pairs })
         .fixed_cf(fixed);
-    let s2 = b2.build(None).unwrap();
+    let s2 = b2.build(None, None).unwrap();
 
     // ACT/365F coupons on the opening balances of 1000, 750, 500, 250.
     let ledger = [
@@ -135,7 +135,7 @@ fn pik_capitalization_increases_outstanding() {
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
-    let s = b.build(None).unwrap();
+    let s = b.build(None, None).unwrap();
     let path = s.outstanding_by_date().unwrap();
     let last_before = path
         .iter()
@@ -211,7 +211,10 @@ fn linear_amortization_spans_fixed_to_float_cadences() {
         })
         .fixed_to_float(switch, monthly_fixed, quarterly_float);
     let schedule = builder
-        .build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))
+        .build(
+            Some(&super::zero_index_market(issue, "USD-SOFR-3M")),
+            Some(issue),
+        )
         .unwrap();
 
     let amortization_dates: Vec<Date> = schedule
@@ -289,7 +292,10 @@ fn fixed_to_float_window_has_fresh_front_stub_at_switch() {
         .principal(init, issue, maturity)
         .fixed_to_float(switch, fixed, floating);
     let schedule = builder
-        .build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))
+        .build(
+            Some(&super::zero_index_market(issue, "USD-SOFR-3M")),
+            Some(issue),
+        )
         .expect("fixed-to-float schedule");
 
     let first_float = schedule
@@ -350,7 +356,7 @@ fn ordering_invariants_within_date() {
             fraction: Decimal::new(25, 2),
         })
         .fixed_cf(fixed);
-    let s = b.build(None).unwrap();
+    let s = b.build(None, None).unwrap();
 
     // Same-date order: Fixed/Stub -> Amortization -> PIK -> Notional
     let first = date!(2025 - 04 - 15);
@@ -397,7 +403,7 @@ fn fixed_schedule_npv_equals_sum_cashflows() {
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
-    let schedule = b.build(None).unwrap();
+    let schedule = b.build(None, None).unwrap();
 
     // Flat DF=1.0: NPV equals strictly-future cash; issue funding is already settled.
     // Flat knots are not monotonically decreasing, so allow_non_monotonic is required.
@@ -446,7 +452,7 @@ fn detects_stub_periods() {
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
-    let schedule = b.build(None).unwrap();
+    let schedule = b.build(None, None).unwrap();
 
     let coupon_flows: Vec<&CashFlow> = schedule
         .get_flows()
@@ -510,7 +516,7 @@ fn negative_rate_fixed_coupons_are_emitted() {
             maturity,
         )
         .fixed_cf(fixed);
-    let schedule = b.build(None).unwrap();
+    let schedule = b.build(None, None).unwrap();
 
     let coupons: Vec<&CashFlow> = schedule
         .get_flows()
@@ -596,7 +602,7 @@ fn outstanding_by_date_dedup_and_values() {
             fraction: Decimal::new(25, 2),
         })
         .fixed_cf(fixed);
-    let s = b.build(None).unwrap();
+    let s = b.build(None, None).unwrap();
 
     let end_by_date = s.outstanding_by_date().unwrap();
 
@@ -726,7 +732,7 @@ fn builder_created_schedule_sets_issue_date_for_outstanding_by_date() {
 
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity).fixed_cf(fixed);
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
 
     assert_eq!(schedule.get_meta().issue_date, Some(issue));
     assert!(schedule.outstanding_by_date().is_ok());
@@ -775,7 +781,7 @@ fn fixed_fee_on_issue_date_is_emitted() {
             amount: Money::new(12_500.0, Currency::USD).expect("valid money fixture"),
         });
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
     let fees: Vec<_> = schedule
         .get_flows()
         .iter()
@@ -820,7 +826,7 @@ fn schedule_errors_on_unknown_calendar() {
         )
         .fixed_cf(fixed);
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(
         result.is_err(),
         "Schedule generation should error on unknown calendar"
@@ -853,7 +859,7 @@ fn stub_period_thirty360_produces_proportional_accrual() {
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
-    let schedule = b.build(None).unwrap();
+    let schedule = b.build(None, None).unwrap();
 
     let coupon_flows: Vec<&CashFlow> = schedule
         .get_flows()
@@ -912,7 +918,7 @@ fn coupon_amount_golden_values() {
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
-    let schedule = b.build(None).unwrap();
+    let schedule = b.build(None, None).unwrap();
 
     let coupons: Vec<&CashFlow> = schedule
         .get_flows()
@@ -1008,7 +1014,7 @@ fn cashflow_conservation_bond_principal() {
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
-    let schedule = b.build(None).unwrap();
+    let schedule = b.build(None, None).unwrap();
 
     let principal: Vec<_> = schedule
         .get_flows()
@@ -1059,7 +1065,7 @@ fn cashflow_conservation_amortizing_bond_principal() {
         .principal(init, issue, maturity)
         .fixed_cf(fixed)
         .amortization(AmortizationSpec::LinearTo { final_notional });
-    let schedule = b.build(None).unwrap();
+    let schedule = b.build(None, None).unwrap();
 
     let principal: Vec<_> = schedule
         .get_flows()
@@ -1116,7 +1122,7 @@ fn npv_decreases_with_higher_discount_rate() {
 
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
-    let schedule = b.build(None).unwrap();
+    let schedule = b.build(None, None).unwrap();
 
     let build_curve = |half_year: f64, year: f64| {
         CoreDiscCurve::builder("USD-OIS")
@@ -1223,7 +1229,10 @@ fn lagged_redemption_matches_final_coupon_on_weekend_maturity() {
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity).floating_cf(float);
     let schedule = builder
-        .build(Some(&super::zero_index_market(issue, "USD-SOFR")))
+        .build(
+            Some(&super::zero_index_market(issue, "USD-SOFR")),
+            Some(issue),
+        )
         .expect("lagged SOFR-style schedule");
 
     let last_coupon_date = schedule
@@ -1277,7 +1286,7 @@ fn pik_then_redemption_on_lagged_payment_date() {
     let init = Money::new(1_000.0, Currency::USD).expect("valid money fixture");
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity).fixed_cf(fixed);
-    let schedule = builder.build(None).expect("PIK lagged schedule");
+    let schedule = builder.build(None, None).expect("PIK lagged schedule");
 
     // Economic PIK dates precede settlement by the two-day lag.
     let postings: Vec<_> = schedule
@@ -1346,7 +1355,7 @@ fn lag_zero_weekend_maturity_redeems_on_adjusted_business_day() {
     let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity).fixed_cf(fixed);
-    let schedule = builder.build(None).expect("lag-0 weekend schedule");
+    let schedule = builder.build(None, None).expect("lag-0 weekend schedule");
 
     let last_coupon_date = schedule
         .get_flows()
@@ -1401,7 +1410,9 @@ fn principal_exchange_default_emits_issue_and_redemption() {
     let _ = builder
         .principal(init, issue, maturity)
         .fixed_cf(principal_exchange_fixed_spec());
-    let schedule = builder.build(None).expect("default principal exchange");
+    let schedule = builder
+        .build(None, None)
+        .expect("default principal exchange");
 
     let notionals: Vec<_> = schedule
         .get_flows()
@@ -1431,14 +1442,16 @@ fn principal_exchange_none_is_coupon_only() {
     let _ = with_exchange
         .principal(init, issue, maturity)
         .fixed_cf(spec.clone());
-    let exchanged = with_exchange.build(None).expect("default exchange");
+    let exchanged = with_exchange.build(None, None).expect("default exchange");
 
     let mut without_exchange = CashFlowSchedule::builder();
     let _ = without_exchange
         .principal(init, issue, maturity)
         .principal_exchange(PrincipalExchange::None)
         .fixed_cf(spec);
-    let coupons_only = without_exchange.build(None).expect("no principal exchange");
+    let coupons_only = without_exchange
+        .build(None, None)
+        .expect("no principal exchange");
 
     assert!(
         coupons_only
@@ -1493,7 +1506,7 @@ fn principal_exchange_none_keeps_amortization_flows() {
             final_notional: Money::new(0.0, Currency::USD).expect("valid money fixture"),
         })
         .fixed_cf(principal_exchange_fixed_spec());
-    let schedule = builder.build(None).expect("amortizing no-exchange");
+    let schedule = builder.build(None, None).expect("amortizing no-exchange");
 
     assert!(
         schedule

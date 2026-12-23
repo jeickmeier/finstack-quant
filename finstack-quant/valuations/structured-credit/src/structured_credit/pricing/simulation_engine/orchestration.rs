@@ -1121,6 +1121,7 @@ mod duration_tests {
         // Independent Decimal survival at 12% annual CDR for one month,
         // three months and the first 15 days of January.
         let monthly = DefaultModelSpec::constant_cdr(0.12)
+            .expect("valid model")
             .mdr(1)
             .expect("monthly rate");
         assert!((period_mortality(monthly, month) - 0.010_596_241_035_319).abs() < 1e-12);

@@ -8,7 +8,7 @@
 pub(crate) mod cds;
 /// Builders for CDS Tranche instruments.
 pub(crate) mod cds_tranche;
-/// Context for building instruments.
+/// Typed build contexts.
 pub(crate) mod context;
 /// Envelope for prepared quotes.
 pub(crate) mod prepared;
@@ -19,7 +19,7 @@ pub(crate) mod spot_date;
 /// Builders for cross-currency swap instruments.
 pub(crate) mod xccy;
 
-pub(crate) use context::BuildCtx;
+pub(crate) use context::{CreditBuildCtx, RatesBuildCtx, XccyBuildCtx};
 
 #[cfg(test)]
 #[path = "tests/credit.rs"]

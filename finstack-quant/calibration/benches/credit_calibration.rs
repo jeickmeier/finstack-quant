@@ -16,16 +16,20 @@ use finstack_quant_calibration::api::{
     prior_market::PriorMarketObject,
     schema::{CalibrationEnvelope, StepParams},
 };
-use finstack_quant_calibration::recalibration::bump_hazard_spreads;
+use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::{
     contract::LoadLimits,
     market_data::context::{CurveState, MarketContext},
     types::CurveId,
 };
 use finstack_quant_valuations_core::{
-    market::conventions::ids::CdsDocClause, recalibration::QuoteBump,
+    market::conventions::ids::CdsDocClause,
+    recalibration::{
+        HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
+    },
 };
 use std::hint::black_box;
+use std::sync::Arc;
 
 fn load_example(json: &str) -> CalibrationEnvelope {
     CalibrationEnvelope::from_slice_strict(json.as_bytes(), &LoadLimits::default())
@@ -219,24 +223,28 @@ fn bench_hazard_bootstrap(c: &mut Criterion) {
 
     c.bench_function("calibration_hazard_rebootstrap_parallel_5_pillars", |b| {
         let result = checked_calibrate(&envelope);
-        let market = MarketContext::try_from(result.result.final_market)
-            .expect("market state should rebuild");
-        let hazard = market
-            .get_hazard("ISSUER-A-CDS")
-            .expect("calibrated hazard curve should exist");
-        let discount_id = CurveId::new("USD-OIS");
+        let market = Arc::new(
+            MarketContext::try_from(result.result.final_market)
+                .expect("market state should rebuild"),
+        );
+        let request = HazardRecalibrationRequest {
+            hazard: market
+                .get_hazard("ISSUER-A-CDS")
+                .expect("calibrated hazard curve should exist"),
+            source_market: Arc::clone(&market),
+            target_market: market,
+            discount_curve_id: CurveId::new("USD-OIS"),
+            doc_clause: Some(CdsDocClause::IsdaNa),
+            cds_valuation_convention: None,
+            deal_quote_override: None,
+            action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(1.0)),
+        };
         bench_support::bench(
             b,
             || {
-                bump_hazard_spreads(
-                    black_box(hazard.as_ref()),
-                    black_box(&market),
-                    black_box(&QuoteBump::ParallelBp(1.0)),
-                    black_box(&discount_id),
-                    Some(CdsDocClause::IsdaNa),
-                    None,
-                )
-                .expect("hazard rebootstrap should succeed")
+                CachedRecalibrationProvider::default()
+                    .rebuild_hazard_curve(black_box(&request))
+                    .expect("hazard rebootstrap should succeed")
             },
             |bumped| check_survival(bumped, ISSUER_DATES, PARALLEL),
         )
@@ -309,19 +317,8 @@ fn validate_base_correlation_output(
     }
     assert_eq!(quote_count, 16);
     assert_eq!(result.report.residuals.len(), quote_count);
-    let params = envelope
-        .plan
-        .steps
-        .iter()
-        .find_map(|step| match &step.params {
-            StepParams::BaseCorrelation(params) => Some(params),
-            _ => None,
-        })
-        .expect("base-correlation step");
-    assert_eq!(params.detachment_points.len(), 5);
     let market = MarketContext::try_from(result.final_market.clone())
         .expect("calibrated market should rebuild");
-    assert_eq!(params.detachment_points, [0.03, 0.07, 0.10, 0.15, 0.30]);
     check_smile(&market);
     record::capture("calibration_base_correlation_full_plan_5_knots", || {
         serde_json::json!({

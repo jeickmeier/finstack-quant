@@ -121,7 +121,7 @@ fn constant_and_stepped_dscr_reproduce_exact_target_coverage_in_cashflow_builder
             rate: Decimal::new(8, 2),
             schedule: annual_30360(),
         });
-    let rebuilt = b.build(None).expect("rebuilt");
+    let rebuilt = b.build(None, None).expect("rebuilt");
     assert_eq!(rebuilt.get_flows().len(), res.schedule.get_flows().len());
     assert_eq!(res.to_table().expect("table").row_count, 4);
 }
@@ -294,10 +294,20 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
             overnight_basis: None,
             index_day_count: None,
         }),
-        schedule: ScheduleParams::semiannual_30360(),
+        schedule: ScheduleParams {
+            frequency: Tenor::semi_annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::ShortFront,
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
+        },
         periodic_fee_bp: Decimal::from(25),
         constraints: SculptingConstraints::default(),
-        as_of: None,
+        as_of: Some(issue),
     };
 
     let res = sculpt_debt(&req, Some(&market)).expect("floating sculpted");

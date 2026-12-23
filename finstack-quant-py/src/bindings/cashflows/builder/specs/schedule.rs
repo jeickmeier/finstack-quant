@@ -82,36 +82,6 @@ impl PyScheduleParams {
     }
 }
 
-macro_rules! schedule_params_presets {
-    ($( $name:ident ),+ $(,)?) => {
-        #[pymethods]
-        impl PyScheduleParams {
-            $(
-                #[doc = pydoc!(
-                    "finstack_quant.cashflows.builder._specs.schedule",
-                    concat!("ScheduleParams.", stringify!($name))
-                )]
-                #[staticmethod]
-                #[pyo3(text_signature = "()")]
-                fn $name() -> Self {
-                    Self::from_inner(ScheduleParams::$name())
-                }
-            )+
-        }
-    };
-}
-
-schedule_params_presets! {
-    quarterly_act360,
-    semiannual_30360,
-    annual_actact,
-    usd_corporate_bond,
-    eur_estr_swap,
-    eur_gov_bond,
-    gbp_sonia_swap,
-    jpy_tona_swap,
-}
-
 wire_methods!(
     PyScheduleParams,
     ScheduleParams,

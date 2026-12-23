@@ -246,15 +246,15 @@ fn test_prepayment_spec_shapes_drive_monthly_rates() {
     )
     .expect("valid structured-credit dates");
 
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.02);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.02).expect("valid model");
     let abs_rate = sc.credit_model.prepayment_spec.smm(1).unwrap();
     assert!((abs_rate - 0.02).abs() < 1e-12);
 
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.12);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.12).expect("valid model");
     let cpr_rate = sc.credit_model.prepayment_spec.smm(1).unwrap();
     assert!((cpr_rate - 0.010_596_241_035_319).abs() < 1e-12);
 
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("valid model");
     // 200% PSA in month three implies annual CPR of 1.2%.
     let psa_rate = sc.credit_model.prepayment_spec.smm(3).unwrap();
     assert!((psa_rate - 0.001_005_542_539_128).abs() < 1e-12);
@@ -278,11 +278,11 @@ fn test_default_spec_shapes_drive_monthly_rates() {
     )
     .expect("valid structured-credit dates");
 
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12);
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");
     let cdr_rate = sc.credit_model.default_spec.mdr(1).unwrap();
     assert!((cdr_rate - 0.010_596_241_035_319).abs() < 1e-12);
 
-    sc.credit_model.default_spec = DefaultModelSpec::sda(1.5);
+    sc.credit_model.default_spec = DefaultModelSpec::sda(1.5).expect("valid model");
 
     // At 150% SDA the plateau and mid-decline CDRs are 0.9% and
     // 0.4725%. Compare their monthly equivalents calculated offline.

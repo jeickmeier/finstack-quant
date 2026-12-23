@@ -131,8 +131,8 @@ fn clo_deal(
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
     let deterministic_prepay =
         StochasticPrepaySpec::Deterministic(sc.credit_model.prepayment_spec.clone());
     sc.enable_stochastic(granularity).expect("stochastic deal");

@@ -130,9 +130,10 @@ fn baseline() -> StructuredCredit {
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse")
     };
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12).expect("valid model");
     deal
 }
 
@@ -288,7 +289,7 @@ fn amortizing_first_asset(deal: &mut StructuredCredit) {
 
 /// Prepayments on a 1.5% ABS curve, so a row's own age changes its speed.
 fn seasoned_prepayment_curve(deal: &mut StructuredCredit) {
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015);
+    deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015).expect("valid model");
 }
 
 /// First collateral line as a SOFR + 400 floating loan.
@@ -380,7 +381,7 @@ fn advancing_without_recoveries(deal: &mut StructuredCredit) {
         recoverability_cap_pct: 100.0,
         reimburse_from_collections: false,
     };
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
 }
 
 /// First collateral line in special servicing from closing.
@@ -437,34 +438,50 @@ fn knobs() -> Vec<Knob> {
         Knob {
             name: "credit_model.prepayment_spec",
             common: none,
-            change: |d| d.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20),
+            change: |d| {
+                d.credit_model.prepayment_spec =
+                    PrepaymentModelSpec::constant_cpr(0.20).expect("valid model")
+            },
         },
         Knob {
             name: "credit_model.default_spec",
             common: none,
-            change: |d| d.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05),
+            change: |d| {
+                d.credit_model.default_spec =
+                    DefaultModelSpec::constant_cdr(0.05).expect("valid model")
+            },
         },
         Knob {
             name: "credit_model.recovery_spec",
             common: none,
-            change: |d| d.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.7, 3),
+            change: |d| {
+                d.credit_model.recovery_spec =
+                    RecoveryModelSpec::with_lag(0.7, 3).expect("valid model")
+            },
         },
         Knob {
             name: "credit_model.prepayment_spec (abs curve)",
             common: none,
-            change: |d| d.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.02),
+            change: |d| {
+                d.credit_model.prepayment_spec =
+                    PrepaymentModelSpec::abs(0.02).expect("valid model")
+            },
         },
         Knob {
             name: "credit_model.prepayment_spec (vector curve)",
             common: none,
             change: |d| {
-                d.credit_model.prepayment_spec = PrepaymentModelSpec::vector(vec![0.02, 0.05, 0.20])
+                d.credit_model.prepayment_spec =
+                    PrepaymentModelSpec::vector(vec![0.02, 0.05, 0.20]).expect("valid model")
             },
         },
         Knob {
             name: "credit_model.default_spec (vector curve)",
             common: none,
-            change: |d| d.credit_model.default_spec = DefaultModelSpec::vector(vec![0.01, 0.06]),
+            change: |d| {
+                d.credit_model.default_spec =
+                    DefaultModelSpec::vector(vec![0.01, 0.06]).expect("valid model")
+            },
         },
         Knob {
             name: "credit_model.default_spec (cumulative loss curve)",
@@ -472,6 +489,7 @@ fn knobs() -> Vec<Knob> {
             change: |d| {
                 d.credit_model.default_spec =
                     DefaultModelSpec::cumulative_loss(vec![0.5, 1.0, 2.0, 3.0, 4.0, 5.0], 0.6)
+                        .expect("valid model")
             },
         },
         Knob {
@@ -480,6 +498,7 @@ fn knobs() -> Vec<Knob> {
             change: |d| {
                 d.credit_model.default_spec =
                     DefaultModelSpec::timing(0.08, vec![15.0, 30.0, 30.0, 15.0, 10.0])
+                        .expect("valid model")
             },
         },
         Knob {
@@ -624,19 +643,25 @@ fn knobs() -> Vec<Knob> {
             name: "credit_model.recovery_spec.severity_vector",
             common: none,
             change: |d| {
-                d.credit_model.recovery_spec =
-                    RecoveryModelSpec::with_lag(0.4, 12).with_severity_vector(vec![0.9, 0.8, 0.7])
+                d.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12)
+                    .expect("valid model")
+                    .with_severity_vector(vec![0.9, 0.8, 0.7])
+                    .expect("valid model")
             },
         },
         Knob {
             name: "credit_model.prepayment_spec (psa curve)",
             common: none,
-            change: |d| d.credit_model.prepayment_spec = PrepaymentModelSpec::psa(3.0),
+            change: |d| {
+                d.credit_model.prepayment_spec = PrepaymentModelSpec::psa(3.0).expect("valid model")
+            },
         },
         Knob {
             name: "credit_model.default_spec (sda curve)",
             common: none,
-            change: |d| d.credit_model.default_spec = DefaultModelSpec::sda(3.0),
+            change: |d| {
+                d.credit_model.default_spec = DefaultModelSpec::sda(3.0).expect("valid model")
+            },
         },
         Knob {
             name: "hedge_swaps",

@@ -5,7 +5,10 @@
 //! under `leg`, and quote bases use core `Compounding`. Each retired spelling
 //! is rejected by `deny_unknown_fields` or by the closed enum.
 
-use finstack_quant_cashflows::builder::FloatingRateSpec;
+use finstack_quant_cashflows::builder::{
+    FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
+};
+use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
 use finstack_quant_valuations::instruments::equity::equity_trs::EquityTotalReturnSwap;
@@ -14,6 +17,7 @@ use finstack_quant_valuations::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_valuations::instruments::rates::ir_future::InterestRateFuture;
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use finstack_quant_valuations::instruments::rates::xccy_swap::XccySwap;
+use rust_decimal::Decimal;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -109,7 +113,25 @@ fn trs_bare_financing_key_and_retired_compounding_are_rejected() {
 
 #[test]
 fn floating_rate_spec_overnight_compounding_is_rejected() {
-    let spec = FloatingRateSpec::sofr(rust_decimal::Decimal::ZERO);
+    let spec = FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    };
     let mut json = serde_json::to_value(&spec).expect("serialize");
     let moved = json
         .as_object_mut()

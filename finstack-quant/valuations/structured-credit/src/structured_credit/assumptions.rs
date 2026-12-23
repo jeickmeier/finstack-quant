@@ -54,15 +54,21 @@ pub(crate) const CMO_COLLATERAL_DEFAULTS: CmoCollateralDefaults = CmoCollateralD
 };
 
 pub(crate) fn default_prepayment_spec() -> PrepaymentModelSpec {
-    PrepaymentModelSpec::constant_cpr(DEFAULT_PREPAYMENT_CPR)
+    PrepaymentModelSpec::Constant {
+        cpr: DEFAULT_PREPAYMENT_CPR,
+    }
 }
 
 pub(crate) fn default_default_spec() -> DefaultModelSpec {
-    DefaultModelSpec::constant_cdr(DEFAULT_CDR)
+    DefaultModelSpec::Constant { cdr: DEFAULT_CDR }
 }
 
 pub(crate) fn default_recovery_spec() -> RecoveryModelSpec {
-    RecoveryModelSpec::with_lag(DEFAULT_RECOVERY_RATE, DEFAULT_RECOVERY_LAG_MONTHS)
+    RecoveryModelSpec {
+        rate: DEFAULT_RECOVERY_RATE,
+        recovery_lag: DEFAULT_RECOVERY_LAG_MONTHS,
+        severity_vector: None,
+    }
 }
 
 pub(crate) fn clo_standard_fees(currency: Currency) -> DealFees {
@@ -151,11 +157,12 @@ impl StructuredCreditAssumptionRegistry {
     #[cfg(test)]
     pub(crate) fn default_prepayment_spec(&self) -> PrepaymentModelSpec {
         PrepaymentModelSpec::constant_cpr(self.credit_model_defaults.prepayment_cpr)
+            .expect("valid model")
     }
 
     #[cfg(test)]
     pub(crate) fn default_default_spec(&self) -> DefaultModelSpec {
-        DefaultModelSpec::constant_cdr(self.credit_model_defaults.default_cdr)
+        DefaultModelSpec::constant_cdr(self.credit_model_defaults.default_cdr).expect("valid model")
     }
 
     #[cfg(test)]
@@ -164,6 +171,7 @@ impl StructuredCreditAssumptionRegistry {
             self.credit_model_defaults.recovery_rate,
             self.credit_model_defaults.recovery_lag_months,
         )
+        .expect("valid model")
     }
 
     #[cfg(test)]
@@ -255,12 +263,12 @@ impl StructuredCreditAssumptionRegistry {
         Ok(ConstructorDefaults {
             frequency: profile.constructor.frequency.tenor(),
             quote_compounding: profile.constructor.quote_compounding,
-            prepayment_spec: profile.constructor.prepayment.spec(),
-            default_spec: DefaultModelSpec::constant_cdr(profile.constructor.default_cdr),
+            prepayment_spec: profile.constructor.prepayment.spec()?,
+            default_spec: DefaultModelSpec::constant_cdr(profile.constructor.default_cdr)?,
             recovery_spec: RecoveryModelSpec::with_lag(
                 profile.constructor.recovery_rate,
                 profile.constructor.recovery_lag_months,
-            ),
+            )?,
         })
     }
 
@@ -522,7 +530,7 @@ struct ConstructorPrepaymentRecord {
 }
 
 impl ConstructorPrepaymentRecord {
-    fn spec(&self) -> PrepaymentModelSpec {
+    fn spec(&self) -> Result<PrepaymentModelSpec> {
         match self.kind {
             ConstructorPrepaymentKind::ConstantCpr => PrepaymentModelSpec::constant_cpr(self.rate),
             ConstructorPrepaymentKind::Psa => PrepaymentModelSpec::psa(self.rate),
@@ -734,7 +742,8 @@ mod tests {
     /// at month 45 and 0.03% at month 90.
     #[test]
     fn sda_curve_golden_values() {
-        let spec = finstack_quant_cashflows::builder::DefaultModelSpec::sda(1.0);
+        let spec =
+            finstack_quant_cashflows::builder::DefaultModelSpec::sda(1.0).expect("valid model");
         assert!(spec.mdr(0).is_err());
         // Monthly equivalents of the annual SDA anchors, calculated
         // independently with 42-digit Decimal survival probabilities.

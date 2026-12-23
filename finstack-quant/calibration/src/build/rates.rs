@@ -1,9 +1,8 @@
 //! Builders for interest rate instruments from market quotes.
 
-use crate::build::BuildCtx;
+use crate::build::RatesBuildCtx;
 use crate::build::spot_date::resolve_spot_date;
-use crate::quotes::Pillar;
-use crate::quotes::RateQuote;
+use crate::quotes::{Pillar, QuoteId};
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::dates::calendar_by_id_strict;
 use finstack_quant_core::dates::{
@@ -11,75 +10,18 @@ use finstack_quant_core::dates::{
     third_wednesday,
 };
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_core::types::{IndexId, InstrumentId};
 use finstack_quant_core::{Error, Result};
-use finstack_quant_valuations_core::instruments::{
-    Instrument, ListedFutureTerms, PayReceive, Position,
-};
+use finstack_quant_valuations_core::instruments::{ListedFutureTerms, PayReceive, Position};
+use finstack_quant_valuations_core::market::conventions::ids::IrFutureContractId;
 use finstack_quant_valuations_core::market::conventions::{
-    ConventionRegistry, IrFutureReferencePeriod, RateIndexConventions, RateIndexKind,
+    ConventionRegistry, IrFutureConventions, IrFutureReferencePeriod, RateIndexConventions,
+    RateIndexKind,
 };
 use finstack_quant_valuations_rates::deposit::Deposit;
 use finstack_quant_valuations_rates::fra::ForwardRateAgreement;
 use finstack_quant_valuations_rates::ir_future::{FutureContractSpecs, InterestRateFuture};
-use finstack_quant_valuations_rates::irs::{InterestRateSwap, IrsLegConventions};
-use finstack_quant_valuations_rates::{FixedLegSpec, FloatLegSpec};
-use rust_decimal::Decimal;
-
-/// Build an interest rate instrument from a [`RateQuote`].
-///
-/// This function resolves conventions, calculates accrual dates, and constructs a concrete
-/// instrument instance based on the quote type. Supported quote types include deposits, FRAs,
-/// interest rate futures, and swaps (both term and overnight).
-///
-/// # Arguments
-///
-/// * `quote` - The market quote containing rate/price and pillar information
-/// * `ctx` - Build context with valuation date, notional, and curve mappings
-///
-/// # Returns
-///
-/// `Ok(Box<dyn Instrument>)` with the constructed instrument, or `Err` if:
-/// - Convention lookup fails (missing index or future contract)
-/// - Calendar resolution fails
-/// - Date calculations fail (invalid tenor, business day adjustment)
-/// - Instrument construction fails (invalid parameters)
-///
-/// # See Also
-///
-/// - [`RateQuote`] for supported quote types
-/// - [`BuildCtx`] for build context configuration
-#[cfg(test)]
-pub(crate) fn build_rate_instrument(
-    quote: &RateQuote,
-    ctx: &BuildCtx,
-) -> Result<Box<dyn Instrument>> {
-    build_rate_instrument_with_dates(quote, ctx).map(|(instrument, _)| instrument)
-}
-
-/// Build an interest-rate instrument together with its resolved calibration dates in a single pass.
-pub(crate) fn build_rate_instrument_with_dates(
-    quote: &RateQuote,
-    ctx: &BuildCtx,
-) -> Result<(Box<dyn Instrument>, Date)> {
-    tracing::debug!(quote_id = %quote.id(), "building rate instrument");
-    let registry = ConventionRegistry::try_global()?;
-    let dates = resolve_rate_quote_dates(quote, ctx, registry)?;
-    match dates {
-        RateResolvedDates::Deposit { end, .. } => {
-            Ok((build_deposit(quote, ctx, registry, dates)?, end))
-        }
-        RateResolvedDates::Fra { end, .. } => Ok((build_fra(quote, ctx, registry, dates)?, end)),
-        RateResolvedDates::Future { period_end, .. } => {
-            Ok((build_future(quote, ctx, registry, dates)?, period_end))
-        }
-        RateResolvedDates::Swap { .. } => {
-            let swap = build_swap(quote, ctx, registry, dates)?;
-            let (_, pillar) = swap_payment_span(&swap)?;
-            Ok((Box::new(swap), pillar))
-        }
-    }
-}
+use finstack_quant_valuations_rates::irs::{ConventionSwapParams, InterestRateSwap};
 
 /// Earliest and latest actual cash dates across the swap's two payment schedules.
 pub(crate) fn swap_payment_span(swap: &InterestRateSwap) -> Result<(Date, Date)> {
@@ -102,49 +44,6 @@ pub(crate) fn swap_payment_span(swap: &InterestRateSwap) -> Result<(Date, Date)>
     let (fixed_first, fixed_last) = span(fixed)?;
     let (float_first, float_last) = span(float)?;
     Ok((fixed_first.min(float_first), fixed_last.max(float_last)))
-}
-
-/// Resolved date set for an interest-rate market quote.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum RateResolvedDates {
-    /// Deposit accrual dates.
-    Deposit {
-        /// Accrual start date.
-        start: Date,
-        /// Accrual end date.
-        end: Date,
-    },
-    /// FRA accrual and fixing dates.
-    Fra {
-        /// Fixing date.
-        fixing: Date,
-        /// Accrual start date.
-        start: Date,
-        /// Accrual end date.
-        end: Date,
-    },
-    /// Interest-rate future dates.
-    Future {
-        /// Adjusted contract expiry.
-        expiry: Date,
-        /// Underlying period start.
-        period_start: Date,
-        /// Underlying period end.
-        period_end: Date,
-        /// Underlying rate fixing date.
-        fixing: Date,
-    },
-    /// Swap accrual dates plus calibration pillar date.
-    Swap {
-        /// Swap start date.
-        start: Date,
-        /// End that anchors the legs' regular grid: the adjusted maturity, or
-        /// for an end-of-month swap the calendar month-end the schedule then
-        /// adjusts.
-        end: Date,
-        /// Whether the contractual coupon grid preserves month end.
-        end_of_month: bool,
-    },
 }
 
 fn resolve_pillar_date(
@@ -200,466 +99,13 @@ fn matches_fra_tenor(
     Ok(false)
 }
 
-/// Resolve rate quote dates without requiring callers to inspect the boxed instrument.
-fn resolve_rate_quote_dates(
-    quote: &RateQuote,
-    ctx: &BuildCtx,
-    registry: &ConventionRegistry,
-) -> Result<RateResolvedDates> {
-    match quote {
-        RateQuote::Deposit { index, pillar, .. } => {
-            let conv = registry.require_rate_index(index)?;
-            let spot = resolve_spot_date(
-                ctx.as_of(),
-                &conv.market_calendar_id,
-                conv.market_settlement_days,
-                conv.market_business_day_convention,
-            )?;
-            let cal = calendar_by_id_strict(&conv.market_calendar_id)?;
-            let end = resolve_pillar_date(pillar, spot, cal, conv.market_business_day_convention)?;
-            Ok(RateResolvedDates::Deposit { start: spot, end })
-        }
-        RateQuote::Fra {
-            id,
-            index,
-            start: start_pillar,
-            end: end_pillar,
-            ..
-        } => {
-            let conv = registry.require_rate_index(index)?;
-            let spot = resolve_spot_date(
-                ctx.as_of(),
-                &conv.market_calendar_id,
-                conv.market_settlement_days,
-                conv.market_business_day_convention,
-            )?;
-            let cal = calendar_by_id_strict(&conv.market_calendar_id)?;
-            let start =
-                resolve_pillar_date(start_pillar, spot, cal, conv.market_business_day_convention)?;
-            let end =
-                resolve_pillar_date(end_pillar, spot, cal, conv.market_business_day_convention)?;
-            let tenor = conv
-                .tenor
-                .filter(|_| conv.kind == RateIndexKind::Term)
-                .ok_or_else(|| {
-                    Error::Validation(format!("FRA {id} requires a term fixing benchmark"))
-                })?;
-            if !matches_fra_tenor(
-                start_pillar,
-                end_pillar,
-                start,
-                end,
-                tenor,
-                conv.market_business_day_convention,
-                cal,
-            )? {
-                return Err(Error::Validation(format!(
-                    "FRA {id} accrual {start} to {end} does not match the {tenor} tenor of {index}"
-                )));
-            }
-            let fixing = resolve_fixing_date(start, conv)?;
-            Ok(RateResolvedDates::Fra { fixing, start, end })
-        }
-        RateQuote::Futures {
-            contract, expiry, ..
-        } => {
-            let fut_conv = registry.require_ir_future(contract)?;
-            let idx_conv = registry.require_rate_index(&fut_conv.index_id)?;
-            let cal = calendar_by_id_strict(&fut_conv.calendar_id)?;
-            let business_day_convention = idx_conv.market_business_day_convention;
-            let expiry = adjust(*expiry, business_day_convention, cal)?;
-            let (period_start, period_end) = match fut_conv.reference_period {
-                IrFutureReferencePeriod::ForwardStarting => {
-                    let period_start_unadj =
-                        expiry.add_business_days(fut_conv.settlement_days, cal)?;
-                    let period_start = adjust(period_start_unadj, business_day_convention, cal)?;
-                    let delivery_tenor = finstack_quant_core::dates::Tenor::new(
-                        fut_conv.delivery_months as u32,
-                        TenorUnit::Months,
-                    )?;
-                    let period_end = delivery_tenor.add_to_date(
-                        period_start,
-                        Some(cal),
-                        business_day_convention,
-                    )?;
-                    (period_start, period_end)
-                }
-                IrFutureReferencePeriod::ImmQuarterInArrears => {
-                    let period_end = third_wednesday(expiry.month(), expiry.year())?;
-                    let expected_expiry = period_end.add_business_days(-1, cal)?;
-                    if expiry != expected_expiry {
-                        return Err(Error::Validation(format!(
-                            "IR future {contract} expiry {expiry} must be the business day before ending IMM date {period_end}"
-                        )));
-                    }
-                    let start_month_anchor =
-                        period_end.add_months(-(fut_conv.delivery_months as i32))?;
-                    let period_start =
-                        third_wednesday(start_month_anchor.month(), start_month_anchor.year())?;
-                    (period_start, period_end)
-                }
-                IrFutureReferencePeriod::CalendarMonthInArrears => {
-                    let period_start = Date::from_calendar_date(expiry.year(), expiry.month(), 1)
-                        .map_err(|err| Error::Validation(err.to_string()))?;
-                    let period_end = period_start.add_months(1)?;
-                    let expected_expiry = period_end.add_business_days(-1, cal)?;
-                    if expiry != expected_expiry {
-                        return Err(Error::Validation(format!(
-                            "IR future {contract} expiry {expiry} must be the last business day of its reference month ({expected_expiry})"
-                        )));
-                    }
-                    (period_start, period_end)
-                }
-                IrFutureReferencePeriod::BusinessMonthInArrears => {
-                    let calendar_start = Date::from_calendar_date(expiry.year(), expiry.month(), 1)
-                        .map_err(|err| Error::Validation(err.to_string()))?;
-                    let calendar_end = calendar_start.add_months(1)?;
-                    let expected_expiry = calendar_end.add_business_days(-1, cal)?;
-                    if expiry != expected_expiry {
-                        return Err(Error::Validation(format!(
-                            "IR future {contract} expiry {expiry} must be the last business day of its reference month ({expected_expiry})"
-                        )));
-                    }
-                    (
-                        adjust(calendar_start, BusinessDayConvention::Following, cal)?,
-                        adjust(calendar_end, BusinessDayConvention::Following, cal)?,
-                    )
-                }
-            };
-            let fixing = if fut_conv.compounding == FloatingLegCompounding::Simple {
-                resolve_fixing_date(period_start, idx_conv)?
-            } else {
-                period_end - time::Duration::days(1)
-            };
-            Ok(RateResolvedDates::Future {
-                expiry,
-                period_start,
-                period_end,
-                fixing,
-            })
-        }
-        RateQuote::Swap { index, pillar, .. } => {
-            let conv = registry.require_rate_index(index)?;
-            let start = resolve_spot_date(
-                ctx.as_of(),
-                &conv.market_calendar_id,
-                conv.market_settlement_days,
-                conv.market_business_day_convention,
-            )?;
-            let cal = calendar_by_id_strict(&conv.market_calendar_id)?;
-            let end_of_month = matches!(pillar, Pillar::Tenor(t)
-                if matches!(t.unit(), TenorUnit::Months | TenorUnit::Years))
-                && conv.swap_end_of_month
-                && start.add_business_days(1, cal)?.month() != start.month();
-            // Keep the contractual anchor for the backward coupon grid. Each leg
-            // adjusts its payment and accrual dates after generating the schedule.
-            let unadjusted_end = match pillar {
-                Pillar::Tenor(tenor) => {
-                    tenor.add_to_date(start, None, BusinessDayConvention::Unadjusted)?
-                }
-                Pillar::Date(date) => *date,
-            };
-            let end = if end_of_month {
-                unadjusted_end.end_of_month()
-            } else {
-                unadjusted_end
-            };
-            Ok(RateResolvedDates::Swap {
-                start,
-                end,
-                end_of_month,
-            })
-        }
-    }
-}
-
-fn build_deposit(
-    quote: &RateQuote,
-    ctx: &BuildCtx,
-    registry: &ConventionRegistry,
-    dates: RateResolvedDates,
-) -> Result<Box<dyn Instrument>> {
-    let RateQuote::Deposit {
-        id, index, rate, ..
-    } = quote
-    else {
-        return Err(Error::Validation(
-            "build_deposit called with non-deposit rate quote".to_string(),
-        ));
-    };
-
-    let conv = registry.require_rate_index(index)?;
-    let RateResolvedDates::Deposit { start, end } = dates else {
-        return Err(Error::Validation(
-            "resolved non-deposit dates for deposit quote".to_string(),
-        ));
-    };
-
-    let deposit = Deposit::builder()
-        .id(InstrumentId::new(id.as_str()))
-        .notional(Money::new(ctx.notional(), conv.currency)?)
-        .start_date(start)
-        .maturity(end)
-        .day_count(conv.day_count)
-        .fixed_rate_opt(Some(finstack_quant_core::decimal::f64_to_decimal(*rate)?))
-        .discount_curve_id(CurveId::new(ctx.require_curve_id("discount")?.to_string()))
-        .business_day_convention(conv.market_business_day_convention)
-        .calendar_id_opt(Some(conv.market_calendar_id.clone().into()))
-        .attributes(Default::default())
-        .build()?;
-
-    Ok(Box::new(deposit))
-}
-
-fn build_fra(
-    quote: &RateQuote,
-    ctx: &BuildCtx,
-    registry: &ConventionRegistry,
-    dates: RateResolvedDates,
-) -> Result<Box<dyn Instrument>> {
-    let RateQuote::Fra {
-        id, index, rate, ..
-    } = quote
-    else {
-        return Err(Error::Validation(
-            "build_fra called with non-FRA rate quote".to_string(),
-        ));
-    };
-
-    let conv = registry.require_rate_index(index)?;
-    let RateResolvedDates::Fra {
-        fixing,
-        start: start_date,
-        end: end_date,
-    } = dates
-    else {
-        return Err(Error::Validation(
-            "resolved non-FRA dates for FRA quote".to_string(),
-        ));
-    };
-
-    let fra = ForwardRateAgreement::builder()
-        .id(InstrumentId::new(id.as_str()))
-        .notional(Money::new(ctx.notional(), conv.currency)?)
-        .fixing_date(fixing)
-        .start_date(start_date)
-        .maturity(end_date)
-        .fixed_rate(finstack_quant_core::decimal::f64_to_decimal(*rate)?)
-        .day_count(conv.day_count)
-        .reset_lag_days(conv.default_reset_lag_days)
-        .discount_curve_id(CurveId::new(ctx.require_curve_id("discount")?.to_string()))
-        .forward_curve_id(CurveId::new(ctx.require_curve_id("forward")?.to_string()))
-        .side(PayReceive::Receive)
-        .fixing_calendar_id_opt(Some(conv.fixing_calendar_id.clone().into()))
-        .fixing_business_day_convention_opt(Some(conv.market_business_day_convention))
-        .attributes(Default::default())
-        .build()?;
-
-    Ok(Box::new(fra))
-}
-
-fn build_future(
-    quote: &RateQuote,
-    ctx: &BuildCtx,
-    registry: &ConventionRegistry,
-    dates: RateResolvedDates,
-) -> Result<Box<dyn Instrument>> {
-    let RateQuote::Futures {
-        id,
-        contract,
-        price,
-        convexity_adjustment,
-        ..
-    } = quote
-    else {
-        return Err(Error::Validation(
-            "build_future called with non-future rate quote".to_string(),
-        ));
-    };
-
-    let fut_conv = registry.require_ir_future(contract)?;
-    let idx_conv = registry.require_rate_index(&fut_conv.index_id)?;
-    let RateResolvedDates::Future {
-        expiry: expiry_date,
-        period_start,
-        period_end,
-        fixing,
-    } = dates
-    else {
-        return Err(Error::Validation(
-            "resolved non-future dates for futures quote".to_string(),
-        ));
-    };
-
-    let contract_specs = FutureContractSpecs {
-        face_value: fut_conv.face_value,
-        tick_size: fut_conv.tick_size,
-        delivery_months: fut_conv.delivery_months,
-        convexity_adjustment: Some(*convexity_adjustment),
-    };
-    // Term-rate contracts stop carrying value after the last trading day;
-    // in-arrears overnight contracts settle at the reference-period end.
-    let settlement_date = match fut_conv.compounding {
-        FloatingLegCompounding::Simple => expiry_date,
-        _ => period_end,
-    };
-    let terms = ListedFutureTerms::new(
-        ctx.notional() / fut_conv.face_value,
-        fut_conv.tick_value / fut_conv.tick_size,
-        idx_conv.currency,
-        *price,
-        expiry_date,
-        settlement_date,
-        Position::Long,
-    )?;
-
-    let future = InterestRateFuture::builder()
-        .id(InstrumentId::new(id.as_str()))
-        .terms(terms)
-        .fixing_date(fixing)
-        .period_start(period_start)
-        .period_end(period_end)
-        .day_count(idx_conv.day_count)
-        .contract_specs(contract_specs)
-        .discount_curve_id(CurveId::new(ctx.require_curve_id("discount")?.to_string()))
-        .forward_curve_id(CurveId::new(ctx.require_curve_id("forward")?.to_string()))
-        .compounding(fut_conv.compounding)
-        .index_id_opt(Some(fut_conv.index_id.clone()))
-        .fixing_calendar_id_opt(Some(idx_conv.fixing_calendar_id.clone().into()))
-        .attributes(Default::default())
-        .build()?;
-
-    Ok(Box::new(future))
-}
-
-fn build_swap(
-    quote: &RateQuote,
-    ctx: &BuildCtx,
-    registry: &ConventionRegistry,
-    dates: RateResolvedDates,
-) -> Result<InterestRateSwap> {
-    let RateQuote::Swap {
-        id,
-        index,
-        rate,
-        spread_decimal,
-        ..
-    } = quote
-    else {
-        return Err(Error::Validation(
-            "build_swap called with non-swap rate quote".to_string(),
-        ));
-    };
-
-    let conv = registry.require_rate_index(index)?;
-    let RateResolvedDates::Swap {
-        start,
-        end,
-        end_of_month,
-    } = dates
-    else {
-        return Err(Error::Validation(
-            "resolved non-swap dates for swap quote".to_string(),
-        ));
-    };
-
-    let leg_conv = IrsLegConventions {
-        fixed_frequency: conv.default_fixed_leg_frequency,
-        float_frequency: conv.default_payment_frequency,
-        fixed_day_count: conv.default_fixed_leg_day_count,
-        float_day_count: conv.day_count,
-        business_day_convention: conv.market_business_day_convention,
-        payment_calendar_id: Some(conv.market_calendar_id.clone().into()),
-        fixing_calendar_id: Some(conv.fixing_calendar_id.clone().into()),
-        stub: conv.swap_stub,
-        reset_lag_days: conv.default_reset_lag_days,
-        payment_lag_days: conv.default_payment_lag_days,
-    };
-
-    let rate_decimal = finstack_quant_core::decimal::f64_to_decimal(*rate)?;
-    let compounding = match conv.kind {
-        RateIndexKind::Term => FloatingLegCompounding::Simple,
-        RateIndexKind::OvernightRfr => match ctx.ois_compounding_override() {
-            // Step-level override takes precedence over the per-index registry
-            // default. This lets a calibration step match a vendor-specific
-            // convention (e.g. Bloomberg SWPM SOFR uses CompoundedWithRateCutoff)
-            // without changing the global registry.
-            Some(override_compounding) => *override_compounding,
-            None => conv.ois_compounding.ok_or_else(|| {
-                Error::Validation(
-                    "Overnight RFR index conventions must specify `ois_compounding`".to_string(),
-                )
-            })?,
-        },
-    };
-
-    if matches!(conv.kind, RateIndexKind::OvernightRfr)
-        && matches!(compounding, FloatingLegCompounding::Simple)
-    {
-        return Err(Error::Validation(
-            "OIS swap requires compounded-in-arrears floating compounding".to_string(),
-        ));
-    }
-
-    let discount_id = ctx.require_curve_id("discount")?.to_string();
-    let forward_id = ctx.require_curve_id("forward")?.to_string();
-    let fixed = FixedLegSpec {
-        discount_curve_id: CurveId::new(discount_id.clone()),
-        rate: rate_decimal,
-        frequency: leg_conv.fixed_frequency,
-        day_count: leg_conv.fixed_day_count,
-        business_day_convention: leg_conv.business_day_convention,
-        calendar_id: leg_conv.payment_calendar_id.clone(),
-        stub: leg_conv.stub,
-        start,
-        end,
-
-        payment_lag_days: leg_conv.payment_lag_days,
-        end_of_month,
-    };
-
-    let float = FloatLegSpec {
-        discount_curve_id: CurveId::new(discount_id),
-        index_id: index.clone(),
-        forward_curve_id: CurveId::new(forward_id),
-        spread_bp: Decimal::ZERO,
-        frequency: leg_conv.float_frequency,
-        day_count: leg_conv.float_day_count,
-        business_day_convention: leg_conv.business_day_convention,
-        calendar_id: leg_conv.payment_calendar_id,
-        stub: leg_conv.stub,
-        reset_lag_days: leg_conv.reset_lag_days,
-        fixing_calendar_id: leg_conv.fixing_calendar_id,
-        start,
-        end,
-        compounding,
-        payment_lag_days: leg_conv.payment_lag_days,
-        end_of_month,
-    };
-
-    let mut swap = InterestRateSwap::builder()
-        .id(InstrumentId::new(id.as_str()))
-        .notional(Money::new(ctx.notional(), conv.currency)?)
-        .side(PayReceive::Pay)
-        .adjust_fixed_accrual_dates(true)
-        .adjust_float_accrual_dates(true)
-        .fixed_leg(fixed)
-        .float_leg(float)
-        .build()?;
-
-    apply_swap_spread(&mut swap, spread_decimal)?;
-    Ok(swap)
-}
-
-fn apply_swap_spread(swap: &mut InterestRateSwap, spread_decimal: &Option<f64>) -> Result<()> {
-    let Some(spread_decimal) = spread_decimal else {
-        return Ok(());
-    };
-
-    // `spread_decimal` is in decimal format (e.g. 0.0010 for 10bp).
-    let spread_bp_f64 = *spread_decimal * 10_000.0;
-    swap.float_leg.spread_bp = finstack_quant_core::decimal::f64_to_decimal(spread_bp_f64)?;
-    Ok(())
+fn resolve_index_spot(ctx: &RatesBuildCtx, conv: &RateIndexConventions) -> Result<Date> {
+    resolve_spot_date(
+        ctx.as_of,
+        &conv.market_calendar_id,
+        conv.market_settlement_days,
+        conv.market_business_day_convention,
+    )
 }
 
 fn resolve_fixing_date(start: Date, conv: &RateIndexConventions) -> Result<Date> {
@@ -669,20 +115,262 @@ fn resolve_fixing_date(start: Date, conv: &RateIndexConventions) -> Result<Date>
     start.add_business_days(-lag, cal)
 }
 
+/// Build a deposit from spot to its pillar.
+pub(crate) fn build_deposit(
+    id: &QuoteId,
+    index: &IndexId,
+    pillar: &Pillar,
+    rate: f64,
+    ctx: &RatesBuildCtx,
+) -> Result<Deposit> {
+    let conv = ConventionRegistry::try_global()?.require_rate_index(index)?;
+    let calendar = calendar_by_id_strict(&conv.market_calendar_id)?;
+    let start = resolve_index_spot(ctx, conv)?;
+    let end = resolve_pillar_date(pillar, start, calendar, conv.market_business_day_convention)?;
+    Deposit::builder()
+        .id(InstrumentId::new(id.as_str()))
+        .notional(Money::new(ctx.notional, conv.currency)?)
+        .start_date(start)
+        .maturity(end)
+        .day_count(conv.day_count)
+        .fixed_rate_opt(Some(finstack_quant_core::decimal::f64_to_decimal(rate)?))
+        .discount_curve_id(ctx.discount_curve_id.clone())
+        .business_day_convention(conv.market_business_day_convention)
+        .calendar_id_opt(Some(conv.market_calendar_id.clone().into()))
+        .attributes(Default::default())
+        .build()
+}
+
+/// Build an FRA between two pillars that span one tenor of its term index.
+pub(crate) fn build_fra(
+    id: &QuoteId,
+    index: &IndexId,
+    (start_pillar, end_pillar): (&Pillar, &Pillar),
+    rate: f64,
+    ctx: &RatesBuildCtx,
+) -> Result<ForwardRateAgreement> {
+    let conv = ConventionRegistry::try_global()?.require_rate_index(index)?;
+    let calendar = calendar_by_id_strict(&conv.market_calendar_id)?;
+    let business_day_convention = conv.market_business_day_convention;
+    let spot = resolve_index_spot(ctx, conv)?;
+    let start = resolve_pillar_date(start_pillar, spot, calendar, business_day_convention)?;
+    let end = resolve_pillar_date(end_pillar, spot, calendar, business_day_convention)?;
+    let tenor = conv
+        .tenor
+        .filter(|_| conv.kind == RateIndexKind::Term)
+        .ok_or_else(|| Error::Validation(format!("FRA {id} requires a term fixing benchmark")))?;
+    if !matches_fra_tenor(
+        start_pillar,
+        end_pillar,
+        start,
+        end,
+        tenor,
+        business_day_convention,
+        calendar,
+    )? {
+        return Err(Error::Validation(format!(
+            "FRA {id} accrual {start} to {end} does not match the {tenor} tenor of {index}"
+        )));
+    }
+    ForwardRateAgreement::builder()
+        .id(InstrumentId::new(id.as_str()))
+        .notional(Money::new(ctx.notional, conv.currency)?)
+        .fixing_date(resolve_fixing_date(start, conv)?)
+        .start_date(start)
+        .maturity(end)
+        .fixed_rate(finstack_quant_core::decimal::f64_to_decimal(rate)?)
+        .day_count(conv.day_count)
+        .reset_lag_days(conv.default_reset_lag_days)
+        .discount_curve_id(ctx.discount_curve_id.clone())
+        .forward_curve_id(ctx.forward_curve_id.clone())
+        .side(PayReceive::Receive)
+        .fixing_calendar_id_opt(Some(conv.fixing_calendar_id.clone().into()))
+        .fixing_business_day_convention_opt(Some(business_day_convention))
+        .attributes(Default::default())
+        .build()
+}
+
+/// Reference period of a future whose adjusted last trading day is `expiry`.
+fn future_reference_period(
+    contract: &IrFutureContractId,
+    fut_conv: &IrFutureConventions,
+    expiry: Date,
+    business_day_convention: BusinessDayConvention,
+    cal: &dyn HolidayCalendar,
+) -> Result<(Date, Date)> {
+    match fut_conv.reference_period {
+        IrFutureReferencePeriod::ForwardStarting => {
+            let period_start_unadj = expiry.add_business_days(fut_conv.settlement_days, cal)?;
+            let period_start = adjust(period_start_unadj, business_day_convention, cal)?;
+            let delivery_tenor = finstack_quant_core::dates::Tenor::new(
+                fut_conv.delivery_months as u32,
+                TenorUnit::Months,
+            )?;
+            let period_end =
+                delivery_tenor.add_to_date(period_start, Some(cal), business_day_convention)?;
+            Ok((period_start, period_end))
+        }
+        IrFutureReferencePeriod::ImmQuarterInArrears => {
+            let period_end = third_wednesday(expiry.month(), expiry.year())?;
+            let expected_expiry = period_end.add_business_days(-1, cal)?;
+            if expiry != expected_expiry {
+                return Err(Error::Validation(format!(
+                    "IR future {contract} expiry {expiry} must be the business day before ending IMM date {period_end}"
+                )));
+            }
+            let start_month_anchor = period_end.add_months(-(fut_conv.delivery_months as i32))?;
+            let period_start =
+                third_wednesday(start_month_anchor.month(), start_month_anchor.year())?;
+            Ok((period_start, period_end))
+        }
+        IrFutureReferencePeriod::CalendarMonthInArrears => {
+            let period_start = Date::from_calendar_date(expiry.year(), expiry.month(), 1)
+                .map_err(|err| Error::Validation(err.to_string()))?;
+            let period_end = period_start.add_months(1)?;
+            let expected_expiry = period_end.add_business_days(-1, cal)?;
+            if expiry != expected_expiry {
+                return Err(Error::Validation(format!(
+                    "IR future {contract} expiry {expiry} must be the last business day of its reference month ({expected_expiry})"
+                )));
+            }
+            Ok((period_start, period_end))
+        }
+        IrFutureReferencePeriod::BusinessMonthInArrears => {
+            let calendar_start = Date::from_calendar_date(expiry.year(), expiry.month(), 1)
+                .map_err(|err| Error::Validation(err.to_string()))?;
+            let calendar_end = calendar_start.add_months(1)?;
+            let expected_expiry = calendar_end.add_business_days(-1, cal)?;
+            if expiry != expected_expiry {
+                return Err(Error::Validation(format!(
+                    "IR future {contract} expiry {expiry} must be the last business day of its reference month ({expected_expiry})"
+                )));
+            }
+            Ok((
+                adjust(calendar_start, BusinessDayConvention::Following, cal)?,
+                adjust(calendar_end, BusinessDayConvention::Following, cal)?,
+            ))
+        }
+    }
+}
+
+/// Build an interest-rate future from its contract and last trading day.
+pub(crate) fn build_future(
+    id: &QuoteId,
+    contract: &IrFutureContractId,
+    expiry: Date,
+    price: f64,
+    convexity_adjustment: f64,
+    ctx: &RatesBuildCtx,
+) -> Result<InterestRateFuture> {
+    let registry = ConventionRegistry::try_global()?;
+    let fut_conv = registry.require_ir_future(contract)?;
+    let conv = registry.require_rate_index(&fut_conv.index_id)?;
+    let calendar = calendar_by_id_strict(&fut_conv.calendar_id)?;
+    let business_day_convention = conv.market_business_day_convention;
+    let expiry = adjust(expiry, business_day_convention, calendar)?;
+    let (period_start, period_end) = future_reference_period(
+        contract,
+        fut_conv,
+        expiry,
+        business_day_convention,
+        calendar,
+    )?;
+    // Term-rate contracts stop carrying value after the last trading day;
+    // in-arrears overnight contracts settle at the reference-period end.
+    let (fixing, settlement_date) = match fut_conv.compounding {
+        FloatingLegCompounding::Simple => (resolve_fixing_date(period_start, conv)?, expiry),
+        _ => (period_end - time::Duration::days(1), period_end),
+    };
+    let terms = ListedFutureTerms::new(
+        ctx.notional / fut_conv.face_value,
+        fut_conv.tick_value / fut_conv.tick_size,
+        conv.currency,
+        price,
+        expiry,
+        settlement_date,
+        Position::Long,
+    )?;
+    InterestRateFuture::builder()
+        .id(InstrumentId::new(id.as_str()))
+        .terms(terms)
+        .fixing_date(fixing)
+        .period_start(period_start)
+        .period_end(period_end)
+        .day_count(conv.day_count)
+        .contract_specs(FutureContractSpecs {
+            face_value: fut_conv.face_value,
+            tick_size: fut_conv.tick_size,
+            delivery_months: fut_conv.delivery_months,
+            convexity_adjustment: Some(convexity_adjustment),
+        })
+        .discount_curve_id(ctx.discount_curve_id.clone())
+        .forward_curve_id(ctx.forward_curve_id.clone())
+        .compounding(fut_conv.compounding)
+        .index_id_opt(Some(fut_conv.index_id.clone()))
+        .fixing_calendar_id_opt(Some(conv.fixing_calendar_id.clone().into()))
+        .attributes(Default::default())
+        .build()
+}
+
+/// Build a spot-starting pay-fixed swap. `spread_decimal` is a decimal rate on
+/// the floating leg (0.0010 for 10 bp).
+pub(crate) fn build_swap(
+    id: &QuoteId,
+    index: &IndexId,
+    pillar: &Pillar,
+    rate: f64,
+    spread_decimal: Option<f64>,
+    ctx: &RatesBuildCtx,
+) -> Result<InterestRateSwap> {
+    let conv = ConventionRegistry::try_global()?.require_rate_index(index)?;
+    let start = resolve_index_spot(ctx, conv)?;
+    // Keep the contractual anchor for the backward coupon grid. Each leg
+    // adjusts its payment and accrual dates after generating the schedule.
+    let end = match pillar {
+        Pillar::Tenor(tenor) => {
+            let end = tenor.add_to_date(start, None, BusinessDayConvention::Unadjusted)?;
+            if tenor.months().is_some() && conv.rolls_at_month_end(start)? {
+                end.end_of_month()
+            } else {
+                end
+            }
+        }
+        Pillar::Date(date) => *date,
+    };
+    let mut swap = InterestRateSwap::from_conventions(ConventionSwapParams {
+        id: InstrumentId::new(id.as_str()),
+        notional: Money::new(ctx.notional, conv.currency)?,
+        side: PayReceive::Pay,
+        fixed_rate: rate,
+        start_date: start,
+        maturity: end,
+        index_id: index.clone(),
+        discount_curve_id: ctx.discount_curve_id.clone(),
+        forward_curve_id: ctx.forward_curve_id.clone(),
+    })?;
+    if conv.kind == RateIndexKind::OvernightRfr
+        && let Some(compounding) = ctx.ois_compounding_override
+    {
+        swap.float_leg.compounding = compounding;
+    }
+    if let Some(spread) = spread_decimal {
+        swap.float_leg.spread_bp = finstack_quant_core::decimal::f64_to_decimal(spread * 10_000.0)?;
+    }
+    swap.validate()?;
+    Ok(swap)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::quotes::{Pillar, QuoteId};
-    use finstack_quant_core::FxHashMap;
+    use crate::build::prepared::build_rate_instrument;
+    use crate::quotes::RateQuote;
     use finstack_quant_core::types::IndexId;
 
-    fn usd_build_ctx() -> BuildCtx {
+    fn usd_build_ctx() -> RatesBuildCtx {
         let as_of = Date::from_calendar_date(2024, time::Month::January, 2)
             .expect("valid USD rate build date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("forward".to_string(), "USD-SOFR".to_string());
-        BuildCtx::new(as_of, 1_000_000.0, curve_ids)
+        RatesBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "USD-SOFR")
     }
 
     /// Test that spread_decimal is correctly converted to basis points
@@ -929,10 +617,7 @@ mod tests {
     fn test_swap_enables_eom_when_start_is_month_end() -> Result<()> {
         let as_of = Date::from_calendar_date(2024, time::Month::January, 31)
             .expect("valid month-end swap build date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "GBP-SONIA-OIS".to_string());
-        curve_ids.insert("forward".to_string(), "GBP-SONIA-OIS".to_string());
-        let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+        let ctx = RatesBuildCtx::new(as_of, 1_000_000.0, "GBP-SONIA-OIS", "GBP-SONIA-OIS");
 
         let quote = RateQuote::Swap {
             id: QuoteId::new("GBP-SONIA-OIS-SWAP-2Y"),
@@ -972,10 +657,7 @@ mod tests {
         // cannot anchor on.
         let as_of = Date::from_calendar_date(2025, time::Month::January, 29)
             .expect("valid swap build date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("forward".to_string(), "USD-OIS".to_string());
-        let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+        let ctx = RatesBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "USD-OIS");
         let quote = RateQuote::Swap {
             id: QuoteId::new("USD-OIS-SWAP-1Y"),
             index: IndexId::new("USD-SOFR-OIS"),

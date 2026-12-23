@@ -182,14 +182,12 @@ pub(super) fn listed_product_coverage() -> Result<Vec<Value>> {
 pub(super) fn currency_ladder() -> Result<Vec<Value>> {
     example(&crate::instruments::cashflow_export::CurrencyLadder {
         currency: Currency::USD,
-        rows: vec![
-            finstack_quant_cashflows::aggregation::CalendarYearLadderRow {
-                year: 2025,
-                non_principal: 21_250.0,
-                principal: 0.0,
-                pv: 20_801.625,
-            },
-        ],
+        rows: vec![crate::instruments::cashflow_export::CalendarYearLadderRow {
+            year: 2025,
+            non_principal: 21_250.0,
+            principal: 0.0,
+            pv: 20_801.625,
+        }],
     })
 }
 
@@ -856,9 +854,9 @@ pub(super) fn credit_model_config() -> Result<Vec<Value>> {
         DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec,
     };
     example(&structured_credit::CreditModelConfig {
-        prepayment_spec: PrepaymentModelSpec::constant_cpr(0.12),
-        default_spec: DefaultModelSpec::constant_cdr(0.03),
-        recovery_spec: RecoveryModelSpec::with_lag(0.4, 12),
+        prepayment_spec: PrepaymentModelSpec::constant_cpr(0.12)?,
+        default_spec: DefaultModelSpec::constant_cdr(0.03)?,
+        recovery_spec: RecoveryModelSpec::with_lag(0.4, 12)?,
         ..structured_credit::CreditModelConfig::default()
     })
 }

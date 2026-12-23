@@ -196,14 +196,6 @@ fn configure_cashflows(builder: &mut CashFlowBuilder, request: &SculptingRequest
             });
         }
         RateSpec::Floating(spec) => {
-            if let Some(starts) = crate::builder::term_reset_starts(
-                spec,
-                &request.schedule,
-                request.issue_date,
-                request.maturity,
-            )? {
-                builder.term_reset_starts(starts);
-            }
             let _ = builder.floating_cf(FloatingCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate_spec: spec.clone(),
@@ -227,11 +219,8 @@ fn configure_cashflows(builder: &mut CashFlowBuilder, request: &SculptingRequest
 }
 
 /// Accumulate sorted observations over each (accrual start, accrual end] interval.
-fn aggregate_cfads(
-    projected: &[ProjectedPeriodRate],
-    observations: impl Iterator<Item = (Date, f64)>,
-) -> Vec<f64> {
-    let mut observations = observations.peekable();
+fn aggregate_cfads(projected: &[ProjectedPeriodRate], observations: Vec<(Date, f64)>) -> Vec<f64> {
+    let mut observations = observations.into_iter().peekable();
     let mut totals = Vec::with_capacity(projected.len());
     for period in projected {
         let mut total = 0.0;
@@ -250,15 +239,6 @@ fn aggregate_cfads(
 fn align_cfads(request: &SculptingRequest, projected: &[ProjectedPeriodRate]) -> Result<Vec<f64>> {
     match request.cfads_alignment {
         CfadsAlignment::Exact => {
-            let aligned = request.cfads.len() == projected.len()
-                && request
-                    .cfads
-                    .iter()
-                    .zip(projected)
-                    .all(|((d, _), p)| *d == p.accrual_end);
-            if aligned {
-                return Ok(request.cfads.iter().map(|(_, m)| m.amount()).collect());
-            }
             let mut by_date =
                 FxHashMap::with_capacity_and_hasher(request.cfads.len(), Default::default());
             for &(date, money) in &request.cfads {
@@ -291,33 +271,20 @@ fn align_cfads(request: &SculptingRequest, projected: &[ProjectedPeriodRate]) ->
         CfadsAlignment::AggregateByPeriod => {
             let first_start = projected[0].accrual_start;
             let last_end = projected[projected.len() - 1].accrual_end;
-            let mut is_sorted = true;
-            let mut prev: Option<(Date, Money)> = None;
-            for &(d, m) in &request.cfads {
+            for &(d, _) in &request.cfads {
                 if d <= first_start || d > last_end {
                     return Err(Error::Validation(format!(
                         "sculpt_debt: CFADS date {d} lies outside schedule horizon ({first_start}, {last_end}]"
                     )));
                 }
-                if is_sorted
-                    && let Some((prev_d, prev_m)) = prev
-                    && (d < prev_d
-                        || (d == prev_d && m.amount().total_cmp(&prev_m.amount()).is_lt()))
-                {
-                    is_sorted = false;
-                }
-                prev = Some((d, m));
             }
-            let amounts = request
+            let mut observations: Vec<_> = request
                 .cfads
                 .iter()
-                .map(|&(date, money)| (date, money.amount()));
-            if is_sorted {
-                return Ok(aggregate_cfads(projected, amounts));
-            }
-            let mut sorted: Vec<_> = amounts.collect();
-            sorted.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-            Ok(aggregate_cfads(projected, sorted.into_iter()))
+                .map(|&(date, money)| (date, money.amount()))
+                .collect();
+            observations.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+            Ok(aggregate_cfads(projected, observations))
         }
     }
 }
@@ -328,20 +295,10 @@ fn align_cfads(request: &SculptingRequest, projected: &[ProjectedPeriodRate]) ->
 fn allocate_fee(
     amounts: &mut [PeriodAmounts],
     segments: &[ProjectedFeeSegment],
-    next: usize,
     start: Date,
     end: Date,
     amount: Decimal,
-) -> Result<usize> {
-    // Settlement order can differ from earning order. Only advance directly
-    // when the next projected segment matches the actual accrual interval.
-    if let Some(segment) = segments.get(next)
-        && segment.start == start
-        && segment.end == end
-    {
-        amounts[segment.coupon].fees += amount;
-        return Ok(next + 1);
-    }
+) -> Result<()> {
     let first = segments.partition_point(|s| s.end <= start);
     let past = segments.partition_point(|s| s.end <= end);
     let (last, prefix) = segments[first..past]
@@ -362,7 +319,7 @@ fn allocate_fee(
         }
     }
     amounts[last.coupon].fees += remainder;
-    Ok(past)
+    Ok(())
 }
 
 fn build_diagnostics_from_schedule(
@@ -372,32 +329,12 @@ fn build_diagnostics_from_schedule(
     balloon: Money,
 ) -> Result<DiagnosticsSummary> {
     let mut amounts = vec![PeriodAmounts::default(); periods.len()];
-    // Components and principal normally belong to the same or next coupon.
-    // Rolled dates and PIK can put economic boundaries out of settlement order.
-    let mut current = 0_usize;
-    let mut period_index = |date| -> Result<usize> {
-        if periods
-            .get(current)
-            .is_some_and(|p| p.coupon.accrual_end == date)
-        {
-            return Ok(current);
-        }
-        current = if periods
-            .get(current + 1)
-            .is_some_and(|p| p.coupon.accrual_end == date)
-        {
-            current + 1
-        } else {
-            periods
-                .binary_search_by_key(&date, |p| p.coupon.accrual_end)
-                .map_err(|_| {
-                    Error::Validation(format!("sculpt_debt: no coupon ending on {date}"))
-                })?
-        };
-        Ok(current)
+    let period_index = |date| -> Result<usize> {
+        periods
+            .binary_search_by_key(&date, |p| p.coupon.accrual_end)
+            .map_err(|_| Error::Validation(format!("sculpt_debt: no coupon ending on {date}")))
     };
     let mut fee_total = Decimal::ZERO;
-    let mut next_fee = 0;
     for cf in schedule.get_flows() {
         let accrual = || {
             cf.get_accrual()
@@ -422,10 +359,9 @@ fn build_diagnostics_from_schedule(
                     Error::Validation("sculpt_debt: periodic fees exceed Decimal range".into())
                 })?;
                 let fee = accrual()?;
-                next_fee = allocate_fee(
+                allocate_fee(
                     &mut amounts,
                     fee_segments,
-                    next_fee,
                     fee.get_start(),
                     fee.get_end(),
                     cash,
@@ -799,9 +735,10 @@ pub fn sculpt_debt(
         request.maturity,
     );
     configure_cashflows(&mut builder, request)?;
-    let mut plan = builder.compile_plan()?;
-    let (projected, projections) = plan.project_period_rates(market, request.as_of)?;
-    let fee_segments = plan.sculpting_fee_segments(&projected)?;
+    let plan = builder.compile_plan()?;
+    let projections = plan.project_coupons(market, request.as_of)?;
+    let projected = &projections.periods;
+    let fee_segments = plan.sculpting_fee_segments(projected)?;
     if projected.is_empty() {
         return Err(Error::Validation(
             "sculpt_debt: schedule conventions produced zero coupon periods".into(),
@@ -809,12 +746,12 @@ pub fn sculpt_debt(
     }
 
     // Align CFADS to coupon periods
-    let period_cfads = align_cfads(request, &projected)?;
+    let period_cfads = align_cfads(request, projected)?;
 
     let fee_rate = request.periodic_fee_bp.as_f64() * 1e-4;
     let mut segments = fee_segments.iter().peekable();
     let mut periods = Vec::with_capacity(projected.len());
-    for (proj, cfads_amt) in projected.into_iter().zip(period_cfads) {
+    for (proj, cfads_amt) in projected.iter().zip(period_cfads) {
         let target_dscr = request.target_dscr.at(proj.accrual_end)?;
         let mut fee_fraction = 0.0;
         while let Some(segment) = segments.next_if(|s| s.coupon == periods.len()) {
@@ -832,7 +769,7 @@ pub fn sculpt_debt(
             .grace_end
             .is_some_and(|ge| proj.accrual_end <= ge);
         periods.push(PreparedPeriod {
-            coupon: proj,
+            coupon: proj.clone(),
             fee_factor: fee_rate * fee_fraction,
             cost_factor,
             cfads: cfads_amt,
@@ -1001,7 +938,7 @@ mod tests {
             .amortization(res.amortization.clone());
         configure_cashflows(&mut builder, req).expect("configure rate and fee legs");
         builder
-            .build_with_cutoff(market, req.as_of)
+            .build(market, req.as_of)
             .expect("round-trip CashFlowSchedule::builder")
     }
 
@@ -1238,7 +1175,7 @@ mod tests {
             },
             periodic_fee_bp: Decimal::ZERO,
             constraints: SculptingConstraints::default(),
-            as_of: None,
+            as_of: Some(d(2025, Month::January, 2)),
         };
         let imm_res = sculpt_debt(&imm_req, Some(&market)).expect("IMM multi-reset sculpt");
         check_sculpted(
@@ -1269,7 +1206,17 @@ mod tests {
     fn sculpt_debt_rejects_holiday_adjusted_maturity_outside_request_range() {
         let issue = d(2025, Month::January, 1);
         let maturity = d(2026, Month::January, 1);
-        let mut schedule = ScheduleParams::quarterly_act360();
+        let mut schedule = ScheduleParams {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::ShortFront,
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
+        };
         schedule.calendar_id = "usny".into();
         schedule.adjust_accrual_dates = true;
 

@@ -1,6 +1,6 @@
 //! Amortization cashflow emission.
 
-use super::coupons::{PeriodCouponSummary, ProjectedPeriodRate};
+use super::coupons::{EmittedCoupon, ProjectedPeriodRate};
 use crate::builder::orchestrator::{
     AmortizationSetup, BuildState, LevelPaymentRuntime, LevelTail, PreparedAmortization,
 };
@@ -18,10 +18,11 @@ pub(in crate::builder) struct AmortizationContext<'a> {
     pub(in crate::builder) ccy: Currency,
     pub(in crate::builder) setup: &'a AmortizationSetup,
     pub(in crate::builder) funded_today: Decimal,
-    pub(in crate::builder) coupon_summary: &'a PeriodCouponSummary,
-    /// Rows of `BuildState::flows` that hold the coupon ending on `date`.
+    /// Coupon ending on `date`, if any.
+    pub(in crate::builder) coupon: Option<&'a EmittedCoupon>,
+    /// Rows of `BuildState::flows` that hold it.
     pub(in crate::builder) coupon_rows: std::ops::Range<usize>,
-    /// Pre-aligned 1-to-1 with `PreparedAmortization::LevelPayment::boundaries` (empty for other rules).
+    /// Coupons ending on the `PreparedAmortization::LevelPayment` boundaries (empty for other rules).
     pub(in crate::builder) active_rates: &'a [ProjectedPeriodRate],
 }
 
@@ -64,35 +65,6 @@ fn pro_rated(amount: Decimal, state: &BuildState) -> Decimal {
     } else {
         generated_principal(amount * state.pro_rata_scale)
     }
-}
-
-fn emit_principal_repayment(
-    d: Date,
-    payment_date: Date,
-    ccy: Currency,
-    outstanding: &mut Decimal,
-    pay: Decimal,
-    new_flows: &mut Vec<CashFlow>,
-) -> finstack_quant_core::Result<()> {
-    let pay = pay.min(*outstanding);
-    if pay <= Decimal::ZERO {
-        return Ok(());
-    }
-
-    // Amortization cash is par: the balance falls by the amount paid
-    // (record CORE-CONVENTIONS-015 #4, #5).
-    let (closing, movement) = super::post_modelled_principal(
-        Money::from_decimal(*outstanding, ccy),
-        Money::from_decimal(-pay, ccy),
-    )?;
-    let cash = movement.checked_neg();
-    new_flows.push(
-        CashFlowParams::new(payment_date, None, cash, CFKind::Amortization, 0.0, None)
-            .with_principal(movement, d)
-            .build()?,
-    );
-    *outstanding = closing.amount_decimal();
-    Ok(())
 }
 
 /// Apply `ForwardOrder` prepayment crediting to a raw scheduled installment.
@@ -227,37 +199,39 @@ fn later_growth<'a>(
 
 /// Reduce cash coupons by the unpaid interest posted to the balance as PIK.
 fn apply_negative_amortization(
-    d: Date,
-    ccy: Currency,
+    ctx: &AmortizationContext<'_>,
     shortfall: Decimal,
-    summary: &PeriodCouponSummary,
     state: &mut BuildState,
 ) -> finstack_quant_core::Result<()> {
+    let (d, ccy) = (ctx.date, ctx.ccy);
+    let is_cash = |flow: &CashFlow| flow.get_kind() != CFKind::Pik;
+    let cash_interest: Decimal = state.flows[ctx.coupon_rows.clone()]
+        .iter()
+        .filter(|flow| is_cash(flow))
+        .map(|flow| flow.get_amount().amount_decimal())
+        .sum();
     let opening = Money::from_decimal(state.outstanding, ccy);
     let (closing, capitalized) =
         super::post_modelled_principal(opening, Money::from_decimal(shortfall, ccy))?;
     // A whole coupon can carry more decimal places than the amount capitalized,
     // or than the larger closing balance. Post the rounded amount, but
     // extinguish the entire cash coupon.
-    let coupon = Money::from_decimal(summary.cash_interest, ccy);
-    let whole = shortfall == generated_principal(summary.cash_interest);
+    let coupon = Money::from_decimal(cash_interest, ccy);
+    let whole = shortfall == generated_principal(cash_interest);
     let full = whole || opening.checked_add(coupon).is_ok_and(|end| end == closing);
-    if shortfall > summary.cash_interest
-        && !whole
-        && !(full && shortfall == capitalized.amount_decimal())
-    {
+    if shortfall > cash_interest && !whole && !(full && shortfall == capitalized.amount_decimal()) {
         return Err(finstack_quant_core::Error::Validation(format!(
             "negative amortization on {d} exceeds the net coupon available for capitalization"
         )));
     }
     let mut remaining = if full { coupon } else { capitalized };
-    for &idx in summary.cash_flow_indices.iter().rev() {
+    for idx in ctx.coupon_rows.clone().rev() {
         if remaining.amount_decimal().is_zero() {
             break;
         }
         let flow = &state.flows[idx];
         let current = flow.get_amount();
-        if current.amount_decimal() <= Decimal::ZERO {
+        if !is_cash(flow) || current.amount_decimal() <= Decimal::ZERO {
             continue;
         }
         let reduction = Money::from_decimal(
@@ -279,12 +253,12 @@ fn apply_negative_amortization(
         None,
         Money::zero(ccy),
         CFKind::Pik,
-        summary.year_fraction.unwrap_or(0.0),
-        summary.effective_rate,
+        ctx.coupon.map_or(0.0, |coupon| coupon.year_fraction),
+        ctx.coupon.map(|coupon| coupon.effective_rate),
     )
     .with_principal(capitalized, d);
-    if let Some(accrual) = &summary.last_accrual {
-        params = params.with_accrual(accrual.clone());
+    if let Some(coupon) = ctx.coupon {
+        params = params.with_accrual(coupon.accrual.clone());
     }
     state.flows.push(params.build()?);
     state.outstanding = closing.amount_decimal();
@@ -310,17 +284,6 @@ pub(in crate::builder) fn emit_amortization_on(
 
     let opening = Money::from_decimal(state.outstanding, ccy);
     let payoff_to = |target: Decimal, reserved: Decimal| {
-        let s1 = state.outstanding.scale().max(target.scale());
-        if let Some(d1) = state.outstanding.checked_sub(target)
-            && d1.scale() == s1
-        {
-            let s2 = d1.scale().max(reserved.scale());
-            if let Some(d2) = d1.checked_sub(reserved)
-                && d2.scale() == s2
-            {
-                return Ok(d2.max(Decimal::ZERO));
-            }
-        }
         opening
             .checked_sum_exact([
                 Money::from_decimal(-target, ccy),
@@ -400,7 +363,7 @@ pub(in crate::builder) fn emit_amortization_on(
         PreparedAmortization::DatedInstallments(map) => {
             if let Some(amount) = map.get(&d).map(Money::amount_decimal) {
                 if amount < Decimal::ZERO {
-                    return apply_negative_amortization(d, ccy, -amount, ctx.coupon_summary, state);
+                    return apply_negative_amortization(ctx, -amount, state);
                 }
                 if amount > state.outstanding
                     && amount - state.outstanding > state.unapplied_prepaid
@@ -475,7 +438,8 @@ pub(in crate::builder) fn emit_amortization_on(
                 };
 
                 if needs_solve {
-                    let opening = (available - ctx.coupon_summary.pik_interest).max(Decimal::ZERO);
+                    let capitalized = ctx.coupon.map_or(Decimal::ZERO, |c| c.pik_interest);
+                    let opening = (available - capitalized).max(Decimal::ZERO);
                     let credited = state.inverse_prepaid + state.prepayment_credit_pool;
                     let (due, target) =
                         if state.level_payment_runtime.is_none() && credited > Decimal::ZERO {
@@ -524,13 +488,7 @@ pub(in crate::builder) fn emit_amortization_on(
                         LevelPaymentResetPolicy::FixedPaymentNegativeAmort => {
                             let shortfall = generated_principal(cash_interest - current_pmt);
                             if !shortfall.is_zero() {
-                                apply_negative_amortization(
-                                    d,
-                                    ccy,
-                                    shortfall,
-                                    ctx.coupon_summary,
-                                    state,
-                                )?;
+                                apply_negative_amortization(ctx, shortfall, state)?;
                             }
                             Decimal::ZERO
                         }
@@ -558,15 +516,21 @@ pub(in crate::builder) fn emit_amortization_on(
     if pay <= Decimal::ZERO {
         return Ok(());
     }
-    let payment_date = boundary_payment_date.unwrap_or(d);
-    emit_principal_repayment(
-        d,
-        payment_date,
-        ccy,
-        &mut state.outstanding,
-        pay,
-        &mut state.flows,
-    )?;
+    let pay = pay.min(state.outstanding);
+    if pay > Decimal::ZERO {
+        // Amortization cash is par: the balance falls by the amount paid
+        // (record CORE-CONVENTIONS-015 #4, #5).
+        let (closing, movement) =
+            super::post_modelled_principal(opening, Money::from_decimal(-pay, ccy))?;
+        let payment_date = boundary_payment_date.unwrap_or(d);
+        let cash = movement.checked_neg();
+        state.flows.push(
+            CashFlowParams::new(payment_date, None, cash, CFKind::Amortization, 0.0, None)
+                .with_principal(movement, d)
+                .build()?,
+        );
+        state.outstanding = closing.amount_decimal();
+    }
     state.end_prepayment_credits(&setup.rule);
     Ok(())
 }

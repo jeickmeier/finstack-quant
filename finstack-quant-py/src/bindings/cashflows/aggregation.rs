@@ -2,19 +2,19 @@
 
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::aggregation::{
-    PeriodAggregation, aggregate_by_period,
-    aggregate_cashflows_checked as rust_aggregate_cashflows_checked,
-    calendar_year_ladder as rust_calendar_year_ladder,
+    CalendarYearCash, PeriodAggregation, aggregate_by_period,
+    calendar_year_ladder as rust_calendar_year_ladder, calendar_year_ladder_table,
+    cash_total as rust_cash_total,
 };
+use finstack_quant_core::dates::PeriodId;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyModule};
 
+use crate::bindings::core::cashflow::PyCashFlow;
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::dates::periods::PyPeriod;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::dataframe_utils::reals;
-use crate::bindings::date_utils::dates_from_py;
 use crate::bindings::extract::extract_dated_flows;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
@@ -29,6 +29,10 @@ use crate::errors::core_to_py;
 pub struct PyPeriodAggregation {
     /// Inner nested totals.
     pub(crate) inner: PeriodAggregation,
+}
+
+fn parse_period(label: &str) -> PyResult<PeriodId> {
+    label.parse().map_err(core_to_py)
 }
 
 impl PyPeriodAggregation {
@@ -73,7 +77,7 @@ impl PyPeriodAggregation {
         period: &str,
     ) -> PyResult<Option<Bound<'py, PyDict>>> {
         self.inner
-            .get_period(period)
+            .get_period(parse_period(period)?)
             .map(|per_currency| Self::period_dict(py, per_currency))
             .transpose()
     }
@@ -84,7 +88,7 @@ impl PyPeriodAggregation {
         let currency = extract_currency(currency)?;
         Ok(self
             .inner
-            .get_amount(period, currency)
+            .get_amount(parse_period(period)?, currency)
             .map(PyMoney::from_inner))
     }
 
@@ -101,7 +105,7 @@ impl PyPeriodAggregation {
     #[doc = pydoc!("finstack_quant.cashflows.aggregation", "PeriodAggregation.__getitem__")]
     fn __getitem__<'py>(&self, py: Python<'py>, period: &str) -> PyResult<Bound<'py, PyDict>> {
         self.inner
-            .get_period(period)
+            .get_period(parse_period(period)?)
             .map(|per_currency| Self::period_dict(py, per_currency))
             .unwrap_or_else(|| {
                 Err(crate::errors::key_error(format!(
@@ -112,7 +116,9 @@ impl PyPeriodAggregation {
 
     #[doc = pydoc!("finstack_quant.cashflows.aggregation", "PeriodAggregation.__contains__")]
     fn __contains__(&self, period: &str) -> bool {
-        self.inner.get_period(period).is_some()
+        period
+            .parse()
+            .is_ok_and(|period| self.inner.get_period(period).is_some())
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.aggregation", "PeriodAggregation.__len__")]
@@ -158,41 +164,33 @@ fn py_aggregate_by_period<'py>(
         .map_err(core_to_py)
 }
 
-#[doc = pydoc!("finstack_quant.cashflows.aggregation", "aggregate_cashflows_checked")]
+#[doc = pydoc!("finstack_quant.cashflows.aggregation", "cash_total")]
 #[pyfunction]
-#[pyo3(text_signature = "(flows, target)")]
-fn aggregate_cashflows_checked(
+#[pyo3(text_signature = "(flows, currency)")]
+fn cash_total(
     py: Python<'_>,
     flows: Vec<(Bound<'_, PyAny>, PyMoney)>,
-    target: &Bound<'_, PyAny>,
+    currency: &Bound<'_, PyAny>,
 ) -> PyResult<PyMoney> {
     let flows = extract_dated_flows(flows)?;
-    let target = extract_currency(target)?;
-    py.detach(move || rust_aggregate_cashflows_checked(&flows, target))
+    let currency = extract_currency(currency)?;
+    py.detach(move || rust_cash_total(&flows, currency))
         .map(PyMoney::from_inner)
         .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.cashflows.aggregation", "calendar_year_ladder")]
 #[pyfunction]
-#[pyo3(text_signature = "(dates, kinds, amounts, pvs)")]
-fn calendar_year_ladder(
-    py: Python<'_>,
-    dates: Vec<Bound<'_, PyAny>>,
-    kinds: Vec<String>,
-    #[pyo3(from_py_with = reals)] amounts: Vec<f64>,
-    #[pyo3(from_py_with = reals)] pvs: Vec<f64>,
-) -> PyResult<Vec<(i32, f64, f64, f64)>> {
-    let dates = dates_from_py(&dates)?;
-    py.detach(move || {
-        let kind_refs: Vec<&str> = kinds.iter().map(String::as_str).collect();
-        rust_calendar_year_ladder(&dates, &kind_refs, &amounts, &pvs).map(|rows| {
-            rows.into_iter()
-                .map(|row| (row.year, row.non_principal, row.principal, row.pv))
-                .collect()
-        })
-    })
-    .map_err(core_to_py)
+#[pyo3(text_signature = "(flows)")]
+fn calendar_year_ladder(flows: Vec<PyRef<'_, PyCashFlow>>) -> PyResult<PyArrowTable> {
+    let rows =
+        rust_calendar_year_ladder(flows.iter().map(|flow| &flow.inner)).map_err(core_to_py)?;
+    ladder_table(&rows)
+}
+
+/// Columnar view shared with the schedule method.
+pub(crate) fn ladder_table(rows: &[CalendarYearCash]) -> PyResult<PyArrowTable> {
+    PyArrowTable::from_envelope(&calendar_year_ladder_table(rows).map_err(core_to_py)?)
 }
 
 /// Register the `finstack_quant.cashflows.aggregation` submodule.
@@ -204,7 +202,7 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     )?;
     module.add_class::<PyPeriodAggregation>()?;
     module.add_function(wrap_pyfunction!(py_aggregate_by_period, &module)?)?;
-    module.add_function(wrap_pyfunction!(aggregate_cashflows_checked, &module)?)?;
+    module.add_function(wrap_pyfunction!(cash_total, &module)?)?;
     module.add_function(wrap_pyfunction!(calendar_year_ladder, &module)?)?;
 
     let all = PyList::new(
@@ -212,8 +210,8 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
         [
             "PeriodAggregation",
             "aggregate_by_period",
-            "aggregate_cashflows_checked",
             "calendar_year_ladder",
+            "cash_total",
         ],
     )?;
     module.setattr("__all__", all)?;

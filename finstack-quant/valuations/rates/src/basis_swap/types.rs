@@ -26,9 +26,7 @@ use finstack_quant_core::{
     Result, dates::Date, market_data::context::MarketContext, money::Money, types::InstrumentId,
 };
 
-use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, Notional, PrincipalExchange, merge_cashflow_schedules,
-};
+use finstack_quant_cashflows::builder::{CashFlowSchedule, Notional, PrincipalExchange};
 use finstack_quant_core::validation;
 use finstack_quant_valuations_core::impl_instrument_base;
 use rust_decimal::Decimal;
@@ -592,7 +590,7 @@ impl BasisSwap {
             .principal(self.notional, leg.start, leg.end)
             .principal_exchange(PrincipalExchange::None)
             .floating_cf(float_leg_coupon_spec(leg, calendar_id, false));
-        builder.build_as_of(market, as_of)
+        builder.build(Some(market), Some(as_of))
     }
 
     fn overnight_leg_schedule(
@@ -821,11 +819,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BasisSwap {
             market,
             _as_of,
         )?)?;
-        Ok(merge_cashflow_schedules(
+        crate::swap_legs::projected_swap_schedule(
             [primary, reference],
             Notional::par(self.notional.amount(), self.notional.currency())?,
             self.primary_leg.day_count,
-        )?
-        .with_representation(finstack_quant_cashflows::builder::CashflowRepresentation::Projected))
+        )
     }
 }

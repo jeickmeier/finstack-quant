@@ -3,7 +3,7 @@
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, FloatingRateParams, OvernightCoupon, OvernightIndexConstraintApplication,
     OvernightObservationSchedule, OvernightRateConstraints, calculate_floating_rate,
-    contractual_accrual, outstanding_on, overnight_index_basis,
+    contractual_accrual, overnight_index_basis,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual};
 use finstack_quant_core::currency::Currency;
@@ -275,7 +275,7 @@ impl PreparedOvernight {
             .observations
             .accumulator(self.basis, self.constraints)?;
         let spread = calculate_floating_rate(0.0, &rate);
-        let mut balance = outstanding_on(balances, start, initial.amount());
+        let mut balance = crate::balance_path::balance_on(balances, start, initial).amount();
         let mut previous_growth = 0.0;
         let mut total = 0.0;
         let first = balances.partition_point(|(d, _)| *d <= start);

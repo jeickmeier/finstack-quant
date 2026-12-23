@@ -243,9 +243,10 @@ fn deal(tranches: TrancheStructure) -> StructuredCredit {
         },
     )
     .expect("valid structured-credit dates");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12).expect("valid model");
     deal
 }
 

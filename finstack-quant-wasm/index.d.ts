@@ -20,10 +20,11 @@ declare module './pkg/finstack_quant_wasm.js' {
      * The builder is not consumed and can be built again.
      *
      * @param market - Optional `MarketContext` handle holding the historical fixings and forward curves required by the floating legs.
+     * @param asOf - ISO-8601 valuation date, required with a floating leg: earlier releases need exact historical fixings, and on this date the market snapshot identifies which indices have published.
      * @returns The built `CashFlowSchedule` handle; release it with free().
      * @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
      */
-    build(market?: MarketContext | null): CashFlowSchedule;
+    build(market?: MarketContext | null, asOf?: string | null): CashFlowSchedule;
     /**
      * Add a fixed coupon leg that applies only inside a date window.
      *
@@ -2033,7 +2034,7 @@ export interface CalibrationNamespace {
    * @param envelope - Calibration envelope containing the quoted observation.
    * @param quoteId - Exact stable ID of the quote.
    * @returns Independent envelope with matching references removed.
-   * @throws `TypeError` for malformed arguments or `FinstackError` for an unknown or non-quote ID.
+   * @throws `TypeError` for malformed arguments, `CalibrationEnvelopeError` for an envelope that fails strict loading, or `FinstackError` for an unknown or non-quote ID.
    */
   readonly calibrationEnvelopeWithoutQuote: typeof wasm.calibrationEnvelopeWithoutQuote;
   /**
@@ -2042,7 +2043,7 @@ export interface CalibrationNamespace {
    * @param quoteSet - Exact quote-set name or null to select every quote once.
    * @param bp - Finite signed basis points. One basis point adds 0.0001 to decimal rates, lowers rate-futures prices by 0.01, or adds one to spreads quoted in basis points.
    * @returns Independent envelope with the selected quotes shifted.
-   * @throws `TypeError` for malformed arguments or `FinstackError` for nonfinite shocks, unknown sets or references, or quotes without a rate or spread bump basis.
+   * @throws `TypeError` for malformed arguments, `CalibrationEnvelopeError` for an envelope that fails strict loading, or `FinstackError` for nonfinite shocks, unknown sets or references, or quotes without a rate or spread bump basis.
    */
   readonly calibrationEnvelopeBumpQuotesBp: typeof wasm.calibrationEnvelopeBumpQuotesBp;
   /**
@@ -2092,13 +2093,6 @@ export interface CalibrationNamespace {
    */
   readonly calibrationResultStepIds: typeof wasm.calibrationResultStepIds;
   /**
-   * Read the identifiers of calibration steps in plan execution order.
-   * @param plan - Calibration plan containing ordered steps and quote-set references, as an object or JSON string.
-   * @returns Ordered step identifiers, independent of the generated market object identifiers.
-   * @throws `TypeError` for an unsupported input type or `FinstackError` if the plan is malformed or the identifiers cannot be serialized.
-   */
-  readonly calibrationPlanStepIds: typeof wasm.calibrationPlanStepIds;
-  /**
    * Per-quote fit rows of a calibration report.
    *
    * The same projection as Python `CalibrationReport.to_arrow()`. Without
@@ -2123,13 +2117,6 @@ export interface CalibrationNamespace {
    * @throws `TypeError` for an unsupported input type or `FinstackError` if the report or its solver settings are malformed.
    */
   readonly calibrationReportSolverMaxIterations: typeof wasm.calibrationReportSolverMaxIterations;
-  /**
-   * Check whether a calibration validation report contains no structural errors.
-   * @param report - Validation report returned by `dryRun`, as an object or JSON string.
-   * @returns True when the report contains no structural validation errors.
-   * @throws `TypeError` for an unsupported input type or `FinstackError` if the validation report is malformed.
-   */
-  readonly calibrationValidationReportIsValid: typeof wasm.calibrationValidationReportIsValid;
   /**
    * Read the decimal rate implied by a calibrated rate quote.
    * @param quote - Rate quote as an object or JSON string. Futures prices are quoted per 100 and the convexity adjustment is a decimal rate.
@@ -2571,15 +2558,6 @@ export interface CashflowsNamespace {
    */
   readonly aggregateByPeriod: typeof wasm.aggregateByPeriod;
   /**
-   * Sum dated amounts that must all be in one currency.
-   *
-   * @param flows - `{ date, amount }` entries: ISO-8601 date and `Money` amount of each flow.
-   * @param target - ISO-4217 currency code every flow must be in; no FX conversion is applied.
-   * @returns `Money` wire object: the compensated sum in `target`.
-   * @throws If a flow is in another currency or the sum cannot be represented (kind `validation`), or an argument does not match its wire type.
-   */
-  readonly aggregateCashflowsChecked: typeof wasm.aggregateCashflowsChecked;
-  /**
    * Repay a fixed share of original principal at every coupon accrual boundary.
    *
    * @param fraction - Exact decimal string in `[0, 1]`. `"0.05"` means 5% per boundary regardless of its length.
@@ -2617,21 +2595,22 @@ export interface CashflowsNamespace {
    */
   readonly buildCashflowSchedule: (spec: generated.cashflows.CashflowScheduleBuildSpec | string, market?: MarketContext | null, asOf?: string | null) => CashFlowSchedule;
   /**
-   * Group dated cashflows into a calendar-year non-principal / principal / PV ladder.
+   * Total cash rows by payment year and currency.
    *
-   * The four arrays are parallel: entry `i` of each describes flow `i`. The
-   * ladder counts cash only: non-cash rows (`"pik"` capitalization,
-   * `"defaulted_notional"` write-down) are validated but excluded from every
-   * column, so a year with only such rows has no row.
-   *
-   * @param dates - ISO-8601 flow dates; the calendar year of each date is its bucket.
-   * @param kinds - Canonical cashflow kind labels (`"fixed"`, `"notional"`, `"pre_payment"`), with surrounding whitespace and ASCII case ignored; principal-like kinds go to `principal`, all others to `non_principal`.
-   * @param amounts - Flow amounts in one currency's units.
-   * @param pvs - Present value of each flow, in the same units as `amounts`.
-   * @returns `{ year, non_principal, principal, pv }` rows in ascending year order.
-   * @throws If the arrays differ in length, a kind label is unknown, or an amount or PV is non-finite (kind `validation`), or an array has the wrong element type (kind `invalid_type`).
+   * @param flows - `CashFlow` wire objects of cash kinds, in any order and currency. Past and future payment dates are both counted.
+   * @returns `{ year, principal_cash, other_cash }` rows sorted by year and then currency code.
+   * @throws If a row does not match its wire type or is not cash (`pik` capitalization, `defaulted_notional` write-down), or a total cannot be represented (kind `validation`).
    */
   readonly calendarYearLadder: typeof wasm.calendarYearLadder;
+  /**
+   * Total dated cash that must all be in one currency.
+   *
+   * @param flows - `{ date, amount }` entries: ISO-8601 date and `Money` amount of each flow. The dates have no effect on the total.
+   * @param currency - ISO-4217 currency code every flow must be in; no FX conversion is applied.
+   * @returns `Money` wire object: the total in `currency`, zero for no flows.
+   * @throws If a flow is in another currency or the total cannot be represented (kind `validation`), or an argument does not match its wire type.
+   */
+  readonly cashTotal: typeof wasm.cashTotal;
   /**
    * Return the quoted share of a coupon paid in cash.
    *
@@ -2791,26 +2770,6 @@ export interface CashflowsNamespace {
    */
   readonly floatingLegCompoundingIsOvernight: typeof wasm.floatingLegCompoundingIsOvernight;
   /**
-   * USD SOFR FRN compounding convention: ISDA 2021 observation shift of 2 business days (Rust `FloatingLegCompounding::sofr_observation_shift`).
-   *
-   * @returns `FloatingLegCompounding` wire value `{ compounded_with_observation_shift: { shift_days: 2 } }`.
-   */
-  readonly floatingLegCompoundingSofrObservationShift: typeof wasm.floatingLegCompoundingSofrObservationShift;
-  /**
-   * GBP SONIA FRN compounding convention: ISDA 2021 observation shift of 5 business days (Rust `FloatingLegCompounding::sonia_observation_shift`).
-   *
-   * @returns `FloatingLegCompounding` wire value `{ compounded_with_observation_shift: { shift_days: 5 } }`.
-   */
-  readonly floatingLegCompoundingSoniaObservationShift: typeof wasm.floatingLegCompoundingSoniaObservationShift;
-  /**
-   * EUR 3-month EURIBOR floating-rate specification (term rate set in advance).
-   *
-   * @param spreadBp - Spread over the index in basis points, as an exact decimal string (`"150"` = 1.50%).
-   * @returns `FloatingRateSpec` wire object with the Rust EURIBOR 3M conventions.
-   * @throws If `spreadBp` is not a string (kind `invalid_type`) or not a decimal number (kind `validation`).
-   */
-  readonly floatingRateSpecEuribor3m: typeof wasm.floatingRateSpecEuribor3m;
-  /**
    * List the overnight fixings behind one accrual period and how they compound.
    *
    * Uses the observation calendar, lookback, observation shift, lockout and daily
@@ -2825,22 +2784,6 @@ export interface CashflowsNamespace {
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) when the spec does not compound an overnight rate, the dates are reversed or a published fixing is missing, and (kind `not_found`) when a projected fixing has no forward curve.
    */
   readonly floatingRateSpecOvernightFixings: typeof wasm.floatingRateSpecOvernightFixings;
-  /**
-   * USD SOFR floating-rate specification (curve `USD-SOFR`, compounded in arrears).
-   *
-   * @param spreadBp - Spread over the index in basis points, as an exact decimal string (`"150"` = 1.50%).
-   * @returns `FloatingRateSpec` wire object with the Rust SOFR conventions.
-   * @throws If `spreadBp` is not a string (kind `invalid_type`) or not a decimal number (kind `validation`).
-   */
-  readonly floatingRateSpecSofr: typeof wasm.floatingRateSpecSofr;
-  /**
-   * GBP SONIA floating-rate specification (curve `GBP-SONIA`, compounded in arrears).
-   *
-   * @param spreadBp - Spread over the index in basis points, as an exact decimal string (`"150"` = 1.50%).
-   * @returns `FloatingRateSpec` wire object with the Rust SONIA conventions.
-   * @throws If `spreadBp` is not a string (kind `invalid_type`) or not a decimal number (kind `validation`).
-   */
-  readonly floatingRateSpecSonia: typeof wasm.floatingRateSpecSonia;
   /**
    * Check a floating-rate specification's reset lag, caps and floors.
    *
@@ -2912,22 +2855,22 @@ export interface CashflowsNamespace {
    */
   readonly notionalValidate: typeof wasm.notionalValidate;
   /**
-   * Read one period-and-currency amount using the canonical Rust lookup.
+   * Read one period's total in one currency.
    *
    * @param aggregation - Period-to-currency map with currency-tagged Money values; currency keys must agree with their amounts.
-   * @param period - Exact case-sensitive PeriodId display label; whitespace is not trimmed and aliases are not parsed.
+   * @param period - Period label, such as `"2025Q1"`.
    * @param currency - ISO-4217 currency code of the requested total; no FX conversion is performed.
-   * @returns The Money value or null if the period or currency is absent; a malformed period label is a miss.
-   * @throws If aggregation or currency has an invalid wire shape, or currency keys disagree with amounts (kind `validation`), or period is not a string (kind `invalid_type`).
+   * @returns The Money value, or null when the period has no flow in the currency.
+   * @throws If aggregation or currency has an invalid wire shape, currency keys disagree with amounts, or period is not a period label (kind `validation`), or period is not a string (kind `invalid_type`).
    */
   readonly periodAggregationGetAmount: typeof wasm.periodAggregationGetAmount;
   /**
-   * Read one period's currency totals using the canonical Rust label lookup.
+   * Read one period's currency totals.
    *
    * @param aggregation - Period-to-currency map with currency-tagged Money values; currency keys must agree with their amounts.
-   * @param period - Exact case-sensitive PeriodId display label, such as `"2025Q1"`; whitespace is not trimmed and aliases are not parsed.
-   * @returns An independent currency map, including an empty map for a stored empty bucket, or null for an absent or malformed label. No FX conversion is performed.
-   * @throws If aggregation has an invalid wire shape or mismatched currencies (kind `validation`), or period is not a string (kind `invalid_type`).
+   * @param period - Period label, such as `"2025Q1"`.
+   * @returns An independent currency map, including an empty map for a stored empty bucket, or null for a period with no flow. No FX conversion is performed.
+   * @throws If aggregation has an invalid wire shape or mismatched currencies, or period is not a period label (kind `validation`), or period is not a string (kind `invalid_type`).
    */
   readonly periodAggregationGetPeriod: typeof wasm.periodAggregationGetPeriod;
   /**
@@ -3021,64 +2964,6 @@ export interface CashflowsNamespace {
    * @throws If the model cannot be decoded, the base rate is invalid, or the sequence is empty or contains a nonnumeric, nonfinite or out-of-range severity.
    */
   readonly recoveryModelSpecWithSeverityVector: typeof wasm.recoveryModelSpecWithSeverityVector;
-  /**
-   * Annual ISDA Act/Act schedule with Following on a weekends-only calendar.
-   *
-   * Treasury schedules require ICMA and the security's contractual roll.
-   *
-   * @returns `ScheduleParams` wire object: short-front stubs, no end-of-month roll, no payment lag.
-   * @throws If the parameters cannot be serialized.
-   */
-  readonly scheduleParamsAnnualActact: typeof wasm.scheduleParamsAnnualActact;
-  /**
-   * EUR €STR swap leg: annual, Act/360, Modified Following, TARGET2, T+1 payment lag.
-   *
-   * @returns `ScheduleParams` wire object for a €STR-style floating leg.
-   * @throws If the parameters cannot be serialized.
-   */
-  readonly scheduleParamsEurEstrSwap: typeof wasm.scheduleParamsEurEstrSwap;
-  /**
-   * EUR government bond: annual, Act/Act, Following, TARGET2.
-   *
-   * @returns `ScheduleParams` wire object for an annual EUR government coupon schedule.
-   * @throws If the parameters cannot be serialized.
-   */
-  readonly scheduleParamsEurGovBond: typeof wasm.scheduleParamsEurGovBond;
-  /**
-   * GBP SONIA swap leg: annual, Act/365F, Modified Following, GBLO, no payment lag.
-   *
-   * @returns `ScheduleParams` wire object for a SONIA-style floating leg.
-   * @throws If the parameters cannot be serialized.
-   */
-  readonly scheduleParamsGbpSoniaSwap: typeof wasm.scheduleParamsGbpSoniaSwap;
-  /**
-   * JPY TONA swap leg: annual, Act/365F, Modified Following, JPTO, T+2 payment lag.
-   *
-   * @returns `ScheduleParams` wire object for a TONA-style floating leg.
-   * @throws If the parameters cannot be serialized.
-   */
-  readonly scheduleParamsJpyTonaSwap: typeof wasm.scheduleParamsJpyTonaSwap;
-  /**
-   * Quarterly Act/360 schedule with Modified Following on a weekends-only calendar.
-   *
-   * @returns `ScheduleParams` wire object: short-front stubs, no end-of-month roll, no payment lag.
-   * @throws If the parameters cannot be serialized.
-   */
-  readonly scheduleParamsQuarterlyAct360: typeof wasm.scheduleParamsQuarterlyAct360;
-  /**
-   * Semi-annual 30/360 schedule with Modified Following on a weekends-only calendar.
-   *
-   * @returns `ScheduleParams` wire object: short-front stubs, no end-of-month roll, no payment lag.
-   * @throws If the parameters cannot be serialized.
-   */
-  readonly scheduleParamsSemiannual30360: typeof wasm.scheduleParamsSemiannual30360;
-  /**
-   * USD corporate bond: semi-annual, 30/360, Following, USNY.
-   *
-   * @returns `ScheduleParams` wire object for a plain USD corporate coupon schedule.
-   * @throws If the parameters cannot be serialized.
-   */
-  readonly scheduleParamsUsdCorporateBond: typeof wasm.scheduleParamsUsdCorporateBond;
   /**
    * Check schedule conventions before building a schedule.
    *

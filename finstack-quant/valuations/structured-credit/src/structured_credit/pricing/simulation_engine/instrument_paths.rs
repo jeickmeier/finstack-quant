@@ -555,8 +555,9 @@ mod tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         deal
     }
 
@@ -631,12 +632,9 @@ mod tests {
                 .values()
                 .flat_map(|t| t.cashflows.iter().copied())
                 .collect();
-            finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
-                &flows,
-                Currency::USD,
-            )
-            .expect("total distributions")
-            .amount()
+            finstack_quant_cashflows::aggregation::cash_total(&flows, Currency::USD)
+                .expect("total distributions")
+                .amount()
         };
         let flat = paid(0.0);
         let low = paid(-0.03);

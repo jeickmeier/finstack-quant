@@ -31,8 +31,8 @@
 
 use crate::CalibrationReport;
 use crate::api::schema::StudentTParams;
-use crate::build::BuildCtx;
-use crate::build::cds_tranche::{CdsTrancheBuildOverrides, build_cds_tranche_instrument};
+use crate::build::CreditBuildCtx;
+use crate::build::cds_tranche::build_cds_tranche_instrument;
 use crate::config::CalibrationConfig;
 use crate::quotes::MarketQuote;
 use crate::solver::bracketing::{ScanStrategy, bracket_solve_1d};
@@ -167,15 +167,14 @@ impl StudentTTarget {
                 "whole-index tranche cannot identify Student-t degrees of freedom".into(),
             ));
         }
-        let mut curve_ids = finstack_quant_core::FxHashMap::default();
-        curve_ids.insert("discount".to_string(), params.discount_curve_id.to_string());
-        curve_ids.insert("credit".to_string(), index_id);
-        let build_context = BuildCtx::new(as_of, params.notional, curve_ids);
-        let tranche = build_cds_tranche_instrument(
-            &tranche_quote,
-            &build_context,
-            &CdsTrancheBuildOverrides::for_regime(params.date_regime),
-        )?;
+        let build_context = CreditBuildCtx::new(
+            as_of,
+            params.notional,
+            params.discount_curve_id.clone(),
+            index_id,
+        );
+        let tranche =
+            build_cds_tranche_instrument(&tranche_quote, &build_context, params.date_regime)?;
 
         let calibrator = Self::new(params.clone(), context.clone(), global_config.clone())?;
         let (df, report) = calibrator.calibrate_df(&tranche, as_of, tranche_quote.fit_tolerance)?;
@@ -344,7 +343,6 @@ mod tests {
     use crate::api::schema::{CalibrationEnvelope, CalibrationPlan, CalibrationStep, StepParams};
     use crate::quotes::CdsTrancheQuote;
     use crate::quotes::QuoteId;
-    use finstack_quant_core::FxHashMap;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::{
@@ -425,16 +423,10 @@ mod tests {
     }
 
     fn quoted_tranche(quote: &CdsTrancheQuote, base_date: Date) -> CdsTranche {
-        let curve_ids = FxHashMap::from_iter([
-            ("discount".to_string(), "USD-OIS".to_string()),
-            ("credit".to_string(), "CDX.NA.IG".to_string()),
-        ]);
         build_cds_tranche_instrument(
             quote,
-            &BuildCtx::new(base_date, params().notional, curve_ids),
-            &CdsTrancheBuildOverrides::for_regime(
-                finstack_quant_valuations_credit::CdsDateRegime::Standard,
-            ),
+            &CreditBuildCtx::new(base_date, params().notional, "USD-OIS", "CDX.NA.IG"),
+            finstack_quant_valuations_credit::CdsDateRegime::Standard,
         )
         .expect("quote-built tranche")
     }

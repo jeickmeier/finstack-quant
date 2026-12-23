@@ -9,8 +9,6 @@ use crate::api::core::market_context::JsMarketContext;
 use crate::utils::input::{from_js_json, js_string, json_text};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_calibration::CalibrationReport;
-use finstack_quant_calibration::api::schema::CalibrationPlan;
-use finstack_quant_calibration::api::validate::CalibrationValidationReport;
 use wasm_bindgen::prelude::*;
 
 /// Report of one calibration step, read from a calibration result.
@@ -87,19 +85,6 @@ pub fn calibration_result_step_ids(
     to_js_value(&result.result.step_ids())
 }
 
-/// Read the identifiers of calibration steps in plan execution order.
-/// @param plan - Calibration plan containing ordered steps and quote-set references, as an object or JSON string.
-/// @returns Ordered step identifiers, independent of the generated market object identifiers.
-/// @throws `TypeError` for an unsupported input type or `FinstackError` if the plan is malformed or the identifiers cannot be serialized.
-#[wasm_bindgen(js_name = calibrationPlanStepIds, unchecked_return_type = "string[]")]
-pub fn calibration_plan_step_ids(
-    #[wasm_bindgen(unchecked_param_type = "generated.calibration.CalibrationPlan | string")]
-    plan: JsValue,
-) -> Result<JsValue, JsValue> {
-    let plan: CalibrationPlan = from_js_json(&plan, "plan")?;
-    to_js_value(&plan.step_ids())
-}
-
 /// Read the effective stopping tolerance of the report's numerical solver.
 /// @param report - Calibration report as an object or JSON string. Omitted solver settings use the Rust defaults.
 /// @returns Effective solver tolerance in the solver's residual units. This is distinct from the calibration acceptance tolerance.
@@ -124,16 +109,4 @@ pub fn calibration_report_solver_max_iterations(
 ) -> Result<usize, JsValue> {
     let report: CalibrationReport = from_js_json(&report, "report")?;
     Ok(report.solver_config.max_iterations())
-}
-
-/// Check whether a calibration validation report contains no structural errors.
-/// @param report - Validation report returned by `dryRun`, as an object or JSON string.
-/// @returns True when the report contains no structural validation errors.
-/// @throws `TypeError` for an unsupported input type or `FinstackError` if the validation report is malformed.
-#[wasm_bindgen(js_name = calibrationValidationReportIsValid)]
-pub fn calibration_validation_report_is_valid(
-    #[wasm_bindgen(unchecked_param_type = "CalibrationValidationReport | string")] report: JsValue,
-) -> Result<bool, JsValue> {
-    let report: CalibrationValidationReport = from_js_json(&report, "report")?;
-    Ok(report.is_valid())
 }

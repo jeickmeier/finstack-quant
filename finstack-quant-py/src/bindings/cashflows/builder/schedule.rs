@@ -1,8 +1,9 @@
 //! Python bindings for `finstack_quant_cashflows::builder` schedule types.
 
+use crate::bindings::cashflows::aggregation::ladder_table;
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowRow, CashFlowSchedule, CashflowRepresentation,
+    CashFlowMeta, CashFlowRow, CashFlowSchedule,
     merge_cashflow_schedules as rust_merge_cashflow_schedules,
 };
 use pyo3::prelude::*;
@@ -14,10 +15,10 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{
-    is_dataframe_like, is_missing_cell, materialize_arrow_input, reals, table_column_to_pylist,
+    is_dataframe_like, is_missing_cell, materialize_arrow_input, table_column_to_pylist,
 };
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::extract::{date_money_to_py, decimal_from_any, parse_label};
+use crate::bindings::extract::{date_money_to_py, decimal_from_any};
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::errors::{core_to_py, serde_json_to_py};
@@ -48,12 +49,9 @@ impl PyCashFlowMeta {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let fields = match fields {
-            Some(fields) => fields.copy()?,
+            Some(fields) => fields.clone(),
             None => pyo3::types::PyDict::new(py),
         };
-        if !fields.contains("calendar_ids")? {
-            fields.set_item("calendar_ids", Vec::<String>::new())?;
-        }
         Ok(Self {
             inner: py_to_serde(py, fields.as_any(), "CashFlowMeta")?,
         })
@@ -159,7 +157,8 @@ fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
     let missing = |name: &str| {
         crate::errors::value_error(format!(
             "cashflow DataFrame is missing required column '{name}' \
-             (required: date, amount, currency, kind, accrual_factor; optional: reset_date, rate)"
+             (required: date, amount, currency, kind, accrual_factor; optional: reset_date, rate, \
+             accrual, principal_delta, principal_date, settlement_source)"
         ))
     };
     let dates = table_column_to_pylist(obj, "date")?.ok_or_else(|| missing("date"))?;
@@ -175,31 +174,6 @@ fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
     let principal_dates = table_column_to_pylist(obj, "principal_date")?;
     let sources = table_column_to_pylist(obj, "settlement_source")?;
     let rows = dates.len();
-    let optional = [
-        ("reset_date", resets.as_ref().map(Vec::len)),
-        ("rate", rates.as_ref().map(Vec::len)),
-        ("accrual", accruals.as_ref().map(Vec::len)),
-        ("principal_delta", deltas.as_ref().map(Vec::len)),
-        ("principal_date", principal_dates.as_ref().map(Vec::len)),
-        ("settlement_source", sources.as_ref().map(Vec::len)),
-    ];
-    let required = [
-        ("amount", amounts.len()),
-        ("currency", currencies.len()),
-        ("kind", kinds.len()),
-        ("accrual_factor", factors.len()),
-    ];
-    for (name, len) in required.into_iter().chain(
-        optional
-            .into_iter()
-            .filter_map(|(name, len)| len.map(|len| (name, len))),
-    ) {
-        if len != rows {
-            return Err(crate::errors::value_error(format!(
-                "cashflow DataFrame column '{name}' has {len} rows, expected {rows}"
-            )));
-        }
-    }
     let mut out = Vec::with_capacity(rows);
     for (i, date) in dates.iter().enumerate() {
         let reset_date = match resets.as_ref().map(|r| &r[i]) {
@@ -270,7 +244,7 @@ impl PyCashFlowSchedule {
             .map_err(core_to_py)?;
             return Ok(Self::from_inner(schedule));
         }
-        if is_dataframe_like(flows)? || flows.hasattr("columns")? {
+        if is_dataframe_like(flows)? {
             let rows = extract_flow_rows(flows)?;
             let schedule =
                 CashFlowSchedule::from_rows(&rows, notional.inner.clone(), day_count.inner, meta)
@@ -278,26 +252,9 @@ impl PyCashFlowSchedule {
             return Ok(Self::from_inner(schedule));
         }
         Err(crate::errors::type_error(
-            "expected list[CashFlow] or a pandas DataFrame with columns date, amount, currency, kind",
+            "expected list[CashFlow], or a DataFrame or Arrow table with columns date, amount, \
+             currency, kind, accrual_factor",
         ))
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.with_representation")]
-    #[pyo3(text_signature = "($self, representation)")]
-    fn with_representation(&self, representation: &str) -> PyResult<Self> {
-        Ok(Self::from_inner(self.inner.clone().with_representation(
-            parse_label::<CashflowRepresentation>(representation, "representation")?,
-        )))
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.with_notional")]
-    #[pyo3(text_signature = "($self, notional)")]
-    fn with_notional(&self, notional: PyRef<'_, PyNotional>) -> PyResult<Self> {
-        self.inner
-            .clone()
-            .with_notional(notional.inner.clone())
-            .map(Self::from_inner)
-            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_flows")]
@@ -371,16 +328,9 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.calendar_year_ladder")]
-    #[pyo3(text_signature = "($self, pvs)")]
-    fn calendar_year_ladder(
-        &self,
-        #[pyo3(from_py_with = reals)] pvs: Vec<f64>,
-    ) -> PyResult<PyArrowTable> {
-        let table = self
-            .inner
-            .calendar_year_ladder_table(&pvs)
-            .map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
+    #[pyo3(text_signature = "($self)")]
+    fn calendar_year_ladder(&self) -> PyResult<PyArrowTable> {
+        ladder_table(&self.inner.calendar_year_ladder().map_err(core_to_py)?)
     }
 
     fn __repr__(&self) -> String {

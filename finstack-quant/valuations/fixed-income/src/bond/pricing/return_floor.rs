@@ -302,12 +302,10 @@ pub(crate) fn lower_return_floor(
             }
         }
         counted_through = Some(date);
-        let outstanding = finstack_quant_cashflows::builder::outstanding_on(
-            &outstanding_by_date,
-            date,
-            bond.notional.amount(),
-        )
-        .max(0.0);
+        let outstanding =
+            crate::balance_path::balance_on(&outstanding_by_date, date, bond.notional)
+                .amount()
+                .max(0.0);
         if outstanding > 0.0 {
             let dirty_required = match target {
                 Target::Moic(multiple) => multiple * v0 - cash_through,

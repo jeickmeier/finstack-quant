@@ -3,7 +3,7 @@
 //!
 //! Fluent builder methods live in `coupon_api`.
 
-use super::pipeline::{CachedFloatProjections, CompiledCashFlowPlan};
+use super::pipeline::CompiledCashFlowPlan;
 use super::schedule::CashFlowSchedule;
 use super::specs::{
     CouponType, FeeSpec, LevelPaymentResetPolicy, PrepaymentApplicationOrder, PrincipalEventSpec,
@@ -17,11 +17,11 @@ use finstack_quant_core::{FxHashMap, InputError};
 use rust_decimal::Decimal;
 
 use super::compiler::{
-    CompiledSchedules, CouponProgramPiece, FeeSchedules, FixedSchedule, FloatSchedule,
-    PaymentProgramPiece, build_fee_schedules, compute_coupon_schedules,
+    CouponSpec, FeeSchedules, ProgramWindow, build_fee_schedules, compute_coupon_schedules,
 };
 use super::date_generation::{CompiledPeriod, continue_grid};
-use super::emission::generated_principal;
+use super::emission::{ProjectedCoupons, generated_principal};
+use super::legs::CouponLeg;
 use super::periods::regular_accrual;
 use tracing::debug;
 
@@ -41,7 +41,6 @@ pub(super) struct LevelPaymentRuntime {
 pub(super) struct BuildState {
     pub(super) overnight_coupons: Vec<super::OvernightCoupon>,
     pub(super) flows: Vec<CashFlow>,
-    pub(super) projected_fixings: Vec<crate::fixings::ProjectedFixing>,
     /// Economic balances in ascending effective-date order for accrual scans.
     pub(super) outstanding_history: Vec<(Date, Decimal)>,
     /// Economic principal balance, in the instrument currency.
@@ -142,54 +141,36 @@ pub(super) struct LevelTail {
 
 /// Continue a coupon leg's regular grid past the period ending at `last_boundary`.
 fn level_payment_tail(
-    fixed_schedules: &[FixedSchedule],
-    float_schedules: &[FloatSchedule],
+    legs: &[CouponLeg],
     last_boundary: Date,
     count: usize,
 ) -> finstack_quant_core::Result<Option<LevelTail>> {
     if count == 0 {
         return Ok(None);
     }
-    let legs = fixed_schedules
-        .iter()
-        .map(|leg| {
-            (
-                &leg.spec.schedule,
-                leg.calendar,
-                leg.grid_anchor,
-                &leg.periods,
-            )
-        })
-        .chain(float_schedules.iter().map(|leg| {
-            (
-                &leg.spec.schedule,
-                leg.calendar,
-                leg.grid_anchor,
-                &leg.periods,
-            )
-        }));
-    for (schedule, calendar, grid_anchor, periods) in legs {
-        let Some(last) = periods
-            .iter()
+    let last = legs.iter().find_map(|leg| {
+        let mut periods = leg.grid.periods.iter();
+        periods
             .find(|entry| entry.period.accrual_end == last_boundary)
-        else {
-            continue;
-        };
-        let (start, is_cut) = last.grid_resume(schedule);
-        let dates = continue_grid(grid_anchor, start, schedule, count + usize::from(is_cut))?;
-        let mut fractions = dates
-            .windows(2)
-            .map(|dates| regular_accrual(schedule, calendar, dates[0], dates[1]))
-            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-        let full_last_period = is_cut.then(|| fractions.remove(0));
-        return Ok(Some(LevelTail {
-            full_last_period,
-            periods: fractions,
-        }));
-    }
-    Err(finstack_quant_core::Error::Validation(format!(
-        "LevelPayment has no coupon period ending on {last_boundary}"
-    )))
+            .map(|entry| (&leg.grid, entry))
+    });
+    let Some((grid, last)) = last else {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "LevelPayment has no coupon period ending on {last_boundary}"
+        )));
+    };
+    let schedule = &grid.schedule;
+    let (start, is_cut) = last.grid_resume(schedule);
+    let dates = continue_grid(grid.anchor, start, schedule, count + usize::from(is_cut))?;
+    let mut fractions = dates
+        .windows(2)
+        .map(|dates| regular_accrual(schedule, grid.calendar, dates[0], dates[1]))
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+    let full_last_period = is_cut.then(|| fractions.remove(0));
+    Ok(Some(LevelTail {
+        full_last_period,
+        periods: fractions,
+    }))
 }
 
 fn validate_core_inputs(
@@ -239,23 +220,13 @@ fn validate_installment_dates(
 
 fn derive_amortization_setup(
     notional: &Notional,
-    fixed_schedules: &[FixedSchedule],
-    float_schedules: &[FloatSchedule],
+    legs: &[CouponLeg],
 ) -> finstack_quant_core::Result<AmortizationSetup> {
     // Rate groups and fixed/float switches partition coupon windows, not amortization cadence.
-    let mut payment_dates = FxHashMap::default();
-    for period in coupon_periods(fixed_schedules, float_schedules).map(|entry| &entry.period) {
-        if let Some(previous) = payment_dates.insert(period.accrual_end, period.payment_date)
-            && previous != period.payment_date
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "ambiguous amortization payment dates for accrual boundary {}",
-                period.accrual_end
-            )));
-        }
-    }
-    let rule =
-        prepare_amortization_rule(notional, &payment_dates, fixed_schedules, float_schedules)?;
+    let payment_dates: FxHashMap<Date, Date> = coupon_periods(legs)
+        .map(|entry| (entry.period.accrual_end, entry.period.payment_date))
+        .collect();
+    let rule = prepare_amortization_rule(notional, &payment_dates, legs)?;
     let final_amortization_date = payment_dates.keys().max().copied();
 
     Ok(AmortizationSetup {
@@ -268,8 +239,7 @@ fn derive_amortization_setup(
 fn prepare_amortization_rule(
     notional: &Notional,
     payment_dates: &FxHashMap<Date, Date>,
-    fixed_schedules: &[FixedSchedule],
-    float_schedules: &[FloatSchedule],
+    legs: &[CouponLeg],
 ) -> finstack_quant_core::Result<PreparedAmortization> {
     if payment_dates.is_empty()
         && matches!(
@@ -378,12 +348,7 @@ fn prepare_amortization_rule(
             let tail_count = amortization_periods
                 .map_or(0, |periods| periods as usize)
                 .saturating_sub(boundaries.len());
-            let tail = level_payment_tail(
-                fixed_schedules,
-                float_schedules,
-                boundaries[boundaries.len() - 1],
-                tail_count,
-            )?;
+            let tail = level_payment_tail(legs, boundaries[boundaries.len() - 1], tail_count)?;
             PreparedAmortization::LevelPayment {
                 boundaries,
                 final_notional: final_notional
@@ -451,7 +416,7 @@ impl CompiledCashFlowPlan {
         mut self,
         initial: Money,
         amort: AmortizationSpec,
-        projections: CachedFloatProjections,
+        projected: ProjectedCoupons,
         market: Option<&finstack_quant_core::market_data::context::MarketContext>,
         as_of: Option<Date>,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
@@ -469,10 +434,9 @@ impl CompiledCashFlowPlan {
         self.amort_setup.rule = prepare_amortization_rule(
             &self.notional,
             &self.amort_setup.payment_dates,
-            &self.fixed_schedules,
-            &self.float_schedules,
+            &self.coupon_legs,
         )?;
-        self.project(market, as_of, Some(projections))
+        self.project(market, as_of, Some(projected))
     }
 }
 
@@ -500,7 +464,6 @@ impl BuildState {
         let initial = plan.notional.initial;
         let mut state = Self {
             overnight_coupons: Vec::new(),
-            projected_fixings: Vec::new(),
             flows: Vec::with_capacity(plan.dates.len() * 3),
             outstanding_history: Vec::with_capacity(plan.dates.len()),
             outstanding: initial.amount_decimal(),
@@ -651,30 +614,21 @@ impl BuildState {
     }
 }
 
-/// Every fixed and floating coupon period, in schedule order.
-pub(super) fn coupon_periods<'a>(
-    fixed: &'a [FixedSchedule],
-    float: &'a [FloatSchedule],
-) -> impl Iterator<Item = &'a CompiledPeriod> {
-    fixed
-        .iter()
-        .flat_map(|s| &s.periods)
-        .chain(float.iter().flat_map(|s| &s.periods))
+/// Every coupon period, in date order.
+pub(super) fn coupon_periods(legs: &[CouponLeg]) -> impl Iterator<Item = &CompiledPeriod> {
+    legs.iter().flat_map(|leg| &leg.grid.periods)
 }
 
 /// Redemption follows the payment date of the coupon ending at maturity.
 /// With no coupon leg, principal is paid on the raw maturity date.
-fn compute_redemption_dates(
-    maturity: Date,
-    fixed_schedules: &[FixedSchedule],
-    float_schedules: &[FloatSchedule],
-) -> (Date, Date) {
-    coupon_periods(fixed_schedules, float_schedules)
+fn compute_redemption_dates(maturity: Date, legs: &[CouponLeg]) -> (Date, Date) {
+    coupon_periods(legs)
+        .last()
         .map(|entry| &entry.period)
         .filter(|period| period.unadjusted_end == maturity)
-        .map(|period| (period.payment_date, period.accrual_end))
-        .reduce(|previous, dates| (previous.0.max(dates.0), previous.1.max(dates.1)))
-        .unwrap_or((maturity, maturity))
+        .map_or((maturity, maturity), |period| {
+            (period.payment_date, period.accrual_end)
+        })
 }
 
 /// Builder for constructing cashflow schedules with validation.
@@ -711,9 +665,8 @@ pub struct CashFlowBuilder {
     pub(super) maturity: Option<Date>,
     pub(super) fees: Vec<FeeSpec>,
     pub(super) principal_events: Vec<PrincipalEventSpec>,
-    pub(super) coupon_program: Vec<CouponProgramPiece>,
-    pub(super) term_reset_starts: Option<std::sync::Arc<[Date]>>,
-    pub(super) payment_program: Vec<PaymentProgramPiece>,
+    pub(super) coupon_program: Vec<(ProgramWindow, CouponSpec)>,
+    pub(super) payment_program: Vec<(ProgramWindow, CouponType)>,
     pub(super) coupon_type_steps: Vec<(Date, CouponType)>,
     /// Whether to emit issue funding and maturity redemption notionals.
     pub(super) principal_exchange: PrincipalExchange,
@@ -746,39 +699,20 @@ impl std::fmt::Display for CashFlowBuilder {
 }
 
 impl CashFlowBuilder {
-    /// Supply the economic starts of term-index components resolved by the instrument.
+    /// Build the cashflow schedule.
     ///
-    /// Each component fixes once and settles on its parent coupon's payment or
-    /// capitalization date. Principal installments keep the parent payment grid.
-    ///
-    /// # Arguments
-    ///
-    /// * `starts` - Strictly increasing contractual starts including the first
-    ///   accrual start of every term coupon. The compiler rejects a missing
-    ///   parent start or a date outside the instrument horizon.
-    pub fn term_reset_starts(&mut self, starts: Vec<Date>) -> &mut Self {
-        self.term_reset_starts = Some(starts.into());
-        self
-    }
-
-    /// Build the cashflow schedule with optional market curves for floating rate projection.
-    ///
-    /// When curves are provided, floating rate coupons use forward rates:
+    /// Floating rate coupons use observed fixings and forward rates:
     /// `coupon = outstanding * calculate_floating_rate(index, params) * year_fraction`,
     /// which by default is `(index + spread_bp * 1e-4) * gearing` within any
     /// floors and caps (see [`calculate_floating_rate`](crate::builder::calculate_floating_rate)).
     ///
-    /// Without `as_of`, each forward curve's base date is the observation
-    /// cutoff: resets before it need exact fixings under `FIXING:{index_id}`.
-    /// Use [`build_as_of`](Self::build_as_of) to set the cutoff explicitly.
-    ///
-    /// A fully observed coupon requires only its fixing series and valuation cutoff.
+    /// A fully observed coupon requires only its fixing series and `as_of`.
     /// An unpublished observation requires its associated projection curve.
     ///
     /// The builder compiles dates, coupon programs, fees, and principal events
-    /// into a canonical ordered [`CashFlowSchedule`]. `curves` is used only for
-    /// floating-rate projection; fixed coupons and deterministic fees do not
-    /// require a market context.
+    /// into a canonical ordered [`CashFlowSchedule`]. `market` and `as_of` are
+    /// used only for floating-rate projection; fixed coupons and deterministic
+    /// fees need neither.
     ///
     /// # Conventions
     ///
@@ -806,7 +740,7 @@ impl CashFlowBuilder {
     /// Returns any deferred builder-configuration error, invalid core input or
     /// schedule/coupon/fee/principal-event error, or a floating-rate projection
     /// failure. In particular, a floating coupon
-    /// fails when its required market data is unavailable.
+    /// fails without `market` and `as_of`, or when a required curve or fixing is missing.
     /// Returns a validation error for a principal event after the effective
     /// terminal accrual boundary, even if it falls before raw maturity.
     /// Dated amortization is subject to the same effective terminal boundary;
@@ -815,45 +749,21 @@ impl CashFlowBuilder {
     ///
     /// # Arguments
     ///
-    /// * `curves` - Optional market context used to project floating legs.
-    ///   Pass `None` for fixed-only schedules.
+    /// * `market` - Projection curves and exact-date historical fixings under
+    ///   `FIXING:{index_id}` for floating coupons. Pass `None` when there are none.
+    /// * `as_of` - Valuation date that separates observed fixings from
+    ///   projections. Earlier releases require exact fixings. On this date the
+    ///   benchmark must be marked released in the market to consume its fixing.
+    ///   A market declaring its fixings known through a later date
+    ///   ([`MarketContext::with_fixings_known_through`](finstack_quant_core::market_data::context::MarketContext::with_fixings_known_through))
+    ///   moves this publication cutoff to that date. Pass `None` when there are
+    ///   no floating coupons.
     pub fn build(
         &self,
-        curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
+        market: Option<&finstack_quant_core::market_data::context::MarketContext>,
+        as_of: Option<Date>,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.build_with_cutoff(curves, None)
-    }
-
-    /// Build cashflows using the valuation date to distinguish historical fixings
-    /// from projections, independently of the forward curves' base dates.
-    ///
-    /// # Arguments
-    ///
-    /// * `curves` - Market context supplying projection curves and exact-date
-    ///   historical fixings under `FIXING:{index_id}`. Required floating
-    ///   inputs must be present for every observation.
-    /// * `as_of` - Valuation date for publication qualification. Earlier releases
-    ///   require exact fixings. On this date the benchmark must be marked released
-    ///   in the market to consume its fixing. A market declaring its fixings
-    ///   known through a later date
-    ///   ([`MarketContext::with_fixings_known_through`](finstack_quant_core::market_data::context::MarketContext::with_fixings_known_through))
-    ///   moves this publication cutoff to that date.
-    pub fn build_as_of(
-        &self,
-        curves: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.build_with_cutoff(Some(curves), Some(as_of))
-    }
-
-    /// Build with an optional publication cutoff; the plan's projection moves
-    /// it to the market's fixings-known-through date when that is later.
-    pub(crate) fn build_with_cutoff(
-        &self,
-        curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
-        observation_date: Option<Date>,
-    ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.compile_plan()?.project(curves, observation_date, None)
+        self.compile_plan()?.project(market, as_of, None)
     }
 
     /// Validate the terms and compile market-independent dates and events.
@@ -866,10 +776,7 @@ impl CashFlowBuilder {
         }
         let (notional, issue, maturity) = validate_core_inputs(self)?;
 
-        let CompiledSchedules {
-            fixed_schedules,
-            float_schedules,
-        } = compute_coupon_schedules(self, issue, maturity)?;
+        let coupon_legs = compute_coupon_schedules(self, issue, maturity)?;
         let FeeSchedules {
             periodic_fees,
             fixed_fees,
@@ -899,7 +806,7 @@ impl CashFlowBuilder {
         }
 
         let (redemption_date, redemption_effective_date) =
-            compute_redemption_dates(maturity, &fixed_schedules, &float_schedules);
+            compute_redemption_dates(maturity, &coupon_legs);
         let (win_start, win_end) = notional.amort.window_bounds();
         if let Some(start) = win_start
             && start < issue
@@ -935,14 +842,13 @@ impl CashFlowBuilder {
                 event.date, redemption_effective_date
             )));
         }
-        let amort_setup = derive_amortization_setup(&notional, &fixed_schedules, &float_schedules)?;
+        let amort_setup = derive_amortization_setup(&notional, &coupon_legs)?;
 
         let mut plan = CompiledCashFlowPlan {
             notional,
             issue,
             maturity,
-            fixed_schedules,
-            float_schedules,
+            coupon_legs,
             periodic_fees,
             fixed_fees,
             principal_events,

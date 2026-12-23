@@ -11,9 +11,7 @@ use crate::solver::bootstrap;
 use crate::solver::global;
 use crate::solver::traits::TimeGridAndGuesses;
 use crate::solver::traits::{BootstrapTarget, GlobalSolveTarget};
-use crate::targets::setup::{
-    ContextScratch, scheme_factor, sorted_knot_grid, validate_global_knot_grid,
-};
+use crate::targets::setup::{ContextScratch, scheme_factor, sorted_knot_grid};
 use finstack_quant_core::math::elementary;
 
 use finstack_quant_core::Result;
@@ -249,16 +247,6 @@ impl InflationCurveTarget {
             .build()
     }
 
-    /// Validate the explicitly supplied source anchor independently of contract CPI.
-    fn effective_base_cpi(&self) -> Result<f64> {
-        if !self.params.source_base_cpi.is_finite() || self.params.source_base_cpi <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "inflation source_base_cpi must be finite and positive".into(),
-            ));
-        }
-        Ok(self.params.source_base_cpi)
-    }
-
     /// Execute the full calibration for an inflation curve step.
     pub(crate) fn solve(
         params: &InflationCurveParams,
@@ -318,7 +306,7 @@ impl InflationCurveTarget {
 
     /// Compute CPI bounds for a given time based on reasonable inflation rate bounds.
     fn cpi_bounds_for_time(&self, time: f64) -> Result<(f64, f64)> {
-        let base_cpi = self.effective_base_cpi()?;
+        let base_cpi = self.params.source_base_cpi;
         let min_inflation = -0.10_f64;
         let max_inflation = 0.50_f64;
         let cpi_lo = (base_cpi * elementary::pow(1.0 + min_inflation, time))
@@ -380,7 +368,7 @@ impl BootstrapTarget for InflationCurveTarget {
     }
 
     fn build_curve_for_solver(&self, knots: &[(f64, f64)]) -> Result<Self::Curve> {
-        let base_cpi = self.effective_base_cpi()?;
+        let base_cpi = self.params.source_base_cpi;
         let mut full_knots = Vec::with_capacity(knots.len() + 1);
         full_knots.push((0.0, base_cpi));
         full_knots.extend_from_slice(knots);
@@ -403,7 +391,7 @@ impl BootstrapTarget for InflationCurveTarget {
     fn initial_guess(&self, quote: &Self::Quote, _previous_knots: &[(f64, f64)]) -> Result<f64> {
         let t = self.quote_time(quote)?;
         let rate = quote.quote.rate();
-        let base_cpi = self.effective_base_cpi()?;
+        let base_cpi = self.params.source_base_cpi;
         Ok(base_cpi * elementary::exp(elementary::log1p(rate) * t))
     }
 
@@ -427,7 +415,7 @@ impl GlobalSolveTarget for InflationCurveTarget {
         &self,
         quotes: &[Self::Quote],
     ) -> Result<TimeGridAndGuesses<Self::Quote>> {
-        let base_cpi = self.effective_base_cpi()?;
+        let base_cpi = self.params.source_base_cpi;
 
         let mut entries = Vec::with_capacity(quotes.len());
 
@@ -448,9 +436,7 @@ impl GlobalSolveTarget for InflationCurveTarget {
     }
 
     fn build_curve_from_params(&self, times: &[f64], params: &[f64]) -> Result<Self::Curve> {
-        validate_global_knot_grid(times, params, "inflation ")?;
-
-        let base_cpi = self.effective_base_cpi()?;
+        let base_cpi = self.params.source_base_cpi;
         let mut knots = Vec::with_capacity(times.len() + 1);
         knots.push((0.0, base_cpi));
 
@@ -472,21 +458,10 @@ impl GlobalSolveTarget for InflationCurveTarget {
         quotes: &[Self::Quote],
         residuals: &mut [f64],
     ) -> Result<()> {
-        if residuals.len() < quotes.len() {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "Global solve residuals buffer too small: got {} need {}",
-                    residuals.len(),
-                    quotes.len()
-                ),
-                category: "global_solve".to_string(),
-            });
-        }
-
         self.scratch.with_curve(curve, |ctx| {
-            for (i, quote) in quotes.iter().enumerate() {
-                let pv = quote.instrument.value_raw(ctx, self.params.base_date)?;
-                residuals[i] = pv / self.params.notional;
+            for (residual, quote) in residuals.iter_mut().zip(quotes) {
+                *residual =
+                    quote.instrument.value_raw(ctx, self.params.base_date)? / self.params.notional;
             }
             Ok(())
         })

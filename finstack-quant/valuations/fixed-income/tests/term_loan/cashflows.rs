@@ -1,7 +1,7 @@
 //! Term loan cashflow generation tests.
 
-use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
+use finstack_quant_cashflows::builder::{CouponType, RollRule};
 use finstack_quant_cashflows::{CashflowProvider, CashflowScheduleSource};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -154,7 +154,12 @@ fn sculpted_pik_terms_replay_cash_and_principal_after_serialization() {
             frequency: Tenor::annual(),
             business_day_convention: BusinessDayConvention::Unadjusted,
             stub: StubKind::None,
-            ..ScheduleParams::semiannual_30360()
+            day_count: DayCount::Thirty360,
+            calendar_id: "weekends_only".into(),
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
         },
         periodic_fee_bp: rust_decimal::Decimal::ZERO,
         constraints: SculptingConstraints {

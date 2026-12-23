@@ -280,16 +280,6 @@ pub enum FloatingLegCompounding {
 
 /// Overnight compounding conventions with explicit observation mechanics.
 impl FloatingLegCompounding {
-    /// USD SOFR with ISDA 2021 observation shift (2-day shift).
-    pub fn sofr_observation_shift() -> Self {
-        Self::CompoundedWithObservationShift { shift_days: 2 }
-    }
-
-    /// GBP SONIA with ISDA 2021 observation shift (5-day shift).
-    pub fn sonia_observation_shift() -> Self {
-        Self::CompoundedWithObservationShift { shift_days: 5 }
-    }
-
     /// Compounded RFR with an end-of-period rate cut-off.
     ///
     /// # Arguments
@@ -387,9 +377,9 @@ impl OvernightIndexConstraintApplication {
 /// `ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see
 /// `finstack_quant_core::market_data::fixings`) containing realized index
 /// observations. An observation published before the valuation cutoff then
-/// resolves from that series instead of the curve. The cutoff is the forward
-/// curve base date under `build` and the valuation date under `build_as_of`,
-/// or the market's fixings-known-through date when that is later:
+/// resolves from that series instead of the curve. The cutoff is the valuation
+/// date given to `build`, or the market's fixings-known-through date when that
+/// is later:
 ///
 /// - **Overnight observations** (compounded/averaged paths) use exact-date
 ///   lookup on the index's fixing business days. Weekend and holiday carry
@@ -660,139 +650,6 @@ impl FloatingRateSpec {
 
     /// Reset lag in business days when a spec omits it: `2` (T-2).
     pub(crate) const DEFAULT_RESET_LAG_DAYS: i32 = 2;
-
-    /// Shared preset skeleton: unit gearing and no floors/caps.
-    fn preset(
-        benchmark: &str,
-        spread_bp: Decimal,
-        reset_frequency: Tenor,
-        index_tenor: Option<Tenor>,
-        reset_lag_days: i32,
-        fixing_calendar_id: &str,
-    ) -> Self {
-        Self {
-            index_id: benchmark.into(),
-            forward_curve_id: CurveId::from(benchmark),
-            spread_bp,
-            gearing: default_gearing(),
-            gearing_includes_spread: true,
-            index_floor_bp: None,
-            all_in_floor_bp: None,
-            all_in_cap_bp: None,
-            index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency,
-            index_tenor,
-            reset_lag_days,
-            fixing_calendar_id: Some(fixing_calendar_id.into()),
-            compounding: None,
-            overnight_basis: None,
-            index_day_count: None,
-        }
-    }
-
-    /// USD SOFR compounded in arrears (ARRC / ISDA 2021 conventions).
-    ///
-    /// Index id `USD-SOFR`, daily compounding in arrears on
-    /// an Act/360 basis, no reset lag (the ARRC convention places the lag on
-    /// payment, set by the coupon schedule), `sofr` fixing
-    /// calendar, unit gearing, no floors or caps. The fixing
-    /// calendar follows Treasury repo value dates, including Good Friday
-    /// closures, independently of the schedule's payment calendar.
-    ///
-    /// # Arguments
-    ///
-    /// * `spread_bp` - Spread over compounded SOFR in basis points
-    ///   (`dec!(50)` means +50 bp per annum).
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec};
-    /// use rust_decimal_macros::dec;
-    ///
-    /// let spec = FloatingRateSpec::sofr(dec!(50));
-    /// assert_eq!(spec.forward_curve_id.as_str(), "USD-SOFR");
-    /// assert_eq!(spec.compounding, Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }));
-    /// assert!(spec.validate().is_ok());
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#arrc-sofr-users-guide`
-    pub fn sofr(spread_bp: Decimal) -> Self {
-        Self {
-            compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
-            overnight_basis: Some(DayCount::Act360),
-            ..Self::preset("USD-SOFR", spread_bp, Tenor::quarterly(), None, 0, "sofr")
-        }
-    }
-
-    /// GBP SONIA compounded in arrears (BoE / ISDA 2021 conventions).
-    ///
-    /// Index id `GBP-SONIA`, daily compounding in arrears on an
-    /// Act/365F basis, no reset lag, GBLO fixing calendar, unit gearing, no
-    /// floors or caps. Pair with
-    /// [`super::ScheduleParams::gbp_sonia_swap`].
-    ///
-    /// # Arguments
-    ///
-    /// * `spread_bp` - Spread over compounded SONIA in basis points
-    ///   (`dec!(25)` means +25 bp per annum).
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::FloatingRateSpec;
-    /// use finstack_quant_core::dates::DayCount;
-    /// use rust_decimal_macros::dec;
-    ///
-    /// let spec = FloatingRateSpec::sonia(dec!(25));
-    /// assert_eq!(spec.forward_curve_id.as_str(), "GBP-SONIA");
-    /// assert_eq!(spec.overnight_basis, Some(DayCount::Act365F));
-    /// ```
-    pub fn sonia(spread_bp: Decimal) -> Self {
-        Self {
-            compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
-            overnight_basis: Some(DayCount::Act365F),
-            ..Self::preset("GBP-SONIA", spread_bp, Tenor::annual(), None, 0, "gblo")
-        }
-    }
-
-    /// EUR 3-month EURIBOR term rate (ISDA 2006 EUR conventions).
-    ///
-    /// Index id `EUR-EURIBOR-3M`, one fixing per coupon period at its lagged
-    /// accrual start, with a two-business-day reset lag on the TARGET2
-    /// calendar, explicit 3M index
-    /// tenor, unit gearing, no floors or caps.
-    ///
-    /// # Arguments
-    ///
-    /// * `spread_bp` - Spread over 3M EURIBOR in basis points
-    ///   (`dec!(100)` means +100 bp per annum).
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::FloatingRateSpec;
-    /// use finstack_quant_core::dates::Tenor;
-    /// use rust_decimal_macros::dec;
-    ///
-    /// let spec = FloatingRateSpec::euribor_3m(dec!(100));
-    /// assert_eq!(spec.forward_curve_id.as_str(), "EUR-EURIBOR-3M");
-    /// assert_eq!(spec.index_tenor, Some(Tenor::quarterly()));
-    /// assert_eq!(spec.reset_lag_days, 2);
-    /// ```
-    pub fn euribor_3m(spread_bp: Decimal) -> Self {
-        Self::preset(
-            "EUR-EURIBOR-3M",
-            spread_bp,
-            Tenor::quarterly(),
-            Some(Tenor::quarterly()),
-            2,
-            "target2",
-        )
-    }
 }
 
 /// Floating coupon specification (composes FloatingRateSpec).

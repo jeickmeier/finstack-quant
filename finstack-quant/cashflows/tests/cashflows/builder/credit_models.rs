@@ -23,19 +23,19 @@ use crate::helpers::{FACTOR_TOLERANCE, RATE_TOLERANCE};
 #[test]
 fn psa_smm_golden_values() {
     use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    let model = PrepaymentModelSpec::psa(1.0);
+    let model = PrepaymentModelSpec::psa(1.0).expect("valid model");
     assert!(model.smm(0).is_err());
     assert!((model.smm(15).unwrap() - 0.002535048613836719).abs() < FACTOR_TOLERANCE);
     assert!((model.smm(30).unwrap() - 0.005143012831822946).abs() < FACTOR_TOLERANCE);
     assert!((model.smm(60).unwrap() - 0.005143012831822946).abs() < FACTOR_TOLERANCE);
-    let model = PrepaymentModelSpec::psa(1.5);
+    let model = PrepaymentModelSpec::psa(1.5).expect("valid model");
     assert!((model.smm(30).unwrap() - 0.007828420342483178).abs() < FACTOR_TOLERANCE);
 }
 
 #[test]
 fn sda_mdr_golden_values() {
     use finstack_quant_cashflows::builder::DefaultModelSpec;
-    let model = DefaultModelSpec::sda(1.0);
+    let model = DefaultModelSpec::sda(1.0).expect("valid model");
     assert!(model.mdr(0).is_err());
     assert!((model.mdr(15).unwrap() - 0.0002503444102988054).abs() < FACTOR_TOLERANCE);
     assert!((model.mdr(30).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
@@ -82,7 +82,8 @@ fn monthly_to_annual_rejects_invalid_smm() {
 
 #[test]
 fn psa_matches_industry_standard_ramp() {
-    let model = finstack_quant_cashflows::builder::PrepaymentModelSpec::psa(1.0);
+    let model =
+        finstack_quant_cashflows::builder::PrepaymentModelSpec::psa(1.0).expect("valid model");
     for (month, smm) in [
         (1, 0.00016681963994563066),
         (2, 0.00033394601074220005),
@@ -129,14 +130,16 @@ fn psa_multiplier_scales_correctly() {
         (1.0, 0.005143012831822946),
         (2.0, 0.010596241035319002),
     ] {
-        let model = finstack_quant_cashflows::builder::PrepaymentModelSpec::psa(multiplier);
+        let model = finstack_quant_cashflows::builder::PrepaymentModelSpec::psa(multiplier)
+            .expect("valid model");
         assert!((model.smm(30).unwrap() - smm).abs() < FACTOR_TOLERANCE);
     }
 }
 
 #[test]
 fn psa_terminal_rate_is_flat() {
-    let model = finstack_quant_cashflows::builder::PrepaymentModelSpec::psa(1.0);
+    let model =
+        finstack_quant_cashflows::builder::PrepaymentModelSpec::psa(1.0).expect("valid model");
     for month in [31, 50, 100, 200, 360] {
         assert!((model.smm(month).unwrap() - 0.005143012831822946).abs() < FACTOR_TOLERANCE);
     }
@@ -144,7 +147,7 @@ fn psa_terminal_rate_is_flat() {
 
 #[test]
 fn sda_matches_industry_standard_curve() {
-    let model = finstack_quant_cashflows::builder::DefaultModelSpec::sda(1.0);
+    let model = finstack_quant_cashflows::builder::DefaultModelSpec::sda(1.0).expect("valid model");
     for (month, mdr) in [
         (1, 1.6668194639688966e-05),
         (2, 3.333944600662849e-05),
@@ -253,10 +256,10 @@ fn sda_matches_industry_standard_curve() {
 #[test]
 fn sda_multiplier_scales_correctly() {
     use finstack_quant_cashflows::builder::DefaultModelSpec;
-    let model = DefaultModelSpec::sda(1.0);
+    let model = DefaultModelSpec::sda(1.0).expect("valid model");
     assert!((model.mdr(30).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
     assert!((model.mdr(150).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
-    let model = DefaultModelSpec::sda(2.0);
+    let model = DefaultModelSpec::sda(2.0).expect("valid model");
     assert!((model.mdr(30).unwrap() - 0.001005542539127662).abs() < FACTOR_TOLERANCE);
     assert!((model.mdr(150).unwrap() - 5.0013755273140406e-05).abs() < FACTOR_TOLERANCE);
 }
@@ -269,7 +272,7 @@ fn cmbs_lockout_boundary_months() {
     // locked out (SMM = 0); lockout_months + 1 prepays at the configured CPR.
     use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
-    let spec = PrepaymentModelSpec::cmbs_with_lockout(60, 0.10);
+    let spec = PrepaymentModelSpec::cmbs_with_lockout(60, 0.10).expect("valid model");
 
     let smm_at_lockout = spec.smm(60).unwrap();
     assert!(
@@ -294,7 +297,7 @@ fn psa_over_unity_multiplier_caps_cpr_at_unit() {
     // 6% terminal CPR * 20x multiplier caps at 100% CPR (1.0), giving 100% SMM.
     use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
-    let spec = PrepaymentModelSpec::psa(20.0);
+    let spec = PrepaymentModelSpec::psa(20.0).expect("valid model");
     spec.validate().expect("high PSA multiplier is valid");
     let smm = spec.smm(30).expect("high PSA caps CPR at 1.0");
     assert!(
@@ -308,7 +311,9 @@ fn sda_over_unity_multiplier_gives_descriptive_error() {
     // 0.60% peak CDR * 200x multiplier = 120% CDR > 100%.
     use finstack_quant_cashflows::builder::DefaultModelSpec;
 
-    let spec = DefaultModelSpec::sda(200.0);
+    let spec = DefaultModelSpec::Sda {
+        speed_multiplier: 200.0,
+    };
     let err = spec.mdr(30).expect_err("CDR above 1.0 should be rejected");
     let msg = err.to_string();
     assert!(
@@ -323,11 +328,19 @@ fn non_finite_speed_multiplier_rejected() {
 
     for mult in [f64::NAN, f64::INFINITY, -1.0] {
         assert!(
-            PrepaymentModelSpec::psa(mult).smm(15).is_err(),
+            PrepaymentModelSpec::Psa {
+                speed_multiplier: mult
+            }
+            .smm(15)
+            .is_err(),
             "PSA multiplier {mult} should be rejected"
         );
         assert!(
-            DefaultModelSpec::sda(mult).mdr(15).is_err(),
+            DefaultModelSpec::Sda {
+                speed_multiplier: mult
+            }
+            .mdr(15)
+            .is_err(),
             "SDA multiplier {mult} should be rejected"
         );
     }
@@ -406,7 +419,7 @@ mod property_tests {
         fn psa_smm_non_negative(month in 1u32..500, multiplier in 0.0f64..10.0) {
             use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
-            let model = PrepaymentModelSpec::psa(multiplier);
+            let model = PrepaymentModelSpec::psa(multiplier).expect("valid model");
             let smm = model.smm(month).unwrap();
 
             prop_assert!(
@@ -421,7 +434,7 @@ mod property_tests {
         fn psa_smm_monotonic_during_ramp(month1 in 1u32..=30, month2 in 1u32..=30) {
             use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
-            let model = PrepaymentModelSpec::psa(1.0);
+            let model = PrepaymentModelSpec::psa(1.0).expect("valid model");
             let smm1 = model.smm(month1).unwrap();
             let smm2 = model.smm(month2).unwrap();
 
@@ -439,7 +452,7 @@ mod property_tests {
         fn psa_smm_constant_after_ramp(month in 30u32..500) {
             use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
-            let model = PrepaymentModelSpec::psa(1.0);
+            let model = PrepaymentModelSpec::psa(1.0).expect("valid model");
             let smm_30 = model.smm(30).unwrap();
             let smm_month = model.smm(month).unwrap();
 
@@ -455,8 +468,8 @@ mod property_tests {
         fn psa_smm_monotonic_in_multiplier(mult1 in 0.0f64..5.0, mult2 in 0.0f64..5.0, month in 1u32..100) {
             use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
-            let model1 = PrepaymentModelSpec::psa(mult1);
-            let model2 = PrepaymentModelSpec::psa(mult2);
+            let model1 = PrepaymentModelSpec::psa(mult1).expect("valid model");
+            let model2 = PrepaymentModelSpec::psa(mult2).expect("valid model");
 
             let smm1 = model1.smm(month).unwrap();
             let smm2 = model2.smm(month).unwrap();
@@ -504,7 +517,7 @@ mod property_tests {
         fn sda_mdr_non_negative(month in 1u32..500, multiplier in 0.0f64..10.0) {
             use finstack_quant_cashflows::builder::DefaultModelSpec;
 
-            let model = DefaultModelSpec::sda(multiplier);
+            let model = DefaultModelSpec::sda(multiplier).expect("valid model");
             let mdr = model.mdr(month).unwrap();
 
             prop_assert!(
@@ -519,7 +532,7 @@ mod property_tests {
         fn sda_mdr_terminal_after_120(month in 120u32..500) {
             use finstack_quant_cashflows::builder::DefaultModelSpec;
 
-            let model = DefaultModelSpec::sda(1.0);
+            let model = DefaultModelSpec::sda(1.0).expect("valid model");
             let mdr = model.mdr(month).unwrap();
             prop_assert!((mdr - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
         }
@@ -529,7 +542,7 @@ mod property_tests {
         fn psa_zero_multiplier_gives_zero(month in 1u32..500) {
             use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
-            let model = PrepaymentModelSpec::psa(0.0);
+            let model = PrepaymentModelSpec::psa(0.0).expect("valid model");
             let smm = model.smm(month).unwrap();
 
             prop_assert!(

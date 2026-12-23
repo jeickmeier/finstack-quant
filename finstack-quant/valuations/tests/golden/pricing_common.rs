@@ -60,11 +60,8 @@ pub(crate) fn resolve_market(market: &Market) -> Result<MarketContext, String> {
                 let details = error.details();
                 format!(
                     "calibrate market envelope for plan '{plan_id}' failed \
-                     (stage={}, category={}, step={:?}): {}",
-                    details.stage.as_str(),
-                    details.category,
-                    details.step_id,
-                    details.cause,
+                     (stage={:?}, category={}, step={:?}): {}",
+                    details.stage, details.category, details.step_id, details.cause,
                 )
             })?;
             let plan_id = env.plan.id;

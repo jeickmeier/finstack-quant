@@ -773,6 +773,8 @@ impl XccySwap {
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: Some(leg.notional),
                 meta: finstack_quant_cashflows::builder::CashFlowMeta {
+                    representation:
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
                     untracked_principal: true,
                     projected_fixings,
                     ..Default::default()
@@ -814,9 +816,7 @@ impl XccySwap {
                 ..PrincipalEventSpec::new(end_date, end_date, zero, CFKind::Notional)
             });
         }
-        builder
-            .build(None)?
-            .with_notional(Notional::par(leg.notional.amount(), currency)?)
+        builder.build(None, None)
     }
 
     /// Calculate the present value of a leg and convert that PV at valuation-date spot.
@@ -1162,20 +1162,19 @@ impl finstack_quant_cashflows::CashflowScheduleSource for XccySwap {
         self.validate()?;
 
         if !self.has_unsettled_flows(as_of)? {
-            return Ok(finstack_quant_cashflows::schedule_from_classified_flows(
+            return finstack_quant_cashflows::schedule_from_classified_flows(
                 Vec::new(),
                 self.leg1.leg.day_count,
                 finstack_quant_cashflows::ScheduleBuildOpts {
                     notional_hint: Some(Money::from((0_i64, self.reporting_currency))),
                     meta: finstack_quant_cashflows::builder::CashFlowMeta {
+                        representation:
+                            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
                         untracked_principal: true,
                         ..Default::default()
                     },
                 },
-            )?
-            .with_representation(
-                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-            ));
+            );
         }
 
         let anchor = if as_of < self.leg1.leg.start {
@@ -1189,17 +1188,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for XccySwap {
         // routed through `pricing_mtm::mtm_resetting_leg_schedule` which mirrors the
         // PV cashflow stream but emits records instead of summing.
         if let NotionalExchange::MtmResetting { resetting_side } = self.notional_exchange {
-            let schedule = crate::xccy_swap::pricing_mtm::mtm_cashflow_schedule(
+            return crate::xccy_swap::pricing_mtm::mtm_cashflow_schedule(
                 self,
                 resetting_side,
                 market,
                 as_of,
-            )?;
-            return Ok(schedule
-                .with_notional(Notional::par(0.0, self.reporting_currency)?)?
-                .with_representation(
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                ));
+            );
         }
 
         let leg1_schedule = self.leg_coupon_schedule(&self.leg1, market, as_of)?;
@@ -1207,11 +1201,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for XccySwap {
         let leg1_principal = self.leg_principal_schedule(&self.leg1, anchor)?;
         let leg2_principal = self.leg_principal_schedule(&self.leg2, anchor)?;
 
-        Ok(merge_cashflow_schedules(
+        merge_cashflow_schedules(
             [leg1_schedule, leg1_principal, leg2_schedule, leg2_principal],
             Notional::par(0.0, self.reporting_currency)?,
             self.leg1.leg.day_count,
-        )?
-        .with_representation(finstack_quant_cashflows::builder::CashflowRepresentation::Projected))
+        )
     }
 }

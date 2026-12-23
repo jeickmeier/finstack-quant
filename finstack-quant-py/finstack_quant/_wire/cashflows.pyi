@@ -659,7 +659,8 @@ class SculptingRequest(TypedDict):
 
     as_of: NotRequired[DateWire | None]
     """
-    Optional valuation cutoff date separating historical fixings from projected forwards.
+    Valuation date separating historical fixings from projected forwards; required
+    with a floating rate.
     """
     cfads: list[tuple[DateWire, Money] | list[DateWire | Money]]
     """
@@ -709,7 +710,8 @@ class CashflowScheduleBuildSpec(TypedDict):
 
     as_of: NotRequired[DateWire | None]
     """
-    Optional valuation cutoff date separating realized fixings from forward projections.
+    Valuation date separating realized fixings from forward projections; a floating
+    coupon needs it here or as the `build` argument.
     """
     coupon_program: NotRequired[list[CouponLegSpec]]
     """

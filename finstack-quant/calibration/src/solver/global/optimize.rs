@@ -643,22 +643,6 @@ where
         let eval_idx = eval_counter.get() + 1;
         eval_counter.set(eval_idx);
 
-        if resid.len() < n_residuals {
-            record_eval_error(
-                &eval_diagnostics,
-                eval_idx,
-                "residual buffer",
-                params,
-                &format!(
-                    "residual buffer too small: got {}, need {}",
-                    resid.len(),
-                    n_residuals
-                ),
-            );
-            fill_penalty(resid, resid.len(), params, lb.as_deref(), ub.as_deref());
-            return Ok(());
-        }
-
         for r in resid.iter_mut().take(n_residuals) {
             *r = 0.0;
         }

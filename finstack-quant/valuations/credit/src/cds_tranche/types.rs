@@ -460,10 +460,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CdsTranche {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let pricer = pricing::CdsTranchePricer::for_tranche(self, curves)?;
-        let schedule = pricer.build_projected_schedule(self, curves, as_of)?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        pricer.build_projected_schedule(self, curves, as_of)
     }
 }
 

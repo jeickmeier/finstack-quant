@@ -8,7 +8,7 @@ use super::schedule_projection::{
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, FloatingLegCompounding, FloatingRateSpec,
     OvernightIndexConstraintApplication, OvernightObservationSchedule, RateSpec, apply_bp_bounds,
-    calculate_floating_rate, outstanding_on, overnight_day_count_basis, overnight_index_day_count,
+    calculate_floating_rate, overnight_day_count_basis, overnight_index_day_count,
 };
 use finstack_quant_core::cashflow::CashFlowAccrual;
 use finstack_quant_core::dates::{Date, DateExt, calendar_by_id_strict};
@@ -117,7 +117,7 @@ pub(super) fn cash(
                     }
                 }
             };
-            let balance = outstanding_on(&balances, start, initial.amount());
+            let balance = crate::balance_path::balance_on(&balances, start, initial).amount();
             earned = earned.checked_add(Money::from_model_value(balance * per_unit, currency)?)?;
             start = end;
         }

@@ -330,8 +330,8 @@ fn compounded_ois_schedule_matches_leg_pricer_without_forward_curve() {
         lagged.float_leg.payment_lag_days = lag;
         let pv = compute_pv_raw(&lagged, &ctx, as_of).expect("leg PV");
         assert!((pv - expected).abs() < 1e-8, "lag={lag} pv={pv:.14}");
-        let schedule = full_signed_schedule_with_curves_as_of(&lagged, Some(&ctx), None)
-            .expect("signed schedule");
+        let schedule =
+            full_signed_schedule_with_curves_as_of(&lagged, &ctx, as_of).expect("signed schedule");
         assert_eq!(schedule.get_flows().len(), 2);
         for flow in schedule.get_flows() {
             assert_eq!(flow.get_date(), date);
@@ -440,7 +440,7 @@ fn compounded_ois_schedule_matches_seasoned_fixings_and_projection() {
     let pv = compute_pv_raw(&swap, &ctx, as_of).expect("leg PV");
     assert!((pv - 3140.8237228161493).abs() < 1e-8);
     let schedule =
-        full_signed_schedule_with_curves_as_of(&swap, Some(&ctx), None).expect("signed schedule");
+        full_signed_schedule_with_curves_as_of(&swap, &ctx, as_of).expect("signed schedule");
     let flow = schedule
         .get_flows()
         .iter()

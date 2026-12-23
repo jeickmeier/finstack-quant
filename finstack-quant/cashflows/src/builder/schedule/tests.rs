@@ -104,19 +104,6 @@ fn retained_bytes_counts_shared_parent_and_nominal_date_capacity() {
     assert_eq!(component.retained_bytes(), expected);
 }
 
-#[test]
-fn outstanding_on_reads_last_event_on_or_before_date_without_clamping() {
-    let day = |d: u8| Date::from_calendar_date(2025, Month::January, d).expect("valid date");
-    let usd = |amount: f64| Money::new(amount, Currency::USD).expect("valid money");
-    let path = vec![(day(10), usd(60.0)), (day(20), usd(-5.0))];
-
-    assert_eq!(outstanding_on(&path, day(5), 100.0), 100.0);
-    assert_eq!(outstanding_on(&path, day(10), 100.0), 60.0);
-    assert_eq!(outstanding_on(&path, day(15), 100.0), 60.0);
-    assert_eq!(outstanding_on(&path, day(20), 100.0), -5.0);
-    assert_eq!(outstanding_on(&[], day(20), 100.0), 100.0);
-}
-
 fn assert_every_row_order_is_canonical(rows: Vec<CashFlow>) {
     fn canonical_json(rows: &[CashFlow]) -> String {
         let schedule = CashFlowSchedule::from_flows(
@@ -270,9 +257,9 @@ fn canonical_order_distinguishes_enclosing_coupons_on_same_component() {
     let long = row(date!(2025 - 07 - 15));
     assert_every_row_order_is_canonical(vec![short.clone(), long.clone()]);
 
-    // Exercise the packed-key sort as well as the small schedule and merge paths.
+    // Repeated rows keep the same order.
     let mut rows = [vec![long.clone(); 8], vec![short.clone(); 8]].concat();
-    sort_flows_canonical(&mut rows);
+    rows.sort_by(compare_flows);
     assert_eq!(rows, [vec![short; 8], vec![long; 8]].concat());
 }
 
@@ -497,7 +484,7 @@ fn normalized_amortizing_schedule_keeps_only_resolved_remaining_principal() {
         let raw = CashFlowSchedule::builder()
             .principal(Money::from((100_i64, Currency::USD)), issue, maturity)
             .amortization(amort)
-            .build(None)
+            .build(None, None)
             .expect("build amortizing schedule");
         raw.validate().expect("valid original recipe");
         let normalized = raw.normalize_public(as_of).expect("normalize");
@@ -681,41 +668,34 @@ fn constructor_and_wire_reject_over_amortization() {
 }
 
 #[test]
-fn failed_row_mutations_preserve_the_admitted_principal_path() {
+fn rebuilding_a_schedule_rejects_rows_that_break_the_principal_path() {
     let start = time::macros::date!(2025 - 01 - 15);
     let end = time::macros::date!(2025 - 04 - 15);
-    let mut schedule = CashFlowSchedule::from_flows(
+    let funding = principal_flow(start, -100.0, CFKind::Notional, 100.0);
+    let redemption = principal_flow(end, 100.0, CFKind::Amortization, -100.0);
+    let rebuild = |flows| {
+        CashFlowSchedule::from_flows(
+            flows,
+            Notional::par(0.0, Currency::USD).expect("notional"),
+            DayCount::Act360,
+            CashFlowMeta::default(),
+        )
+    };
+    rebuild(vec![funding.clone(), redemption.clone()]).expect("funded redemption");
+    for flows in [
+        vec![redemption.clone()],
         vec![
-            principal_flow(start, -100.0, CFKind::Notional, 100.0),
-            principal_flow(end, 100.0, CFKind::Amortization, -100.0),
+            funding.clone(),
+            redemption,
+            principal_flow(end, 1.0, CFKind::Amortization, -1.0),
         ],
-        Notional::par(0.0, Currency::USD).expect("notional"),
-        DayCount::Act360,
-        CashFlowMeta::default(),
-    )
-    .expect("funded redemption");
-    let admitted = schedule.get_flows().to_vec();
-    assert!(
-        schedule
-            .retain_flows(|row| row.get_date() != start)
-            .is_err()
-    );
-    assert!(
-        schedule
-            .push_flow(principal_flow(end, 1.0, CFKind::Amortization, -1.0))
-            .is_err()
-    );
-    assert!(
-        schedule
-            .update_flows(|row| {
-                if row.date == end {
-                    row.principal_delta = Some(Money::from((-101_i64, Currency::USD)));
-                }
-                Ok(())
-            })
-            .is_err()
-    );
-    assert_eq!(schedule.get_flows(), admitted);
+        vec![
+            funding,
+            principal_flow(end, 100.0, CFKind::Amortization, -101.0),
+        ],
+    ] {
+        assert!(rebuild(flows).is_err());
+    }
 }
 
 #[test]
@@ -1162,7 +1142,7 @@ fn bulk_balance_queries_use_economic_dates_and_preserve_query_order() {
 }
 
 #[test]
-fn calendar_year_ladder_rejects_native_amounts_in_different_currencies() {
+fn calendar_year_ladder_keeps_native_currencies_apart() {
     let date = Date::from_calendar_date(2026, Month::January, 1).expect("date");
     let usd = flow(date, 100.0, CFKind::Fixed);
     let eur = CashFlowParams {
@@ -1181,10 +1161,14 @@ fn calendar_year_ladder_rejects_native_amounts_in_different_currencies() {
     schedule
         .validate()
         .expect("mixed-currency coupon rows allowed");
-    assert!(matches!(
-        schedule.calendar_year_ladder(&[90.0, 80.0]),
-        Err(finstack_quant_core::Error::CurrencyMismatch { .. })
-    ));
+    let ladder = schedule.calendar_year_ladder().expect("ladder");
+    assert_eq!(
+        ladder
+            .iter()
+            .map(|row| row.other_cash.currency())
+            .collect::<Vec<_>>(),
+        [Currency::EUR, Currency::USD]
+    );
 }
 
 #[test]

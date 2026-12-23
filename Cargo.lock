@@ -927,6 +927,7 @@ dependencies = [
  "finstack-quant-core",
  "finstack-quant-test-utils",
  "indexmap",
+ "num-bigint 0.4.8",
  "num-rational",
  "proptest",
  "rust_decimal",

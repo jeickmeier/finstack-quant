@@ -153,7 +153,7 @@ impl MetricCalculator for ThetaCalculator {
                         .cashflow_schedule(&context.curves, context.as_of)?;
                     held = finstack_quant_cashflows::fixings::project_fixings(
                         &held,
-                        &schedule,
+                        &schedule.get_meta().projected_fixings,
                         context.as_of,
                         rolled_date,
                     )?;

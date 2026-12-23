@@ -281,6 +281,8 @@ impl FxSwap {
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: Some(Money::new(amount.amount().abs(), amount.currency())?),
                 meta: finstack_quant_cashflows::builder::CashFlowMeta {
+                    representation:
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
                     untracked_principal: true,
                     ..Default::default()
                 },
@@ -432,7 +434,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSwap {
             Money::from_model_value(far_quote, self.quote_currency)?,
         )?;
 
-        Ok(merge_cashflow_schedules(
+        merge_cashflow_schedules(
             [
                 near_base,
                 near_quote_schedule,
@@ -441,8 +443,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSwap {
             ],
             Notional::par(0.0, self.base_currency)?,
             finstack_quant_core::dates::DayCount::Act365F,
-        )?
-        .with_representation(finstack_quant_cashflows::builder::CashflowRepresentation::Projected))
+        )
     }
 }
 

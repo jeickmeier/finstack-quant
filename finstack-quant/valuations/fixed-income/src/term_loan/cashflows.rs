@@ -5,10 +5,9 @@
 //! floating-rate conventions stay consistent across instruments.
 
 use crate::term_loan::types::TermLoan;
-use finstack_quant_cashflows::builder::ScheduleParams;
-use finstack_quant_cashflows::builder::{CashFlowSchedule, merge_cashflow_schedules};
 use finstack_quant_cashflows::builder::{
-    CouponType, FeeBase, FeeSpec, FloatingCouponSpec, PrincipalEventSpec, StepUpCouponSpec,
+    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType, FeeBase, FeeSpec,
+    FloatingCouponSpec, PrincipalEventSpec, ScheduleParams, StepUpCouponSpec,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::Date;
@@ -389,14 +388,6 @@ fn build_schedule(
                 rate_spec: spec.clone(),
                 schedule: loan_schedule_params(loan),
             };
-            if let Some(starts) = finstack_quant_cashflows::builder::term_reset_starts(
-                spec,
-                &base_spec.schedule,
-                loan.issue_date,
-                effective_maturity,
-            )? {
-                builder.term_reset_starts(starts);
-            }
             let _ = builder.floating_step_cf(base_spec, steps);
         }
     }
@@ -433,32 +424,24 @@ fn build_schedule(
     }
 
     // Build via shared builder (use market for forwards)
-    let mut schedule = builder.build_as_of(market, as_of)?;
-
-    if let Some(ddtl) = &loan.ddtl
-        && !ddtl.commitment_fee_bp.is_zero()
-    {
-        let commitment_fees =
-            build_commitment_fee_flows(loan, ddtl, draw_stop, effective_maturity, &schedule)?;
-        if !commitment_fees.is_empty() {
-            let notional = schedule.get_notional().clone();
-            let day_count = schedule.get_day_count();
-            let fee_schedule = finstack_quant_cashflows::schedule_from_classified_flows(
-                commitment_fees,
-                day_count,
-                finstack_quant_cashflows::ScheduleBuildOpts {
-                    notional_hint: Some(notional.initial),
-                    meta: schedule.get_meta().clone(),
-                },
-            )?
-            .with_notional(notional.clone())?;
-            schedule = merge_cashflow_schedules([schedule, fee_schedule], notional, day_count)?;
+    let schedule = builder.build(Some(market), Some(as_of))?;
+    let commitment_fees = match &loan.ddtl {
+        Some(ddtl) if !ddtl.commitment_fee_bp.is_zero() => {
+            build_commitment_fee_flows(loan, ddtl, draw_stop, effective_maturity, &schedule)?
         }
-    }
-
-    // Keep the full engine schedule here; `TermLoan::cashflow_schedule()` applies
-    // the public signed canonical schedule projection on top of this internal representation.
-    Ok(schedule)
+        _ => Vec::new(),
+    };
+    let (mut flows, notional, day_count, meta) = schedule.into_parts();
+    flows.extend(commitment_fees);
+    CashFlowSchedule::from_flows(
+        flows,
+        notional,
+        day_count,
+        CashFlowMeta {
+            representation: CashflowRepresentation::Projected,
+            ..meta
+        },
+    )
 }
 
 fn effective_draw_stop(loan: &TermLoan) -> Option<Date> {

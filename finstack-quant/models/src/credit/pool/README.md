@@ -28,12 +28,12 @@ use finstack_quant_models::credit::pool::{
 };
 
 let prepay = StochasticPrepaySpec::factor_correlated(
-    PrepaymentModelSpec::constant_cpr(0.12),
+    PrepaymentModelSpec::constant_cpr(0.12)?,
     0.4,
     0.2,
 );
 let default = StochasticDefaultSpec::factor_correlated(
-    DefaultModelSpec::constant_cdr(0.03),
+    DefaultModelSpec::constant_cdr(0.03)?,
     0.5,
     0.3,
 );

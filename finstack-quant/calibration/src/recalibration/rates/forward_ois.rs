@@ -7,19 +7,13 @@ use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
 use crate::step_runtime;
 use crate::targets::rate_recipe::{original_execution, rate_quotes_from_recipe};
-#[cfg(test)]
-use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-#[cfg(test)]
-use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::{
-    DiscountCurve, ForwardCurve, RateCalibrationCurveRole, RateCalibrationRecipe, RateQuoteBinding,
+    DiscountCurve, ForwardCurve, RateCalibrationCurveRole, RateCalibrationRecipe,
 };
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::recalibration::QuoteBump;
 use std::sync::Arc;
-#[cfg(test)]
-use time::Duration;
 
 /// Bump a forward curve by shocking its stored market-rate calibration quotes
 /// and globally recalibrating against source and target dependency markets.
@@ -35,72 +29,20 @@ use time::Duration;
 ///
 /// # Arguments
 ///
-/// * `curve` - Stored forward curve whose factors must reproduce the unshocked fit.
-/// * `calibration` - Exact typed recipe retained when the curve was calibrated.
+/// * `curve` - Stored forward curve whose recorded recipe must reproduce its factors.
 /// * `source_context` - Unshocked dependency market belonging to the stored curve.
 /// * `target_context` - Dependency market to use after the quote shock, including
 ///   the bumped linked discount curve when both curves change.
-/// * `bump` - Parallel or tenor-specific quote shock in basis points.
-pub(crate) fn bump_forward_curve_from_rate_calibration(
+/// * `bump` - Quote shock in basis points. A shock of another curve's quote
+///   refits this curve against the target market only.
+pub(super) fn bump_forward_curve(
     curve: &ForwardCurve,
-    calibration: &RateCalibrationRecipe,
     source_context: &MarketContext,
     target_context: &MarketContext,
     bump: &QuoteBump,
 ) -> finstack_quant_core::Result<ForwardCurve> {
     bump.validate()?;
-    bump_forward_curve_with_shock(
-        curve,
-        calibration,
-        source_context,
-        target_context,
-        RateQuoteShock::Bucket(bump),
-    )
-}
-
-/// Rebuild a term projection curve after repricing one exact recorded rate quote.
-///
-/// # Arguments
-/// * `curve` - Original calibrated projection curve.
-/// * `context` - Immutable center market, including the linked discount curve and fixings.
-/// * `target` - Stable quote ID and executed contractual maturity.
-/// * `bp` - Additive basis-point shock to the selected rate.
-///
-/// # Errors
-/// Rejects a mismatched quote identity, an unqualified source solve, or failed
-/// repricing. A linked single-curve OIS projection requires one joint replay.
-pub fn bump_forward_rate_quote(
-    curve: &ForwardCurve,
-    context: &MarketContext,
-    target: &CalibrationQuoteCoordinate,
-    bp: f64,
-) -> finstack_quant_core::Result<ForwardCurve> {
     let calibration = required_forward_rate_calibration(curve)?;
-    if matches!(
-        calibration.role,
-        RateCalibrationCurveRole::LinkedOvernight { .. }
-    ) {
-        return Err(finstack_quant_core::Error::Validation(
-            "linked single-curve OIS projection requires a joint rate quote replay".into(),
-        ));
-    }
-    bump_forward_curve_with_shock(
-        curve,
-        calibration,
-        context,
-        context,
-        RateQuoteShock::Exact { target, bp },
-    )
-}
-
-pub(super) fn bump_forward_curve_with_shock(
-    curve: &ForwardCurve,
-    calibration: &RateCalibrationRecipe,
-    source_context: &MarketContext,
-    target_context: &MarketContext,
-    bump: RateQuoteShock<'_>,
-) -> finstack_quant_core::Result<ForwardCurve> {
-    ensure_recipe_has_quotes(curve.id(), calibration)?;
     let quotes = rate_quotes_from_recipe(calibration, curve.id())?;
 
     let StepParams::Forward(params) = replay_step(calibration)? else {
@@ -133,10 +75,11 @@ pub(super) fn bump_forward_curve_with_shock(
             tolerance,
         )?;
     }
-    let quotes = bump.apply(
+    let quotes = shock_rate_quotes(
         curve.id(),
         quotes,
         &original_execution(calibration)?.bindings,
+        bump,
     )?;
     let bumped = rebootstrap_forward_curve(quotes, &params, target_context, &cfg)?;
     if let Some(policy) = curve.fx_policy() {
@@ -196,24 +139,8 @@ pub(super) fn has_linked_single_curve_ois_recipes(
 ///
 /// Both solves use the source market's observed fixings. A quote shock must
 /// not synthesize historical or valuation-date fixings from market quotes.
-#[cfg(test)]
-pub(crate) fn bump_market_via_rate_quote_shock(
-    market: &MarketContext,
-    discount_curve_id: &CurveId,
-    forward_curve_id: &CurveId,
-    bump: &QuoteBump,
-) -> finstack_quant_core::Result<MarketContext> {
-    bump_market_via_rate_quote_shock_with_cache(
-        None,
-        market,
-        discount_curve_id,
-        forward_curve_id,
-        bump,
-    )
-}
-
-fn bump_market_via_rate_quote_shock_with_cache(
-    cache: Option<&RateRecalibrationCache>,
+fn bump_market_via_rate_quote_shock(
+    cache: &RateRecalibrationCache,
     market: &MarketContext,
     discount_curve_id: &CurveId,
     forward_curve_id: &CurveId,
@@ -236,80 +163,18 @@ fn bump_market_via_rate_quote_shock_with_cache(
             "rate quote bump targets {curve_id}, which is not an independent source of this replay"
         )));
     }
-    let discount_cal = required_discount_rate_calibration(discount.as_ref())?;
-    let forward_cal = required_forward_rate_calibration(forward.as_ref())?;
 
-    let bump_discount = || -> finstack_quant_core::Result<DiscountCurve> {
-        if let Some(cache) = cache {
-            Ok(
-                super::discount::bump_discount_curve_from_rate_calibration_cached(
-                    cache,
-                    &discount,
-                    discount_cal,
-                    market,
-                    bump,
-                )?
-                .as_ref()
-                .clone(),
-            )
-        } else {
-            bump_discount_curve_from_rate_calibration(&discount, discount_cal, market, bump)
-        }
-    };
-
-    if linked_single_curve {
-        return market.clone().insert(bump_discount()?);
-    }
-    let bumped_discount = if matches!(bump, QuoteBump::RateQuoteBp { curve_id, .. } if curve_id == forward_curve_id)
+    let mut target = market.clone();
+    if linked_single_curve
+        || !matches!(bump, QuoteBump::RateQuoteBp { curve_id, .. } if curve_id == forward_curve_id)
     {
-        discount.as_ref().clone()
-    } else {
-        bump_discount()?
-    };
-    let target_market = market.clone().insert(bumped_discount)?;
-    let bumped_forward = bump_forward_curve_from_rate_calibration(
-        &forward,
-        forward_cal,
-        market,
-        &target_market,
-        bump,
-    )?;
-    target_market.insert(bumped_forward)
-}
-
-/// Shock one executed OIS yield quote in its shared discount and projection representations.
-///
-/// # Arguments
-/// * `market` - Immutable valuation market containing both reciprocal OIS representations and their fixings.
-/// * `discount_curve_id` - Identifier of the discount representation of the single economic curve.
-/// * `forward_curve_id` - Identifier of the matching projection representation.
-/// * `target` - Identifier and executed contractual pillar of the selected quote.
-/// * `bp` - Finite shock in quoted-rate basis points.
-///
-/// # Errors
-/// Rejects unqualified or mismatching OIS recipes, missing dependencies or quote,
-/// and failed source reconstruction or shocked repricing.
-pub fn bump_linked_ois_rate_quote(
-    market: &MarketContext,
-    discount_curve_id: &CurveId,
-    forward_curve_id: &CurveId,
-    target: &CalibrationQuoteCoordinate,
-    bp: f64,
-) -> finstack_quant_core::Result<MarketContext> {
-    let discount = market.get_discount(discount_curve_id.as_str())?;
-    let forward = market.get_forward(forward_curve_id.as_str())?;
-    if !has_linked_single_curve_ois_recipes(
-        &discount,
-        &forward,
-        discount_curve_id,
-        forward_curve_id,
-    )? {
-        return Err(finstack_quant_core::Error::Validation(
-            "joint exact quote replay requires two qualified views of the same OIS curve".into(),
-        ));
+        target.insert_mut(bump_discount_curve(cache, &discount, market, bump)?)?;
     }
-    let bumped = bump_discount_rate_quote(&discount, market, target, bp)?;
-    market.clone().insert(bumped)
+    if !linked_single_curve {
+        let bumped = bump_forward_curve(&forward, market, &target, bump)?;
+        target.insert_mut(bumped)?;
+    }
+    Ok(target)
 }
 
 pub(crate) fn bump_market_via_rate_quote_shock_cached(
@@ -329,13 +194,7 @@ pub(crate) fn bump_market_via_rate_quote_shock_cached(
         bump: bump.into(),
     };
     cache.market.get_or_compute(key, || {
-        bump_market_via_rate_quote_shock_with_cache(
-            Some(cache),
-            market,
-            discount_curve_id,
-            forward_curve_id,
-            bump,
-        )
+        bump_market_via_rate_quote_shock(cache, market, discount_curve_id, forward_curve_id, bump)
     })
 }
 
@@ -344,18 +203,6 @@ pub(crate) fn bump_market_via_rate_quote_shock_cached(
 /// This path is used when discounting and compounded-overnight projection are
 /// two views of the same curve and no separate [`ForwardCurve`] is stored.
 /// Pricing derives overnight forwards directly from discount-factor ratios.
-#[cfg(test)]
-pub(crate) fn bump_single_ois_market_via_rate_quote_shock(
-    market: &MarketContext,
-    curve_id: &CurveId,
-    bump: &QuoteBump,
-) -> finstack_quant_core::Result<MarketContext> {
-    let cache = RateRecalibrationCache::default();
-    let bumped =
-        bump_single_ois_market_via_rate_quote_shock_cached(&cache, market, curve_id, bump)?;
-    Ok(Arc::unwrap_or_clone(bumped))
-}
-
 pub(crate) fn bump_single_ois_market_via_rate_quote_shock_cached(
     cache: &RateRecalibrationCache,
     market: &MarketContext,
@@ -379,14 +226,9 @@ pub(crate) fn bump_single_ois_market_via_rate_quote_shock_cached(
                 "Single OIS replay requires an explicit overnight projection bound to discount source {curve_id}"
             )));
         }
-        let bumped = super::discount::bump_discount_curve_from_rate_calibration_cached(
-            cache,
-            &discount,
-            discount_cal,
-            market,
-            bump,
-        )?;
-        market.clone().insert((*bumped).clone())
+        market
+            .clone()
+            .insert(bump_discount_curve(cache, &discount, market, bump)?)
     })
 }
 
@@ -426,64 +268,4 @@ pub(super) fn ensure_recipe_has_quotes(
         )));
     }
     Ok(())
-}
-
-#[cfg(test)]
-pub(super) fn fixing_seed(
-    id: &str,
-    base_date: Date,
-    rate: f64,
-) -> finstack_quant_core::Result<ScalarTimeSeries> {
-    ScalarTimeSeries::new(
-        format!("FIXING:{id}"),
-        vec![
-            (base_date - Duration::days(3), rate),
-            (base_date - Duration::days(2), rate),
-            (base_date - Duration::days(1), rate),
-            (base_date, rate),
-        ],
-        None,
-        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-    )
-}
-
-/// Apply a parallel quote move or exact, nonambiguous pillar moves.
-pub(super) fn apply_bump_to_rate_quotes(
-    mut quotes: Vec<RateQuote>,
-    bump: &QuoteBump,
-    bindings: &[RateQuoteBinding],
-) -> finstack_quant_core::Result<Vec<RateQuote>> {
-    match bump {
-        QuoteBump::ParallelBp(bp) => Ok(quotes
-            .into_iter()
-            .map(|quote| quote.bump_rate_bp(*bp))
-            .collect()),
-        QuoteBump::TenorsBp(targets) => {
-            for &(time, bp) in targets {
-                let mut matches = bindings
-                    .iter()
-                    .filter(|binding| binding.pillar_time.to_bits() == time.to_bits());
-                let target = matches
-                    .next()
-                    .filter(|_| matches.next().is_none())
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(format!(
-                            "rate quote bump pillar {time} requires one exact executed binding"
-                        ))
-                    })?;
-                quotes = RateQuoteShock::apply_exact(
-                    quotes,
-                    bindings,
-                    &target.quote_id,
-                    target.pillar_date,
-                    bp,
-                )?;
-            }
-            Ok(quotes)
-        }
-        QuoteBump::RateQuoteBp { .. } => Err(finstack_quant_core::Error::Internal(
-            "rate quote shock requires the owning curve identity".into(),
-        )),
-    }
 }

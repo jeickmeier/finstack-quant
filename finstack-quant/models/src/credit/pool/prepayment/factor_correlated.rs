@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn zero_loading_preserves_small_positive_prepayments() {
-        let base = PrepaymentModelSpec::constant_cpr(5e-11);
+        let base = PrepaymentModelSpec::constant_cpr(5e-11).expect("valid model");
         let monthly = 4.166666666762153e-12;
         assert_eq!(base.smm(1).unwrap(), monthly);
         let model = FactorCorrelatedPrepay::new(base, 0.0, 0.4).unwrap();
@@ -110,8 +110,12 @@ mod tests {
 
     #[test]
     fn expected_smm_matches_conditional_rate_with_clipping_and_nonlinear_conversion() {
-        let model =
-            FactorCorrelatedPrepay::new(PrepaymentModelSpec::constant_cpr(0.20), 1.0, 1.0).unwrap();
+        let model = FactorCorrelatedPrepay::new(
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model"),
+            1.0,
+            1.0,
+        )
+        .unwrap();
         // Offline 128-point Gauss-Legendre integral after removing the
         // annual-cap cusp by z = log(5) - u^12, plus the Gaussian upper tail.
         for (z, expected) in [
@@ -128,7 +132,7 @@ mod tests {
 
     #[test]
     fn test_factor_correlated_creation() {
-        let base = PrepaymentModelSpec::constant_cpr(0.10);
+        let base = PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
         let model = FactorCorrelatedPrepay::new(base, 0.4, 0.20).unwrap();
 
         assert!((model.factor_loading - 0.4).abs() < 1e-10);
@@ -137,7 +141,7 @@ mod tests {
 
     #[test]
     fn test_conditional_smm_at_zero_factor() {
-        let base = PrepaymentModelSpec::constant_cpr(0.10);
+        let base = PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
         let model = FactorCorrelatedPrepay::new(base, 0.4, 0.20).unwrap();
 
         let smm = model.conditional_smm(12, &[0.0], 0.05, 1.0).unwrap();
@@ -153,7 +157,7 @@ mod tests {
 
     #[test]
     fn test_positive_factor_increases_smm() {
-        let base = PrepaymentModelSpec::constant_cpr(0.10);
+        let base = PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
         let model = FactorCorrelatedPrepay::new(base, 0.4, 0.20).unwrap();
 
         let smm_neg = model.conditional_smm(12, &[-2.0], 0.05, 1.0).unwrap();
@@ -166,7 +170,7 @@ mod tests {
 
     #[test]
     fn test_psa_ramp() {
-        let base = PrepaymentModelSpec::psa(1.0);
+        let base = PrepaymentModelSpec::psa(1.0).expect("valid model");
         let model = FactorCorrelatedPrepay::new(base, 0.4, 0.20).unwrap();
 
         // Early seasoning should have lower CPR
@@ -181,8 +185,12 @@ mod tests {
 
     #[test]
     fn default_burnout_preserves_the_current_propensity_within_bounds() {
-        let model =
-            FactorCorrelatedPrepay::new(PrepaymentModelSpec::constant_cpr(0.10), 0.4, 0.2).unwrap();
+        let model = FactorCorrelatedPrepay::new(
+            PrepaymentModelSpec::constant_cpr(0.10).expect("valid model"),
+            0.4,
+            0.2,
+        )
+        .unwrap();
         assert!(!model.has_burnout());
         assert_eq!(model.update_burnout(0.8, 0.04, 0.01), 0.8);
         assert_eq!(model.update_burnout(-0.2, 0.04, 0.0), 0.0);
@@ -191,7 +199,7 @@ mod tests {
 
     #[test]
     fn test_burnout_reduces_smm() {
-        let base = PrepaymentModelSpec::constant_cpr(0.10);
+        let base = PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
         let model = FactorCorrelatedPrepay::new(base, 0.4, 0.20).unwrap();
 
         let smm_full = model.conditional_smm(12, &[0.0], 0.05, 1.0).unwrap();
@@ -206,7 +214,7 @@ mod tests {
 
     #[test]
     fn test_no_prepayment() {
-        let base = PrepaymentModelSpec::constant_cpr(0.0);
+        let base = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
         let model = FactorCorrelatedPrepay::new(base, 0.4, 0.20).unwrap();
 
         let smm = model.conditional_smm(12, &[2.0], 0.05, 1.0).unwrap();

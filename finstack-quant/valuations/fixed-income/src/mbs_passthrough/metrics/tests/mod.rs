@@ -55,7 +55,7 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
         .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
         .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Thirty360)
         .build()

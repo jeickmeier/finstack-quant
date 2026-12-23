@@ -1125,11 +1125,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for TermLoan {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let schedule = crate::term_loan::cashflows::generate_cashflows(self, curves, as_of)?;
-
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        crate::term_loan::cashflows::generate_cashflows(self, curves, as_of)
     }
 }
 
@@ -1190,15 +1186,12 @@ impl TermLoan {
         as_of: Date,
         adjustments: &crate::loan_terms::LoanScheduleAdjustments<'_>,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let schedule = crate::term_loan::cashflows::generate_cashflows_with_adjustments(
+        crate::term_loan::cashflows::generate_cashflows_with_adjustments(
             self,
             market,
             as_of,
             adjustments,
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        )
     }
 }
 

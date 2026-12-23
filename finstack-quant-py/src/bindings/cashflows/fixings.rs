@@ -75,9 +75,15 @@ fn materialize_fixings(
     let new_date = py_to_date(new_date)?;
     let market = &market.inner;
     let schedules: Vec<_> = schedules.iter().map(|schedule| &schedule.inner).collect();
+    let observations = schedules
+        .into_iter()
+        .flat_map(|schedule| &schedule.get_meta().projected_fixings);
     py.detach(|| {
         finstack_quant_cashflows::fixings::materialize_fixings(
-            market, schedules, old_date, new_date,
+            market,
+            observations,
+            old_date,
+            new_date,
         )
     })
     .map(PyMarketContext::from_inner)

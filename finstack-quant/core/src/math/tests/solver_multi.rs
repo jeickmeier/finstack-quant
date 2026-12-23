@@ -228,3 +228,48 @@ fn finite_diff_stencil_plans_represented_steps_and_boundaries() {
     let bwd_d = one_sided_derivative(1.0, 4.0, -1.5).expect("backward quotient");
     assert!((bwd_d + 2.0).abs() < 1e-15);
 }
+
+#[test]
+fn finite_diff_column_reports_failures_per_element_and_per_probe() {
+    // Interior: f(x) = [x^2, 3x] at x = 2 has derivatives [4, 3].
+    let quadratic = |x: f64, out: &mut [f64]| {
+        out.copy_from_slice(&[x * x, 3.0 * x]);
+        Ok(())
+    };
+    let column =
+        finite_diff_column(2.0, 1e-6, None, None, &[4.0, 6.0], quadratic).expect("interior column");
+    assert!((column[0].expect("quadratic") - 4.0).abs() < 1e-8);
+    assert!((column[1].expect("linear") - 3.0).abs() < 1e-8);
+
+    // On a declared bound only the inward coordinate is evaluated, with a signed slope.
+    for (lower, upper) in [(Some(2.0), None), (None, Some(2.0))] {
+        let mut visited = Vec::new();
+        let column = finite_diff_column(2.0, 1e-6, lower, upper, &[6.0], |x, out| {
+            visited.push(x);
+            out[0] = 3.0 * x;
+            Ok(())
+        })
+        .expect("boundary column");
+        assert_eq!(visited.len(), 1);
+        assert_eq!(visited[0] > 2.0, lower.is_some());
+        assert!((column[0].expect("linear") - 3.0).abs() < 1e-8);
+    }
+
+    // One non-finite element does not discard its valid neighbour.
+    let column = finite_diff_column(2.0, 1e-6, None, None, &[6.0, 0.0], |x, out| {
+        out.copy_from_slice(&[3.0 * x, f64::NAN]);
+        Ok(())
+    })
+    .expect("column with one bad element");
+    assert!(column[0].is_ok());
+    assert_eq!(column[1], Err(FiniteDiffError::NonFiniteInput));
+
+    // Up then down, and the downward coordinate is still evaluated after a failure.
+    let mut visited = Vec::new();
+    let failed = finite_diff_column(2.0, 1e-6, None, None, &[6.0], |x, _| {
+        visited.push(x);
+        Err(crate::Error::Validation("infeasible".into()))
+    });
+    assert_eq!(failed, Err(FiniteDiffError::ProbeFailed));
+    assert!(visited.len() == 2 && visited[0] > 2.0 && visited[1] < 2.0);
+}

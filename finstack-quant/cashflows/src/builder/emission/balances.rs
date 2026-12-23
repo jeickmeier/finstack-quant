@@ -51,28 +51,6 @@ pub(super) fn balance_segments(
     segments
 }
 
-pub(super) fn accrual_context_state(
-    schedule: &super::super::specs::ScheduleParams,
-    coupon_period: Option<(
-        finstack_quant_core::dates::Date,
-        finstack_quant_core::dates::Date,
-    )>,
-    is_termination: bool,
-) -> finstack_quant_core::Result<finstack_quant_core::dates::DayCountContextState> {
-    finstack_quant_core::dates::DayCountContextState::new(
-        Some(schedule.calendar_id.to_string()),
-        matches!(
-            schedule.day_count,
-            finstack_quant_core::dates::DayCount::ActActIsma
-                | finstack_quant_core::dates::DayCount::Act365L
-        )
-        .then_some(schedule.frequency),
-        None,
-        coupon_period,
-        Some(is_termination),
-    )
-}
-
 /// Close a model-generated stock change using Money's representational precision.
 /// Return the closing stock and the exact movement posted between the two stocks.
 pub(crate) fn post_modelled_principal(
