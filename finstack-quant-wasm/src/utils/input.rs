@@ -20,6 +20,7 @@
 //! non-plain objects such as `Map`, `Date` or wasm-bindgen handles.
 
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::table::TableEnvelope;
 use js_sys::{Array, Function, Object, Reflect};
 use serde::de::DeserializeOwned;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
@@ -516,6 +517,41 @@ pub(crate) fn from_js_json_with_field<T: DeserializeOwned>(
 ) -> Result<T, JsValue> {
     let text = json_text_with_field(value, label, float_field)?;
     serde_json::from_str(&text).map_err(|error| {
+        super::to_js_err(finstack_quant_core::Error::Validation(format!(
+            "{label}: {error}"
+        )))
+    })
+}
+
+/// A table from a native `TableEnvelope` object or from its JSON text.
+///
+/// The one structured argument read with `serde_wasm_bindgen` and not by the
+/// JSON walker: a column may hold a non-finite number, which the walker
+/// refuses. Read directly, the number reaches the Rust check that names its
+/// column and row. A native object is read by its declared fields alone, so
+/// an unknown one is not reported; JSON text rejects it.
+///
+/// # Arguments
+///
+/// * `value` - The JavaScript argument.
+/// * `label` - The camelCase argument name, used in the error message.
+///
+/// # Errors
+///
+/// Throws a `TypeError` (`kind: "invalid_type"`) when `value` is neither an
+/// object nor a string, and a validation error naming `label` when it does
+/// not have the shape of a table.
+pub(crate) fn js_table(value: JsValue, label: &str) -> Result<TableEnvelope, JsValue> {
+    if value.is_string() {
+        return from_js_json(&value, label);
+    }
+    if !value.is_object() {
+        return Err(invalid_type(
+            label,
+            "expected a TableEnvelope object or its JSON text",
+        ));
+    }
+    serde_wasm_bindgen::from_value(value).map_err(|error| {
         super::to_js_err(finstack_quant_core::Error::Validation(format!(
             "{label}: {error}"
         )))

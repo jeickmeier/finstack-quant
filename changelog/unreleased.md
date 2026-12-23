@@ -130,6 +130,9 @@
   `DatedSeries` JSON with impossible values, such as a negative standard error,
   an R-squared of 3 or a negative volatility, is rejected.
 - **Python:** `ticker_idx` accepts NumPy integers.
+- **WASM:** `analytics.validateSummary` throws a `TypeError` for an argument
+  that is neither a table object nor its JSON text. The message for a malformed
+  table object now starts with the argument's name, as it did for JSON text.
 
 ### Unused core functions removed (Rust)
 
@@ -171,6 +174,13 @@
   gives the same value and takes about 44 ns in Rust, up from 20 ns.
 - Content hashes and volatility surface bumps give the same results. Their
   separate fast paths are gone.
+
+### `WEEKDAY-ME` calendar
+
+- **Rust, Python and WASM:** the new built-in calendar `weekday-me` is open on
+  every weekday except December 25 and January 1, and on the last calendar day
+  of every month even when that is a Saturday or Sunday. A holiday that falls on
+  a weekend has no substitute day. Ids ignore case, so `WEEKDAY-ME` also works.
 
 ### Joint calendar ids resolve more slowly
 

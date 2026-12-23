@@ -11,12 +11,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use finstack_quant_core::Result;
 use finstack_quant_core::validation::require_with;
-use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::spec::{ModelSpec, Term};
+use crate::spec::{ModelSpec, Term, invalid, require_increasing};
 
 /// How far the declared shares of a `mix` may sum from one.
 const SHARE_TOLERANCE: f64 = 1e-9;
@@ -333,14 +333,10 @@ impl ModelSpec {
     /// data. `cohorts` is the declared cohort labels.
     pub(crate) fn validate_constraints(&self, cohorts: &[&str]) -> Result<()> {
         let categorical: Vec<&str> = self.categorical_terms().collect();
-        let x = self.terms.iter().find_map(|term| match term {
-            Term::Spline { x, .. } => Some(x.as_str()),
-            Term::Categorical { .. } => None,
-        });
         let checks = Checks {
             cohorts,
             categorical: &categorical,
-            x,
+            x: self.spline()?.0,
             joint: self.cohort.is_joint(),
         };
         let mut names = BTreeSet::new();
@@ -370,7 +366,7 @@ struct Checks<'a> {
     /// Names of the categorical terms, in term order.
     categorical: &'a [&'a str],
     /// The spline's `x` column.
-    x: Option<&'a str>,
+    x: &'a str,
     /// Whether the cohorts are fitted in one problem.
     joint: bool,
 }
@@ -530,7 +526,7 @@ impl Checks<'_> {
     }
 
     fn grid(&self, name: &str, grid: &Grid) -> Result<()> {
-        if Some(grid.column.as_str()) != self.x {
+        if grid.column != self.x {
             return Err(invalid(format!(
                 "constraint '{name}': grid.column is '{}', which is not the spline's x column",
                 grid.column
@@ -543,16 +539,12 @@ impl Checks<'_> {
                         "constraint '{name}': a fixed grid needs at least one point"
                     )));
                 }
-                if let Some(value) = values.iter().find(|value| !value.is_finite()) {
-                    return Err(invalid(format!(
-                        "constraint '{name}': grid point {value} is not finite"
-                    )));
-                }
-                if values.windows(2).any(|pair| pair[0] >= pair[1]) {
-                    return Err(invalid(format!(
-                        "constraint '{name}': fixed grid points must be strictly increasing"
-                    )));
-                }
+                require_increasing(
+                    &format!("constraint '{name}'"),
+                    "grid point",
+                    "fixed grid points",
+                    values,
+                )?;
                 if grid.pairing == Pairing::Consecutive && values.len() < 2 {
                     return Err(invalid(format!(
                         "constraint '{name}': the consecutive pairing needs at least two fixed grid points"
@@ -634,8 +626,4 @@ fn finite(name: &str, what: &str, value: f64) -> Result<()> {
     require_with(value.is_finite(), || {
         format!("curve-fit spec: constraint '{name}': {what} must be finite, found {value}")
     })
-}
-
-fn invalid(message: String) -> Error {
-    Error::Validation(format!("curve-fit spec: {message}"))
 }

@@ -1,0 +1,11 @@
+{
+  "id": "weekday-me",
+  "name": "Weekdays and Month-Ends",
+  "ignore_weekends": false,
+  "open_month_ends": true,
+  "notes": "Date convention, not a market calendar. Open on every weekday except December 25 and January 1, and on the last calendar day of every month even when it is a Saturday or Sunday. A holiday that falls on a weekend has no substitute weekday.",
+  "rules": [
+    { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "none" },
+    { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "none" }
+  ]
+}
