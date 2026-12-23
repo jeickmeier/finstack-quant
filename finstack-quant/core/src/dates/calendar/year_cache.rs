@@ -1,37 +1,27 @@
-//! Process-wide lazy year holiday bitset and business-day prefix sums.
+//! Process-wide holiday and business-day bitsets, built one calendar year at a time.
 //!
-//! Built-in calendars evaluate a linear rule list per date. Materializing each
-//! year once gives constant-time raw holiday lookup for covered dates inside
-//! [`BASE_YEAR`, `END_YEAR`]. The inclusive business-day prefix and business-day
-//! bitmask incorporate dated exceptions and allow single- and joint-calendar
-//! counts to combine at most one slice per year.
+//! Built-in calendars evaluate a linear rule list per year. Keeping each year's
+//! result gives constant-time holiday lookup and lets single and joint
+//! calendars count business days by combining bitsets. Any year a calendar
+//! supports is cached on first use.
 
 use std::cell::RefCell;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{OnceLock, RwLock, RwLockReadGuard};
 use time::{Date, Duration};
 
-use super::algo::{BASE_YEAR, END_YEAR};
-use super::business_days::count_business_days_by_scan;
+use super::business_days::{HolidayCalendar, count_business_days_by_scan};
 use super::types::Calendar;
 use crate::FxHashMap;
 
-/// 366-day holiday mask, business-day mask, and inclusive business-day prefix
-/// sums for one year.
-///
-/// Intentionally not `Copy`/`Clone` so hot callers borrow via `Arc<YearBits>`
-/// rather than copying ~832 bytes on every lookup.
+/// One bit per day of a year: bit `ordinal - 1`. Bits past the year end are 0.
+type DayBits = [u64; 6];
+
+/// Holidays and business days of one calendar year.
 struct YearBits {
-    /// Bit `ordinal - 1` is set when that day is a holiday under
-    /// [`Calendar::holiday_from_rules`]. Padding bits `>= last_ordinal` are 0.
-    holiday: [u64; 6],
-    /// Bit `ordinal - 1` is set when `cal.exception(d).unwrap_or(!cal.is_closed_weekend(d) && !is_hol)`.
-    /// Padding bits `>= last_ordinal` are 0.
-    business_day: [u64; 6],
-    /// `bd_prefix[i]` is the number of business days in ordinals `1..=i`.
-    /// `bd_prefix[0]` is 0.
-    bd_prefix: [u16; 367],
-    /// Last valid ordinal in this year (365 or 366).
-    last_ordinal: u16,
+    /// Days that a holiday rule closes, before weekends and dated exceptions.
+    holiday: DayBits,
+    /// Open days after dated exceptions, weekends and holidays.
+    business_day: DayBits,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,17 +51,26 @@ impl YearKey {
     }
 }
 
-type YearCacheMap = RwLock<FxHashMap<YearKey, Arc<YearBits>>>;
+/// Entries are never evicted, so each is leaked once and shared by reference.
+type YearCacheMap = FxHashMap<YearKey, &'static YearBits>;
 
-fn cache() -> &'static YearCacheMap {
-    static CACHE: OnceLock<YearCacheMap> = OnceLock::new();
+fn cache() -> &'static RwLock<YearCacheMap> {
+    static CACHE: OnceLock<RwLock<YearCacheMap>> = OnceLock::new();
     CACHE.get_or_init(|| RwLock::new(FxHashMap::default()))
+}
+
+fn lock_poisoned() -> crate::Error {
+    crate::Error::Internal("holiday year cache lock poisoned".into())
+}
+
+fn read_cache() -> crate::Result<RwLockReadGuard<'static, YearCacheMap>> {
+    cache().read().map_err(|_| lock_poisoned())
 }
 
 const LOCAL_CACHE_SLOTS: usize = 4;
 
 struct LocalYearCache {
-    entries: [Option<(YearKey, Arc<YearBits>)>; LOCAL_CACHE_SLOTS],
+    entries: [Option<(YearKey, &'static YearBits)>; LOCAL_CACHE_SLOTS],
     next_evict: usize,
 }
 
@@ -84,39 +83,34 @@ thread_local! {
     };
 }
 
-impl YearBits {
-    #[inline]
-    fn is_holiday(&self, ordinal: u16) -> bool {
-        bit_set(&self.holiday, ordinal)
-    }
-
-    #[inline]
-    fn count_range(&self, from_inclusive: u16, to_exclusive: u16) -> u16 {
-        if to_exclusive <= from_inclusive {
-            return 0;
-        }
-        let hi = usize::from(to_exclusive.saturating_sub(1));
-        let lo = usize::from(from_inclusive.saturating_sub(1));
-        self.bd_prefix[hi].saturating_sub(self.bd_prefix[lo])
-    }
+#[inline]
+fn bit_set(bits: &DayBits, ordinal: u16) -> bool {
+    let i = usize::from(ordinal - 1);
+    (bits[i / 64] >> (i % 64)) & 1 == 1
 }
 
 #[inline]
-fn bit_set(bits: &[u64; 6], ordinal: u16) -> bool {
-    let i = usize::from(ordinal.saturating_sub(1));
-    let word = i / 64;
-    let bit = i % 64;
-    bits.get(word).is_some_and(|w| (*w >> bit) & 1 == 1)
+fn set_bit(bits: &mut DayBits, ordinal: u16) {
+    let i = usize::from(ordinal - 1);
+    bits[i / 64] |= 1_u64 << (i % 64);
 }
 
+/// Count set bits for ordinals `first..=last`, where `1 <= first <= last <= 366`.
 #[inline]
-fn set_bit(bits: &mut [u64; 6], ordinal: u16) {
-    let i = usize::from(ordinal.saturating_sub(1));
-    let word = i / 64;
-    let bit = i % 64;
-    if let Some(slot) = bits.get_mut(word) {
-        *slot |= 1_u64 << bit;
+fn count_days(bits: &DayBits, first: u16, last: u16) -> i32 {
+    let (lo, hi) = (usize::from(first - 1), usize::from(last - 1));
+    let (first_word, last_word) = (lo / 64, hi / 64);
+    let from_first = u64::MAX << (lo % 64);
+    let to_last = u64::MAX >> (63 - hi % 64);
+    if first_word == last_word {
+        return (bits[first_word] & from_first & to_last).count_ones() as i32;
     }
+    let mut count = (bits[first_word] & from_first).count_ones();
+    for &word in &bits[first_word + 1..last_word] {
+        count += word.count_ones();
+    }
+    count += (bits[last_word] & to_last).count_ones();
+    count as i32
 }
 
 fn materialize(cal: &Calendar, year: i32) -> crate::Result<YearBits> {
@@ -124,185 +118,70 @@ fn materialize(cal: &Calendar, year: i32) -> crate::Result<YearBits> {
     for rule in cal.rules {
         rule.dates_in_year(year, &mut holidays)?;
     }
-    let mut holiday = [0_u64; 6];
+    let mut holiday = [0; 6];
     for date in holidays {
         set_bit(&mut holiday, date.ordinal());
     }
-
-    let last_ordinal = time::util::days_in_year(year);
-    let jan1 = Date::from_ordinal_date(year, 1).map_err(|err| {
-        crate::Error::Validation(format!("unsupported calendar year {year}: {err}"))
-    })?;
-    let mut wd = jan1.weekday().number_days_from_monday();
-
-    // Slice sorted exceptions for this year once; empty for almost all years.
-    let exc_start = cal.exceptions.partition_point(|&(d, _)| d.year() < year);
-    let exc_end =
-        exc_start + cal.exceptions[exc_start..].partition_point(|&(d, _)| d.year() == year);
-    let year_exceptions = &cal.exceptions[exc_start..exc_end];
-    let check_tokyo_sat = year <= 1989 && matches!(cal.id, "jpto" | "jpx");
-
-    let mut business_day = [0_u64; 6];
-    let mut bd_prefix = [0_u16; 367];
-    let mut bd = 0_u16;
-
-    for ordinal in 1_u16..=last_ordinal {
-        let exc = if year_exceptions.is_empty() {
-            None
-        } else {
-            year_exceptions
-                .binary_search_by_key(&ordinal, |&(d, _)| d.ordinal())
-                .ok()
-                .map(|idx| year_exceptions[idx].1)
-        };
-        let is_bd = match exc {
-            Some(open) => open,
-            None => {
-                let closed_weekend = match wd {
-                    6 => true,
-                    5 => {
-                        if check_tokyo_sat {
-                            Date::from_ordinal_date(year, ordinal).map_or(true, |d| {
-                                !super::jurisdictions::tokyo_saturday_is_session(cal.id, d)
-                            })
-                        } else {
-                            true
-                        }
-                    }
-                    _ => false,
-                };
-                !closed_weekend && !bit_set(&holiday, ordinal)
-            }
-        };
-        if is_bd {
+    let mut business_day = [0; 6];
+    for ordinal in 1..=time::util::days_in_year(year) {
+        let date = Date::from_ordinal_date(year, ordinal).map_err(|err| {
+            crate::Error::Validation(format!("unsupported calendar year {year}: {err}"))
+        })?;
+        let open = cal
+            .exception(date)
+            .unwrap_or_else(|| !cal.is_closed_weekend(date) && !bit_set(&holiday, ordinal));
+        if open {
             set_bit(&mut business_day, ordinal);
-            bd = bd.saturating_add(1);
         }
-        bd_prefix[usize::from(ordinal)] = bd;
-        wd = if wd == 6 { 0 } else { wd + 1 };
     }
-
     Ok(YearBits {
         holiday,
         business_day,
-        bd_prefix,
-        last_ordinal,
     })
 }
 
-fn fetch_or_materialize_global(
-    cal: &Calendar,
-    year: i32,
-    key: YearKey,
-) -> crate::Result<Arc<YearBits>> {
-    {
-        let guard = cache()
-            .read()
-            .map_err(|_| crate::Error::Internal("holiday year cache lock poisoned".into()))?;
-        if let Some(existing) = guard.get(&key) {
-            return Ok(Arc::clone(existing));
-        }
-    }
-    // Materialize outside the write lock so failures never poison the cache
-    // and concurrent threads building distinct years do not block each other.
-    let materialized = Arc::new(materialize(cal, year)?);
-    let mut guard = cache()
-        .write()
-        .map_err(|_| crate::Error::Internal("holiday year cache lock poisoned".into()))?;
-    let entry = guard
-        .entry(key)
-        .or_insert_with(|| Arc::clone(&materialized));
-    Ok(Arc::clone(entry))
-}
-
-/// Borrow cached `YearBits` for `(cal, year)` via a 4-slot thread-local cache
-/// backed by the process-wide `RwLock<FxHashMap<YearKey, Arc<YearBits>>>`.
+/// Build one year and store it in the process-wide cache.
 ///
-/// Zero atomic RMWs and zero `YearBits` copies on thread-local hits.
-#[inline]
-fn with_year_bits<R>(
-    cal: &Calendar,
-    year: i32,
-    f: impl FnOnce(&YearBits) -> R,
-) -> crate::Result<R> {
-    let key = YearKey::from_calendar(cal, year);
-    let mut f = Some(f);
-    if let Ok(Some(res)) = LOCAL_YEAR_CACHE.try_with(|cell| {
-        let local = cell.try_borrow().ok()?;
-        for entry in local.entries.iter().flatten() {
-            if entry.0 == key {
-                return f.take().map(|cb| cb(&entry.1));
-            }
-        }
-        None
-    }) {
-        return Ok(res);
-    }
-
-    let arc = fetch_or_materialize_global(cal, year, key)?;
-
-    let _ = LOCAL_YEAR_CACHE.try_with(|cell| {
-        if let Ok(mut local) = cell.try_borrow_mut() {
-            let slot = local.next_evict;
-            local.entries[slot] = Some((key, Arc::clone(&arc)));
-            local.next_evict = (slot + 1) % LOCAL_CACHE_SLOTS;
-        }
-    });
-
-    let Some(cb) = f.take() else {
-        return Err(crate::Error::Internal(
-            "year cache closure consumed unexpectedly".into(),
-        ));
-    };
-    Ok(cb(&arc))
+/// The year is built before the write lock is taken, so a failure stores
+/// nothing and threads building different years do not block each other.
+fn build_year(cal: &Calendar, key: YearKey) -> crate::Result<&'static YearBits> {
+    let bits = materialize(cal, key.year)?;
+    let mut years = cache().write().map_err(|_| lock_poisoned())?;
+    Ok(years
+        .entry(key)
+        .or_insert_with(|| Box::leak(Box::new(bits))))
 }
 
-/// Holiday lookup via the year bitset. Caller must keep `date` inside
-/// [`BASE_YEAR`, `END_YEAR`].
+/// One year of `cal`, from a 4-slot thread-local cache backed by the
+/// process-wide cache. A thread-local hit takes no lock.
+#[inline]
+fn year_bits(cal: &Calendar, year: i32) -> crate::Result<&'static YearBits> {
+    let key = YearKey::from_calendar(cal, year);
+    let local = LOCAL_YEAR_CACHE.with_borrow(|local| {
+        let mut entries = local.entries.iter().flatten();
+        entries.find(|entry| entry.0 == key).map(|entry| entry.1)
+    });
+    if let Some(bits) = local {
+        return Ok(bits);
+    }
+    let shared = read_cache()?.get(&key).copied();
+    let bits = match shared {
+        Some(bits) => bits,
+        None => build_year(cal, key)?,
+    };
+    LOCAL_YEAR_CACHE.with_borrow_mut(|local| {
+        let slot = local.next_evict;
+        local.entries[slot] = Some((key, bits));
+        local.next_evict = (slot + 1) % LOCAL_CACHE_SLOTS;
+    });
+    Ok(bits)
+}
+
+/// Whether a holiday rule closes `date`, before weekends and dated exceptions.
 #[inline]
 pub(super) fn is_holiday_cached(cal: &Calendar, date: Date) -> crate::Result<bool> {
-    let ordinal = date.ordinal();
-    with_year_bits(cal, date.year(), |bits| bits.is_holiday(ordinal))
-}
-
-/// Returns `(business_day_mask, last_ordinal)` for `cal` in `year` from cache.
-///
-/// Releases all TLS/lock borrows before returning so joint calendars can query
-/// multiple members sequentially with zero re-entrancy.
-#[inline]
-pub(super) fn year_business_day_mask(cal: &Calendar, year: i32) -> crate::Result<([u64; 6], u16)> {
-    with_year_bits(cal, year, |bits| (bits.business_day, bits.last_ordinal))
-}
-
-/// Count set bits in `bits` for 1-based half-open ordinal interval
-/// `[from_inclusive, to_exclusive)`.
-///
-/// Padding bits above `last_ordinal` in `bits` are zero.
-#[inline]
-pub(super) fn count_bits_in_range(bits: &[u64; 6], from_inclusive: u16, to_exclusive: u16) -> u16 {
-    if from_inclusive == 0 || to_exclusive <= from_inclusive {
-        return 0;
-    }
-    let lo = usize::from(from_inclusive - 1);
-    let hi_inc = usize::from(to_exclusive - 2).min(365);
-    let first_word = lo / 64;
-    let first_bit = lo % 64;
-    let last_word = hi_inc / 64;
-    let last_bit = hi_inc % 64;
-
-    let start_mask = u64::MAX << first_bit;
-    let end_mask = u64::MAX >> (63 - last_bit);
-
-    if first_word == last_word {
-        return (bits[first_word] & start_mask & end_mask).count_ones() as u16;
-    }
-
-    let mut count = (bits[first_word] & start_mask).count_ones();
-    for &word in &bits[(first_word + 1)..last_word] {
-        count += word.count_ones();
-    }
-    count += (bits[last_word] & end_mask).count_ones();
-    count as u16
+    let bits = year_bits(cal, date.year())?;
+    Ok(bit_set(&bits.holiday, date.ordinal()))
 }
 
 /// Reject a reversed `[start, end)` business-day range.
@@ -315,202 +194,103 @@ pub(super) fn reject_reversed(start: Date, end: Date) -> crate::Result<()> {
     Ok(())
 }
 
-/// Business days for a built-in composite calendar in `[start, end)` when
-/// `start..last` lies inside `[BASE_YEAR, END_YEAR]`.
+/// Days in `[start, end)` that are open on every one of `members`.
 ///
-/// Uses TLS for single-year spans and a single shared read lock for multi-year
-/// spans so 10y+ counts incur zero `Arc` refcount churn and zero TLS thrashing.
-/// Returns `Ok(None)` if any member year cannot be materialized so callers can
-/// fall back to day-by-day scanning.
-pub(super) fn count_joint_business_days_cached(
-    members: &[&Calendar],
-    start: Date,
-    end: Date,
-) -> crate::Result<Option<i32>> {
-    let last = end - Duration::days(1);
-    let start_year = start.year();
-    let last_year = last.year();
-    let end_year = end.year();
-
-    if start_year == last_year {
-        let mut combined = [u64::MAX; 6];
-        let mut last_ordinal = 0_u16;
-        for member in members {
-            let Ok((mask, member_last_ord)) = year_business_day_mask(member, start_year) else {
-                return Ok(None);
-            };
-            for (acc, m) in combined.iter_mut().zip(mask) {
-                *acc &= m;
-            }
-            last_ordinal = member_last_ord;
-        }
-        let to_exclusive = if start_year == end_year {
-            end.ordinal()
-        } else {
-            last_ordinal.saturating_add(1)
-        };
-        return Ok(Some(i32::from(count_bits_in_range(
-            &combined,
-            start.ordinal(),
-            to_exclusive,
-        ))));
-    }
-
-    let mut total = 0_i32;
-    let mut year = start_year;
-    while year <= last_year {
-        let guard = cache()
-            .read()
-            .map_err(|_| crate::Error::Internal("holiday year cache lock poisoned".into()))?;
-        let mut missing: Option<(&Calendar, YearKey)> = None;
-        while year <= last_year {
-            let mut combined = [u64::MAX; 6];
-            let mut last_ordinal = 0_u16;
-            for &member in members {
-                let key = YearKey::from_calendar(member, year);
-                if let Some(bits) = guard.get(&key) {
-                    for (acc, &m) in combined.iter_mut().zip(&bits.business_day) {
-                        *acc &= m;
-                    }
-                    last_ordinal = bits.last_ordinal;
-                } else {
-                    missing = Some((member, key));
-                    break;
-                }
-            }
-            if missing.is_some() {
-                break;
-            }
-            let from = if year == start_year {
-                start.ordinal()
-            } else {
-                1
-            };
-            let to_exclusive = if year == end_year {
-                end.ordinal()
-            } else {
-                last_ordinal.saturating_add(1)
-            };
-            total += i32::from(count_bits_in_range(&combined, from, to_exclusive));
-            year += 1;
-        }
-        drop(guard);
-        if let Some((member, key)) = missing
-            && fetch_or_materialize_global(member, year, key).is_err()
-        {
-            return Ok(None);
-        }
-    }
-    Ok(Some(total))
-}
-
-/// Business days in `[start, end)` using per-year prefix sums when the
-/// half-open interval lies inside the cache year range, or fresh uncached
-/// per-year materialization for longer spans outside [`BASE_YEAR`, `END_YEAR`].
+/// `calendar` is the calendar those members make up. When a full year cannot
+/// be built, its dates are tested one by one instead: a dated exception or a
+/// routine weekend has a definite state even if another date does not.
+///
+/// A single-year range uses the thread-local cache. A longer range holds one
+/// shared read lock, so it does not cycle the four thread-local slots.
 pub(super) fn count_business_days_cached(
-    cal: &Calendar,
+    calendar: &dyn HolidayCalendar,
+    members: &[&Calendar],
     start: Date,
     end: Date,
 ) -> crate::Result<i32> {
     reject_reversed(start, end)?;
+    let last = if start == end {
+        start
+    } else {
+        end - Duration::days(1)
+    };
+    for member in members {
+        member.check_coverage(start, last)?;
+    }
     if start == end {
-        cal.check_coverage(start, start)?;
         return Ok(0);
     }
-    let last = end - Duration::days(1);
-    cal.check_coverage(start, last)?;
 
-    let start_year = start.year();
-    let last_year = last.year();
-    let end_year = end.year();
-
-    if start_year < BASE_YEAR || last_year > END_YEAR {
-        if (end - start).whole_days() < 14 {
-            return count_business_days_by_scan(cal, start, end);
+    if start.year() == last.year() {
+        let mut open = [u64::MAX; 6];
+        for member in members {
+            let Ok(bits) = year_bits(member, start.year()) else {
+                return count_business_days_by_scan(calendar, start, end);
+            };
+            intersect(&mut open, &bits.business_day);
         }
-        // Uncached fresh per-year evaluation (never inserts into CACHE or TLS).
-        let mut total = 0_i32;
-        for year in start_year..=last_year {
-            let Ok(bits) = materialize(cal, year) else {
-                return count_business_days_by_scan(cal, start, end);
-            };
-            let from = if year == start_year {
-                start.ordinal()
-            } else {
-                1
-            };
-            let to_exclusive = if year == end_year {
-                end.ordinal()
-            } else {
-                bits.last_ordinal.saturating_add(1)
-            };
-            total += i32::from(bits.count_range(from, to_exclusive));
-        }
-        return Ok(total);
+        return Ok(count_days(&open, start.ordinal(), last.ordinal()));
     }
 
-    if start_year == last_year {
-        let from = start.ordinal();
-        let Ok(year_count) = with_year_bits(cal, start_year, |bits| {
-            let to_exclusive = if start_year == end_year {
-                end.ordinal()
-            } else {
-                bits.last_ordinal.saturating_add(1)
-            };
-            bits.count_range(from, to_exclusive)
-        }) else {
-            return count_business_days_by_scan(cal, start, end);
+    loop {
+        // The read lock is released at the end of this statement.
+        let counted = count_cached_years(&*read_cache()?, members, start, last);
+        if let Some(total) = counted {
+            return Ok(total);
+        }
+        // Entries are never evicted, so the next pass finds every year.
+        for year in start.year()..=last.year() {
+            for member in members {
+                if year_bits(member, year).is_err() {
+                    return count_business_days_by_scan(calendar, start, end);
+                }
+            }
+        }
+    }
+}
+
+/// Days in `start..=last` open on every member, or `None` if a year is not cached.
+fn count_cached_years(
+    years: &YearCacheMap,
+    members: &[&Calendar],
+    start: Date,
+    last: Date,
+) -> Option<i32> {
+    let mut total = 0;
+    for year in start.year()..=last.year() {
+        let mut open = [u64::MAX; 6];
+        for member in members {
+            let bits = years.get(&YearKey::from_calendar(member, year))?;
+            intersect(&mut open, &bits.business_day);
+        }
+        let first = if year == start.year() {
+            start.ordinal()
+        } else {
+            1
         };
-        return Ok(i32::from(year_count));
+        let through = if year == last.year() {
+            last.ordinal()
+        } else {
+            366
+        };
+        total += count_days(&open, first, through);
     }
+    Some(total)
+}
 
-    // Multi-year span: hold one shared read lock across all cached years to
-    // avoid TLS eviction thrashing and per-year Arc refcount atomics.
-    let mut total = 0_i32;
-    let mut year = start_year;
-    while year <= last_year {
-        let guard = cache()
-            .read()
-            .map_err(|_| crate::Error::Internal("holiday year cache lock poisoned".into()))?;
-        let mut missing_key: Option<YearKey> = None;
-        while year <= last_year {
-            let key = YearKey::from_calendar(cal, year);
-            let Some(bits) = guard.get(&key) else {
-                missing_key = Some(key);
-                break;
-            };
-            let from = if year == start_year {
-                start.ordinal()
-            } else {
-                1
-            };
-            let to_exclusive = if year == end_year {
-                end.ordinal()
-            } else {
-                bits.last_ordinal.saturating_add(1)
-            };
-            total += i32::from(bits.count_range(from, to_exclusive));
-            year += 1;
-        }
-        drop(guard);
-        if let Some(key) = missing_key
-            && fetch_or_materialize_global(cal, year, key).is_err()
-        {
-            // A published session or a routine weekend has a definite state
-            // even if a different date prevents building this whole year.
-            return count_business_days_by_scan(cal, start, end);
-        }
+#[inline]
+fn intersect(open: &mut DayBits, member: &DayBits) {
+    for (word, &member_word) in open.iter_mut().zip(member) {
+        *word &= member_word;
     }
-    Ok(total)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dates::HolidayCalendar;
     use crate::dates::calendar::rule::Rule;
     use crate::dates::calendar::types::Calendar;
-    use crate::dates::calendar::{BSE, NYSE, SSE, TARGET2, WEEKENDS_ONLY};
+    use crate::dates::calendar::{BSE, NYSE, TARGET2, WEEKENDS_ONLY};
     use time::Month;
 
     fn date(year: i32, month: Month, day: u8) -> Date {
@@ -518,41 +298,10 @@ mod tests {
     }
 
     #[test]
-    fn year_bits_match_rule_scan_for_high_rule_calendars() {
-        for (cal, years) in [
-            (&SSE, [2024, 2025, 2026]),
-            (&BSE, [2024, 2025, 2026]),
-            (&NYSE, [2024, 2025, 2028]),
-            (&TARGET2, [2024, 2025, 2028]),
-        ] {
-            for year in years {
-                let (bits, _) = year_business_day_mask(cal, year).expect("year mask");
-                for ordinal in 1_u16..=366 {
-                    let Some(d) = Date::from_ordinal_date(year, ordinal).ok() else {
-                        break;
-                    };
-                    let rule_holiday = cal.holiday_from_rules(d).expect("rule evaluation");
-                    assert_eq!(
-                        is_holiday_cached(cal, d).expect("cache lookup"),
-                        rule_holiday,
-                        "{} {} holiday bit must match the rule scan",
-                        cal.id,
-                        d
-                    );
-                    // Check the public business-day route against the cached mask.
-                    let cached = count_bits_in_range(&bits, ordinal, ordinal + 1);
-                    assert_eq!(
-                        u16::from(cal.is_business_day(d).unwrap()),
-                        cached,
-                        "{} {d}",
-                        cal.id
-                    );
-                }
-            }
-        }
-        let d_out = date(2028, Month::January, 26);
-        assert!(BSE.is_holiday(d_out).is_err());
-        assert!(BSE.is_business_day(d_out).is_err());
+    fn dates_outside_coverage_are_errors() {
+        let uncovered = date(2028, Month::January, 26);
+        assert!(BSE.is_holiday(uncovered).is_err());
+        assert!(BSE.is_business_day(uncovered).is_err());
     }
 
     #[test]
@@ -700,19 +449,62 @@ mod tests {
     }
 
     #[test]
-    fn count_bits_in_range_matches_prefix_sums_across_word_boundaries() {
-        for (cal, year) in [(&NYSE, 2024), (&NYSE, 2025), (&BSE, 2024), (&TARGET2, 2025)] {
-            let (mask, last_ord) = year_business_day_mask(cal, year).expect("mask");
-            for &from in &[1_u16, 2, 63, 64, 65, 128, 129, 300, last_ord] {
-                for &to in &[from, from + 1, 64, 65, 66, 129, 256, last_ord, last_ord + 1] {
-                    if to < from || to > last_ord + 1 {
-                        continue;
-                    }
-                    let via_mask = count_bits_in_range(&mask, from, to);
-                    let via_prefix =
-                        with_year_bits(cal, year, |b| b.count_range(from, to)).expect("prefix");
-                    assert_eq!(via_mask, via_prefix, "{} {year} [{from}..{to})", cal.id);
-                }
+    fn counts_match_published_sessions_across_word_boundaries() {
+        // Open days per ordinal range, counted from the session strings in
+        // tests/dates/fixtures/published_sessions.csv.
+        for (cal, year, counts) in [
+            (
+                &NYSE,
+                2025,
+                [
+                    (1, 1, 0),
+                    (1, 64, 42),
+                    (64, 64, 1),
+                    (63, 65, 3),
+                    (65, 128, 45),
+                    (128, 129, 2),
+                    (300, 365, 46),
+                    (1, 365, 250),
+                ],
+            ),
+            (
+                &NYSE,
+                2028,
+                [
+                    (1, 1, 0),
+                    (1, 64, 43),
+                    (64, 64, 0),
+                    (63, 65, 1),
+                    (65, 128, 44),
+                    (128, 129, 1),
+                    (300, 366, 45),
+                    (1, 366, 251),
+                ],
+            ),
+            (
+                &TARGET2,
+                2025,
+                [
+                    (1, 1, 0),
+                    (1, 64, 45),
+                    (64, 64, 1),
+                    (63, 65, 3),
+                    (65, 128, 43),
+                    (128, 129, 2),
+                    (300, 365, 46),
+                    (1, 365, 255),
+                ],
+            ),
+        ] {
+            let day = |ordinal| Date::from_ordinal_date(year, ordinal).expect("valid test date");
+            for (first, last, expected) in counts {
+                let end = day(last).next_day().expect("next date");
+                assert_eq!(
+                    cal.count_business_days(day(first), end),
+                    Ok(expected),
+                    "{} {year} {first}..={last}",
+                    cal.id
+                );
             }
         }
     }

@@ -9,8 +9,8 @@
 //! - **Easter Monday**: Anonymous Gregorian algorithm for Western Easter
 //! - **Chinese New Year**: Pre-computed lookup table (1970-2150)
 //! - **Nth weekday of month**: O(1) form used by IMM dates and calendar rules
-//! - **Validated year range**: `BASE_YEAR..=END_YEAR` constants shared by the
-//!   holiday bitset cache and rule validation
+//! - **Table year range**: `BASE_YEAR..=END_YEAR`, the years the lunar and
+//!   equinox tables cover
 //! - **Zero allocation**: All functions are stack-only
 //! - **Panic-free**: Safe for all valid `time::Date` ranges
 //!
@@ -21,12 +21,14 @@
 
 use time::{Date, Duration, Month, Weekday};
 
-/// Inclusive first year of the holiday cache and the lunar/equinox tables.
+/// Inclusive first year of the lunar and equinox tables.
 ///
 /// `build/generate_reference_data.py` and `build/gen_lunar_festivals.py` read
-/// this pair from this file.
+/// this pair from this file; in Rust only the table tests use it.
+#[cfg(test)]
 pub(crate) const BASE_YEAR: i32 = 1970;
-/// Inclusive last year of the holiday cache and the lunar/equinox tables.
+/// Inclusive last year of the lunar and equinox tables.
+#[cfg(test)]
 pub(crate) const END_YEAR: i32 = 2150;
 
 // Easter

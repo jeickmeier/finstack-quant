@@ -132,7 +132,7 @@ impl Discounting for CountingCurve {
 // =============================================================================
 
 #[test]
-fn fa1_t1_calendars_warm_uncached_2151_joint_and_bdc_adjust() -> Res {
+fn fa1_t1_calendars_warm_2151_joint_and_bdc_adjust() -> Res {
     use BusinessDayConvention::*;
     let (ny, gb) = (
         calendar_by_id_strict("nyse")?,

@@ -13,6 +13,10 @@ Maintainers record each exceptional full-day opening or closure with an ISO date
 
 The November decision and observations below retain the original review scope. The dated coverage and session rules above supersede its fixed-weekend restriction and its descriptions of the former Shanghai bridge estimate and input admission.
 
+## Implementation update, 2026-12-23
+
+Clauses 8, 9 and 10 are amended. The year cache has no year limits of its own: it serves any year whose rules and data the calendar supports. The business-day prefix sums are gone, because one counting function over the year bitsets now serves single and joint calendars. The constants `BASE_YEAR` and `END_YEAR` state only the years that the lunar and equinox tables cover. No calendar date, count or coverage error changed. [Count implementation](../../../../finstack-quant/core/src/dates/calendar/year_cache.rs)
+
 ## Accepted decision: holiday engine and data boundaries
 
 Accepted on **2026-11-07** after whole-record review. This complete package
@@ -117,11 +121,11 @@ maintenance paths are recorded separately below.
    entry. Source availability must cover potentially contributing spillover
    years; irrelevant neighboring years must not create false coverage errors.
 
-8. **Separate coverage, projection and cache horizons.** Extend compiled
+8. **Separate coverage, projection and table horizons.** Extend compiled
    built-ins' existing calendar metadata with purpose, supported ranges, frozen
    source edition/revision and evidence basis, distinguishing published,
    supported recurring-rule and projected ranges within mixed datasets.
-   The 1970–2150 cache and current table extents are neither universal legal
+   The 1970–2150 table extents are neither universal legal
    coverage nor approval for every calendar/year. Queries outside the
    declared domain fail. Forecast use requires explicit adoption for the
    named calendar/purpose/range in 005 or its consuming product; preserve
@@ -136,18 +140,18 @@ maintenance paths are recorded separately below.
    No generic projection-policy framework is introduced here.
 
 9. **Require cache and direct evaluation to agree exactly.** Retain the
-   bitset/prefix cache as an optimization of the same validated closure set
+   year bitset cache as an optimization of the same validated closure set
    and error contract. Keys distinguish the immutable calendar definition
    and source data, not only its display ID; process-local rule identity is
    sufficient for genuinely immutable built-in arrays. Never cache partial
    success after a missing dependency. A year entry may be used only when
    that complete entry is admissible. If a valid query needs fewer data than
    the full year, evaluate it directly rather than introducing a cache-only
-   coverage error or publishing a partial year entry. Outside the cache window, direct
-   evaluation is permitted only when the needed rules/data are supported.
+   coverage error or publishing a partial year entry. The cache has no year
+   limits: it may serve any year whose needed rules/data are supported.
    Count business days in `[start,end)`, once per date, using exact integers;
    validate the calendar and requested domain before equal-date zero and reject reversed
-   unsigned ranges. Prefix and scan results must match exactly, with
+   unsigned ranges. Bitset and scan results must match exactly, with
    `0 <= count <= elapsed days`. Cache equivalence proves computational
    consistency, not the correctness or completeness of holiday sources.
 
@@ -172,7 +176,7 @@ maintenance paths are recorded separately below.
     CSV headers and row widths, valid dates, no duplicate/missing years and
     exactly one date for each year in each declared festival-table range.
     Reject extra trailing cells rather than ignoring them. Declare table
-    ranges independently of the cache window; changing cache bounds must
+    ranges with their data; caching a year must
     not manufacture or require new holiday data. Keep stable ordering,
     deterministic rendering and a read-only drift check. Other outputs of
     the shared renderer retain the financial owners in [010](010-sifma-settlement.md)
@@ -220,7 +224,7 @@ outcomes, not executed production tests or verified jurisdiction calendars.
 | ChinaBridge toy festival Tuesday `2025-03-04` | Emit Monday March 3 and Tuesday March 4; no claim about an actual festival. |
 | Two rules emit the same weekday closure | One holiday date and one business-day exclusion, without an invented extra substitute. |
 | Needed active table year absent; inactive rule with no needed lookup | Coverage error for the former; a valid empty occurrence for the latter. |
-| Supported date outside cache window | Same answer/error as direct evaluation; cache bounds alone neither reject nor authorize the calendar. |
+| Supported date outside the lunar and equinox table years | Same answer/error as evaluating the rules directly; caching neither rejects nor authorizes a year. |
 
 ## Observed algorithm
 

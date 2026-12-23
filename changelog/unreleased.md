@@ -178,6 +178,17 @@
   and takes about 90 to 125 ns, up from 30 to 40 ns. A second copy of the id
   rules, kept only for speed, is gone.
 
+### One calendar year cache for every supported year
+
+- Holiday lookups and business-day counts give the same results. Dates before
+  1970 or after 2150 now use the same year cache as other dates: a year of
+  lookups in 2151 takes about 3 µs, down from 11 to 23 µs.
+- A single-calendar Bus/252 count takes about 16 ns for one year, up from 13,
+  and 109 ns for ten years, up from 78. A ten-year joint count takes about
+  170 ns, up from 140.
+- Counting an empty range on a joint calendar now checks only that each member
+  covers the date, as it already did for a single calendar.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each
