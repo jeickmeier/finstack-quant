@@ -109,6 +109,14 @@
 - Python and WASM never exposed these functions. No result or JSON shape
   changes.
 
+### Coefficient weights with an explicit intercept column (Rust)
+
+- `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each
+  observation's share twice in the intercept weights under
+  `DesignRankPolicy::ExplicitInterceptMaxDim`. For x = (0, 1, 2) the first
+  weight was 7/6 and is now 5/6. Slope weights, fits, residuals and the default
+  `CoreOls` policy were correct, and no other crate asked for these weights.
+
 ### Range accruals with bounds relative to the initial spot
 
 - **Breaking.** `bounds_type: "relative_to_initial_spot"` requires the new

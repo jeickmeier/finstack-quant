@@ -669,7 +669,8 @@ impl PreparedDesign {
                             -slope * scale.mean_displacement,
                         ]
                     });
-                    let base = map[(i, 0)] + self.weights.share(i);
+                    // The constant column already carries the observation share.
+                    let base = map[(i, 0)];
                     map[(i, 0)] = neumaier_sum(std::iter::once(base).chain(terms_iter))?;
                 }
             }
@@ -972,7 +973,8 @@ impl LeastSquares {
                             -slope * scale.mean_displacement,
                         ]
                     });
-                    let base_val = map[(i, 0)] + self.weights.share(i);
+                    // The constant column already carries the observation share.
+                    let base_val = map[(i, 0)];
                     map[(i, 0)] = neumaier_sum(std::iter::once(base_val).chain(terms))?;
                 }
             }
@@ -1544,7 +1546,7 @@ mod tests {
     }
 
     #[test]
-    fn prepared_design_coefficient_weights_match_exact_fractions() {
+    fn coefficient_weights_match_exact_fractions() {
         // Derivatives of the fitted coefficients for x = (0, 1, 2), from the
         // weighted normal equations in exact fractions.
         let x = [0.0, 1.0, 2.0];
@@ -1560,15 +1562,26 @@ mod tests {
         ];
         let origin = [0.0, 1.0 / 5.0, 2.0 / 5.0];
         let weighted_origin = [0.0, 1.0 / 9.0, 4.0 / 9.0];
-        for (intercept, weights, expected) in [
-            (false, None, &origin[..]),
-            (true, None, &line),
-            (false, Some(&w[..]), &weighted_origin),
-            (true, Some(&w[..]), &weighted_line),
+        let core = DesignRankPolicy::CoreOls;
+        let explicit = DesignRankPolicy::ExplicitInterceptMaxDim;
+        for (intercept, rank_policy, weights, expected) in [
+            (false, core, None, &origin[..]),
+            (true, core, None, &line),
+            (true, explicit, None, &line),
+            (false, core, Some(&w[..]), &weighted_origin),
+            (true, core, Some(&w[..]), &weighted_line),
+            (true, explicit, Some(&w[..]), &weighted_line),
         ] {
-            let options = DesignOptions::core_ols(intercept);
+            let options = DesignOptions {
+                intercept,
+                rank_policy,
+                allow_saturated: false,
+            };
             let design = PreparedDesign::new(&x, 3, 1, weights, options).unwrap();
             close(&design.coefficient_weights().unwrap(), expected);
+            // The weights do not depend on the response.
+            let fit = design.solve(&[0.0, 1.0, 4.0]).unwrap();
+            close(&fit.coefficient_weights().unwrap(), expected);
         }
     }
 
