@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/curve_fit/1/model_spec.schema.json",
-      "bytes": 37361,
+      "bytes": 37374,
       "kind": "input",
       "path": "schemas/curve_fit/1/model_spec.schema.json",
       "summary": "Declarative specification of a penalized additive curve fit.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/curve_fit/1/published_curve.schema.json",
-      "bytes": 60381,
+      "bytes": 60394,
       "kind": "output",
       "path": "schemas/curve_fit/1/published_curve.schema.json",
       "summary": "The curves of one fit as served and stored, with the spec that produced them.",

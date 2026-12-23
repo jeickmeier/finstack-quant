@@ -868,9 +868,9 @@ export interface SolveControl {
    *
    * It is an absolute amount in the response's fitting units, not a
    * fraction of anything, and it cannot sit below the rounding of the
-   * fitted values themselves: a fit whose solve cannot bring every row
-   * within it fails with a computation error. That is reached when the
-   * coefficients are large and the problem is close to the pivot
+   * fitted values themselves: a solve that cannot bring every row within
+   * it ends its cohorts with the outcome `solve_failed`. That is reached
+   * when the coefficients are large and the problem is close to the pivot
    * threshold; `1e-9` against coefficients near `4e5` is a dozen units
    * in the last place.
    */

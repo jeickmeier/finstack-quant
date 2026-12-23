@@ -17,6 +17,8 @@ The November decision and observations below retain the original review scope. T
 
 Clauses 8, 9 and 10 are amended. The year cache has no year limits of its own: it serves any year whose rules and data the calendar supports. The business-day prefix sums are gone, because one counting function over the year bitsets now serves single and joint calendars. The constants `BASE_YEAR` and `END_YEAR` state only the years that the lunar and equinox tables cover. No calendar date, count or coverage error changed. [Count implementation](../../../../finstack-quant/core/src/dates/calendar/year_cache.rs)
 
+Clause 1 is amended for one convention. A definition can set `open_month_ends`, which keeps the last calendar day of every month open when it falls on a Saturday or Sunday. Holiday rules and dated closures still close such a day. Only `weekday-me` sets it. Like `weekends_only`, that calendar is a date convention rather than a market, so it covers the full date domain. [Definition](../../../../finstack-quant/core/data/calendars/weekday-me.json)
+
 ## Accepted decision: holiday engine and data boundaries
 
 Accepted on **2026-11-07** after whole-record review. This complete package
