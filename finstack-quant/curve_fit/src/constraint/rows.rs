@@ -25,7 +25,7 @@ use crate::design::CohortDesign;
 use crate::diagnostics::{ConstraintOutcome, ConstraintRow, ConstraintSummary, SkipReason};
 use crate::index::CoefficientIndex;
 use crate::publish::NODE_MERGE;
-use crate::solve::{Refusal, Row};
+use crate::solve::{Refusal, Row, RowValues};
 use crate::spec::ModelSpec;
 
 /// Most points the stepped grid of one comparison may have.
@@ -126,10 +126,8 @@ impl Resolved {
 pub(crate) struct Fitted<'a> {
     /// The problem's fitted coefficients.
     pub(crate) coefficients: &'a [f64],
-    /// `coefficients' theta - bound` of each row of the plan.
-    pub(crate) slacks: &'a [f64],
-    /// The multiplier of each row of the plan.
-    pub(crate) multipliers: &'a [f64],
+    /// The plan's rows at those coefficients.
+    pub(crate) rows: &'a RowValues,
     /// The feasibility tolerance a row binds within.
     pub(crate) tolerance: f64,
 }
@@ -458,7 +456,7 @@ impl Plan {
             .enumerate()
             .map(|(offset, (high_x, low_x))| {
                 let row = held.first + offset;
-                let slack = fitted.slacks[row];
+                let slack = fitted.rows.slacks[row];
                 let binding = slack.abs() <= fitted.tolerance
                     && self.rows[row]
                         .coefficients
@@ -472,7 +470,7 @@ impl Plan {
                     // The solver leaves a residue on a row that does not
                     // bind.
                     multiplier: if binding {
-                        fitted.multipliers[row]
+                        fitted.rows.multipliers[row]
                     } else {
                         0.0
                     },

@@ -346,17 +346,12 @@ fn fit_problem(
         return Ok(None);
     };
 
-    let (slacks, multipliers) = solve
-        .rows
-        .map(|rows| (rows.slacks, rows.multipliers))
-        .unwrap_or_default();
     let binding = outputs.record_constraints(plan.report(
         &held,
         comparisons,
         &Fitted {
             coefficients: &solution.coefficients,
-            slacks: &slacks,
-            multipliers: &multipliers,
+            rows: &solve.rows.unwrap_or_default(),
             tolerance: spec.control.feasibility_tolerance,
         },
     ));
