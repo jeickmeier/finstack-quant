@@ -6,7 +6,6 @@ use super::effects::{
     should_parallel_replace_curves,
 };
 use super::hierarchy::{ExpansionOutcome, expand_hierarchy_operations, verify_active_target};
-use super::instrument_shocks::check_prepay_default_shock;
 use super::types::ApplicationResult;
 use super::*;
 use crate::error::Result;
@@ -216,9 +215,8 @@ pub(super) fn par_cds_hazard_rolls(
 /// Error message for instrument-scoped operations applied without an inventory.
 pub(super) const MISSING_INSTRUMENTS: &str = "scenario contains instrument-scoped operations \
     (instrument_price_pct_by_*, instrument_spread_bp_by_*, asset_correlation_pts, \
-    prepay_default_correlation_pts, structured_credit_assumptions) but no instruments were \
-    supplied; supply the \
-    instrument inventory or remove those operations";
+    structured_credit_assumptions) but no instruments were supplied; supply the instrument \
+    inventory or remove those operations";
 
 /// Apply a scenario to owned contexts and return the updated state and report.
 ///
@@ -380,12 +378,9 @@ impl ScenarioEngine {
     /// # Errors
     ///
     /// Returns a validation error when `spec` contains instrument-scoped
-    /// operations (instrument price or spread shocks, asset or prepay-default
-    /// correlation shocks) and `ctx.instruments` is `None`; this check runs
-    /// after spec validation and before any mutation. A prepay-default
-    /// correlation shock with a structured-credit deal or note that carries a
-    /// correlation is likewise rejected before any mutation, because the
-    /// pricer does not read that correlation. Returns validation
+    /// operations (instrument price or spread shocks, asset correlation
+    /// shocks) and `ctx.instruments` is `None`; this check runs
+    /// after spec validation and before any mutation. Returns validation
     /// errors for an invalid spec, unsupported operation data, hierarchy
     /// expansion failures, missing or wrong-kind active market objects, or
     /// hierarchy-targeted operations without an attached hierarchy. A
@@ -411,9 +406,6 @@ impl ScenarioEngine {
         spec.validate()?;
         if spec.mutates_instruments() && ctx.instruments.is_none() {
             return Err(crate::error::Error::validation(MISSING_INSTRUMENTS));
-        }
-        if let Some(instruments) = ctx.instruments.as_deref() {
-            check_prepay_default_shock(&spec.operations, instruments)?;
         }
         check_statement_targets(spec, ctx)?;
 

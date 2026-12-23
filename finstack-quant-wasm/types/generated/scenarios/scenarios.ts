@@ -821,13 +821,6 @@ export type OperationSpec =
     }
   | {
       /**
-       * Additive shock in decimal correlation (`0.02` = +0.02).
-       */
-      delta_pts: number;
-      kind: "prepay_default_correlation_pts";
-    }
-  | {
-      /**
        * Replacement default model (annual CDR or SDA curve).
        */
       default_spec?: _common.DefaultModelSpec | null;

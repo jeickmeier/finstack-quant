@@ -303,8 +303,7 @@ impl OperationSpec {
             OperationSpec::InstrumentSpreadBpByType { bp, .. } => {
                 check_finite(*bp, "bp")?;
             }
-            OperationSpec::AssetCorrelationPts { delta_pts }
-            | OperationSpec::PrepayDefaultCorrelationPts { delta_pts } => {
+            OperationSpec::AssetCorrelationPts { delta_pts } => {
                 check_corr_delta(*delta_pts, "delta_pts")?;
             }
             OperationSpec::StructuredCreditAssumptions {

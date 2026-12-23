@@ -2001,7 +2001,6 @@ class CorrelationStructureFlat(TypedDict):
     """
 
     asset_correlation: float
-    prepay_default_correlation: float
     structure: Literal["flat"]
 
 class CorrelationStructureSectored(TypedDict):
@@ -2014,7 +2013,6 @@ class CorrelationStructureSectored(TypedDict):
 
     inter_sector: float
     intra_sector: float
-    prepay_default: float
     structure: Literal["sectored"]
 
 class CorrelationStructureMatrix(TypedDict):

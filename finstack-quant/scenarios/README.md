@@ -54,9 +54,7 @@ through `ScenarioEngine::apply`.
 + **Market data.** `MarketFxPct`, `EquityPricePct`, `CurveParallelBp`,
   `CurveNodeBp`, `VolIndexParallelPts`, `VolIndexNodePts`,
   `VolSurfaceParallelPct`, `VolSurfaceBucketPct`, `BaseCorrParallelPts`,
-  `BaseCorrBucketPts`, `AssetCorrelationPts`, `PrepayDefaultCorrelationPts`.
-  The last one fails on a structured-credit deal or note with a correlation
-  structure: the pricer does not read a prepay-default correlation.
+  `BaseCorrBucketPts`, `AssetCorrelationPts`.
 + **Instruments.** `InstrumentPricePctByType` / `ByAttr` and
   `InstrumentSpreadBpByType` / `ByAttr`. The `ByAttr` variants match against the
   instrument's own metadata map (`Attributes::meta`; tag sets are ignored) with

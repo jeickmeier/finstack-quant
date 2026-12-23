@@ -797,40 +797,6 @@ class OperationSpec(_FactoryOnly):
         ...
 
     @classmethod
-    def prepay_default_correlation_pts(cls, delta_pts: float) -> OperationSpec:
-        """
-        Structured-credit prepay/default correlation shock in decimal
-        correlation.
-
-        The structured-credit pricer drives prepayments and defaults with one
-        shared factor and does not read this correlation, so the shock cannot
-        change a value.
-
-        Parameters
-        ----------
-        delta_pts : float
-            Additive decimal correlation shift (``0.05`` adds 0.05). Requires
-            instruments in the execution context.
-
-        Returns
-        -------
-        OperationSpec
-            The ``prepay_default_correlation_pts`` operation.
-
-        Notes
-        -----
-        This factory constructs an operation and does not raise; it is validated when a ``ScenarioSpec`` is built from it (or by ``validate()``).
-        Applying the scenario raises ``ValueError``, before anything is changed, when the instruments include a structured-credit deal or note with a correlation structure.
-
-        Examples
-        --------
-        >>> from finstack_quant.scenarios import OperationSpec
-        >>> OperationSpec.prepay_default_correlation_pts(0.05).kind
-        'prepay_default_correlation_pts'
-        """
-        ...
-
-    @classmethod
     def hierarchy_curve_parallel_bp(
         cls,
         curve_kind: CurveKind | str,

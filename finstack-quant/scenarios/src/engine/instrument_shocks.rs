@@ -12,35 +12,6 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     StructuredCredit, StructuredCreditTranche,
 };
 
-/// Fail when a prepay-default correlation shock would reach a deal or note.
-///
-/// The structured-credit pricer drives prepayments and defaults with one
-/// shared factor and never reads `prepay_default_correlation`, so the shock
-/// could not change a value. Callers run this before the first mutation.
-pub(super) fn check_prepay_default_shock(
-    operations: &[OperationSpec],
-    instruments: &[Box<dyn Instrument>],
-) -> Result<()> {
-    let shocks_coupling = operations
-        .iter()
-        .any(|op| matches!(op, OperationSpec::PrepayDefaultCorrelationPts { .. }));
-    if !shocks_coupling {
-        return Ok(());
-    }
-    match instruments
-        .iter()
-        .find(|inst| correlation_structure(inst.as_ref()).is_some())
-    {
-        Some(inst) => Err(crate::error::Error::Validation(format!(
-            "prepay_default_correlation_pts cannot shock '{}': the structured-credit pricer \
-             drives prepayments and defaults with one shared factor and does not read a \
-             prepay-default correlation, so the value would not change",
-            inst.id()
-        ))),
-        None => Ok(()),
-    }
-}
-
 /// The correlation structure of a structured-credit deal, or of a note's deal.
 fn correlation_structure(inst: &dyn Instrument) -> Option<&CorrelationStructure> {
     let inst = inst.as_any();
@@ -95,12 +66,6 @@ pub(super) fn apply_instrument_operation(
         OperationSpec::AssetCorrelationPts { delta_pts } => {
             apply_asset_correlation_shock(*delta_pts, inventory(instruments)?)
         }
-        // `check_prepay_default_shock` has already failed if there is a target.
-        OperationSpec::PrepayDefaultCorrelationPts { .. } => InstrumentShockOutcome {
-            count: 0,
-            changed_indices: Vec::new(),
-            warnings: vec![Warning::CorrelationShockNoMatch],
-        },
         OperationSpec::StructuredCreditAssumptions {
             prepayment_spec,
             default_spec,

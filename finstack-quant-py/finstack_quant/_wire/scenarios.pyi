@@ -924,26 +924,6 @@ class OperationSpecAssetCorrelationPts(TypedDict):
     """
     kind: Literal["asset_correlation_pts"]
 
-class OperationSpecPrepayDefaultCorrelationPts(TypedDict):
-    """
-    Shock prepay-default correlation for structured credit instruments.
-
-    The structured-credit pricer drives prepayments and defaults with one
-    shared factor and does not read this correlation, so the shock cannot
-    change a value. Applying it fails before anything is changed when the
-    inventory holds a deal or note with a correlation structure, for a zero
-    shock too. An inventory without one gives a warning.
-
-    # Arguments
-    - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)
-    """
-
-    delta_pts: float
-    """
-    Additive shock in decimal correlation (`0.02` = +0.02).
-    """
-    kind: Literal["prepay_default_correlation_pts"]
-
 class OperationSpecStructuredCreditAssumptions(TypedDict):
     """
     Replace the collateral prepayment, default and recovery assumptions of
@@ -1505,7 +1485,6 @@ OperationSpec: TypeAlias = (
     | OperationSpecInstrumentPricePctByType
     | OperationSpecInstrumentSpreadBpByType
     | OperationSpecAssetCorrelationPts
-    | OperationSpecPrepayDefaultCorrelationPts
     | OperationSpecStructuredCreditAssumptions
     | OperationSpecHierarchyCurveParallelBp
     | OperationSpecHierarchyCommodityCurveParallelPct

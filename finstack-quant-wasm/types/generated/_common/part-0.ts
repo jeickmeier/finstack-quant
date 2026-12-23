@@ -2434,13 +2434,11 @@ export type ReserveInterestDestination =
 export type CorrelationStructure =
   | {
       asset_correlation: number;
-      prepay_default_correlation: number;
       structure: "flat";
     }
   | {
       inter_sector: number;
       intra_sector: number;
-      prepay_default: number;
       structure: "sectored";
     }
   | {

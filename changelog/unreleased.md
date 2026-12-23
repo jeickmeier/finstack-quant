@@ -71,17 +71,20 @@
   100 nominal 95% intervals missed the exact price; now 3 do. The one-year
   bond measured was close to correct before.
 
-### Prepay-default correlation shocks fail instead of doing nothing
+### Prepay-default correlation removed
 
-- **`prepay_default_correlation_pts`** scenario operations now raise an error
-  (`ValueError` in Python) when the instruments include a structured-credit
-  deal or note with a correlation structure. The pricer moves prepayments and
-  defaults with one shared factor and does not read
-  `prepay_default_correlation`, so the report counted the shock as applied
-  while every value stayed the same. The check runs before the scenario changes
-  anything.
-- **The stored coefficient still has no effect on prices.** The RMBS, CLO, CMBS
-  and ABS presets set it, and a deal is worth the same at any value.
+- **Breaking:** a structured-credit correlation structure holds asset
+  correlations only. `prepay_default_correlation` (flat) and `prepay_default`
+  (sectored) are gone, and a deal or note that still has either field is
+  rejected on load: delete the field. **No price changes**, because no pricer
+  read it. Prepayments and defaults move with one shared factor.
+- **Breaking:** the `prepay_default_correlation_pts` scenario operation is gone
+  from Rust, Python and WASM. It reported a shock as applied while every value
+  stayed the same.
+- **In Rust,** `CorrelationStructure::flat(asset_correlation)` and
+  `CorrelationStructure::sectored(intra_sector, inter_sector)` lose their last
+  argument, and `prepay_default_correlation()` and `bump_prepay_default()` are
+  removed.
 
 ### Gamma and higher Greeks from the PDE option models
 

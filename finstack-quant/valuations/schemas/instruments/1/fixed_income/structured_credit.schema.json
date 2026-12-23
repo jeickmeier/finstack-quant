@@ -2931,10 +2931,6 @@
               "format": "double",
               "type": "number"
             },
-            "prepay_default_correlation": {
-              "format": "double",
-              "type": "number"
-            },
             "structure": {
               "const": "flat",
               "type": "string"
@@ -2942,8 +2938,7 @@
           },
           "required": [
             "structure",
-            "asset_correlation",
-            "prepay_default_correlation"
+            "asset_correlation"
           ],
           "type": "object"
         },
@@ -2958,10 +2953,6 @@
               "format": "double",
               "type": "number"
             },
-            "prepay_default": {
-              "format": "double",
-              "type": "number"
-            },
             "structure": {
               "const": "sectored",
               "type": "string"
@@ -2970,8 +2961,7 @@
           "required": [
             "structure",
             "intra_sector",
-            "inter_sector",
-            "prepay_default"
+            "inter_sector"
           ],
           "type": "object"
         },

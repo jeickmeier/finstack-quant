@@ -525,30 +525,6 @@ pub enum OperationSpec {
         delta_pts: f64,
     },
 
-    /// Shock prepay-default correlation for structured credit instruments.
-    ///
-    /// The structured-credit pricer drives prepayments and defaults with one
-    /// shared factor and does not read this correlation, so the shock cannot
-    /// change a value. Applying it fails before anything is changed when the
-    /// inventory holds a deal or note with a correlation structure, for a zero
-    /// shock too. An inventory without one gives a warning.
-    ///
-    /// # Arguments
-    /// - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)
-    ///
-    /// # Example
-    /// ```rust
-    /// use finstack_quant_scenarios::OperationSpec;
-    ///
-    /// let op = OperationSpec::PrepayDefaultCorrelationPts {
-    ///     delta_pts: 0.10, // +0.10 decimal correlation
-    /// };
-    /// ```
-    PrepayDefaultCorrelationPts {
-        /// Additive shock in decimal correlation (`0.02` = +0.02).
-        delta_pts: f64,
-    },
-
     /// Replace the collateral prepayment, default and recovery assumptions of
     /// every structured-credit deal and structured-credit note in the
     /// instrument inventory.
@@ -767,7 +743,6 @@ impl OperationSpec {
             Self::InstrumentPricePctByType { .. } => "instrument_price_pct_by_type",
             Self::InstrumentSpreadBpByType { .. } => "instrument_spread_bp_by_type",
             Self::AssetCorrelationPts { .. } => "asset_correlation_pts",
-            Self::PrepayDefaultCorrelationPts { .. } => "prepay_default_correlation_pts",
             Self::StructuredCreditAssumptions { .. } => "structured_credit_assumptions",
             Self::HierarchyCurveParallelBp { .. } => "hierarchy_curve_parallel_bp",
             Self::HierarchyCommodityCurveParallelPct { .. } => {
@@ -816,7 +791,6 @@ impl OperationSpec {
                 | Self::InstrumentPricePctByType { .. }
                 | Self::InstrumentSpreadBpByType { .. }
                 | Self::AssetCorrelationPts { .. }
-                | Self::PrepayDefaultCorrelationPts { .. }
                 | Self::StructuredCreditAssumptions { .. }
         )
     }
@@ -878,7 +852,6 @@ impl OperationSpec {
             | Self::InstrumentPricePctByType { .. }
             | Self::InstrumentSpreadBpByType { .. }
             | Self::AssetCorrelationPts { .. }
-            | Self::PrepayDefaultCorrelationPts { .. }
             | Self::StructuredCreditAssumptions { .. }
             | Self::HierarchyCommodityCurveParallelPct { .. }
             | Self::HierarchyVolSurfaceParallelPct { .. }

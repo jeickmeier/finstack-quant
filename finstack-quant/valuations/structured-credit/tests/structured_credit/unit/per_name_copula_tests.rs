@@ -142,7 +142,7 @@ fn clo_deal(
     ));
     sc.credit_model.stochastic_prepay_spec = Some(deterministic_prepay);
     sc.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(correlation, 0.0).expect("valid correlation"));
+        Some(CorrelationStructure::flat(correlation).expect("valid correlation"));
     sc
 }
 

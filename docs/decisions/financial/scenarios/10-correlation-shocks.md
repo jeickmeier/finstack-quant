@@ -6,6 +6,12 @@
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: [inventory](README.md), [source coverage](coverage.json). Shared kernels are linked as dependencies, not reassigned implementations.
 
+> **Amended 2026-12-22 (owner: remove the prepay-default correlation).** Item 5 is
+> withdrawn. The operation `PrepayDefaultCorrelationPts`
+> (`prepay_default_correlation_pts`) and the coefficient it changed no longer
+> exist, because the structured-credit pricer moves prepayments and defaults with
+> one factor. A scenario that names the operation is rejected as an unknown kind.
+
 ## Accepted decision for checked scenario correlation shocks
 
 1. **Bind the exact base-correlation source and match native detachments.**
@@ -73,17 +79,6 @@
 - A 3-by-3 identity matrix with a `−.60` parallel off-diagonal
   change has row sum and eigenvalue `−.20`. Every coefficient
   lies in range and the matrix fails exact PSD admission.
-
-## Implementation update, 2026-12-22
-
-`PrepayDefaultCorrelationPts` now fails, as clause 5 requires of a shared-factor
-configuration. The structured-credit pricer moves prepayments and defaults with
-one factor and does not read `prepay_default_correlation`, so the shock used to
-count as applied while no value changed. `ScenarioEngine::apply` checks the
-inventory before its first mutation. It returns a validation error naming the
-first deal or note that carries a correlation structure, for a zero shock and
-for a matrix too. An inventory without one still gives
-`CorrelationShockNoMatch`. The rest of this record's reconciliation is open.
 
 ## Observed choice and rationale at the audit revision
 

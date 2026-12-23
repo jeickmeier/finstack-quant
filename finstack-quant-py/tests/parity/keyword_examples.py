@@ -120,7 +120,7 @@ def _instruments(calls: _Calls) -> None:
         "stochastic_prepay_spec": {"model": "deterministic", "cpr": 0.05, "curve": "constant"},
         "stochastic_default_spec": {"model": "deterministic", "cdr": 0.01, "curve": "constant"},
         "stochastic_recovery_spec": {"type": "constant", "rate": 0.4},
-        "correlation_structure": {"structure": "flat", "asset_correlation": 0.2, "prepay_default_correlation": 0.0},
+        "correlation_structure": {"structure": "flat", "asset_correlation": 0.2},
         "delinquency": {"roll_rates": [0.1] * 3, "cure_rates": [0.2] * 3},
         "card": {"charge_off_rate": 0.03, "monthly_payment_rate": 0.1, "portfolio_yield": 0.15},
         "tranche_readvance": {"tranche_id": "A", "commitment": usd},

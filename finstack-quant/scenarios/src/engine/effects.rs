@@ -141,7 +141,6 @@ fn generate_effects(
         | OperationSpec::InstrumentSpreadBpByType { .. }
         | OperationSpec::InstrumentSpreadBpByAttr { .. }
         | OperationSpec::AssetCorrelationPts { .. }
-        | OperationSpec::PrepayDefaultCorrelationPts { .. }
         | OperationSpec::StructuredCreditAssumptions { .. }
         | OperationSpec::TimeRollForward { .. }
         | OperationSpec::HierarchyCurveParallelBp { .. }
@@ -197,7 +196,6 @@ fn market_target_for_id(op: &OperationSpec, id: &CurveId) -> Option<ScenarioMark
         | OperationSpec::InstrumentSpreadBpByType { .. }
         | OperationSpec::InstrumentSpreadBpByAttr { .. }
         | OperationSpec::AssetCorrelationPts { .. }
-        | OperationSpec::PrepayDefaultCorrelationPts { .. }
         | OperationSpec::StructuredCreditAssumptions { .. }
         | OperationSpec::HierarchyCurveParallelBp { .. }
         | OperationSpec::HierarchyCommodityCurveParallelPct { .. }
@@ -286,8 +284,7 @@ fn requested_shock(op: &OperationSpec) -> Option<ShockMagnitude> {
         OperationSpec::CurveParallelBp { bp, .. }
         | OperationSpec::InstrumentSpreadBpByType { bp, .. }
         | OperationSpec::InstrumentSpreadBpByAttr { bp, .. } => uniform(*bp, ShockUnit::Bp),
-        OperationSpec::AssetCorrelationPts { delta_pts }
-        | OperationSpec::PrepayDefaultCorrelationPts { delta_pts } => {
+        OperationSpec::AssetCorrelationPts { delta_pts } => {
             uniform(*delta_pts, ShockUnit::Absolute)
         }
         OperationSpec::StmtForecastPercent { .. }

@@ -6,6 +6,16 @@
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
+> **Amended 2026-12-22 (owner: remove the prepay-default correlation).** Pool
+> prepayments and defaults share one factor. In item 7 the election between a
+> shared factor and paired normals with a signed `r_f` is withdrawn, together
+> with its formula: the shared factor is the only coupling. In item 8 the
+> prepay/default shock is withdrawn. `CorrelationStructure` holds asset
+> correlations only: `prepay_default_correlation` (Flat), `prepay_default`
+> (Sectored) and the scalar −0.20 that a matrix returned are gone, and a
+> document that still has either field is rejected. No price changes, because no
+> pricer read them. A second prepayment factor needs a new decision.
+
 ## Accepted decision for checked prepayment and pool correlation
 
 1. **Require an explicit model and its active inputs.** Select deterministic,

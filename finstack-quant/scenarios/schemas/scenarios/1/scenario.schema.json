@@ -2135,26 +2135,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "Shock prepay-default correlation for structured credit instruments.\n\nThe structured-credit pricer drives prepayments and defaults with one\nshared factor and does not read this correlation, so the shock cannot\nchange a value. Applying it fails before anything is changed when the\ninventory holds a deal or note with a correlation structure, for a zero\nshock too. An inventory without one gives a warning.\n\n# Arguments\n- `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::PrepayDefaultCorrelationPts {\n    delta_pts: 0.10, // +0.10 decimal correlation\n};\n```",
-          "properties": {
-            "delta_pts": {
-              "description": "Additive shock in decimal correlation (`0.02` = +0.02).",
-              "format": "double",
-              "type": "number"
-            },
-            "kind": {
-              "const": "prepay_default_correlation_pts",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "delta_pts"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
           "description": "Replace the collateral prepayment, default and recovery assumptions of\nevery structured-credit deal and structured-credit note in the\ninstrument inventory.\n\nEach supplied spec replaces the deal's own; an omitted one is left as\nit is. At least one spec is required. A note is repriced on its deal\nwith the new assumptions; its identifier and tranche are kept.\n\n# Example\n```rust\nuse finstack_quant_cashflows::builder::{DefaultModelSpec, RecoveryModelSpec};\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StructuredCreditAssumptions {\n    prepayment_spec: None,\n    default_spec: Some(DefaultModelSpec::constant_cdr(0.05)),\n    recovery_spec: Some(RecoveryModelSpec::with_lag(0.25, 6)),\n};\nassert_eq!(op.kind(), \"structured_credit_assumptions\");\n```",
           "properties": {
             "default_spec": {
