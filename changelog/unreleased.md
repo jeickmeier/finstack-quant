@@ -193,6 +193,31 @@
 - **Par-CDS shocks** accept a repeated tenor of equal size. Before, the
   recalibration rejected it as a duplicate target.
 
+### Scenario checks and failures from the December 22 review
+
+- **An FX shock warns about every cross it leaves out of line with its pivot
+  legs.** Before, the check read only quotes set on the matrix. It missed
+  crosses quoted by the provider and pairs with no quote of their own, which a
+  shock fixes at the shocked level. It also no longer reports a cross the shock
+  cannot affect. An exposure simulation stops on any scenario warning. With a
+  pivot currency set, one that simulates an unquoted cross, or a leg of a cross
+  only the provider quotes, therefore now stops, as it already did when the
+  matrix quotes the cross.
+- **`horizon_breakeven` refuses two scenarios it cannot solve**: one that
+  already moves the same curve in parallel, directly or through the hierarchy
+  (it returned only the extra move), and
+  one whose roll has `apply_shocks=False` (it failed with a solver error).
+- **Validation rejects** node and volatility-bucket tenors that do not parse, an
+  empty `instrument_types` list, and an equity id listed twice. A repeated id
+  used to compound: -20% named twice gave -36%.
+- **An equity shock of exactly -100% can no longer overwrite a historical
+  fixing.** Smaller shocks were already refused.
+- **A composite leg that cannot be rebuilt fails the instrument shock** and is
+  named in the error. Before, it was skipped and the other legs were shocked.
+- **A failed scenario leaves the caller's instruments unchanged** (Rust; Python
+  and WASM work on copies). A forecast shock that fails in one period leaves the
+  whole node unchanged; before, the earlier periods kept their shocked values.
+
 ### Labelled tables for transition, generator and covariance matrices
 
 - **New error:** `TransitionMatrix(...)`, `TransitionMatrix.from_labeled`,

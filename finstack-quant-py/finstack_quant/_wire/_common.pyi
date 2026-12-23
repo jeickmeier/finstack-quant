@@ -17007,8 +17007,8 @@ class ShockMagnitudeVolBucket(TypedDict):
 
     expiries_years: NotRequired[list[float] | None]
     """
-    Surface grid expiries the shock was restricted to, in years, after
-    snapping the requested tenors to the grid. Absent when every
+    Surface grid expiries the shock was restricted to, in years. Each
+    requested tenor matched a grid expiry exactly. Absent when every
     expiry is shocked.
     """
     kind: Literal["vol_bucket"]
@@ -22415,8 +22415,8 @@ class ApplicationReportDict(TypedDict):
     expanded_operations: int
     """
     Number of direct (non-hierarchy) operations produced after hierarchy
-    expansion and resolution-mode deduplication. No-match expansion and
-    deduplication can make this smaller than `user_operations`. Because
+    expansion and resolution-mode deduplication. Deduplication can make
+    this smaller than `user_operations`. Because
     `operations_applied` counts effects rather than operations, the two
     counters are not directly comparable.
     """

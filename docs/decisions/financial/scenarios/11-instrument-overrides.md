@@ -99,7 +99,7 @@ An unsupported match (no pricing overrides for a price shock; `scenario_spread_s
 
 ## Failure, report limits and alternatives
 
-Composite child materialization errors and missing canonical reserialization support are skipped without an error/warning at those sites. A matching root avoids descendant inspection entirely. Recursive mutations operate on a cloned composite, but top-level instruments already processed remain changed if some unrelated later engine operation fails. Mathematical compounding preserves the requested factors for ordinary finite values; accumulated overflow or malformed preexisting overrides are not locally guarded by this adapter.
+Composite child materialization errors and missing canonical reserialization support fail the operation and name the composite and leg (since 2026-12-22; they were skipped silently before). A matching root avoids descendant inspection entirely. Recursive mutations operate on a cloned composite, and the engine publishes the inventory only after every market operation succeeds. Mathematical compounding preserves the requested factors for ordinary finite values; accumulated overflow or malformed preexisting overrides are not locally guarded by this adapter.
 
 Alternatives include requiring support and rejecting unsupported matches, applying a pure post-valuation price multiplier, or rebuilding contractual spread fields. They differ in pricing/Greek semantics and should not be silently interchangeable. Attribute filtering uses metadata only; tags or economic dependency discovery do not implicitly participate.
 

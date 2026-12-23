@@ -368,13 +368,14 @@ impl ScenarioEngine {
     ///
     /// # Atomicity
     ///
-    /// Hierarchy expansion (Phase −1), time roll-forward (Phase 0), and market
-    /// operations (Phase 1) are staged against a private clone of `ctx.market`
-    /// and a local `as_of` copy and committed back to `ctx` only after market
-    /// execution succeeds; if selection, time roll, active-target binding, or
-    /// any market shock fails, the caller's `ctx.market` and `ctx.as_of` remain
-    /// unchanged. Downstream statement operations still execute sequentially
-    /// after market commit.
+    /// A failed application leaves `ctx` unchanged. Hierarchy expansion
+    /// (Phase −1), time roll-forward (Phase 0), and market operations (Phase 1)
+    /// run against private clones of `ctx.market` and, when `spec` shocks
+    /// instruments, of `ctx.instruments`, with a local `as_of`; all three are
+    /// committed together once Phase 1 succeeds. Statement operations then run
+    /// on the committed market. Their missing prerequisites are rejected before
+    /// any phase, and a later calculation failure is reported as a warning and
+    /// leaves that node unchanged, so they cannot fail the application.
     ///
     /// # Errors
     ///
@@ -424,11 +425,19 @@ impl ScenarioEngine {
         let expanded_operations = expanded_ops.len();
 
         let mut candidate_market = ctx.market.clone();
+        let mut candidate_instruments: Option<Vec<_>> = ctx
+            .instruments
+            .as_deref()
+            .filter(|_| spec.mutates_instruments())
+            .map(|instruments| instruments.iter().map(|inst| inst.clone_box()).collect());
         let time_roll = {
             let mut staged = ExecutionContext {
                 market: &mut candidate_market,
                 model: ctx.model.as_deref_mut(),
-                instruments: ctx.instruments.as_deref_mut(),
+                instruments: match candidate_instruments.as_mut() {
+                    Some(candidate) => Some(candidate),
+                    None => ctx.instruments.as_deref_mut(),
+                },
                 calendar: ctx.calendar,
                 as_of: ctx.as_of,
             };
@@ -569,6 +578,11 @@ impl ScenarioEngine {
         let (time_roll, applied_shocks, committed_as_of) = time_roll;
         *ctx.market = candidate_market;
         ctx.as_of = committed_as_of;
+        if let (Some(instruments), Some(candidate)) =
+            (ctx.instruments.as_deref_mut(), candidate_instruments)
+        {
+            *instruments = candidate;
+        }
 
         let deferred_stmts: Vec<StatementOp<'_>> = expanded_ops
             .iter()

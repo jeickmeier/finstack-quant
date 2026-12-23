@@ -16,7 +16,7 @@
           "description": "Authoritative metadata describing the state changed by applied effects."
         },
         "expanded_operations": {
-          "description": "Number of direct (non-hierarchy) operations produced after hierarchy\nexpansion and resolution-mode deduplication. No-match expansion and\ndeduplication can make this smaller than `user_operations`. Because\n`operations_applied` counts effects rather than operations, the two\ncounters are not directly comparable.",
+          "description": "Number of direct (non-hierarchy) operations produced after hierarchy\nexpansion and resolution-mode deduplication. Deduplication can make\nthis smaller than `user_operations`. Because\n`operations_applied` counts effects rather than operations, the two\ncounters are not directly comparable.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -2698,7 +2698,7 @@
           "description": "Volatility-surface bucket shock.",
           "properties": {
             "expiries_years": {
-              "description": "Surface grid expiries the shock was restricted to, in years, after\nsnapping the requested tenors to the grid. Absent when every\nexpiry is shocked.",
+              "description": "Surface grid expiries the shock was restricted to, in years. Each\nrequested tenor matched a grid expiry exactly. Absent when every\nexpiry is shocked.",
               "items": {
                 "format": "double",
                 "type": "number"

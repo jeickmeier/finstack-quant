@@ -42,6 +42,11 @@ class OperationSpec(_FactoryOnly):
         """
         FX rate percent shift (``pct = 5.0`` strengthens ``base`` by 5%).
 
+        Only this pair moves. When the matrix has a pivot currency, a cross that
+        the shift leaves out of line with its two pivot legs is reported by an
+        ``fx_triangulation_inconsistent`` warning; that includes a pair with no
+        quote of its own, which the shift fixes at the shocked level.
+
         Parameters
         ----------
         base : Currency | str
@@ -79,8 +84,9 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         ids : list[str]
-            Equity identifier strings, with no leading or trailing whitespace.
-            An id absent from the market is reported as an
+            Equity identifier strings, each listed once and with no leading or
+            trailing whitespace. A ``FIXING:`` id cannot be shocked. An id
+            absent from the market is reported as an
             ``unresolved_target`` warning and not counted.
         pct : float
             Percent shock applied to each price; ``-100`` wipes it to zero.
@@ -488,7 +494,10 @@ class OperationSpec(_FactoryOnly):
         pct : float
             Percent shift applied to matched vol quotes.
         tenors : list[str], optional
-            Tenor labels to target. ``None`` targets all.
+            Tenor labels to target, such as ``"6M"``. ``None`` targets all.
+            Each label must fall exactly on a stored expiry on the surface's
+            clock; there is no snapping, so a tenor that matches today can stop
+            matching after a time roll, and applying the scenario then fails.
         strikes : list[float], optional
             Strike levels to target. ``None`` targets all.
 
@@ -657,7 +666,7 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         instrument_types : list[str]
-            Instrument type identifiers in snake_case.
+            Instrument type identifiers in snake_case; at least one.
         pct : float
             Percent shock applied to matched instruments.
 
@@ -693,7 +702,7 @@ class OperationSpec(_FactoryOnly):
         Parameters
         ----------
         instrument_types : list[str]
-            Instrument type identifiers in snake_case.
+            Instrument type identifiers in snake_case; at least one.
         bp : float
             Basis-point shift applied to matched instruments.
 

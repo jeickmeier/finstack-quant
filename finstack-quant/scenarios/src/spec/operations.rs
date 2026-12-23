@@ -64,7 +64,8 @@ pub enum OperationSpec {
     /// };
     /// ```
     EquityPricePct {
-        /// Equity identifiers to shock.
+        /// Equity identifiers to shock, each listed once. Historical fixings
+        /// (`FIXING:` identifiers) cannot be shocked.
         ids: Vec<String>,
         /// Percentage price change.
         pct: f64,
@@ -335,7 +336,8 @@ pub enum OperationSpec {
     VolSurfaceBucketPct {
         /// Volatility-surface identifier.
         vol_surface_id: CurveId,
-        /// Optional tenor strings (e.g., "1M", "3M").
+        /// Optional tenor strings (e.g., "1M", "3M"). Each must fall exactly on
+        /// a stored expiry on the surface's clock; there is no snapping.
         tenors: Option<Vec<String>>,
         /// Optional strike levels.
         strikes: Option<Vec<f64>>,
@@ -468,7 +470,7 @@ pub enum OperationSpec {
     /// };
     /// ```
     InstrumentPricePctByType {
-        /// Instrument types to shock.
+        /// Instrument types to shock; at least one.
         instrument_types: Vec<InstrumentType>,
         /// Percentage price change.
         pct: f64,
@@ -492,7 +494,7 @@ pub enum OperationSpec {
     /// };
     /// ```
     InstrumentSpreadBpByType {
-        /// Instrument types to shock.
+        /// Instrument types to shock; at least one.
         instrument_types: Vec<InstrumentType>,
         /// Basis point shift to apply.
         bp: f64,
