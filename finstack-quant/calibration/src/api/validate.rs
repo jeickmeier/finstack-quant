@@ -216,9 +216,9 @@ fn contract_diagnostic(error: &EnvelopeError) -> Diagnostic {
         EnvelopeError::QuoteIdNotInMarketData { quote_set, .. } => {
             format!("/plan/quote_sets/{}", escape_json_pointer(quote_set))
         }
-        EnvelopeError::JsonSerialize { .. }
-        | EnvelopeError::StrictLoad { .. }
-        | EnvelopeError::SolverNotConverged { .. } => "/".to_string(),
+        EnvelopeError::StrictLoad { .. } | EnvelopeError::SolverNotConverged { .. } => {
+            "/".to_string()
+        }
     };
     Diagnostic::new(
         format!("calibration/{}", error.kind_str().replace('_', "-")),
@@ -273,27 +273,6 @@ pub fn validate_calibration(envelope: &CalibrationEnvelope) -> Result<(), Envelo
 /// as an error.
 pub fn dry_run(envelope_json: &str) -> Result<CalibrationValidationReport, EnvelopeError> {
     Ok(validate(&parse_envelope(envelope_json)?))
-}
-
-impl CalibrationValidationReport {
-    /// Serialize this report as pretty-printed JSON.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`EnvelopeError::JsonSerialize`] if serialization fails.
-    pub fn to_json_pretty(&self) -> Result<String, EnvelopeError> {
-        serialize_pretty_json(self, "CalibrationValidationReport")
-    }
-}
-
-pub(crate) fn serialize_pretty_json<T: Serialize>(
-    value: &T,
-    target: &str,
-) -> Result<String, EnvelopeError> {
-    serde_json::to_string_pretty(value).map_err(|err| EnvelopeError::JsonSerialize {
-        target: target.to_string(),
-        message: err.to_string(),
-    })
 }
 
 /// Strictly parse a JSON envelope, enforcing its calibration schema marker.

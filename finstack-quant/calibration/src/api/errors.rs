@@ -6,6 +6,8 @@
 //! `From<EnvelopeError> for finstack_quant_core::Error` for callers that use
 //! the workspace-wide result type.
 
+use finstack_quant_core::wire::serde_label;
+
 fn suggestion_hint(suggestion: &Option<String>) -> String {
     match suggestion {
         Some(s) => format!(" Did you mean '{s}'?"),
@@ -49,21 +51,13 @@ pub struct StrictLoadDiagnostic {
     pub actual_version: Option<u32>,
 }
 
-/// The serde wire tag of a unit enum (`LoadPhase::Build` -> `"build"`).
-fn wire_tag<T: serde::Serialize>(value: &T) -> String {
-    serde_json::to_value(value)
-        .ok()
-        .and_then(|tag| tag.as_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
 impl StrictLoadDiagnostic {
     /// Project a core contract diagnostic onto the host-facing record.
     fn from_contract(diagnostic: &finstack_quant_core::contract::Diagnostic) -> Self {
         Self {
             code: diagnostic.code.clone(),
-            phase: wire_tag(&diagnostic.phase),
-            severity: wire_tag(&diagnostic.severity),
+            phase: serde_label(&diagnostic.phase).unwrap_or_default(),
+            severity: serde_label(&diagnostic.severity).unwrap_or_default(),
             pointer: diagnostic.pointer.clone(),
             message: diagnostic.message.clone(),
             contract: diagnostic.contract.clone(),
@@ -211,10 +205,10 @@ pub enum EnvelopeError {
         reason: String,
     },
     /// Two entries in `market_data` share the same `(kind, id)` (or same id
-    /// within the quote namespace shared by the eight `*_quote` kinds).
+    /// within the quote namespace shared by the `*_quote` kinds).
     #[error("market_data contains duplicate id '{id}' within kind '{datum_kind}'")]
     DuplicateMarketDatumId {
-        /// `"quote"` (shared namespace for the eight `*_quote` variants) or
+        /// `"quote"` (shared namespace for the `*_quote` variants) or
         /// the specific datum kind name for non-quote variants.
         ///
         /// Renamed to `datum_kind` in the Rust struct because the enum's serde
@@ -249,14 +243,6 @@ pub enum EnvelopeError {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         diagnostics: Vec<StrictLoadDiagnostic>,
     },
-    /// A JSON response payload could not be serialized.
-    #[error("failed to serialize {target} as JSON: {message}")]
-    JsonSerialize {
-        /// Payload being serialized, e.g. `"CalibrationValidationReport"`.
-        target: String,
-        /// Serializer-provided error description.
-        message: String,
-    },
 }
 
 impl EnvelopeError {
@@ -274,7 +260,6 @@ impl EnvelopeError {
             EnvelopeError::InvalidFxSpotDatum { .. } => "invalid_fx_spot_datum",
             EnvelopeError::DuplicateMarketDatumId { .. } => "duplicate_market_datum_id",
             EnvelopeError::QuoteIdNotInMarketData { .. } => "quote_id_not_in_market_data",
-            EnvelopeError::JsonSerialize { .. } => "json_serialize",
             EnvelopeError::StrictLoad { .. } => "strict_load",
         }
     }
@@ -293,7 +278,6 @@ impl EnvelopeError {
             EnvelopeError::DuplicateMarketDatumId { .. }
             | EnvelopeError::InvalidFxSpotDatum { .. }
             | EnvelopeError::QuoteIdNotInMarketData { .. }
-            | EnvelopeError::JsonSerialize { .. }
             | EnvelopeError::StrictLoad { .. } => None,
         }
     }
@@ -310,7 +294,7 @@ impl From<EnvelopeError> for finstack_quant_core::Error {
 }
 
 #[cfg(test)]
-mod wire_tag_tests {
+mod tests {
     use super::*;
     use finstack_quant_core::contract::{Diagnostic, LoadPhase, Severity};
 

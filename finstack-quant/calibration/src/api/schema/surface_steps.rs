@@ -52,16 +52,6 @@ pub enum FittedExpiryExtrapolation {
     FlatTotalVariance,
 }
 
-impl FittedExpiryExtrapolation {
-    /// Canonical wire name of the selected fitted-slice extrapolation.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Error => "error",
-            Self::FlatTotalVariance => "flat_total_variance",
-        }
-    }
-}
-
 /// Parameters for calibrating swaption volatility surfaces.
 ///
 /// Defines the structure and conventions for building a volatility surface

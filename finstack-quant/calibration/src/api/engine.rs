@@ -43,21 +43,6 @@ pub enum ExecutionStage {
     Solver,
 }
 
-impl ExecutionStage {
-    /// Stable snake-case stage identifier used by host-language bindings.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ingestion => "ingestion",
-            Self::Configuration => "configuration",
-            Self::Context => "context",
-            Self::Preflight => "preflight",
-            Self::Target => "target",
-            Self::Solver => "solver",
-        }
-    }
-}
-
 /// Solver diagnostics attached to a structured execution failure.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExecutionSolverDiagnostics {
@@ -101,7 +86,7 @@ impl ExecutionErrorDetails {
         serde_json::to_string(self).unwrap_or_else(|error| {
             serde_json::json!({
                 "stage": "target",
-                "category": "json_serialize",
+                "category": "serialization",
                 "cause": error.to_string(),
             })
             .to_string()

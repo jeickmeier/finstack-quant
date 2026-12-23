@@ -4787,3 +4787,14 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   quotes with explicit dates follow the same rule.
 - **valuations rates (breaking, Rust):** `IrsLegConventions` is removed; read
   `RateIndexConventions`, which gains `rolls_at_month_end`.
+- **calibration:** with `use_parallel`, a plan reports the earliest failing step. A later step's
+  hard error no longer hides an earlier step that missed its tolerance.
+- **calibration (breaking, Rust):** `SolverMethod`, `ResidualUnits`, `DiagnosticUnavailableReason`,
+  `FittedExpiryExtrapolation` and `ExecutionStage` lose `as_str`; use
+  `finstack_quant_core::wire::serde_label`. `EnvelopeError::to_json_pretty`,
+  `CalibrationValidationReport::to_json_pretty` and the unreachable `EnvelopeError::JsonSerialize`
+  (wire kind `json_serialize`) are removed.
+- **calibration (WASM):** `calibrationEnvelopeContentHash`, `calibrationEnvelopeWithoutQuote` and
+  `calibrationEnvelopeBumpQuotesBp` load the envelope as `calibrate` does and throw
+  `CalibrationEnvelopeError` for one that is malformed, oversized or carries a wrong schema marker.
+- **calibration:** volatility-surface step traces drop the constant `surface_built` entry.
