@@ -95,7 +95,7 @@ export interface BetaResult {
   ci_upper: FiniteOrNanWireFordouble;
   /**
    * Two-sided confidence level of `ci_lower`/`ci_upper` as a decimal
-   * probability (`0.95` = 95%). The interval is
+   * probability, always `0.95`. The interval is
    * `beta ± t_{n_obs − 2, (1 + confidence_level) / 2} × std_err`.
    */
   confidence_level: number;

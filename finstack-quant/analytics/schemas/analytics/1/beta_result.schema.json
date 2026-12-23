@@ -67,7 +67,7 @@
       "description": "Upper bound of the 95% confidence interval, or [`f64::NAN`] when\nundefined."
     },
     "confidence_level": {
-      "description": "Two-sided confidence level of `ci_lower`/`ci_upper` as a decimal\nprobability (`0.95` = 95%). The interval is\n`beta ± t_{n_obs − 2, (1 + confidence_level) / 2} × std_err`.",
+      "description": "Two-sided confidence level of `ci_lower`/`ci_upper` as a decimal\nprobability, always `0.95`. The interval is\n`beta ± t_{n_obs − 2, (1 + confidence_level) / 2} × std_err`.",
       "format": "double",
       "type": "number"
     },

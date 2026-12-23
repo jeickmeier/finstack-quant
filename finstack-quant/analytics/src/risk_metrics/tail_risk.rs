@@ -73,15 +73,6 @@ pub(crate) fn expected_shortfall_validated(returns: &[f64], confidence: f64) -> 
     core_expected_shortfall(returns, confidence)
 }
 
-#[cfg(test)]
-fn value_at_risk_and_es(returns: &[f64], confidence: f64) -> Result<(f64, f64)> {
-    let data = historical_sample(returns, confidence)?;
-    if data.is_empty() {
-        return Ok((f64::NAN, f64::NAN));
-    }
-    quantile_and_tail_mean_sorted(&data, 1.0 - confidence)
-}
-
 /// Unannualized magnitude ratio of upper and lower R-7 quantiles.
 ///
 /// # Arguments
@@ -325,7 +316,7 @@ mod tests {
         let mut sample = vec![0.0; 30];
         sample[0] = -0.2;
         sample[1] = -0.1;
-        let (var, es) = value_at_risk_and_es(&sample, 0.95).expect("valid sample");
+        let (var, es, _) = historical_tail_summary(&sample, 0.95).expect("valid sample");
         assert!((var + 0.055).abs() < 1e-14);
         assert!((es + 0.16666666666666666).abs() < 1e-14);
         assert!(es <= var);
@@ -465,7 +456,7 @@ mod tests {
             let sample: Vec<f64> = (0..len)
                 .map(|i| ((i * 37 % 200) as f64 - 100.0) * 0.0015)
                 .collect();
-            let (joint_var, joint_es) = value_at_risk_and_es(&sample, confidence).unwrap();
+            let (joint_var, joint_es, _) = historical_tail_summary(&sample, confidence).unwrap();
             assert!((joint_var - expected_var).abs() < 1e-14);
             assert!((joint_es - expected_es).abs() < 1e-14);
             let actual_var = value_at_risk_validated(&sample, confidence).expect("validated VaR");
