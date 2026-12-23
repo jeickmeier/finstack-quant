@@ -166,6 +166,43 @@ fn parametric_ns_honors_explicit_acceptance_tolerance() {
 }
 
 #[test]
+fn an_earlier_bad_fit_is_reported_before_a_later_hard_error() {
+    // The steps are independent, so a parallel run solves them in one batch. The
+    // first misses its tolerance; the second has fewer quotes than parameters.
+    let mut request = rounded_strip();
+    request.plan.settings.discount_curve.validation_tolerance = 1e-9;
+    let mut underdetermined = request.plan.steps[0].clone();
+    underdetermined.id = "underdetermined".to_string();
+    underdetermined.quote_set = "short".to_string();
+    let StepParams::Parametric(params) = &mut underdetermined.params else {
+        unreachable!("the strip has one parametric step");
+    };
+    params.curve_id = "USD-NS-SHORT".into();
+    request
+        .plan
+        .quote_sets
+        .insert("short".into(), vec![QuoteId::new("3M"), QuoteId::new("1Y")]);
+    request.plan.steps.push(underdetermined);
+
+    for use_parallel in [false, true] {
+        request.plan.settings.use_parallel = use_parallel;
+        let error = engine::calibrate(&request).expect_err("neither step can be accepted");
+        let details = error.details();
+        assert_eq!(
+            (details.stage, details.step_id.as_deref()),
+            (engine::ExecutionStage::Solver, Some("ns")),
+            "use_parallel={use_parallel}: {error}"
+        );
+    }
+
+    request.plan.steps.remove(0);
+    let details = engine::calibrate(&request)
+        .expect_err("two quotes cannot fix four parameters")
+        .details();
+    assert_eq!(details.stage, engine::ExecutionStage::Target);
+}
+
+#[test]
 fn parametric_ns_per_quote_residuals_are_in_per_notional_units() {
     let result = engine::calibrate(&rounded_strip()).expect("default acceptance");
     let report = &result.result.step_reports["ns"];
