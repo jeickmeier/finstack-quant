@@ -1,19 +1,19 @@
 //! Tier 1 happy-path tests for Areas 1–3:
-//! 1. Aggregation (`aggregate_by_period`, `aggregate_cashflows_checked`, `calendar_year_ladder`, `PeriodAggregation`)
+//! 1. Aggregation (`aggregate_by_period`, `cash_total`, `calendar_year_ladder`, `PeriodAggregation`)
 //! 2. Repayment Life (`repayment_life`)
 //! 3. Schedule Lifecycle, Ordering, Merge, Table, Traits & JSON Bridge
 
 use std::collections::BTreeSet;
 
 use finstack_quant_cashflows::aggregation::{
-    PeriodAggregation, aggregate_by_period, aggregate_cashflows_checked, calendar_year_ladder,
-    repayment_life,
+    PeriodAggregation, aggregate_by_period, calendar_year_ladder, calendar_year_ladder_table,
+    cash_total, repayment_life,
 };
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType, FeeSpec,
-    FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec, Notional, OvernightCoupon,
-    PrepaymentApplicationOrder, PrincipalEventSpec, PrincipalExchange, StepUpCouponSpec,
-    merge_cashflow_schedules, outstanding_on,
+    FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec, Notional,
+    OvernightCoupon, OvernightIndexConstraintApplication, PrepaymentApplicationOrder,
+    PrincipalEventSpec, PrincipalExchange, StepUpCouponSpec, merge_cashflow_schedules,
 };
 use finstack_quant_cashflows::fixings::ProjectedFixing;
 use finstack_quant_cashflows::{
@@ -39,8 +39,9 @@ use time::Month;
 use std::cmp::Ordering;
 
 use super::super::support::{
-    TestScheduleSource, annual_30360, assert_schedule_table_columns_exact, cmp_via_public_sort, d,
-    flat_forward_market, money_dec, quarterly_act360, rows_from_schedule_table, usd_dec, usd_i,
+    TestScheduleSource, annual_30360, assert_schedule_table_columns_exact,
+    assert_validation_err_contains, cmp_via_public_sort, d, flat_forward_market, money_dec,
+    quarterly_act360, rows_from_schedule_table, usd_dec, usd_i,
 };
 
 fn quarterly_periods_2025() -> Vec<Period> {
@@ -93,34 +94,37 @@ fn tier1_aggregate_by_period_multi_currency_and_half_open_boundaries() {
 
     let agg = aggregate_by_period(&flows, &periods).expect("aggregate_by_period");
     assert_eq!(agg.len(), 3, "empty Q3 must be omitted");
-    assert!(agg.get_period("2025Q3").is_none());
+    assert!(
+        agg.get_period("2025Q3".parse().expect("period id"))
+            .is_none()
+    );
 
     assert_eq!(
-        agg.get_amount("2025Q1", Currency::USD)
+        agg.get_amount("2025Q1".parse().expect("period id"), Currency::USD)
             .expect("Q1 USD")
             .amount_decimal(),
         dec!(120.500)
     );
     assert_eq!(
-        agg.get_amount("2025Q1", Currency::EUR)
+        agg.get_amount("2025Q1".parse().expect("period id"), Currency::EUR)
             .expect("Q1 EUR")
             .amount_decimal(),
         dec!(50.5)
     );
     assert_eq!(
-        agg.get_amount("2025Q2", Currency::USD)
+        agg.get_amount("2025Q2".parse().expect("period id"), Currency::USD)
             .expect("Q2 USD")
             .amount_decimal(),
         dec!(40.00)
     );
     assert_eq!(
-        agg.get_amount("2025Q2", Currency::GBP)
+        agg.get_amount("2025Q2".parse().expect("period id"), Currency::GBP)
             .expect("Q2 GBP")
             .amount_decimal(),
         dec!(12.25)
     );
     assert_eq!(
-        agg.get_amount("2025Q4", Currency::EUR)
+        agg.get_amount("2025Q4".parse().expect("period id"), Currency::EUR)
             .expect("Q4 EUR")
             .amount_decimal(),
         dec!(75.75)
@@ -217,13 +221,26 @@ fn tier1_period_aggregation_get_period_get_amount_rows_serde_and_to_table() {
     map.insert(q2, IndexMap::new());
 
     let agg = PeriodAggregation::try_from(map).expect("valid PeriodAggregation");
-    assert_eq!(agg.get_period("2025Q1").expect("Q1 exists").len(), 2);
-    assert_eq!(agg.get_period("2025Q2").expect("Q2 exists").len(), 0);
     assert_eq!(
-        agg.get_amount("2025Q1", Currency::USD),
+        agg.get_period("2025Q1".parse().expect("period id"))
+            .expect("Q1 exists")
+            .len(),
+        2
+    );
+    assert_eq!(
+        agg.get_period("2025Q2".parse().expect("period id"))
+            .expect("Q2 exists")
+            .len(),
+        0
+    );
+    assert_eq!(
+        agg.get_amount("2025Q1".parse().expect("period id"), Currency::USD),
         Some(usd_dec(dec!(125.5)))
     );
-    assert_eq!(agg.get_amount("2025Q2", Currency::USD), None);
+    assert_eq!(
+        agg.get_amount("2025Q2".parse().expect("period id"), Currency::USD),
+        None
+    );
 
     let rows = agg.rows();
     assert_eq!(rows.len(), 2);
@@ -257,8 +274,8 @@ fn tier1_period_aggregation_get_period_get_amount_rows_serde_and_to_table() {
 }
 
 #[test]
-fn tier1_aggregate_cashflows_checked_exact_decimal_and_empty() {
-    let empty = aggregate_cashflows_checked(&[], Currency::EUR).expect("empty sum");
+fn tier1_cash_total_exact_decimal_and_empty() {
+    let empty = cash_total(&[], Currency::EUR).expect("empty sum");
     assert_eq!(empty, Money::zero(Currency::EUR));
 
     let sub_cent = vec![
@@ -267,7 +284,7 @@ fn tier1_aggregate_cashflows_checked_exact_decimal_and_empty() {
         (d(2025, Month::January, 3), usd_dec(dec!(0.003))),
         (d(2025, Month::January, 4), usd_dec(dec!(0.000000123456))),
     ];
-    let total = aggregate_cashflows_checked(&sub_cent, Currency::USD).expect("sub-cent exact sum");
+    let total = cash_total(&sub_cent, Currency::USD).expect("sub-cent exact sum");
     assert_eq!(total.currency(), Currency::USD);
     assert_eq!(total.amount_decimal(), dec!(0.006000123456));
 }
@@ -365,55 +382,33 @@ fn tier1_calendar_year_ladder_free_fn_schedule_method_and_table() {
     )
     .expect("schedule");
 
-    let pvs = vec![-1000.0, 24.5, 4.9, 0.0, 28.0, 190.0, 14.0, 0.0];
-    let sched_rows = schedule
-        .calendar_year_ladder(&pvs)
-        .expect("schedule ladder");
+    let sched_rows = schedule.calendar_year_ladder().expect("schedule ladder");
     assert_eq!(
         sched_rows.len(),
         2,
         "2027 has only non-cash DefaultedNotional"
     );
     assert_eq!(sched_rows[0].year, 2025);
-    assert!((sched_rows[0].non_principal - 30.0).abs() < 1e-12);
-    assert!((sched_rows[0].principal - (-1000.0)).abs() < 1e-12);
-    assert!((sched_rows[0].pv - (-970.6)).abs() < 1e-12);
-
+    assert_eq!(sched_rows[0].principal_cash, usd_i(-1000));
+    assert_eq!(sched_rows[0].other_cash, usd_i(30));
     assert_eq!(sched_rows[1].year, 2026);
-    assert!((sched_rows[1].non_principal - 45.0).abs() < 1e-12);
-    assert!((sched_rows[1].principal - 200.0).abs() < 1e-12);
-    assert!((sched_rows[1].pv - 232.0).abs() < 1e-12);
+    assert_eq!(sched_rows[1].principal_cash, usd_i(200));
+    assert_eq!(sched_rows[1].other_cash, usd_i(45));
 
-    // Free function with padded/mixed-case labels matches schedule method exactly.
-    let dates: Vec<_> = schedule.get_flows().iter().map(|f| f.get_date()).collect();
-    let amounts: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .map(|f| f.get_amount().amount())
-        .collect();
-    let labels_owned: Vec<String> = schedule
-        .get_flows()
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            if i % 2 == 0 {
-                format!("  {}  ", f.get_kind().to_string().to_uppercase())
-            } else {
-                f.get_kind().to_string()
-            }
-        })
-        .collect();
-    let label_refs: Vec<&str> = labels_owned.iter().map(String::as_str).collect();
-    let free_rows = calendar_year_ladder(&dates, &label_refs, &amounts, &pvs).expect("free ladder");
-    assert_eq!(free_rows, sched_rows);
+    // The free function takes the cash rows alone.
+    let flows = schedule.get_flows();
+    let cash = flows.iter().filter(|f| f.get_kind().is_cash_settlement());
+    assert_eq!(calendar_year_ladder(cash).expect("free ladder"), sched_rows);
+    assert_validation_err_contains(calendar_year_ladder(flows), "takes cash rows");
 
     // Table representation checks.
-    let table = schedule
-        .calendar_year_ladder_table(&pvs)
-        .expect("ladder table");
+    let table = calendar_year_ladder_table(&sched_rows).expect("ladder table");
     assert_eq!(table.row_count, 2);
     let col_names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(col_names, vec!["year", "non_principal", "principal", "pv"]);
+    assert_eq!(
+        col_names,
+        vec!["year", "currency", "principal_cash", "other_cash"]
+    );
     assert_eq!(
         table.columns[0].data,
         TableColumnData::Int64(vec![2025, 2026])
@@ -647,7 +642,7 @@ fn tier1_schedule_from_flows_validate_coupons_dates_and_dated_flows() {
     // Excludes: Pik, DefaultedNotional, zero-cash Notional balance marker.
     assert_eq!(dated.len(), 6);
     assert!(dated.contains(&(q2, Money::zero(Currency::USD))));
-    let total_cash = aggregate_cashflows_checked(&dated, Currency::USD).expect("sum cash");
+    let total_cash = cash_total(&dated, Currency::USD).expect("sum cash");
     assert_eq!(total_cash.amount_decimal(), dec!(-73));
 
     let raw_count = schedule.get_flows().len();
@@ -655,7 +650,7 @@ fn tier1_schedule_from_flows_validate_coupons_dates_and_dated_flows() {
 }
 
 #[test]
-fn tier1_schedule_mutators_update_retain_push_and_with_notional() {
+fn tier1_schedule_parts_rebuild_with_edited_rows_notional_and_metadata() {
     let issue = d(2025, Month::January, 1);
     let mat = d(2026, Month::January, 1);
     let mut b = CashFlowSchedule::builder();
@@ -666,16 +661,10 @@ fn tier1_schedule_mutators_update_retain_push_and_with_notional() {
             rate: dec!(0.05),
             schedule: annual_30360(),
         });
-    let mut sched = b
-        .build(None)
-        .expect("build")
-        .with_representation(CashflowRepresentation::Projected);
-    assert_eq!(
-        sched.get_meta().representation,
-        CashflowRepresentation::Projected
-    );
+    let base = b.build(None, None).expect("build");
+    let (mut flows, _, day_count, meta) = base.clone().into_parts();
+    assert_eq!(flows, base.get_flows());
 
-    // Push a mid-year fee.
     let fee = CashFlowParams::new(
         d(2025, Month::July, 1),
         None,
@@ -686,36 +675,25 @@ fn tier1_schedule_mutators_update_retain_push_and_with_notional() {
     )
     .build()
     .expect("fee");
-    sched.push_flow(fee).expect("push_flow");
-    assert_eq!(sched.get_flows().len(), 4);
-
-    // Update fee amount via update_flows.
-    sched
-        .update_flows(|p| {
-            if p.kind == CFKind::Fee {
-                p.amount = usd_i(15);
-            }
-            Ok(())
-        })
-        .expect("update_flows");
-    let fee_row = sched
-        .get_flows()
-        .iter()
-        .find(|f| f.get_kind() == CFKind::Fee)
-        .expect("fee present");
-    assert_eq!(fee_row.get_amount(), usd_i(15));
-
-    // Retain all except Fee.
-    sched
-        .retain_flows(|f| f.get_kind() != CFKind::Fee)
-        .expect("retain_flows");
-    assert_eq!(sched.get_flows().len(), 3);
-
-    // with_notional replaces representative notional while validating balances.
-    let updated = sched
-        .with_notional(Notional::par(2000.0, Currency::USD).expect("2000"))
-        .expect("with_notional");
-    assert_eq!(updated.get_notional().initial, usd_i(2000));
+    // Appended out of date order, so the constructor has to sort it.
+    flows.push(fee.clone());
+    let edited = CashFlowSchedule::from_flows(
+        flows,
+        Notional::par(2000.0, Currency::USD).expect("2000"),
+        day_count,
+        CashFlowMeta {
+            representation: CashflowRepresentation::Projected,
+            ..meta
+        },
+    )
+    .expect("edited schedule");
+    assert_eq!(edited.get_flows().len(), 4);
+    assert_eq!(edited.get_flows()[base.get_flows().len() - 2], fee);
+    assert_eq!(edited.get_notional().initial, usd_i(2000));
+    assert_eq!(
+        edited.get_meta().representation,
+        CashflowRepresentation::Projected
+    );
 }
 
 #[test]
@@ -790,8 +768,6 @@ fn tier1_schedule_balance_views_outstanding_by_date_at_dates_on_and_balances_by_
     assert_eq!(queries.len(), expected.len());
     for ((&q, got), exp) in queries.iter().zip(at_dates.iter()).zip(expected) {
         assert_eq!(got.amount_decimal(), Decimal::from(exp), "query {q}");
-        let on_val = outstanding_on(&path, q, 0.0);
-        assert!((on_val - exp as f64).abs() < 1e-12, "outstanding_on {q}");
     }
 
     let by_flow = sched.balances_by_flow().expect("balances_by_flow");
@@ -1028,7 +1004,25 @@ fn tier1_merge_cashflow_schedules_metadata_precedence_and_sorting() {
         payment_date: mat,
         currency: Currency::USD,
         spec: FloatingCouponSpec {
-            rate_spec: FloatingRateSpec::sofr(dec!(100)),
+            rate_spec: FloatingRateSpec {
+                index_id: "USD-SOFR".into(),
+                forward_curve_id: "USD-SOFR".into(),
+                spread_bp: dec!(100),
+                gearing: Decimal::ONE,
+                gearing_includes_spread: true,
+                index_floor_bp: None,
+                all_in_floor_bp: None,
+                all_in_cap_bp: None,
+                index_cap_bp: None,
+                overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+                reset_frequency: Tenor::quarterly(),
+                index_tenor: None,
+                reset_lag_days: 0,
+                fixing_calendar_id: Some("sofr".into()),
+                compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+                overnight_basis: Some(DayCount::Act360),
+                index_day_count: None,
+            },
             coupon_type: CouponType::Cash,
             schedule: quarterly_act360(),
         },
@@ -1229,7 +1223,7 @@ fn tier1_schedule_table_roundtrip_to_table_and_from_rows() {
             coupon_type: CouponType::Cash,
             schedule: quarterly_act360(),
         });
-    let orig = b.build(Some(&market)).expect("orig schedule");
+    let orig = b.build(Some(&market), Some(issue)).expect("orig schedule");
 
     let table_no_out = orig.to_table(false).expect("to_table(false)");
     assert_schedule_table_columns_exact(&table_no_out, false);
@@ -1409,7 +1403,7 @@ fn tier1_json_bridge_all_coupon_leg_variants_payment_program_and_dated_flow_json
         let parsed: CashflowScheduleBuildSpec =
             serde_json::from_str(&wire).expect("deserialize build spec");
         let sched = parsed
-            .build(Some(&market), None)
+            .build(Some(&market), Some(issue))
             .expect("build from JSON spec");
         sched.validate().expect("valid built schedule");
         assert!(

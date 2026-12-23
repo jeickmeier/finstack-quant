@@ -56,11 +56,12 @@ impl<'a> RedemptionBasis<'a> {
         exercise_date: Date,
         maturity: Date,
     ) -> (f64, f64) {
-        let after_events = finstack_quant_cashflows::builder::outstanding_on(
+        let after_events = crate::balance_path::balance_on(
             &self.outstanding_by_date,
             exercise_date,
-            self.schedule.get_notional().initial.amount(),
-        );
+            self.schedule.get_notional().initial,
+        )
+        .amount();
         let (principal_redeemed, replaced_redemption) = if exercise_date == maturity {
             self.schedule
                 .get_flows()

@@ -18,7 +18,7 @@
 //! monotonic behavior of key outputs (WAL, total interest, total principal,
 //! tranche cashflows, OC ratios).
 
-use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
+use finstack_quant_cashflows::aggregation::cash_total;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::currency::Currency;
@@ -229,9 +229,10 @@ fn build_clo(cpr: f64, cdr: f64, recovery: f64, recovery_lag: u32) -> Structured
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
 
-    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-    clo.credit_model.recovery_spec = RecoveryModelSpec::with_lag(recovery, recovery_lag);
+    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
+    clo.credit_model.recovery_spec =
+        RecoveryModelSpec::with_lag(recovery, recovery_lag).expect("valid model");
     clo
 }
 
@@ -253,7 +254,7 @@ fn check_cash(run: &SimulationRun, expected: f64) {
         .values()
         .flat_map(|note| note.cashflows.iter().copied())
         .collect();
-    let cash = aggregate_cashflows_checked(&rows, Currency::USD).expect("USD receipts");
+    let cash = cash_total(&rows, Currency::USD).expect("USD receipts");
     assert!(
         (cash.amount() - expected).abs() < 0.01,
         "USD cash {cash}, expected {expected}"

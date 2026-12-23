@@ -132,24 +132,6 @@ pub fn fee_spec_get_stub(
     to_js_value(&spec.get_stub())
 }
 
-macro_rules! zero_arg_specs {
-    ($ty:ident, $ret_ty:literal => {
-        $(
-            $(#[$doc:meta])*
-            $method:ident as $fn_name:ident => $js_name:ident;
-        )+
-    }) => {
-        $(
-            #[finstack_quant_wasm_macros::plain_docs]
-            $(#[$doc])*
-            #[wasm_bindgen(js_name = $js_name, unchecked_return_type = $ret_ty)]
-            pub fn $fn_name() -> Result<JsValue, JsValue> {
-                to_js_value(&$ty::$method())
-            }
-        )+
-    };
-}
-
 macro_rules! validate_specs {
     ($(
         $(#[$doc:meta])*
@@ -165,27 +147,6 @@ macro_rules! validate_specs {
                 js_wire::<$ty>(&$param, stringify!($param))?
                     .validate()
                     .map_err(to_js_err)
-            }
-        )+
-    };
-}
-
-macro_rules! spread_float_specs {
-    ($(
-        $(#[$doc:meta])*
-        $method:ident as $fn_name:ident => $js_name:ident;
-    )+) => {
-        $(
-            #[finstack_quant_wasm_macros::plain_docs]
-            $(#[$doc])*
-            #[wasm_bindgen(js_name = $js_name, unchecked_return_type = "generated.cashflows.FloatingRateSpec")]
-            pub fn $fn_name(
-                #[wasm_bindgen(js_name = "spreadBp", unchecked_param_type = "string")]
-                spread_bp: JsValue,
-            ) -> Result<JsValue, JsValue> {
-                to_js_value(&FloatingRateSpec::$method(
-                    js_decimal(&spread_bp, "spreadBp")?.0,
-                ))
             }
         )+
     };
@@ -269,18 +230,6 @@ validate_specs! {
 
 // --- Floating-rate conventions ----------------------------------------------
 
-zero_arg_specs! { FloatingLegCompounding, "generated.cashflows.FloatingLegCompounding" => {
-    /// USD SOFR FRN compounding convention: ISDA 2021 observation shift of 2 business days (Rust `FloatingLegCompounding::sofr_observation_shift`).
-    ///
-    /// @returns `FloatingLegCompounding` wire value `{ compounded_with_observation_shift: { shift_days: 2 } }`.
-    sofr_observation_shift as floating_leg_compounding_sofr_observation_shift => floatingLegCompoundingSofrObservationShift;
-
-    /// GBP SONIA FRN compounding convention: ISDA 2021 observation shift of 5 business days (Rust `FloatingLegCompounding::sonia_observation_shift`).
-    ///
-    /// @returns `FloatingLegCompounding` wire value `{ compounded_with_observation_shift: { shift_days: 5 } }`.
-    sonia_observation_shift as floating_leg_compounding_sonia_observation_shift => floatingLegCompoundingSoniaObservationShift;
-}}
-
 /// Whether a compounding convention builds the period rate from daily overnight
 /// fixings (Rust `FloatingLegCompounding::is_overnight`).
 ///
@@ -293,29 +242,6 @@ pub fn floating_leg_compounding_is_overnight(
     value: JsValue,
 ) -> Result<bool, JsValue> {
     Ok(js_wire::<FloatingLegCompounding>(&value, "value")?.is_overnight())
-}
-
-spread_float_specs! {
-    /// USD SOFR floating-rate specification (curve `USD-SOFR`, compounded in arrears).
-    ///
-    /// @param spreadBp - Spread over the index in basis points, as an exact decimal string (`"150"` = 1.50%).
-    /// @returns `FloatingRateSpec` wire object with the Rust SOFR conventions.
-    /// @throws If `spreadBp` is not a string (kind `invalid_type`) or not a decimal number (kind `validation`).
-    sofr as floating_rate_spec_sofr => floatingRateSpecSofr;
-
-    /// GBP SONIA floating-rate specification (curve `GBP-SONIA`, compounded in arrears).
-    ///
-    /// @param spreadBp - Spread over the index in basis points, as an exact decimal string (`"150"` = 1.50%).
-    /// @returns `FloatingRateSpec` wire object with the Rust SONIA conventions.
-    /// @throws If `spreadBp` is not a string (kind `invalid_type`) or not a decimal number (kind `validation`).
-    sonia as floating_rate_spec_sonia => floatingRateSpecSonia;
-
-    /// EUR 3-month EURIBOR floating-rate specification (term rate set in advance).
-    ///
-    /// @param spreadBp - Spread over the index in basis points, as an exact decimal string (`"150"` = 1.50%).
-    /// @returns `FloatingRateSpec` wire object with the Rust EURIBOR 3M conventions.
-    /// @throws If `spreadBp` is not a string (kind `invalid_type`) or not a decimal number (kind `validation`).
-    euribor_3m as floating_rate_spec_euribor_3m => floatingRateSpecEuribor3m;
 }
 
 // --- Notional ------------------------------------------------------------------
@@ -374,9 +300,7 @@ macro_rules! credit_model_factories {
             pub fn $fn_name(
                 $(#[wasm_bindgen(js_name = $label, unchecked_param_type = $ts)] $arg: JsValue),+
             ) -> Result<JsValue, JsValue> {
-                let model = $ty::$method($($convert(&$arg, $label)?),+);
-                model.validate().map_err(to_js_err)?;
-                to_js_value(&model)
+                to_js_value(&$ty::$method($($convert(&$arg, $label)?),+).map_err(to_js_err)?)
             }
         )+
     };
@@ -511,8 +435,8 @@ pub fn recovery_model_spec_with_severity_vector(
     severity_vector: JsValue,
 ) -> Result<JsValue, JsValue> {
     let model = js_wire::<RecoveryModelSpec>(&spec, "spec")?
-        .with_severity_vector(js_f64_seq(&severity_vector, "severityVector")?);
-    model.validate().map_err(to_js_err)?;
+        .with_severity_vector(js_f64_seq(&severity_vector, "severityVector")?)
+        .map_err(to_js_err)?;
     to_js_value(&model)
 }
 
@@ -611,57 +535,3 @@ pub fn recovery_model_spec_recovery_rate(
         .recovery_rate(js_uint(&seasoning_months, "seasoningMonths")?)
         .map_err(to_js_err)
 }
-
-// --- ScheduleParams ----------------------------------------------------------------
-
-zero_arg_specs! { ScheduleParams, "generated.cashflows.ScheduleParams" => {
-    /// Quarterly Act/360 schedule with Modified Following on a weekends-only calendar.
-    ///
-    /// @returns `ScheduleParams` wire object: short-front stubs, no end-of-month roll, no payment lag.
-    /// @throws If the parameters cannot be serialized.
-    quarterly_act360 as schedule_params_quarterly_act360 => scheduleParamsQuarterlyAct360;
-
-    /// Semi-annual 30/360 schedule with Modified Following on a weekends-only calendar.
-    ///
-    /// @returns `ScheduleParams` wire object: short-front stubs, no end-of-month roll, no payment lag.
-    /// @throws If the parameters cannot be serialized.
-    semiannual_30360 as schedule_params_semiannual_30360 => scheduleParamsSemiannual30360;
-
-    /// Annual ISDA Act/Act schedule with Following on a weekends-only calendar.
-    ///
-    /// Treasury schedules require ICMA and the security's contractual roll.
-    ///
-    /// @returns `ScheduleParams` wire object: short-front stubs, no end-of-month roll, no payment lag.
-    /// @throws If the parameters cannot be serialized.
-    annual_actact as schedule_params_annual_actact => scheduleParamsAnnualActact;
-
-    /// USD corporate bond: semi-annual, 30/360, Following, USNY.
-    ///
-    /// @returns `ScheduleParams` wire object for a plain USD corporate coupon schedule.
-    /// @throws If the parameters cannot be serialized.
-    usd_corporate_bond as schedule_params_usd_corporate_bond => scheduleParamsUsdCorporateBond;
-
-    /// EUR €STR swap leg: annual, Act/360, Modified Following, TARGET2, T+1 payment lag.
-    ///
-    /// @returns `ScheduleParams` wire object for a €STR-style floating leg.
-    /// @throws If the parameters cannot be serialized.
-    eur_estr_swap as schedule_params_eur_estr_swap => scheduleParamsEurEstrSwap;
-
-    /// EUR government bond: annual, Act/Act, Following, TARGET2.
-    ///
-    /// @returns `ScheduleParams` wire object for an annual EUR government coupon schedule.
-    /// @throws If the parameters cannot be serialized.
-    eur_gov_bond as schedule_params_eur_gov_bond => scheduleParamsEurGovBond;
-
-    /// GBP SONIA swap leg: annual, Act/365F, Modified Following, GBLO, no payment lag.
-    ///
-    /// @returns `ScheduleParams` wire object for a SONIA-style floating leg.
-    /// @throws If the parameters cannot be serialized.
-    gbp_sonia_swap as schedule_params_gbp_sonia_swap => scheduleParamsGbpSoniaSwap;
-
-    /// JPY TONA swap leg: annual, Act/365F, Modified Following, JPTO, T+2 payment lag.
-    ///
-    /// @returns `ScheduleParams` wire object for a TONA-style floating leg.
-    /// @throws If the parameters cannot be serialized.
-    jpy_tona_swap as schedule_params_jpy_tona_swap => scheduleParamsJpyTonaSwap;
-}}

@@ -1,6 +1,6 @@
 //! Smoke tests for the `finstack_quant_cashflows` bridge re-export.
 
-use finstack_quant_cashflows::builder::CashFlowSchedule;
+use finstack_quant_cashflows::builder::{CashFlowSchedule, RollRule};
 use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec, ScheduleParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -55,7 +55,7 @@ fn bridge_builder_schedule_builds() {
             maturity,
         )
         .fixed_cf(fixed_spec)
-        .build(None)
+        .build(None, None)
         .expect("bridge builder should build schedule");
 
     assert!(
@@ -103,7 +103,17 @@ fn bridge_period_generation_works() {
 
 #[test]
 fn bridge_schema_serde_smoke() {
-    let params = ScheduleParams::eur_estr_swap();
+    let params = ScheduleParams {
+        frequency: Tenor::annual(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "target2".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 1,
+        adjust_accrual_dates: true,
+        roll_rule: RollRule::None,
+    };
     let json = serde_json::to_string(&params).expect("serialize schedule params");
     let roundtrip: ScheduleParams =
         serde_json::from_str(&json).expect("deserialize schedule params");

@@ -2,7 +2,10 @@
 //! own terms after a principal change settled outside the schedule.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_cashflows::builder::{AmortizationSpec, CashFlowSchedule, CouponType, RateSpec};
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, CashFlowSchedule, CouponType, FloatingLegCompounding, FloatingRateSpec,
+    OvernightIndexConstraintApplication, RateSpec,
+};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
@@ -15,8 +18,31 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
     DrawRepayEvent, DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
 };
 use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
+use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use time::macros::date;
+
+fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
+    FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    }
+}
 
 fn usd(amount: f64) -> Money {
     Money::new(amount, Currency::USD).expect("finite amount")
@@ -751,7 +777,6 @@ fn a_dated_coupon_election_splits_the_coupons_it_covers() {
 
 #[test]
 fn a_scheduled_sofr_revolver_earns_only_observations_through_the_reporting_date() {
-    use finstack_quant_cashflows::builder::FloatingRateSpec;
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
@@ -764,7 +789,7 @@ fn a_scheduled_sofr_revolver_earns_only_observations_through_the_reporting_date(
     facility.drawn = facility.commitment;
     facility.calendar_id = Some("weekends_only".into());
     facility.business_day_convention = BusinessDayConvention::Unadjusted;
-    let mut spec = FloatingRateSpec::sofr(0.into());
+    let mut spec = sofr_rate(0.into());
     spec.reset_frequency = Tenor::monthly();
     facility.frequency = Tenor::monthly();
     facility.rate = RateSpec::Floating(spec);
@@ -806,7 +831,6 @@ fn a_scheduled_sofr_revolver_earns_only_observations_through_the_reporting_date(
 /// first weekend day and nothing is added until Tuesday.
 #[test]
 fn a_shifted_sofr_revolver_earns_each_fixing_with_its_first_day() {
-    use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec};
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
@@ -820,7 +844,7 @@ fn a_shifted_sofr_revolver_earns_each_fixing_with_its_first_day() {
     facility.calendar_id = Some("weekends_only".into());
     facility.business_day_convention = BusinessDayConvention::Unadjusted;
     facility.frequency = Tenor::monthly();
-    let mut spec = FloatingRateSpec::sofr(0.into());
+    let mut spec = sofr_rate(0.into());
     spec.reset_frequency = Tenor::monthly();
     spec.compounding =
         Some(FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 });
@@ -874,7 +898,6 @@ fn a_shifted_sofr_revolver_earns_each_fixing_with_its_first_day() {
 /// balance.
 #[test]
 fn a_sofr_revolver_drawn_over_a_closure_earns_the_index_on_every_day() {
-    use finstack_quant_cashflows::builder::FloatingRateSpec;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_valuations_core::instruments::Instrument;
     let event = |date, is_draw| DrawRepayEvent {
@@ -891,7 +914,7 @@ fn a_sofr_revolver_drawn_over_a_closure_earns_the_index_on_every_day() {
     facility.commitment = usd(50_000_000.0);
     facility.drawn = usd(10_000_000.0);
     facility.frequency = Tenor::monthly();
-    let mut spec = FloatingRateSpec::sofr(0.into());
+    let mut spec = sofr_rate(0.into());
     spec.reset_frequency = Tenor::monthly();
     facility.rate = RateSpec::Floating(spec);
     let as_of = facility.issue_date;
@@ -1020,7 +1043,6 @@ fn fitted_bank_discounts_commitment_segment_funding_and_lagged_repayment() {
 
 #[test]
 fn a_term_revolver_uses_the_benchmark_publication_calendar_at_reset_and_reporting() {
-    use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec};
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
@@ -1043,7 +1065,7 @@ fn a_term_revolver_uses_the_benchmark_publication_calendar_at_reset_and_reportin
         fixing_calendar_id: Some("weekends_only".into()),
         compounding: Some(FloatingLegCompounding::Simple),
         overnight_basis: None,
-        ..FloatingRateSpec::sofr(0.into())
+        ..sofr_rate(0.into())
     });
     let observed = date!(2025 - 11 - 28);
     let as_of = date!(2025 - 12 - 01);
@@ -1241,7 +1263,6 @@ fn loan_schedule_adjustments_apply_margin_step_cure_pik_premium_draw_stop_and_ac
 
 #[test]
 fn converted_revolver_keeps_monthly_term_fixings_in_quarterly_coupons() {
-    use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec};
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_valuations_fixed_income::revolving_credit::RevolverTermOutSpec;
 
@@ -1259,7 +1280,7 @@ fn converted_revolver_keeps_monthly_term_fixings_in_quarterly_coupons() {
         index_tenor: Some(Tenor::monthly()),
         compounding: Some(FloatingLegCompounding::Simple),
         overnight_basis: None,
-        ..FloatingRateSpec::sofr(dec!(0))
+        ..sofr_rate(dec!(0))
     });
     facility.term_out = Some(RevolverTermOutSpec {
         conversion_date: conversion,
@@ -1291,7 +1312,6 @@ fn converted_revolver_keeps_monthly_term_fixings_in_quarterly_coupons() {
 /// leaves every month-end coupon date in place.
 #[test]
 fn converted_revolver_margin_step_moves_no_coupon_date() {
-    use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec};
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_valuations_fixed_income::revolving_credit::RevolverTermOutSpec;
 
@@ -1319,7 +1339,7 @@ fn converted_revolver_margin_step_moves_no_coupon_date() {
         index_tenor: None,
         compounding: Some(FloatingLegCompounding::Simple),
         overnight_basis: None,
-        ..FloatingRateSpec::sofr(dec!(0))
+        ..sofr_rate(dec!(0))
     });
     let coupons = |facility: &RevolvingCredit| -> Vec<(Date, f64)> {
         facility

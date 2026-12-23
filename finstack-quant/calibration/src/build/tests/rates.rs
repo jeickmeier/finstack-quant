@@ -1,8 +1,8 @@
 //! Quote-to-rate-instrument construction tests.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use crate::build::BuildCtx;
-use crate::build::rates::build_rate_instrument;
+use crate::build::RatesBuildCtx;
+use crate::build::prepared::{build_rate_instrument, prepare_rate_quote};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_valuations_rates::deposit::Deposit;
@@ -13,18 +13,12 @@ use rust_decimal::Decimal;
 use crate::quotes::Pillar;
 use crate::quotes::RateQuote;
 
-fn usd_build_ctx(as_of: Date) -> BuildCtx {
-    let mut curve_ids = finstack_quant_core::FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("forward".to_string(), "USD-SOFR-3M".to_string());
-    BuildCtx::new(as_of, 1_000_000.0, curve_ids)
+fn usd_build_ctx(as_of: Date) -> RatesBuildCtx {
+    RatesBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "USD-SOFR-3M")
 }
 
-fn eur_build_ctx(as_of: Date) -> BuildCtx {
-    let mut curve_ids = finstack_quant_core::FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "EUR-OIS".to_string());
-    curve_ids.insert("forward".to_string(), "EUR-EURIBOR-3M".to_string());
-    BuildCtx::new(as_of, 1_000_000.0, curve_ids)
+fn eur_build_ctx(as_of: Date) -> RatesBuildCtx {
+    RatesBuildCtx::new(as_of, 1_000_000.0, "EUR-OIS", "EUR-EURIBOR-3M")
 }
 
 #[test]
@@ -220,15 +214,16 @@ fn month_end_spot_keeps_weekly_and_explicit_swap_maturities() {
             rate: 0.04,
             spread_decimal: None,
         };
-        let (instrument, pillar_date) =
-            crate::build::rates::build_rate_instrument_with_dates(&quote, &ctx).unwrap();
-        let swap = instrument
+        let prepared =
+            prepare_rate_quote(quote, &ctx, finstack_quant_core::dates::DayCount::Act365F).unwrap();
+        let swap = prepared
+            .instrument
             .as_any()
             .downcast_ref::<InterestRateSwap>()
             .unwrap();
         assert_eq!(swap.float_leg.start, date!(2025 - 01 - 31));
         assert_eq!(swap.float_leg.end, date!(2025 - 02 - 07));
-        assert_eq!(pillar_date, date!(2025 - 02 - 11));
+        assert_eq!(prepared.pillar_date, date!(2025 - 02 - 11));
     }
 }
 
@@ -248,9 +243,10 @@ fn weekend_maturity_keeps_the_contractual_coupon_roll() {
             rate: 0.035,
             spread_decimal: None,
         };
-        let (instrument, pillar_date) =
-            crate::build::rates::build_rate_instrument_with_dates(&quote, &ctx).unwrap();
-        let swap = instrument
+        let prepared =
+            prepare_rate_quote(quote, &ctx, finstack_quant_core::dates::DayCount::Act365F).unwrap();
+        let swap = prepared
+            .instrument
             .as_any()
             .downcast_ref::<InterestRateSwap>()
             .unwrap();
@@ -269,7 +265,7 @@ fn weekend_maturity_keeps_the_contractual_coupon_roll() {
         assert_eq!(periods[3].accrual_end, date!(2030 - 05 - 06));
         assert_eq!(periods[4].accrual_end, date!(2031 - 05 - 05));
         assert!(swap.adjust_float_accrual_dates);
-        assert_eq!(pillar_date, date!(2031 - 05 - 07));
+        assert_eq!(prepared.pillar_date, date!(2031 - 05 - 07));
     }
 }
 
@@ -284,16 +280,7 @@ fn partially_realized_sr3_reads_overnight_sofr_fixings() {
     use finstack_quant_valuations_rates::ir_future::InterestRateFuture;
     use time::macros::date;
     let as_of = date!(2025 - 04 - 21);
-    let build = BuildCtx::new(
-        as_of,
-        1_000_000.0,
-        [
-            ("discount".into(), "USD-OIS".into()),
-            ("forward".into(), "USD-SOFR".into()),
-        ]
-        .into_iter()
-        .collect(),
-    );
+    let build = RatesBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "USD-SOFR");
     let quote = RateQuote::Futures {
         id: "SR3-M25".into(),
         contract: "SR3".into(),

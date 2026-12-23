@@ -798,14 +798,6 @@ impl<'a> CashflowEngine<'a> {
                     running += delta_bp;
                     steps.push((date, running));
                 }
-                if let Some(starts) = finstack_quant_cashflows::builder::term_reset_starts(
-                    spec,
-                    &schedule_params,
-                    conversion,
-                    self.effective_maturity,
-                )? {
-                    builder.term_reset_starts(starts);
-                }
                 let mut rate_spec = spec.clone();
                 rate_spec.spread_bp = base_spread;
                 let _ = builder.floating_step_cf(
@@ -819,10 +811,7 @@ impl<'a> CashflowEngine<'a> {
             }
         }
 
-        let term_schedule = match self.market {
-            Some(market) => builder.build_as_of(market, self.as_of)?,
-            None => builder.build(None)?,
-        };
+        let term_schedule = builder.build(self.market, Some(self.as_of))?;
         projected_fixings.extend(term_schedule.get_meta().projected_fixings.iter().cloned());
         let synthetic_init_draw = converted_balance.checked_neg();
         for flow in term_schedule.get_flows() {

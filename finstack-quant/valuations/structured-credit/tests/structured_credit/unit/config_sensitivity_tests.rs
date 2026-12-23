@@ -111,9 +111,9 @@ fn structured_credit() -> StructuredCredit {
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
@@ -259,8 +259,8 @@ fn seasoned_note_prices_per_current_face() {
 fn loss_allocation_policy_changes_the_senior_note_flows() {
     let market = fixed_market();
     let mut base = structured_credit();
-    base.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.30);
-    base.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+    base.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.30).expect("valid model");
+    base.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
 
     let mut written_down = base.clone();
     written_down.loss_allocation = Some(LossAllocationPolicy::WriteDown);
@@ -348,7 +348,8 @@ fn failing_coverage_test_does_not_trap_the_coupon_it_protects() {
 fn reinvestment_window_moves_the_senior_paydown() {
     let market = fixed_market();
     let mut base = structured_credit();
-    base.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
+    base.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
     let window_end = Date::from_calendar_date(2025, Month::January, 1).expect("date");
 
     let mut retained = base.clone();

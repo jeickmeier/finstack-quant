@@ -1,12 +1,13 @@
 //! Table export and row ingestion contracts for [`CashFlowSchedule`].
 
+use finstack_quant_cashflows::aggregation::calendar_year_ladder_table;
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec, Notional,
+    CashFlowMeta, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec, Notional, RollRule,
     ScheduleParams,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use rust_decimal_macros::dec;
@@ -41,9 +42,19 @@ fn fixed_bond_schedule() -> CashFlowSchedule {
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.05),
-            schedule: ScheduleParams::semiannual_30360(),
+            schedule: ScheduleParams {
+                frequency: Tenor::semi_annual(),
+                day_count: DayCount::Thirty360,
+                business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::ShortFront,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+                roll_rule: RollRule::None,
+            },
         });
-    builder.build(None).expect("schedule")
+    builder.build(None, None).expect("schedule")
 }
 
 fn column_names(table: &TableEnvelope) -> Vec<&str> {
@@ -296,48 +307,22 @@ fn from_rows_rejects_invalid_row() {
 
 #[test]
 fn calendar_year_ladder_table_buckets_flows_by_year() {
-    let schedule = fixed_bond_schedule();
-    let pvs = [1.0, 1.0, 1.0, 1.0];
-    let table = schedule.calendar_year_ladder_table(&pvs).expect("ladder");
-    let rows = schedule.calendar_year_ladder(&pvs).expect("rows");
+    let rows = fixed_bond_schedule().calendar_year_ladder().expect("rows");
+    let table = calendar_year_ladder_table(&rows).expect("ladder");
 
     assert_eq!(
         column_names(&table),
-        ["year", "non_principal", "principal", "pv"]
+        ["year", "currency", "principal_cash", "other_cash"]
     );
     assert_eq!(table.row_count, rows.len());
     let TableColumnData::Int64(years) = &table.column("year").expect("year").data else {
         panic!("year column must be Int64");
     };
-    assert_eq!(years, &[2025, 2026]);
-    assert_eq!(floats(&table, "principal"), &[-1_000_000.0, 1_000_000.0]);
-    assert_eq!(floats(&table, "non_principal"), &[25_000.0, 25_000.0]);
-    assert_eq!(floats(&table, "pv"), &[2.0, 2.0]);
-    assert_eq!(
-        floats(&table, "non_principal"),
-        rows.iter().map(|r| r.non_principal).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        floats(&table, "principal"),
-        rows.iter().map(|r| r.principal).collect::<Vec<_>>()
-    );
-    let pv = floats(&table, "pv");
-    assert_eq!(pv, rows.iter().map(|r| r.pv).collect::<Vec<_>>());
     // 2026 carries the final coupon and the redemption.
-    assert!((floats(&table, "principal")[1] - 1_000_000.0).abs() < 1e-6);
-    assert!(floats(&table, "non_principal")[1] > 0.0);
-}
-
-#[test]
-fn calendar_year_ladder_table_rejects_pv_length_mismatch() {
-    let schedule = fixed_bond_schedule();
-    let short = [0.0; 3];
-    let err = schedule
-        .calendar_year_ladder_table(&short)
-        .expect_err("length mismatch");
-    assert!(err.to_string().contains("equal lengths"), "{err}");
-
-    let mut non_finite = vec![0.0; schedule.get_flows().len()];
-    non_finite[0] = f64::NAN;
-    assert!(schedule.calendar_year_ladder_table(&non_finite).is_err());
+    assert_eq!(years, &[2025, 2026]);
+    assert_eq!(
+        floats(&table, "principal_cash"),
+        &[-1_000_000.0, 1_000_000.0]
+    );
+    assert_eq!(floats(&table, "other_cash"), &[25_000.0, 25_000.0]);
 }

@@ -80,15 +80,19 @@ class ScheduleParams:
     """
     Canonical schedule-generation parameters for coupons and periodic fees.
 
-    Controls how accrual boundaries and payment dates are generated. Eight
-    market-convention presets (:meth:`quarterly_act360`,
-    :meth:`gbp_sonia_swap`, etc.) are available as staticmethods alongside
-    the general constructor.
+    Controls how accrual boundaries and payment dates are generated.
 
     Examples
     --------
     >>> from finstack_quant.cashflows.builder import ScheduleParams
-    >>> ScheduleParams.usd_corporate_bond().calendar_id
+    >>> from finstack_quant.core.dates import Tenor
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("6M"),
+    ...     day_count="30_360",
+    ...     calendar_id="usny",
+    ...     business_day_convention="following",
+    ... )
+    >>> params.calendar_id
     'usny'
     """
 
@@ -167,182 +171,6 @@ class ScheduleParams:
         ... )
         >>> (str(params.stub), params.payment_lag_days)
         ('short_front', 0)
-        """
-        ...
-
-    @staticmethod
-    def quarterly_act360() -> ScheduleParams:
-        """
-        Quarterly, Act/360, Modified Following, weekends-only calendar.
-
-        Returns
-        -------
-        ScheduleParams
-            Generic quarterly preset with a weekends-only calendar.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.quarterly_act360().calendar_id
-        'weekends_only'
-        """
-        ...
-
-    @staticmethod
-    def semiannual_30360() -> ScheduleParams:
-        """
-        Semi-annual, 30/360, Modified Following, weekends-only calendar.
-
-        Returns
-        -------
-        ScheduleParams
-            Generic semi-annual preset with a weekends-only calendar.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.semiannual_30360().calendar_id
-        'weekends_only'
-        """
-        ...
-
-    @staticmethod
-    def annual_actact() -> ScheduleParams:
-        """
-        Annual, Act/Act, Following, weekends-only calendar.
-
-        Returns
-        -------
-        ScheduleParams
-            Generic annual preset with a weekends-only calendar.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.annual_actact().calendar_id
-        'weekends_only'
-        """
-        ...
-
-    @staticmethod
-    def usd_corporate_bond() -> ScheduleParams:
-        """
-        USD corporate bond: semi-annual, 30/360, Following, USNY.
-
-        Returns
-        -------
-        ScheduleParams
-            Market-convention preset for USD corporate bonds.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.usd_corporate_bond().calendar_id
-        'usny'
-        """
-        ...
-
-    @staticmethod
-    def eur_estr_swap() -> ScheduleParams:
-        """
-        EUR ESTR swap: annual, Act/360, MF, TARGET2, T+1 lag, adjusted accruals.
-
-        Returns
-        -------
-        ScheduleParams
-            Market-convention preset for EUR ESTR swap legs.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.eur_estr_swap().payment_lag_days
-        1
-        """
-        ...
-
-    @staticmethod
-    def eur_gov_bond() -> ScheduleParams:
-        """
-        EUR government bond: annual, Act/Act ISMA, Following, TARGET2.
-
-        Returns
-        -------
-        ScheduleParams
-            Market-convention preset for EUR government bonds.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.eur_gov_bond() is not None
-        True
-        """
-        ...
-
-    @staticmethod
-    def gbp_sonia_swap() -> ScheduleParams:
-        """
-        GBP SONIA swap: annual, Act/365F, MF, GBLO, no lag, adjusted accruals.
-
-        Returns
-        -------
-        ScheduleParams
-            Market-convention preset for GBP SONIA swap legs.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.gbp_sonia_swap().payment_lag_days
-        0
-        """
-        ...
-
-    @staticmethod
-    def jpy_tona_swap() -> ScheduleParams:
-        """
-        JPY TONA swap: annual, Act/365F, MF, JPTO, T+2 lag, adjusted accruals.
-
-        Returns
-        -------
-        ScheduleParams
-            Market-convention preset for JPY TONA swap legs.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.jpy_tona_swap().payment_lag_days
-        2
         """
         ...
 
@@ -509,7 +337,14 @@ class ScheduleParams:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> ScheduleParams.usd_corporate_bond().validate()
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("6M"),
+        ...     day_count="30_360",
+        ...     calendar_id="usny",
+        ...     business_day_convention="following",
+        ... )
+        >>> params.validate()
         """
         ...
 
@@ -530,7 +365,14 @@ class ScheduleParams:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> isinstance(ScheduleParams.quarterly_act360().to_json(), str)
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("3M"),
+        ...     day_count="act_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
+        >>> isinstance(params.to_json(), str)
         True
         """
         ...
@@ -558,8 +400,14 @@ class ScheduleParams:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import ScheduleParams
-        >>> value = ScheduleParams.quarterly_act360()
-        >>> ScheduleParams.from_json(value.to_json()).to_json() == value.to_json()
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("3M"),
+        ...     day_count="act_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
+        >>> ScheduleParams.from_json(params.to_json()).to_json() == params.to_json()
         True
         """
         ...

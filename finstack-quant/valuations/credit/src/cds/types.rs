@@ -666,43 +666,6 @@ impl CreditDefaultSwap {
             .uses_adjusted_premium_accrual_dates()
     }
 
-    fn build_premium_leg_schedule(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let spread = self.premium_leg.coupon_bp.to_f64().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "premium.coupon_bp cannot be represented as f64".to_string(),
-            )
-        })? / 10_000.0;
-        let payment_accruals = premium_cashflow_accruals(self)?;
-        let flows = payment_accruals
-            .into_iter()
-            .map(|(end, accrual)| {
-                finstack_quant_core::cashflow::CashFlowParams::new(
-                    end,
-                    None,
-                    Money::from_model_value(
-                        self.notional.amount() * spread * accrual,
-                        self.notional.currency(),
-                    )?,
-                    finstack_quant_core::cashflow::CFKind::Fixed,
-                    accrual,
-                    Some(spread),
-                )
-                .build()
-            })
-            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-
-        finstack_quant_cashflows::schedule_from_classified_flows(
-            flows,
-            self.premium_leg.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(self.notional),
-                ..Default::default()
-            },
-        )
-    }
-
     fn npv_raw_internal(
         &self,
         market: &MarketContext,
@@ -803,35 +766,58 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CreditDefaultSwap {
         _curves: &MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let mut schedule = self.build_premium_leg_schedule()?;
+        use finstack_quant_cashflows::builder::{CashFlowMeta, CashflowRepresentation};
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 
-        if let Some((dt, amount)) = self.upfront {
-            schedule.push_flow(
-                finstack_quant_core::cashflow::CashFlowParams::new(
-                    dt,
+        let spread = self.premium_leg.coupon_bp.to_f64().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "premium.coupon_bp cannot be represented as f64".to_string(),
+            )
+        })? / 10_000.0;
+        // Holder view: the protection buyer (Pay) pays the premium and the
+        // protection seller (Receive) receives it.
+        let signed = |amount: Money| {
+            if self.side.sign() < 0.0 {
+                amount.checked_neg()
+            } else {
+                amount
+            }
+        };
+        let mut flows = premium_cashflow_accruals(self)?
+            .into_iter()
+            .map(|(end, accrual)| {
+                let premium = Money::from_model_value(
+                    self.notional.amount() * spread * accrual,
+                    self.notional.currency(),
+                )?;
+                CashFlowParams::new(
+                    end,
                     None,
-                    amount,
-                    finstack_quant_core::cashflow::CFKind::Fee,
-                    0.0,
-                    None,
+                    signed(premium),
+                    CFKind::Fixed,
+                    accrual,
+                    Some(spread),
                 )
-                .build()?,
-            )?;
+                .build()
+            })
+            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+        if let Some((date, amount)) = self.upfront {
+            flows.push(
+                CashFlowParams::new(date, None, signed(amount), CFKind::Fee, 0.0, None).build()?,
+            );
         }
 
-        // Apply holder-view sign: protection buyer (Pay) pays premium,
-        // protection seller (Receive) receives premium.
-        let sign = self.side.sign();
-        if sign < 0.0 {
-            schedule.update_flows(|cf| {
-                cf.amount = cf.amount.checked_neg();
-                Ok(())
-            })?;
-        }
-
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        finstack_quant_cashflows::schedule_from_classified_flows(
+            flows,
+            self.premium_leg.day_count,
+            finstack_quant_cashflows::ScheduleBuildOpts {
+                notional_hint: Some(self.notional),
+                meta: CashFlowMeta {
+                    representation: CashflowRepresentation::Projected,
+                    ..Default::default()
+                },
+            },
+        )
     }
 }
 

@@ -1,9 +1,9 @@
 //! Prepared quote envelopes for calibration pipelines.
 
-use crate::build::BuildCtx;
 use crate::build::cds::build_cds_instrument;
-use crate::build::rates::build_rate_instrument_with_dates;
+use crate::build::rates::{build_deposit, build_fra, build_future, build_swap, swap_payment_span};
 use crate::build::xccy::build_xccy_instrument;
+use crate::build::{CreditBuildCtx, RatesBuildCtx, XccyBuildCtx};
 use crate::quotes::CdsQuote;
 use crate::quotes::RateQuote;
 use crate::quotes::XccyQuote;
@@ -21,8 +21,6 @@ use finstack_quant_valuations_core::instruments::pricing::overnight::{
 };
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations_rates::deposit::Deposit;
-use finstack_quant_valuations_rates::fra::ForwardRateAgreement;
-use finstack_quant_valuations_rates::ir_future::InterestRateFuture;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use std::fmt;
 use std::sync::Arc;
@@ -346,7 +344,7 @@ impl PreparedQuote<RateQuote> {
                 .as_any()
                 .downcast_ref::<finstack_quant_valuations_rates::irs::InterestRateSwap>()
         {
-            let (first, last) = crate::build::rates::swap_payment_span(swap)?;
+            let (first, last) = swap_payment_span(swap)?;
             if first == last {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "Independently projected swap {} has one payment date {first} and cannot identify a discount knot",
@@ -379,53 +377,104 @@ impl PreparedQuote<RateQuote> {
     }
 }
 
+/// Prepare the rate quotes of one calibration step, in order.
+pub(crate) fn prepare_rate_quotes(
+    quotes: Vec<RateQuote>,
+    ctx: &RatesBuildCtx,
+    curve_day_count: DayCount,
+) -> Result<Vec<PreparedQuote<RateQuote>>> {
+    if quotes.is_empty() {
+        return Err(finstack_quant_core::Error::Input(
+            finstack_quant_core::InputError::TooFewPoints,
+        ));
+    }
+    quotes
+        .into_iter()
+        .map(|quote| prepare_rate_quote(quote, ctx, curve_day_count))
+        .collect()
+}
+
 /// Prepare a rate quote into an instrument + pillar time.
 pub(crate) fn prepare_rate_quote(
     quote: RateQuote,
-    build_ctx: &BuildCtx,
+    ctx: &RatesBuildCtx,
     curve_day_count: DayCount,
-    base_date: Date,
 ) -> Result<PreparedQuote<RateQuote>> {
-    let (instrument, maturity_date) = build_rate_instrument_with_dates(&quote, build_ctx)?;
-    if maturity_date <= base_date {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Rate quote {} cannot identify a live curve pillar at {maturity_date} on {base_date}",
-            quote.id()
-        )));
-    }
-    if let Some(future) = instrument.as_any().downcast_ref::<InterestRateFuture>()
-        && (future.terms.last_trading_date < base_date
-            || (future.compounding == FloatingLegCompounding::Simple
-                && future.resolve_dates()?.0 < base_date))
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Futures quote {} has no live benchmark observations on {base_date}",
-            quote.id()
-        )));
-    }
-    if let Some(fra) = instrument.as_any().downcast_ref::<ForwardRateAgreement>()
-        && (fra.start_date <= base_date || fra.resolved_fixing_date()? < base_date)
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "FRA quote {} has no live projected fixing or settlement on {base_date}",
-            quote.id()
-        )));
-    }
-    let compiled_ois_swap = if matches!(quote, RateQuote::Swap { .. })
-        && let Some(swap) = instrument.as_any().downcast_ref::<InterestRateSwap>()
-    {
-        CompiledOisSwap::try_compile(swap, base_date)?.map(Arc::new)
-    } else {
-        None
+    tracing::debug!(quote_id = %quote.id(), "building rate instrument");
+    let as_of = ctx.as_of;
+    // A dated FRA or future must still have a benchmark fixing to observe.
+    let (instrument, pillar_date, live): (Arc<dyn Instrument>, Date, bool) = match &quote {
+        RateQuote::Deposit {
+            id,
+            index,
+            pillar,
+            rate,
+        } => {
+            let deposit = build_deposit(id, index, pillar, *rate, ctx)?;
+            let maturity = deposit.maturity;
+            (Arc::new(deposit), maturity, true)
+        }
+        RateQuote::Fra {
+            id,
+            index,
+            start,
+            end,
+            rate,
+        } => {
+            let fra = build_fra(id, index, (start, end), *rate, ctx)?;
+            let maturity = fra.maturity;
+            let live = fra.start_date > as_of && fra.resolved_fixing_date()? >= as_of;
+            (Arc::new(fra), maturity, live)
+        }
+        RateQuote::Futures {
+            id,
+            contract,
+            expiry,
+            price,
+            convexity_adjustment,
+        } => {
+            let future = build_future(id, contract, *expiry, *price, *convexity_adjustment, ctx)?;
+            let (fixing, _, period_end) = future.resolve_dates()?;
+            let live = future.terms.last_trading_date >= as_of
+                && (future.compounding != FloatingLegCompounding::Simple || fixing >= as_of);
+            (Arc::new(future), period_end, live)
+        }
+        RateQuote::Swap {
+            id,
+            index,
+            pillar,
+            rate,
+            spread_decimal,
+        } => {
+            let swap = build_swap(id, index, pillar, *rate, *spread_decimal, ctx)?;
+            let (_, last_payment) = swap_payment_span(&swap)?;
+            (Arc::new(swap), last_payment, true)
+        }
     };
-    let instrument: Arc<dyn Instrument> = instrument.into();
-
+    if pillar_date <= as_of || !live {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Rate quote {} cannot identify a live curve pillar at {pillar_date} on {as_of}",
+            quote.id()
+        )));
+    }
     let pillar_time =
-        curve_day_count.year_fraction(base_date, maturity_date, DayCountContext::default())?;
-
-    let mut prepared = PreparedQuote::new(Arc::new(quote), instrument, maturity_date, pillar_time);
+        curve_day_count.year_fraction(as_of, pillar_date, DayCountContext::default())?;
+    let compiled_ois_swap = match instrument.as_any().downcast_ref::<InterestRateSwap>() {
+        Some(swap) => CompiledOisSwap::try_compile(swap, as_of)?.map(Arc::new),
+        None => None,
+    };
+    let mut prepared = PreparedQuote::new(Arc::new(quote), instrument, pillar_date, pillar_time);
     prepared.compiled_ois_swap = compiled_ois_swap;
     Ok(prepared)
+}
+
+/// The production instrument of one rate quote.
+#[cfg(test)]
+pub(crate) fn build_rate_instrument(
+    quote: &RateQuote,
+    ctx: &RatesBuildCtx,
+) -> Result<Arc<dyn Instrument>> {
+    prepare_rate_quote(quote.clone(), ctx, DayCount::Act365F).map(|prepared| prepared.instrument)
 }
 
 /// Prepare an XCCY basis-swap quote into an instrument + pillar time.
@@ -437,15 +486,17 @@ pub(crate) fn prepare_rate_quote(
 /// or `MtmResetting` — G10 pairs default to MtM-resetting per dealer convention.
 pub(crate) fn prepare_xccy_quote(
     quote: XccyQuote,
-    build_ctx: &BuildCtx,
+    build_ctx: &XccyBuildCtx,
     curve_day_count: DayCount,
-    base_date: Date,
 ) -> Result<PreparedQuote<XccyQuote>> {
     let instrument = build_xccy_instrument(&quote, build_ctx)?;
     let maturity_date = instrument.get_leg_last_cash_date(&instrument.leg1)?;
     let instrument_arc: Arc<dyn Instrument> = Arc::new(instrument);
-    let pillar_time =
-        curve_day_count.year_fraction(base_date, maturity_date, DayCountContext::default())?;
+    let pillar_time = curve_day_count.year_fraction(
+        build_ctx.as_of,
+        maturity_date,
+        DayCountContext::default(),
+    )?;
 
     Ok(PreparedQuote::new(
         Arc::new(quote),
@@ -458,16 +509,15 @@ pub(crate) fn prepare_xccy_quote(
 /// Prepare a CDS quote into an instrument + pillar time.
 pub(crate) fn prepare_cds_quote(
     quote: CdsQuote,
-    build_ctx: &BuildCtx,
+    build_ctx: &CreditBuildCtx,
     day_count: DayCount,
-    base_date: Date,
 ) -> Result<PreparedQuote<CdsQuote>> {
     let instrument = build_cds_instrument(&quote, build_ctx)?;
     let maturity_date = instrument.premium_leg.end;
     let instrument: Arc<dyn Instrument> = Arc::new(instrument);
 
     let pillar_time =
-        day_count.year_fraction(base_date, maturity_date, DayCountContext::default())?;
+        day_count.year_fraction(build_ctx.as_of, maturity_date, DayCountContext::default())?;
 
     Ok(PreparedQuote::new(
         Arc::new(quote),
@@ -482,16 +532,12 @@ mod tests {
     use super::*;
     use crate::quotes::RateQuote;
     use crate::quotes::{Pillar, QuoteId};
-    use finstack_quant_core::FxHashMap;
     use time::Month;
 
     #[test]
     fn prepare_rate_quote_uses_future_period_end_as_pillar() {
         let as_of = Date::from_calendar_date(2025, Month::January, 10).expect("valid date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("forward".to_string(), "USD-SOFR".to_string());
-        let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+        let ctx = RatesBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "USD-SOFR");
 
         let quote = RateQuote::Futures {
             id: QuoteId::new("USD-FUT-SEP25"),
@@ -501,8 +547,8 @@ mod tests {
             convexity_adjustment: 0.0,
         };
 
-        let prepared = prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of)
-            .expect("prepared futures quote");
+        let prepared =
+            prepare_rate_quote(quote, &ctx, DayCount::Act365F).expect("prepared futures quote");
 
         let future = prepared
             .instrument
@@ -527,10 +573,7 @@ mod tests {
     #[test]
     fn prepare_rate_quote_uses_swap_end_as_pillar() {
         let as_of = Date::from_calendar_date(2025, Month::January, 10).expect("valid date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("forward".to_string(), "USD-SOFR".to_string());
-        let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+        let ctx = RatesBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "USD-SOFR");
 
         let quote = RateQuote::Swap {
             id: QuoteId::new("USD-SOFR-OIS-SWAP-5Y"),
@@ -547,7 +590,7 @@ mod tests {
         };
 
         let prepared =
-            prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of).expect("prepared swap quote");
+            prepare_rate_quote(quote, &ctx, DayCount::Act365F).expect("prepared swap quote");
 
         assert!(
             prepared.pillar_time > 4.0,
@@ -563,10 +606,7 @@ mod tests {
     #[test]
     fn prepare_cds_quote_uses_resolved_imm_maturity_as_pillar() {
         let as_of = Date::from_calendar_date(2024, Month::January, 2).expect("valid date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("credit".to_string(), "ABC-CORP".to_string());
-        let ctx = BuildCtx::new(as_of, 10_000_000.0, curve_ids);
+        let ctx = CreditBuildCtx::new(as_of, 10_000_000.0, "USD-OIS", "ABC-CORP");
 
         let explicit_maturity =
             Date::from_calendar_date(2026, Month::June, 20).expect("valid maturity");
@@ -584,7 +624,7 @@ mod tests {
         };
 
         let prepared =
-            prepare_cds_quote(quote, &ctx, DayCount::Act365F, as_of).expect("prepared CDS quote");
+            prepare_cds_quote(quote, &ctx, DayCount::Act365F).expect("prepared CDS quote");
 
         assert_eq!(prepared.pillar_date, explicit_maturity);
         assert!(prepared.pillar_time > 2.0);
@@ -596,10 +636,7 @@ mod tests {
         use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
         let as_of = Date::from_calendar_date(2025, Month::January, 10).expect("valid date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("forward".to_string(), "USD-OIS".to_string());
-        let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+        let ctx = RatesBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "USD-OIS");
         let quote = RateQuote::Swap {
             id: QuoteId::new("USD-SOFR-OIS-SWAP-2Y"),
             index: finstack_quant_core::types::IndexId::new("USD-SOFR-OIS"),
@@ -614,7 +651,7 @@ mod tests {
             spread_decimal: Some(0.0025),
         };
         let prepared =
-            prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of).expect("prepared ois swap");
+            prepare_rate_quote(quote, &ctx, DayCount::Act365F).expect("prepared ois swap");
         let base_swap = prepared
             .instrument
             .as_any()
@@ -738,10 +775,7 @@ mod tests {
                 -728.069_840_325_715,
             ),
         ] {
-            let mut curve_ids = FxHashMap::default();
-            curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-            curve_ids.insert("forward".to_string(), "USD-OIS".to_string());
-            let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+            let ctx = RatesBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "USD-OIS");
             let curve =
                 DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("curve");
             let market = MarketContext::new().insert(curve).expect("market");
@@ -753,7 +787,7 @@ mod tests {
                 spread_decimal: None,
             };
             let prepared =
-                prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of).expect("prepared quote");
+                prepare_rate_quote(quote, &ctx, DayCount::Act365F).expect("prepared quote");
             assert!(prepared.compiled_ois_swap.is_some(), "{as_of} {tenor}");
             let value = prepared
                 .calibration_value_raw(&market, as_of)

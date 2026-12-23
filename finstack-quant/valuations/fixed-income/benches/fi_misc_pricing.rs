@@ -671,7 +671,7 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                 .maturity(maturity)
                 .stated_delay_days_opt(stated_delay_days)
                 .last_paid_accrual_end_opt(None)
-                .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+                .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
                 .discount_curve_id(CurveId::new("USD-OIS"))
                 .day_count(if act360 {
                     DayCount::Act360

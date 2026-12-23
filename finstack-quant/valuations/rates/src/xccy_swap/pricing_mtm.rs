@@ -24,6 +24,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxQuery;
 use finstack_quant_valuations_core::instruments::ResettingSide;
 
@@ -153,7 +154,6 @@ fn project_mtm_cashflows(
     finstack_quant_cashflows::builder::CashFlowMeta,
 )> {
     use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
-    use finstack_quant_core::money::Money;
     use finstack_quant_core::money::fx::FxQuery;
 
     let (constant_leg, resetting_leg) = swap.partition_legs(resetting_side)?;
@@ -465,6 +465,7 @@ fn project_mtm_cashflows(
     Ok((
         flows,
         finstack_quant_cashflows::builder::CashFlowMeta {
+            representation: finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
             projected_fixings,
             untracked_principal: true,
             ..Default::default()
@@ -484,7 +485,7 @@ pub(crate) fn mtm_cashflow_schedule(
         flows,
         resetting_leg.leg.day_count,
         finstack_quant_cashflows::ScheduleBuildOpts {
-            notional_hint: Some(resetting_leg.notional),
+            notional_hint: Some(Money::zero(swap.reporting_currency)),
             meta,
         },
     )

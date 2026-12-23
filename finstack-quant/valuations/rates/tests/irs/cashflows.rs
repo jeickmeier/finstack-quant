@@ -85,8 +85,7 @@ fn test_irs_cashflow_schedule_generation() {
     assert!(!schedule.is_empty(), "Schedule should not be empty");
 }
 
-/// Vanilla IRS must not exchange notionals; coupons remain after dropping
-/// `retain_flows`.
+/// A vanilla IRS pays coupons and exchanges no notional.
 #[test]
 fn test_irs_cashflows_have_no_notional_exchange() {
     let swap = test_utils::usd_irs_swap(
@@ -116,7 +115,7 @@ fn test_irs_cashflows_have_no_notional_exchange() {
             finstack_quant_core::cashflow::CFKind::Fixed
                 | finstack_quant_core::cashflow::CFKind::Floating
         )),
-        "coupon flows must remain without retain_flows"
+        "coupon flows must remain"
     );
 }
 

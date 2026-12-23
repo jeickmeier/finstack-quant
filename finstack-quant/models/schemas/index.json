@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
-      "bytes": 162385,
+      "bytes": 162189,
       "kind": "output",
       "path": "schemas/models/1/lsmc_result.schema.json",
       "summary": "Least-squares Monte Carlo price estimate and fitted exercise diagnostics.",
@@ -650,7 +650,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
-      "bytes": 157919,
+      "bytes": 157723,
       "kind": "output",
       "path": "schemas/models/1/monte_carlo_result.schema.json",
       "summary": "Monte Carlo pricing result with optional captured paths.",
@@ -722,7 +722,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/path_dataset.schema.json",
-      "bytes": 137919,
+      "bytes": 137723,
       "kind": "output",
       "path": "schemas/models/1/path_dataset.schema.json",
       "summary": "Actual priced trajectories and associated economic data.",
@@ -830,7 +830,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
-      "bytes": 151648,
+      "bytes": 151452,
       "kind": "output",
       "path": "schemas/models/1/pricing_capture.schema.json",
       "summary": "Complete base-price diagnostics or capture failure.",

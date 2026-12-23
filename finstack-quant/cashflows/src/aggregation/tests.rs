@@ -13,25 +13,26 @@ mod period_aggregation_tests {
         let totals: PeriodAggregation = serde_json::from_str(
             r#"{"2025Q1":{"USD":{"amount":"100.25","currency":"USD"},"EUR":{"amount":"40","currency":"EUR"}},"2025Q2":{}}"#,
         ).expect("valid aggregation");
-        let first = totals.get_period("2025Q1").expect("present period");
+        let first = totals
+            .get_period("2025Q1".parse().expect("period id"))
+            .expect("present period");
         assert_eq!(first.len(), 2);
         assert_eq!(
-            totals.get_amount("2025Q1", Currency::USD),
+            totals.get_amount("2025Q1".parse().expect("period id"), Currency::USD),
             first.get(&Currency::USD).copied()
         );
         assert!(
             totals
-                .get_period("2025Q2")
+                .get_period("2025Q2".parse().expect("period id"))
                 .expect("present empty period")
                 .is_empty()
         );
-        assert_eq!(totals.get_amount("2025Q2", Currency::USD), None);
-        for missing in ["2025Q3", "2025q1", " 2025Q1", "nope", ""] {
-            assert!(
-                totals.get_period(missing).is_none(),
-                "unexpected match for {missing:?}"
-            );
-        }
+        assert_eq!(
+            totals.get_amount("2025Q2".parse().expect("period id"), Currency::USD),
+            None
+        );
+        let absent = PeriodId::quarter(2025, 3).expect("period id");
+        assert_eq!(totals.get_period(absent), None);
     }
 
     #[test]
@@ -110,12 +111,17 @@ mod period_contract_tests {
         let aggregation = aggregate_by_period(&flows, &periods).expect("aggregates");
 
         assert_eq!(
-            aggregation.get_amount("2025Q1", Currency::USD),
+            aggregation.get_amount("2025Q1".parse().expect("period id"), Currency::USD),
             Some(Money::from((140_i64, Currency::USD)))
         );
-        assert_eq!(aggregation.get_amount("2025Q1", Currency::EUR), None);
-        assert_eq!(aggregation.get_amount("2025Q2", Currency::USD), None);
-        assert_eq!(aggregation.get_amount("not a period", Currency::USD), None);
+        assert_eq!(
+            aggregation.get_amount("2025Q1".parse().expect("period id"), Currency::EUR),
+            None
+        );
+        assert_eq!(
+            aggregation.get_amount("2025Q2".parse().expect("period id"), Currency::USD),
+            None
+        );
     }
 
     fn period(id: PeriodId, start: Date, end: Date) -> Period {
@@ -243,73 +249,72 @@ mod period_contract_tests {
 
 mod calendar_year_ladder_tests {
     use super::*;
+    use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
     use finstack_quant_core::dates::Date;
     use time::Month;
 
-    fn d(y: i32, m: u8, day: u8) -> Date {
-        Date::from_calendar_date(y, Month::try_from(m).expect("valid month"), day)
-            .expect("valid date")
+    fn usd(amount: i64) -> Money {
+        Money::from((amount, Currency::USD))
+    }
+
+    fn row(year: i32, amount: Money, kind: CFKind) -> CashFlow {
+        let date = Date::from_calendar_date(year, Month::March, 15).expect("valid date");
+        let mut params = CashFlowParams::new(date, None, amount, kind, 0.0, None);
+        if kind.is_principal_like() {
+            params = params.with_principal(amount.checked_neg(), date);
+        }
+        params.build().expect("valid row")
     }
 
     #[test]
-    fn calendar_year_ladder_splits_non_principal_and_principal_by_year() {
-        let dates = [d(2027, 3, 15), d(2027, 9, 15), d(2034, 3, 15)];
-        let kinds = [" fixed ", "FiXeD", "Notional"];
-        let amounts = [212_500.0, 212_500.0, 10_000_000.0];
-        let pvs = [208_000.0, 206_000.0, 7_100_000.0];
-        let rows = calendar_year_ladder(&dates, &kinds, &amounts, &pvs).expect("ladder");
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].year, 2027);
-        assert!((rows[0].non_principal - 425_000.0).abs() < 1e-9);
-        assert!((rows[0].principal).abs() < 1e-12);
-        assert_eq!(rows[1].year, 2034);
-        assert!((rows[1].principal - 10_000_000.0).abs() < 1e-9);
-        assert!((rows[1].pv - 7_100_000.0).abs() < 1e-9);
+    fn splits_principal_from_other_cash_by_year_and_currency() {
+        let eur = Money::from((40_i64, Currency::EUR));
+        let rows = calendar_year_ladder(&[
+            row(2034, usd(10_000_000), CFKind::Notional),
+            row(2027, usd(212_500), CFKind::Fixed),
+            row(2027, eur, CFKind::Fee),
+            row(2027, usd(212_500), CFKind::Fixed),
+        ])
+        .expect("ladder");
+        assert_eq!(
+            rows,
+            [
+                CalendarYearCash {
+                    year: 2027,
+                    principal_cash: Money::zero(Currency::EUR),
+                    other_cash: eur,
+                },
+                CalendarYearCash {
+                    year: 2027,
+                    principal_cash: usd(0),
+                    other_cash: usd(425_000),
+                },
+                CalendarYearCash {
+                    year: 2034,
+                    principal_cash: usd(10_000_000),
+                    other_cash: usd(0),
+                },
+            ]
+        );
     }
 
     #[test]
-    fn calendar_year_ladder_counts_only_cash_settlement() {
-        let dates = [d(2027, 1, 1), d(2027, 6, 1), d(2028, 1, 1)];
-        let rows = calendar_year_ladder(
-            &dates,
-            &["fixed", "pik", "defaulted_notional"],
-            &[10.0, 5.0, 40.0],
-            &[9.0, 4.0, 30.0],
-        )
+    fn keeps_a_year_whose_cash_nets_to_zero() {
+        let rows = calendar_year_ladder(&[
+            row(2027, usd(100), CFKind::Fixed),
+            row(2027, usd(-100), CFKind::Fixed),
+        ])
         .expect("ladder");
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].year, 2027);
-        assert_eq!(rows[0].non_principal, 10.0);
-        assert_eq!(rows[0].principal, 0.0);
-        assert_eq!(rows[0].pv, 9.0);
+        assert_eq!(rows[0].other_cash, usd(0));
+        assert!(calendar_year_ladder(&[]).expect("no cash").is_empty());
     }
 
     #[test]
-    fn calendar_year_ladder_rejects_length_mismatch() {
-        let err = calendar_year_ladder(&[d(2027, 1, 1)], &["fixed"], &[1.0], &[])
-            .expect_err("length mismatch");
-        assert!(err.to_string().contains("equal lengths"));
-    }
-
-    #[test]
-    fn calendar_year_ladder_rejects_unknown_kind() {
-        for label in ["redemption", "coupon", "principal"] {
-            let err = calendar_year_ladder(&[d(2027, 1, 1)], &[label], &[1.0], &[0.9])
-                .expect_err("unknown kind");
-            assert!(
-                err.to_string().contains("unknown cashflow kind"),
-                "unexpected error: {err}"
-            );
+    fn rejects_non_cash_rows() {
+        for kind in [CFKind::Pik, CFKind::DefaultedNotional] {
+            let err = calendar_year_ladder(&[row(2027, usd(0), kind)]).expect_err("non-cash row");
+            assert!(err.to_string().contains("takes cash rows"), "{err}");
         }
-    }
-
-    #[test]
-    fn calendar_year_ladder_rejects_non_finite_amount_or_pv() {
-        let amount_err = calendar_year_ladder(&[d(2027, 1, 1)], &["fixed"], &[f64::NAN], &[1.0])
-            .expect_err("nan amount");
-        assert!(amount_err.to_string().contains("amount must be finite"));
-        let pv_err = calendar_year_ladder(&[d(2027, 1, 1)], &["fixed"], &[1.0], &[f64::INFINITY])
-            .expect_err("inf pv");
-        assert!(pv_err.to_string().contains("pv must be finite"));
     }
 }

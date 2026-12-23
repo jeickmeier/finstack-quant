@@ -894,7 +894,9 @@ impl JsInterestRateSwap {
     ///
     /// Mirrors Rust `InterestRateSwap::from_conventions`: payment frequency,
     /// day counts, calendar, business-day convention, reset and payment lags
-    /// all come from the rate-index convention registry.
+    /// all come from the rate-index convention registry. Coupons roll at month end when the
+    /// index sets `swap_end_of_month`, `start_date` is the last business day of its month and
+    /// `maturity` is a calendar month end.
     /// @param params - `ConventionSwapParams` (plain object or JSON text), every key required: `id`; `notional` - Money wire object `{ amount: "1000000", currency: "USD" }` (decimal string amount) shared by both legs; `side` - fixed-leg direction, `"pay"` (pay fixed) or `"receive"`; `fixed_rate` - decimal coupon (`0.035` = 3.5%); `start_date` / `maturity` - ISO-8601 dates; `index_id` - rate index whose conventions apply (e.g. `"USD-SOFR"`); `discount_curve_id` - both legs; `forward_curve_id` - floating-leg projection.
     /// @returns The validated swap.
     /// @throws Error - Throws with kind `not_found` if `index_id` has no registered conventions, kind `validation` if `params` is malformed or the swap fails validation, and kind `invalid_type` if `params` is not an object or JSON text.

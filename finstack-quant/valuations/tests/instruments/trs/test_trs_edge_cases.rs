@@ -4,9 +4,9 @@
 //! and other error scenarios.
 
 use super::test_utils::*;
-use finstack_quant_cashflows::builder::ScheduleParams;
+use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
 use finstack_quant_core::currency::Currency::*;
-use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::money::Money;
@@ -18,6 +18,20 @@ use finstack_quant_valuations::instruments::fixed_income::IndexUnderlyingParams;
 use finstack_quant_valuations::instruments::fixed_income::fi_trs::FiIndexTotalReturnSwap;
 use finstack_quant_valuations::instruments::{PayReceive, TrsScheduleSpec};
 use rust_decimal::Decimal;
+
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
 
 // Currency Mismatch Tests
 
@@ -40,7 +54,7 @@ fn test_fi_index_trs_currency_mismatch_validation() {
         .schedule(TrsScheduleSpec::from_params(
             as_of_date(),
             d(2026, 1, 2),
-            ScheduleParams::quarterly_act360(),
+            quarterly_act360(),
         ))
         .build();
 
@@ -157,7 +171,7 @@ fn test_fi_index_trs_builder_validation() {
         .schedule(TrsScheduleSpec::from_params(
             as_of_date(),
             d(2026, 1, 2),
-            ScheduleParams::quarterly_act360(),
+            quarterly_act360(),
         ))
         .build();
 
@@ -407,7 +421,7 @@ fn test_equity_trs_with_past_start_date() {
         .schedule(TrsScheduleSpec::from_params(
             start,
             end,
-            ScheduleParams::quarterly_act360(),
+            quarterly_act360(),
         ))
         .side(PayReceive::Receive)
         .dividend_settlement(
@@ -448,7 +462,7 @@ fn test_equity_trs_with_very_short_tenor_1_day() {
         .schedule(TrsScheduleSpec::from_params(
             start,
             end,
-            ScheduleParams::quarterly_act360(),
+            quarterly_act360(),
         ))
         .side(PayReceive::Receive)
         .dividend_settlement(
@@ -486,11 +500,7 @@ fn test_fi_index_trs_maturity_equals_valuation_date() {
             Decimal::from(100),
             DayCount::Act360,
         ))
-        .schedule(TrsScheduleSpec::from_params(
-            start,
-            end,
-            ScheduleParams::quarterly_act360(),
-        ))
+        .schedule(TrsScheduleSpec::from_params(start, end, quarterly_act360()))
         .side(PayReceive::Receive)
         .build()
         .unwrap();

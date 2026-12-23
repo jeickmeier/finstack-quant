@@ -652,8 +652,6 @@ impl RevolvingCredit {
             )));
         }
         let path_schedule = CashflowEngine::deterministic(self, market, as_of, adjustments)?;
-        Ok(path_schedule.schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        Ok(path_schedule.schedule)
     }
 }

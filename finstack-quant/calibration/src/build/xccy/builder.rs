@@ -1,6 +1,6 @@
 //! Builders for cross-currency swap instruments from market quotes.
 
-use crate::build::BuildCtx;
+use crate::build::XccyBuildCtx;
 use crate::quotes::Pillar;
 use crate::quotes::XccyQuote;
 use finstack_quant_core::Result;
@@ -16,7 +16,7 @@ use finstack_quant_valuations_rates::xccy_swap::{XccySwap, XccySwapLeg};
 use rust_decimal::Decimal;
 
 /// Build a cross-currency swap instrument from an [`XccyQuote`].
-pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &BuildCtx) -> Result<XccySwap> {
+pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &XccyBuildCtx) -> Result<XccySwap> {
     tracing::debug!(quote_id = %quote.id(), "building XCCY instrument");
     quote.validate()?;
     let registry = ConventionRegistry::try_global()?;
@@ -31,8 +31,6 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &BuildCtx) -> Result
     let base_index = registry.require_rate_index(&conv.base_index_id)?;
     let quote_index = registry.require_rate_index(&conv.quote_index_id)?;
 
-    let domestic_discount = ctx.require_curve_id("domestic_discount")?.to_string();
-    let foreign_discount = ctx.require_curve_id("foreign_discount")?.to_string();
     // Each leg projects on its contractual index curve with that index's
     // compounding.
     let domestic_forward = conv.quote_index_id.to_string();
@@ -54,7 +52,7 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &BuildCtx) -> Result
     let spot = {
         let calendar = calendar_by_id_strict(&joint_calendar_id)?;
         let lag = business_day_lag(conv.settlement_days, "spot")?;
-        let spot = ctx.as_of().add_business_days(lag, calendar)?;
+        let spot = ctx.as_of.add_business_days(lag, calendar)?;
         if !calendar.is_business_day(spot)? {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "XCCY spot date {spot} is not a business day of the joint calendar"
@@ -72,7 +70,7 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &BuildCtx) -> Result
     // the joint calendar. Each index keeps its own calendar for fixings only.
     let payment_lag_days = business_day_lag(conv.payment_lag_days, "payment")?;
 
-    let quote_notional = ctx.notional();
+    let quote_notional = ctx.notional;
     let base_notional = quote_notional / fx_spot;
 
     // Apply the quoted basis to the base leg; the quote leg is flat.
@@ -82,7 +80,7 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &BuildCtx) -> Result
         leg: FloatLegSpec {
             index_id: conv.base_index_id.clone(),
             forward_curve_id: CurveId::new(foreign_forward),
-            discount_curve_id: CurveId::new(foreign_discount),
+            discount_curve_id: ctx.foreign_discount_curve_id.clone(),
             start: spot,
             end: far,
             frequency: conv.payment_frequency,
@@ -105,7 +103,7 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &BuildCtx) -> Result
         leg: FloatLegSpec {
             index_id: conv.quote_index_id.clone(),
             forward_curve_id: CurveId::new(domestic_forward),
-            discount_curve_id: CurveId::new(domestic_discount),
+            discount_curve_id: ctx.domestic_discount_curve_id.clone(),
             start: spot,
             end: far,
             frequency: conv.payment_frequency,

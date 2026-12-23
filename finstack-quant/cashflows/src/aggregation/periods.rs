@@ -1,14 +1,13 @@
-//! Period bucketing, [`PeriodAggregation`], and calendar-year ladders.
+//! Period bucketing, [`PeriodAggregation`], cash totals and the calendar-year cash ladder.
 
-use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Period, PeriodId};
-use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
-use crate::scaled::{add_scaled_i128, scaled_money};
 use indexmap::IndexMap;
+use std::collections::BTreeMap;
 
 /// Per-period, per-currency totals produced by [`aggregate_by_period`].
 ///
@@ -46,51 +45,34 @@ use indexmap::IndexMap;
 pub struct PeriodAggregation(pub(super) IndexMap<PeriodId, IndexMap<Currency, Money>>);
 
 impl PeriodAggregation {
-    /// Read one period's currency totals by its exact display label.
+    /// Read one period's currency totals.
     ///
     /// # Arguments
     ///
-    /// * `period` - Exact case-sensitive `PeriodId` display label, such as
-    ///   `"2025Q1"`. Whitespace is not trimmed and aliases are not parsed.
+    /// * `period` - Reporting period to read. Parse a text label with
+    ///   [`str::parse`], which reports a malformed one.
     ///
     /// # Returns
     ///
-    /// A borrowed currency map, including an empty map if one was supplied
-    /// during construction, or `None` for an absent or malformed label.
+    /// The period's totals by currency, or `None` when it received no flow.
     #[must_use]
-    pub fn get_period(&self, period: &str) -> Option<&IndexMap<Currency, Money>> {
-        use std::io::Write as _;
-
-        if self.0.is_empty() || period.is_empty() || period.len() > 32 {
-            return None;
-        }
-        let id = period.parse::<PeriodId>().ok()?;
-        let bucket = self.0.get(&id)?;
-        // Parsing also accepts aliases. Require the exact displayed label.
-        let mut buf = [0_u8; 32];
-        let mut out = &mut buf[..period.len()];
-        write!(out, "{id}").ok()?;
-        (out.is_empty() && &buf[..period.len()] == period.as_bytes()).then_some(bucket)
+    pub fn get_period(&self, period: PeriodId) -> Option<&IndexMap<Currency, Money>> {
+        self.0.get(&period)
     }
 
-    /// Amount aggregated for one period code and currency.
+    /// Read one period's total in one currency.
     ///
     /// # Arguments
     ///
-    /// * `period` - Period code exactly as the aggregation spells it (the
-    ///   `Display` form of [`PeriodId`], for example `"2025Q1"`). An unknown
-    ///   or malformed code is a miss, not an error.
+    /// * `period` - Reporting period to read.
     /// * `currency` - Currency bucket to read inside that period.
     ///
     /// # Returns
     ///
-    /// The aggregated amount, or `None` when the period has no flows or no
-    /// flows in `currency`.
+    /// The total, or `None` when the period received no flow in `currency`.
     #[must_use]
-    pub fn get_amount(&self, period: &str, currency: Currency) -> Option<Money> {
-        self.get_period(period)
-            .and_then(|per_currency| per_currency.get(&currency))
-            .copied()
+    pub fn get_amount(&self, period: PeriodId, currency: Currency) -> Option<Money> {
+        self.get_period(period)?.get(&currency).copied()
     }
 
     /// Flatten into `(period, currency, amount)` rows in map order.
@@ -115,23 +97,14 @@ impl PeriodAggregation {
     ///
     /// Returns a validation error if the table columns cannot be constructed.
     pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
-        let total_rows: usize = self.0.values().map(IndexMap::len).sum();
-        let mut period_col = Vec::with_capacity(total_rows);
-        let mut currency_col = Vec::with_capacity(total_rows);
-        let mut amount_col = Vec::with_capacity(total_rows);
-        for (period, per_currency) in &self.0 {
-            let mut iter = per_currency.iter();
-            if let Some((&last_currency, &last_amount)) = iter.next_back() {
-                let label = period.to_string();
-                for (&currency, &amount) in iter {
-                    period_col.push(label.clone());
-                    currency_col.push(currency.code().to_owned());
-                    amount_col.push(amount.amount());
-                }
-                period_col.push(label);
-                currency_col.push(last_currency.code().to_owned());
-                amount_col.push(last_amount.amount());
-            }
+        let rows = self.rows();
+        let mut period_col = Vec::with_capacity(rows.len());
+        let mut currency_col = Vec::with_capacity(rows.len());
+        let mut amount_col = Vec::with_capacity(rows.len());
+        for (period, currency, amount) in rows {
+            period_col.push(period.to_string());
+            currency_col.push(currency.code().to_owned());
+            amount_col.push(amount.amount());
         }
         TableEnvelope::new(
             vec![
@@ -197,86 +170,8 @@ impl std::ops::Deref for PeriodAggregation {
     }
 }
 
-const STACK_CCY_SLOTS: usize = 4;
-
+/// Total one period's flows by currency, in first-seen currency order.
 fn aggregate_bucket(
-    bucket: &[(Date, Money)],
-) -> finstack_quant_core::Result<IndexMap<Currency, Money>> {
-    if let [(_, single)] = bucket {
-        let mut totals = IndexMap::with_capacity(1);
-        totals.insert(single.currency(), *single);
-        return Ok(totals);
-    }
-
-    let mut slots = [(Currency::USD, 0_i128, 0_u32); STACK_CCY_SLOTS];
-    let mut len = 0usize;
-    for (idx, &(_, amount)) in bucket.iter().enumerate() {
-        let ccy = amount.currency();
-        let dec = amount.amount_decimal();
-        let dec_m = dec.mantissa();
-        let dec_s = dec.scale();
-        if let Some(slot) = slots[..len].iter_mut().find(|(c, _, _)| *c == ccy) {
-            let Some((next_m, next_s)) = add_scaled_i128(slot.1, slot.2, dec_m, dec_s) else {
-                return aggregate_bucket_wide(bucket);
-            };
-            slot.1 = next_m;
-            slot.2 = next_s;
-        } else if len < STACK_CCY_SLOTS {
-            slots[len] = (ccy, dec_m, dec_s);
-            len += 1;
-        } else {
-            return aggregate_bucket_many_currencies(&slots, &bucket[idx..], bucket);
-        }
-    }
-
-    let mut totals = IndexMap::with_capacity(len);
-    for &(ccy, mantissa, scale) in &slots[..len] {
-        let Some(money) = scaled_money(mantissa, scale, ccy) else {
-            return aggregate_bucket_wide(bucket);
-        };
-        totals.insert(ccy, money);
-    }
-    Ok(totals)
-}
-
-#[cold]
-fn aggregate_bucket_many_currencies(
-    prefix: &[(Currency, i128, u32); STACK_CCY_SLOTS],
-    rest: &[(Date, Money)],
-    full_bucket: &[(Date, Money)],
-) -> finstack_quant_core::Result<IndexMap<Currency, Money>> {
-    let mut accum: IndexMap<Currency, (i128, u32)> = IndexMap::with_capacity(STACK_CCY_SLOTS + 2);
-    for &(ccy, mantissa, scale) in prefix {
-        accum.insert(ccy, (mantissa, scale));
-    }
-    for &(_, amount) in rest {
-        let ccy = amount.currency();
-        let dec = amount.amount_decimal();
-        let dec_m = dec.mantissa();
-        let dec_s = dec.scale();
-        if let Some(existing) = accum.get_mut(&ccy) {
-            let Some((next_m, next_s)) = add_scaled_i128(existing.0, existing.1, dec_m, dec_s)
-            else {
-                return aggregate_bucket_wide(full_bucket);
-            };
-            *existing = (next_m, next_s);
-        } else {
-            accum.insert(ccy, (dec_m, dec_s));
-        }
-    }
-    let mut totals = IndexMap::with_capacity(accum.len());
-    for (ccy, (mantissa, scale)) in accum {
-        let Some(money) = scaled_money(mantissa, scale, ccy) else {
-            return aggregate_bucket_wide(full_bucket);
-        };
-        totals.insert(ccy, money);
-    }
-    Ok(totals)
-}
-
-#[cold]
-#[inline(never)]
-fn aggregate_bucket_wide(
     bucket: &[(Date, Money)],
 ) -> finstack_quant_core::Result<IndexMap<Currency, Money>> {
     let mut grouped: IndexMap<Currency, Vec<Money>> = IndexMap::new();
@@ -426,34 +321,33 @@ pub fn aggregate_by_period(
     Ok(PeriodAggregation(out))
 }
 
-/// Currency-checked single-currency aggregation with explicit target currency.
+/// Total dated cash that must all be in one currency.
 ///
-/// - Empty input returns `Ok(0 target)`.
-/// - All flows must match `target` currency; otherwise returns `Error::CurrencyMismatch`.
-/// - Adds [`Money`] values exactly and rounds the total at most once, via
-///   [`Money::checked_sum`]: a total that fits in Decimal's 28-29 digits is exact,
-///   otherwise only digits below the currency's minor unit are rounded. No
-///   ISO-4217 rounding is applied.
+/// Amounts are added exactly and the total is rounded at most once, via
+/// [`Money::checked_sum`]: a total that fits in Decimal's 28-29 digits is exact,
+/// otherwise only digits below the currency's minor unit are rounded. No
+/// ISO-4217 rounding is applied. Dates have no effect.
 ///
 /// # Arguments
 ///
-/// * `flows` - Dated cashflows to aggregate.
-/// * `target` - Required currency for every flow and for the returned total.
+/// * `flows` - Dated cash amounts; every one must be in `currency`. Empty input
+///   totals zero.
+/// * `currency` - Currency of every flow and of the total. No FX conversion.
 ///
 /// # Returns
 ///
-/// Single `Money` total in `target` currency.
+/// The total in `currency`.
 ///
 /// # Errors
 ///
-/// Returns `CurrencyMismatch` if any flow currency differs from `target`, or an
+/// Returns `CurrencyMismatch` if any flow is in another currency, or an
 /// arithmetic overflow error if the total cannot keep every digit down to the
 /// currency's minor unit.
 ///
 /// # Examples
 ///
 /// ```rust
-/// use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
+/// use finstack_quant_cashflows::aggregation::cash_total;
 /// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_core::dates::Date;
 /// use finstack_quant_core::money::Money;
@@ -464,286 +358,140 @@ pub fn aggregate_by_period(
 ///     Money::from((25_i64, Currency::USD)),
 /// )];
 ///
-/// let total =
-///     aggregate_cashflows_checked(&flows, Currency::USD).expect("aggregation succeeds");
-/// assert_eq!(total.currency(), Currency::USD);
+/// let total = cash_total(&flows, Currency::USD)?;
+/// assert_eq!(total, Money::from((25_i64, Currency::USD)));
+/// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-pub fn aggregate_cashflows_checked(
+pub fn cash_total(
     flows: &[(Date, Money)],
-    target: Currency,
+    currency: Currency,
 ) -> finstack_quant_core::Result<Money> {
-    let Some(&(_, first)) = flows.first() else {
-        return Ok(Money::zero(target));
-    };
-    if first.currency() != target {
-        return Err(finstack_quant_core::Error::CurrencyMismatch {
-            expected: target,
-            actual: first.currency(),
-        });
-    }
-    if flows.len() == 1 {
-        return Ok(first);
-    }
-    let first_dec = first.amount_decimal();
-    let mut acc_m = first_dec.mantissa();
-    let mut acc_s = first_dec.scale();
-    for &(_, amount) in &flows[1..] {
-        if amount.currency() != target {
-            return Err(finstack_quant_core::Error::CurrencyMismatch {
-                expected: target,
-                actual: amount.currency(),
-            });
-        }
-        let dec = amount.amount_decimal();
-        let Some((next_m, next_s)) = add_scaled_i128(acc_m, acc_s, dec.mantissa(), dec.scale())
-        else {
-            return Money::zero(target).checked_sum(flows.iter().map(|(_, m)| *m));
-        };
-        acc_m = next_m;
-        acc_s = next_s;
-    }
-    if let Some(money) = scaled_money(acc_m, acc_s, target) {
-        return Ok(money);
-    }
-    Money::zero(target).checked_sum(flows.iter().map(|(_, m)| *m))
+    Money::zero(currency).checked_sum(flows.iter().map(|&(_, amount)| amount))
 }
 
-/// Calendar-year non-principal / principal / PV totals for one reporting year.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct CalendarYearLadderRow {
-    /// Calendar year of the grouped cashflows (Gregorian, as on `Date::year`).
+/// One payment year's cash in one currency.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct CalendarYearCash {
+    /// Gregorian year of the payment dates.
     pub year: i32,
-    /// Sum of amounts that are not [`CFKind::is_principal_like`] in that year,
-    /// in the flow's native units (interest, fees, recovery, and unknown-kind
-    /// flows are not mixed in: unknown labels are rejected).
-    pub non_principal: f64,
-    /// Sum of [`CFKind::is_principal_like`] amounts in that year.
-    pub principal: f64,
-    /// Sum of present values in that year, in the same units as `non_principal`.
-    pub pv: f64,
+    /// Cash on principal rows: draws, repayments and exchanges.
+    pub principal_cash: Money,
+    /// Cash on every other kind: coupons, fees, recoveries and settlements.
+    pub other_cash: Money,
 }
 
-/// Group dated cashflows into a calendar-year non-principal / principal / PV ladder.
+/// Total cash rows by payment year and currency.
 ///
-/// Kind labels use canonical `CFKind` names after trimming whitespace and
-/// ignoring ASCII case. Unknown labels are rejected rather than silently treated as interest. The `non_principal` column is every
-/// classified kind that is not [`CFKind::is_principal_like`] (interest, fees,
-/// recovery, accrued-on-default, …).
-///
-/// The ladder is a cash ladder: rows whose kind is not
-/// [`CFKind::is_cash_settlement`] (PIK capitalization, defaulted-notional
-/// write-down) are validated but contribute to no column, so a year holding
-/// only such rows has no ladder row (record CORE-CONVENTIONS-015 #1).
-///
-/// # Errors
-///
-/// Returns [`finstack_quant_core::Error::Validation`] when the four slices
-/// have different lengths, a kind label is unknown, or an amount or PV is
-/// non-finite.
+/// Rows come back by year, then by currency code. A year appears when it has a
+/// cash row, even if its cash nets to zero.
 ///
 /// # Arguments
 ///
-/// * `dates` - Payment dates; the Gregorian year of each date is the bucket.
-/// * `kind_labels` - Canonical cashflow kind labels such as `"fixed"`, `"notional"`,
-///   or `"pre_payment"`. Surrounding whitespace and ASCII case are ignored; unknown labels error.
-/// * `amounts` - Signed finite cashflow amounts, one per date, in native currency units.
-/// * `pvs` - Finite present values, one per date, in the same units as `amounts`.
+/// * `flows` - Cash rows in any order and currency. Past and future payment
+///   dates are both counted; select a window before the call.
+///
+/// # Returns
+///
+/// One [`CalendarYearCash`] for each year and currency with cash.
+///
+/// # Errors
+///
+/// Returns [`finstack_quant_core::Error::Validation`] for a row that is not a
+/// cash settlement (PIK capitalization, defaulted-notional write-down), or an
+/// arithmetic error when a total loses minor-unit digits.
 ///
 /// # Examples
 ///
 /// ```
 /// use finstack_quant_cashflows::aggregation::calendar_year_ladder;
+/// use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
+/// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_core::dates::Date;
+/// use finstack_quant_core::money::Money;
 /// use time::Month;
 ///
-/// let dates = [
-///     Date::from_calendar_date(2027, Month::March, 15).expect("valid"),
-///     Date::from_calendar_date(2034, Month::March, 15).expect("valid"),
-/// ];
-/// let rows = calendar_year_ladder(&dates, &["fixed", "notional"], &[100.0, 1000.0], &[90.0, 700.0])
-///     .expect("ladder");
-/// assert_eq!(rows.first().map(|row| row.year), Some(2027));
-/// assert!((rows.last().expect("row").principal - 1000.0).abs() < 1e-12);
+/// let usd = |amount: i64| Money::from((amount, Currency::USD));
+/// let row = |year, amount, kind| -> finstack_quant_core::Result<CashFlow> {
+///     let date = Date::from_calendar_date(year, Month::March, 15).expect("valid");
+///     CashFlowParams::new(date, None, usd(amount), kind, 0.0, None).build()
+/// };
+/// let rows = calendar_year_ladder(&[
+///     row(2027, 100, CFKind::Fixed)?,
+///     row(2034, 1000, CFKind::Notional)?,
+/// ])?;
+/// assert_eq!((rows[0].year, rows[0].other_cash), (2027, usd(100)));
+/// assert_eq!((rows[1].year, rows[1].principal_cash), (2034, usd(1000)));
+/// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-pub fn calendar_year_ladder(
-    dates: &[Date],
-    kind_labels: &[&str],
-    amounts: &[f64],
-    pvs: &[f64],
-) -> finstack_quant_core::Result<Vec<CalendarYearLadderRow>> {
-    if dates.len() != kind_labels.len() || dates.len() != amounts.len() || dates.len() != pvs.len()
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "calendar_year_ladder requires equal lengths, got dates={}, kinds={}, amounts={}, pvs={}",
-            dates.len(),
-            kind_labels.len(),
-            amounts.len(),
-            pvs.len()
-        )));
-    }
-
-    let mut cache: [Option<(&str, CFKind)>; 4] = [None; 4];
-    let mut next_slot = 0usize;
-
-    calendar_year_ladder_rows(dates.iter().zip(kind_labels).zip(amounts).zip(pvs).map(
-        |(((&date, &kind_label), &amount), &pv)| {
-            let kind = if let Some((_, cached)) = cache
-                .iter()
-                .flatten()
-                .find(|(label, _)| *label == kind_label)
-            {
-                Ok(*cached)
-            } else {
-                let parsed = kind_label
-                    .trim()
-                    .parse::<CFKind>()
-                    .map_err(|err| match err {
-                        finstack_quant_core::Error::Validation(message) => {
-                            finstack_quant_core::Error::Validation(format!(
-                                "calendar_year_ladder {message}"
-                            ))
-                        }
-                        other => other,
-                    });
-                if let Ok(resolved) = parsed {
-                    cache[next_slot] = Some((kind_label, resolved));
-                    next_slot = (next_slot + 1) & 3;
-                }
-                parsed
-            };
-            (date, kind, amount, pv)
-        },
-    ))
-}
-
-#[inline]
-fn new_year_accumulators() -> [NeumaierAccumulator; 3] {
-    [
-        NeumaierAccumulator::new(),
-        NeumaierAccumulator::new(),
-        NeumaierAccumulator::new(),
-    ]
-}
-
-#[inline]
-fn add_to_year_slot(
-    slot: &mut [NeumaierAccumulator; 3],
-    is_principal: bool,
-    amount: f64,
-    pv: f64,
-) -> finstack_quant_core::Result<()> {
-    if is_principal {
-        slot[1].add(amount)?;
-    } else {
-        slot[0].add(amount)?;
-    }
-    slot[2].add(pv)
-}
-
-enum YearBuckets {
-    Sorted(Vec<(i32, [NeumaierAccumulator; 3])>),
-    Map(std::collections::BTreeMap<i32, [NeumaierAccumulator; 3]>),
-}
-
-impl YearBuckets {
-    fn new() -> Self {
-        Self::Sorted(Vec::new())
-    }
-
-    fn add_row(
-        &mut self,
-        year: i32,
-        is_principal: bool,
-        amount: f64,
-        pv: f64,
-    ) -> finstack_quant_core::Result<()> {
-        match self {
-            Self::Sorted(entries) => {
-                if let Some((last_year, slot)) = entries.last_mut()
-                    && *last_year == year
-                {
-                    return add_to_year_slot(slot, is_principal, amount, pv);
-                }
-                if entries
-                    .last()
-                    .is_none_or(|(last_year, _)| year > *last_year)
-                {
-                    entries.push((year, new_year_accumulators()));
-                    if let Some((_, slot)) = entries.last_mut() {
-                        return add_to_year_slot(slot, is_principal, amount, pv);
-                    }
-                    return Ok(());
-                }
-                match entries.binary_search_by_key(&year, |&(y, _)| y) {
-                    Ok(idx) => {
-                        if let Some((_, slot)) = entries.get_mut(idx) {
-                            return add_to_year_slot(slot, is_principal, amount, pv);
-                        }
-                        Ok(())
-                    }
-                    Err(idx) if entries.len() < 64 => {
-                        entries.insert(idx, (year, new_year_accumulators()));
-                        if let Some((_, slot)) = entries.get_mut(idx) {
-                            return add_to_year_slot(slot, is_principal, amount, pv);
-                        }
-                        Ok(())
-                    }
-                    Err(_) => {
-                        let mut map: std::collections::BTreeMap<i32, [NeumaierAccumulator; 3]> =
-                            std::mem::take(entries).into_iter().collect();
-                        let slot = map.entry(year).or_insert_with(new_year_accumulators);
-                        add_to_year_slot(slot, is_principal, amount, pv)?;
-                        *self = Self::Map(map);
-                        Ok(())
-                    }
-                }
-            }
-            Self::Map(map) => {
-                let slot = map.entry(year).or_insert_with(new_year_accumulators);
-                add_to_year_slot(slot, is_principal, amount, pv)
-            }
-        }
-    }
-
-    fn into_rows(self) -> finstack_quant_core::Result<Vec<CalendarYearLadderRow>> {
-        let finalize = |(year, [non_principal, principal, pv]): (i32, [NeumaierAccumulator; 3])| {
-            Ok(CalendarYearLadderRow {
-                year,
-                non_principal: non_principal.get_total()?,
-                principal: principal.get_total()?,
-                pv: pv.get_total()?,
-            })
-        };
-        match self {
-            Self::Sorted(entries) => entries.into_iter().map(finalize).collect(),
-            Self::Map(map) => map.into_iter().map(finalize).collect(),
-        }
-    }
-}
-
-/// Accumulate typed rows in input order, preserving compensated summation.
-pub(crate) fn calendar_year_ladder_rows(
-    rows: impl IntoIterator<Item = (Date, finstack_quant_core::Result<CFKind>, f64, f64)>,
-) -> finstack_quant_core::Result<Vec<CalendarYearLadderRow>> {
-    let mut by_year = YearBuckets::new();
-    for (date, kind, amount, pv) in rows {
-        if !amount.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "calendar_year_ladder amount must be finite, got {amount}"
-            )));
-        }
-        if !pv.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "calendar_year_ladder pv must be finite, got {pv}"
-            )));
-        }
-        let kind = kind?;
+pub fn calendar_year_ladder<'a>(
+    flows: impl IntoIterator<Item = &'a CashFlow>,
+) -> finstack_quant_core::Result<Vec<CalendarYearCash>> {
+    let mut groups: BTreeMap<(i32, Currency), (Vec<Money>, Vec<Money>)> = BTreeMap::new();
+    for flow in flows {
+        let kind = flow.get_kind();
         if !kind.is_cash_settlement() {
-            continue;
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "calendar_year_ladder takes cash rows, got {kind} on {}",
+                flow.get_date()
+            )));
         }
-        by_year.add_row(date.year(), kind.is_principal_like(), amount, pv)?;
+        let amount = flow.get_amount();
+        let (principal, other) = groups
+            .entry((flow.get_date().year(), amount.currency()))
+            .or_default();
+        if kind.is_principal_like() {
+            principal.push(amount);
+        } else {
+            other.push(amount);
+        }
     }
+    groups
+        .into_iter()
+        .map(|((year, currency), (principal, other))| {
+            Ok(CalendarYearCash {
+                year,
+                principal_cash: Money::zero(currency).checked_sum(principal)?,
+                other_cash: Money::zero(currency).checked_sum(other)?,
+            })
+        })
+        .collect()
+}
 
-    by_year.into_rows()
+/// Export ladder rows as a columnar [`TableEnvelope`].
+///
+/// Columns are `year` (`Int64`), `currency` (ISO code), `principal_cash` and
+/// `other_cash` (`Float64`, major units of `currency`).
+///
+/// # Arguments
+///
+/// * `rows` - Rows from [`calendar_year_ladder`], exported in the given order.
+///
+/// # Errors
+///
+/// Returns a validation error if the table columns cannot be constructed.
+pub fn calendar_year_ladder_table(
+    rows: &[CalendarYearCash],
+) -> finstack_quant_core::Result<TableEnvelope> {
+    let cash = |amount: fn(&CalendarYearCash) -> Money| {
+        TableColumnData::Float64(rows.iter().map(|row| amount(row).amount()).collect())
+    };
+    TableEnvelope::new(
+        vec![
+            TableColumn::new(
+                "year",
+                TableColumnData::Int64(rows.iter().map(|row| i64::from(row.year)).collect()),
+            ),
+            TableColumn::new(
+                "currency",
+                TableColumnData::String(
+                    rows.iter()
+                        .map(|row| row.principal_cash.currency().code().to_owned())
+                        .collect(),
+                ),
+            ),
+            TableColumn::new("principal_cash", cash(|row| row.principal_cash)),
+            TableColumn::new("other_cash", cash(|row| row.other_cash)),
+        ],
+        Default::default(),
+    )
 }

@@ -542,8 +542,8 @@ pub enum OperationSpec {
     ///
     /// let op = OperationSpec::StructuredCreditAssumptions {
     ///     prepayment_spec: None,
-    ///     default_spec: Some(DefaultModelSpec::constant_cdr(0.05)),
-    ///     recovery_spec: Some(RecoveryModelSpec::with_lag(0.25, 6)),
+    ///     default_spec: Some(DefaultModelSpec::constant_cdr(0.05).unwrap()),
+    ///     recovery_spec: Some(RecoveryModelSpec::with_lag(0.25, 6).unwrap()),
     /// };
     /// assert_eq!(op.kind(), "structured_credit_assumptions");
     /// ```

@@ -1246,14 +1246,6 @@ export type CalibrationStep =
        */
       base_date: _common.DateWire;
       /**
-       * Business day convention for synthetic tranche schedule adjustments.
-       */
-      business_day_convention?: _common.BusinessDayConvention | null;
-      /**
-       * Optional calendar identifier for schedule generation and date adjustments.
-       */
-      calendar_id?: string | null;
-      /**
        * Fixed dependence law used to infer all detachment correlations.
        */
       copula: _common.CopulaSpec;
@@ -1273,24 +1265,9 @@ export type CalibrationStep =
        */
       date_regime: _common.CdsDateRegime;
       /**
-       * Day count convention for synthetic tranche premium accrual.
-       */
-      day_count?: _common.DayCount | null;
-      /**
-       * Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
-       * `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
-       * every quote must match one point and every point must be quoted. Distinct
-       * fractions must also resolve to distinct percentage-point curve knots.
-       */
-      detachment_points?: OpenUnitIntervalF64Wire[];
-      /**
        * Discount curve identifier for pricing.
        */
       discount_curve_id: _common.Id;
-      /**
-       * Payment frequency for synthetic tranches (e.g., quarterly).
-       */
-      frequency?: _common.Tenor | null;
       /**
        * Credit index identifier (e.g., CDX, iTraxx).
        */
@@ -1659,10 +1636,6 @@ export type SwaptionVolConvention =
         [k: string]: unknown;
       };
     };
-/**
- * Finite JSON number in the open interval `(0, 1)`.
- */
-export type OpenUnitIntervalF64Wire = number;
 /**
  * Parameters for Hull-White 1-factor calibration to cap/floor volatility quotes.
  */
@@ -2254,7 +2227,7 @@ export type EnvelopeError =
     }
   | {
       /**
-       * `"quote"` (shared namespace for the eight `*_quote` variants) or
+       * `"quote"` (shared namespace for the `*_quote` variants) or
        * the specific datum kind name for non-quote variants.
        *
        * Renamed to `datum_kind` in the Rust struct because the enum's serde
@@ -2292,18 +2265,6 @@ export type EnvelopeError =
        * retained diagnostic's pointer and message.
        */
       message: string;
-      [k: string]: unknown;
-    }
-  | {
-      kind: "json_serialize";
-      /**
-       * Serializer-provided error description.
-       */
-      message: string;
-      /**
-       * Payload being serialized, e.g. `"CalibrationValidationReport"`.
-       */
-      target: string;
       [k: string]: unknown;
     };
 /**
@@ -2464,472 +2425,6 @@ export type InflationQuote =
          */
         rate: number;
       };
-    };
-/**
- * Canonical tagged market quote.
- */
-export type MarketQuote =
-  | (
-      | {
-          class: "rates";
-          /**
-           * Unique identifier for the quote.
-           */
-          id: QuoteId;
-          /**
-           * Rate index identifier (e.g. "USD-SOFR-3M").
-           */
-          index: _common.Id;
-          /**
-           * Maturity pillar; on the wire `{"tenor": {"count": 3, "unit": "months"}}`
-           * or `{"date": "2024-01-01"}`.
-           */
-          pillar: Pillar;
-          /**
-           * Rate value (decimal).
-           */
-          rate: number;
-          type: "deposit";
-          [k: string]: unknown;
-        }
-      | {
-          class: "rates";
-          /**
-           * End date pillar.
-           */
-          end: Pillar;
-          /**
-           * Unique identifier for the quote.
-           */
-          id: QuoteId;
-          /**
-           * Rate index identifier.
-           */
-          index: _common.Id;
-          /**
-           * Rate value (decimal).
-           */
-          rate: number;
-          /**
-           * Start date pillar.
-           */
-          start: Pillar;
-          type: "fra";
-          [k: string]: unknown;
-        }
-      | {
-          class: "rates";
-          /**
-           * Future contract identifier (e.g. "CME:SR3").
-           */
-          contract: IrFutureContractId;
-          /**
-           * Convexity adjustment as a decimal rate (Hull convention).
-           *
-           * The implied forward is
-           * `forward = (100 - price) / 100 − convexity_adjustment`.
-           * A positive adjustment lowers the futures-implied rate toward the true
-           * forward. The wire field is required; the host authoring
-           * constructor ([`RateQuote::futures`]) fills an omitted value
-           * with [`RateQuote::DEFAULT_CONVEXITY_ADJUSTMENT`].
-           */
-          convexity_adjustment: number;
-          /**
-           * Last trading date of the future.
-           *
-           * The convention registry derives the underlying reference period from
-           * this date. For in-arrears IMM contracts such as `CME:SR3`, pass the
-           * business day before the ending IMM Wednesday, not the named contract
-           * month's starting IMM date.
-           */
-          expiry: _common.DateWire;
-          /**
-           * Unique identifier for the quote.
-           */
-          id: QuoteId;
-          /**
-           * Price of the future (e.g. 98.50).
-           */
-          price: number;
-          type: "futures";
-          [k: string]: unknown;
-        }
-      | {
-          class: "rates";
-          /**
-           * Unique identifier for the quote.
-           */
-          id: QuoteId;
-          /**
-           * Rate index identifier (floating leg).
-           */
-          index: _common.Id;
-          /**
-           * Maturity pillar of the swap.
-           */
-          pillar: Pillar;
-          /**
-           * Fixed rate (decimal) making the swap PV=0.
-           */
-          rate: number;
-          /**
-           * Optional spread over the index in decimal format (e.g., 0.0010 for 10 basis points).
-           *
-           * This spread is added to the floating leg rate. The value is in decimal format
-           * and will be converted to basis points internally (multiplied by 10,000).
-           */
-          spread_decimal?: number | null;
-          type: "swap";
-          [k: string]: unknown;
-        }
-    )
-  | (
-      | {
-          class: "cds";
-          /**
-           * Convention key (currency + doc clause).
-           */
-          convention: CdsConventionKey;
-          /**
-           * Reference entity name.
-           */
-          entity: string;
-          /**
-           * Unique identifier for the quote.
-           */
-          id: QuoteId;
-          /**
-           * Maturity pillar.
-           */
-          pillar: Pillar;
-          /**
-           * Recovery rate assumption (e.g. 0.40).
-           */
-          recovery_rate: number;
-          /**
-           * Par spread in basis points (e.g. 100.0).
-           */
-          spread_bp: number;
-          type: "cds_par_spread";
-          [k: string]: unknown;
-        }
-      | {
-          class: "cds";
-          /**
-           * Contract currency and documentation clause.
-           */
-          convention: CdsConventionKey;
-          /**
-           * Contractual running coupon in basis points (25, 100, 500 or 1000).
-           */
-          coupon_bp: number;
-          /**
-           * Reference entity or index name.
-           */
-          entity: string;
-          /**
-           * Unique identifier for the quote.
-           */
-          id: QuoteId;
-          /**
-           * Contract maturity as a tenor or an explicit calendar date.
-           */
-          pillar: Pillar;
-          /**
-           * Recovery assumption as a decimal fraction.
-           */
-          recovery_rate: number;
-          /**
-           * Positive conventional spread in basis points, used only for conversion.
-           */
-          spread_bp: number;
-          type: "cds_quoted_spread";
-          [k: string]: unknown;
-        }
-      | {
-          class: "cds";
-          /**
-           * Convention key.
-           */
-          convention: CdsConventionKey;
-          /**
-           * Contractual running coupon in basis points (25.0, 100.0, 500.0 or 1000.0).
-           */
-          coupon_bp: number;
-          /**
-           * Reference entity name.
-           */
-          entity: string;
-          /**
-           * Unique identifier for the quote.
-           */
-          id: QuoteId;
-          /**
-           * Maturity pillar.
-           */
-          pillar: Pillar;
-          /**
-           * Recovery rate assumption.
-           */
-          recovery_rate: number;
-          type: "cds_upfront";
-          /**
-           * Whether the fraction is a clean quote or actual buyer cash at settlement.
-           */
-          upfront_basis: CdsUpfrontBasis;
-          /**
-           * Signed upfront fraction of notional (0.01 is 1%).
-           */
-          upfront_fraction: number;
-          [k: string]: unknown;
-        }
-    )
-  | {
-      /**
-       * Original-pool attachment as a decimal fraction in `[0, 1)`, e.g. 0.03 for 3%.
-       */
-      attachment: number;
-      class: "cds_tranche";
-      /**
-       * Convention key (currency + doc clause).
-       */
-      convention: CdsConventionKey;
-      /**
-       * Contractual running coupon of the tranche, in basis points.
-       */
-      coupon_bp: number;
-      /**
-       * Recognized credit events as of the quote close, in original pool units.
-       */
-      credit_events: _common.TrancheCreditEvent[];
-      /**
-       * Original-pool detachment as a decimal fraction above attachment and at most 1,
-       * e.g. 0.07 for 7%. Both shortest decimals must fit Decimal and remain distinct in percent.
-       */
-      detachment: number;
-      /**
-       * Maximum accepted absolute repricing error as a fraction of original tranche notional.
-       */
-      fit_tolerance: number;
-      /**
-       * Unique identifier.
-       */
-      id: QuoteId;
-      /**
-       * Index identifier (e.g. CDX.NA.HY).
-       */
-      index: string;
-      /**
-       * Published version of this index series, starting at one.
-       */
-      index_version: number;
-      /**
-       * Maturity date.
-       */
-      maturity: _common.DateWire;
-      /**
-       * CDS index series number.
-       */
-      series: number;
-      /**
-       * Contractual buyer cash settlement date for this quote.
-       */
-      settlement_date: _common.DateWire;
-      /**
-       * Whether the signed upfront is clean or actual buyer settlement cash.
-       */
-      upfront_basis: CdsUpfrontBasis;
-      /**
-       * Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
-       */
-      upfront_fraction: number;
-    }
-  | (
-      | {
-          class: "inflation";
-          inflation_swap: {
-            /**
-             * Per-instrument conventions
-             */
-            convention: InflationSwapConventionId;
-            /**
-             * Unique identifier for the quote.
-             */
-            id: QuoteId;
-            /**
-             * Inflation index identifier
-             */
-            index: string;
-            /**
-             * Swap maturity
-             */
-            maturity: _common.DateWire;
-            /**
-             * Fixed rate (decimal)
-             */
-            rate: number;
-          };
-          [k: string]: unknown;
-        }
-      | {
-          class: "inflation";
-          yoy_inflation_swap: {
-            /**
-             * Instrument-wide conventions
-             */
-            convention: InflationSwapConventionId;
-            /**
-             * Payment frequency
-             */
-            frequency: _common.Tenor;
-            /**
-             * Unique identifier for the quote.
-             */
-            id: QuoteId;
-            /**
-             * Inflation index identifier
-             */
-            index: string;
-            /**
-             * Swap maturity
-             */
-            maturity: _common.DateWire;
-            /**
-             * Fixed rate (decimal)
-             */
-            rate: number;
-          };
-          [k: string]: unknown;
-        }
-    )
-  | (
-      | {
-          class: "vol";
-          option_vol: {
-            /**
-             * Option expiry
-             */
-            expiry: _common.DateWire;
-            /**
-             * Unique identifier for the quote.
-             */
-            id: QuoteId;
-            /**
-             * Strike
-             */
-            strike: number;
-            /**
-             * Underlying identifier
-             */
-            underlying: _common.Id;
-            /**
-             * Implied volatility in decimal units (for example, `0.20` for 20%).
-             *
-             * Calls and puts at one strike share a Black implied volatility
-             * under put-call parity, so the quote carries no payoff direction.
-             */
-            vol: number;
-          };
-          [k: string]: unknown;
-        }
-      | {
-          class: "vol";
-          swaption_vol: {
-            /**
-             * Option exercise conventions
-             */
-            convention: SwaptionConventionId;
-            /**
-             * Option expiry
-             */
-            expiry: _common.DateWire;
-            /**
-             * Unique identifier for the quote.
-             */
-            id: QuoteId;
-            /**
-             * Underlying swap maturity date
-             */
-            maturity: _common.DateWire;
-            /**
-             * Volatility quoting convention. Shifted Black quotes require a
-             * `ShiftedLognormal` calibration plan supplying their displacement;
-             * Hull-White calibration rejects them because its quote contract
-             * carries no displacement.
-             */
-            quote_type: _common.VolQuoteType;
-            /**
-             * Strike rate
-             */
-            strike: number;
-            /**
-             * Implied volatility in canonical decimal units: absolute rate
-             * volatility for normal quotes and Black volatility for lognormal quotes.
-             */
-            vol: number;
-          };
-          [k: string]: unknown;
-        }
-      | {
-          class: "vol";
-          cap_floor_vol: {
-            /**
-             * Cap/floor maturity or caplet expiry.
-             */
-            expiry: _common.DateWire;
-            /**
-             * Unique identifier for the quote.
-             */
-            id: QuoteId;
-            /**
-             * `true` for cap, `false` for floor.
-             */
-            is_cap: boolean;
-            /**
-             * Volatility quoting convention. Hull-White calibration accepts
-             * normal and unshifted Black quotes; it rejects shifted Black
-             * because this quote does not carry a displacement.
-             */
-            quote_type: _common.VolQuoteType;
-            /**
-             * Strike rate.
-             */
-            strike: number;
-            /**
-             * Implied volatility in canonical decimal units: absolute rate
-             * volatility for normal quotes and Black volatility for lognormal quotes.
-             */
-            vol: number;
-          };
-          [k: string]: unknown;
-        }
-    )
-  | {
-      /**
-       * Basis spread in basis points on the base-currency leg.
-       */
-      basis_spread_bp: number;
-      class: "xccy";
-      /**
-       * XCCY pair convention identifier (e.g., `EUR/USD-XCCY`).
-       */
-      convention: XccyConventionId;
-      /**
-       * Far-leg maturity pillar; near leg is the convention spot date.
-       *
-       * An explicit date is the nominal maturity, before any business-day roll:
-       * coupon periods count back from it, and payments and the final exchange
-       * roll to joint business days.
-       */
-      far_pillar: Pillar;
-      /**
-       * Unique identifier for the quote.
-       */
-      id: QuoteId;
-      /**
-       * Optional spot FX quote (quote currency per 1 unit of base currency).
-       */
-      spot_fx?: number | null;
     };
 /**
  * Deposit, FRA, futures or swap rate quote.
@@ -3378,14 +2873,6 @@ export type StepParams =
        */
       base_date: _common.DateWire;
       /**
-       * Business day convention for synthetic tranche schedule adjustments.
-       */
-      business_day_convention?: _common.BusinessDayConvention | null;
-      /**
-       * Optional calendar identifier for schedule generation and date adjustments.
-       */
-      calendar_id?: string | null;
-      /**
        * Fixed dependence law used to infer all detachment correlations.
        */
       copula: _common.CopulaSpec;
@@ -3405,24 +2892,9 @@ export type StepParams =
        */
       date_regime: _common.CdsDateRegime;
       /**
-       * Day count convention for synthetic tranche premium accrual.
-       */
-      day_count?: _common.DayCount | null;
-      /**
-       * Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
-       * `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
-       * every quote must match one point and every point must be quoted. Distinct
-       * fractions must also resolve to distinct percentage-point curve knots.
-       */
-      detachment_points?: OpenUnitIntervalF64Wire[];
-      /**
        * Discount curve identifier for pricing.
        */
       discount_curve_id: _common.Id;
-      /**
-       * Payment frequency for synthetic tranches (e.g., quarterly).
-       */
-      frequency?: _common.Tenor | null;
       /**
        * Credit index identifier (e.g., CDX, iTraxx).
        */

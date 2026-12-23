@@ -356,9 +356,10 @@ fn clo_with_closing_default(valuation: DefaultedValuation) -> (StructuredCredit,
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse")
     };
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 18);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 18).expect("valid model");
     deal.coverage_rules = Some(CoverageRules {
         defaulted_valuation: valuation,
         ..Default::default()

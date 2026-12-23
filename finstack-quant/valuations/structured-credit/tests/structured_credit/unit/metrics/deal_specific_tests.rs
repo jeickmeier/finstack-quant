@@ -300,7 +300,7 @@ fn test_rmbs_wal_adjusts_with_psa_speed() {
 
     let wal = |speed| {
         let mut rmbs = rmbs_instrument();
-        rmbs.credit_model.prepayment_spec = PrepaymentModelSpec::psa(speed);
+        rmbs.credit_model.prepayment_spec = PrepaymentModelSpec::psa(speed).expect("valid model");
         rmbs.price_with_metrics(&market, as_of, &[MetricId::WAL], PricingOptions::default())
             .unwrap()
             .measures["wal"]

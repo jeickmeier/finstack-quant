@@ -59,8 +59,6 @@ def test_dated_flows_rejects_same_invalid_economics_as_json() -> None:
     payload["notional"]["initial"]["amount"] = "100"
     with pytest.raises(ValueError, match="repayments exceed outstanding"):
         CashFlowSchedule.from_json(json.dumps(payload))
-    with pytest.raises(ValueError, match="repayments exceed outstanding"):
-        valid.with_notional(Notional.par(100, "USD"))
     untracked = CashFlowSchedule.from_flows(
         [over_amortized_flow], Notional.par(100, "USD"), DayCount.ACT_360, CashFlowMeta(untracked_principal=True)
     )

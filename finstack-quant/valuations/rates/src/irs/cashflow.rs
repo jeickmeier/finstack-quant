@@ -26,7 +26,6 @@ use crate::irs::InterestRateSwap;
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
     Notional, PrincipalExchange, RollRule, ScheduleParams, SchedulePeriod, build_periods,
-    merge_cashflow_schedules,
 };
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::instruments::pricing::overnight::{
@@ -334,20 +333,16 @@ pub(crate) fn fixed_leg_schedule(irs: &InterestRateSwap) -> Result<CashFlowSched
     )
 }
 
-/// Build an unsigned floating-leg cashflow schedule for an IRS with market curves.
-///
-/// When curves are provided, the schedule includes actual forward rate projections.
-/// Without curves, only the spread contribution is used (useful for structure-only schedules).
+/// Build an unsigned floating-leg cashflow schedule for an IRS.
 ///
 /// # Arguments
 ///
 /// * `irs` - The interest rate swap for which to build the schedule
-/// * `curves` - Optional market context containing forward curves
-/// * `as_of` - Optional valuation date for compounded-in-arrears legs; `None`
-///   falls back to the projection (else discount) curve base date
+/// * `market` - Projection curves and historical fixings
+/// * `as_of` - Valuation date that separates observed fixings from projections
 /// * `include_projected_fixings` - Retain raw overnight observation metadata
 ///   for compounded coupons when true; false omits the metadata without changing
-///   coupon economics. Term-rate and structure-only schedules are unchanged.
+///   coupon economics. Term-rate schedules are unchanged.
 ///
 /// # Returns
 ///
@@ -360,23 +355,20 @@ pub(crate) fn fixed_leg_schedule(irs: &InterestRateSwap) -> Result<CashFlowSched
 /// invalid projection inputs and invalid monetary cashflows.
 pub(crate) fn float_leg_schedule_with_curves_as_of(
     irs: &InterestRateSwap,
-    curves: Option<&MarketContext>,
-    as_of: Option<Date>,
+    market: &MarketContext,
+    as_of: Date,
     include_projected_fixings: bool,
 ) -> Result<CashFlowSchedule> {
     #[cfg(test)]
     FLOAT_BUILDS.set(FLOAT_BUILDS.get() + 1);
     let float = irs.resolved_float_leg()?;
-    if let Some(market) = curves {
-        market.validate_projection_index(&float.forward_curve_id, &float.index_id)?;
-    }
+    market.validate_projection_index(&float.forward_curve_id, &float.index_id)?;
     if matches!(
         float.compounding,
         FloatingLegCompounding::CompoundedInArrears { .. }
             | FloatingLegCompounding::CompoundedWithObservationShift { .. }
             | FloatingLegCompounding::CompoundedWithRateCutoff { .. }
-    ) && let Some(market) = curves
-    {
+    ) {
         // A published overnight projection can share its source's key even
         // when collateral discounting uses a different curve. This schedule
         // needs the projection source. The pricer discounts the payments.
@@ -397,18 +389,13 @@ pub(crate) fn float_leg_schedule_with_curves_as_of(
             float.index_id.as_str(),
         )?;
         let fixings = crate::swap_legs::optional_fixing_series(market, index_id)?;
-        let valuation_date = as_of.unwrap_or_else(|| {
-            proj.as_ref()
-                .map(|c| c.base_date())
-                .unwrap_or_else(|| disc.base_date())
-        });
         return projected_compounded_float_leg_schedule(
             irs,
             disc.as_ref(),
             proj.as_deref(),
-            valuation_date,
+            as_of,
             fixings,
-            market.get_fixing_published(index_id, valuation_date),
+            market.get_fixing_published(index_id, as_of),
             include_projected_fixings,
         );
     }
@@ -422,19 +409,16 @@ pub(crate) fn float_leg_schedule_with_curves_as_of(
             float.calendar_id.as_deref().unwrap_or("weekends_only"),
             irs.adjust_float_accrual_dates,
         ));
-    match (curves, as_of) {
-        (Some(market), Some(date)) => float_b.build_as_of(market, date),
-        _ => float_b.build(curves),
-    }
+    float_b.build(Some(market), Some(as_of))
 }
 
 pub(crate) fn full_signed_schedule_with_curves_as_of(
     irs: &InterestRateSwap,
-    curves: Option<&MarketContext>,
-    as_of: Option<Date>,
+    market: &MarketContext,
+    as_of: Date,
 ) -> Result<CashFlowSchedule> {
     let fixed_sched = fixed_leg_schedule(irs)?;
-    let float_sched = float_leg_schedule_with_curves_as_of(irs, curves, as_of, true)?;
+    let float_sched = float_leg_schedule_with_curves_as_of(irs, market, as_of, true)?;
 
     let legs = match irs.side {
         PayReceive::Receive => [
@@ -446,7 +430,7 @@ pub(crate) fn full_signed_schedule_with_curves_as_of(
             float_sched,
         ],
     };
-    merge_cashflow_schedules(
+    crate::swap_legs::projected_swap_schedule(
         legs,
         Notional::par(irs.notional.amount(), irs.notional.currency())?,
         irs.fixed_leg.day_count,

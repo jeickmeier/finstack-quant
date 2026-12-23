@@ -1,13 +1,11 @@
 //! Tier 2 boundary, corner-case, error, and proptest invariant tests for Areas 7 & 8:
-//! 8. Fixings (`materialize_fixings`, `project_fixings`, `project_fixing_observations`)
+//! 8. Fixings (`materialize_fixings`, `project_fixings`)
 //! 7. Debt Sculpting (`sculpt_debt`, `SculptingRequest`, `SculptedDebtResult`)
 
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowMeta, CashFlowSchedule, Notional, RateSpec, merge_cashflow_schedules,
 };
-use finstack_quant_cashflows::fixings::{
-    ProjectedFixing, materialize_fixings, project_fixing_observations, project_fixings,
-};
+use finstack_quant_cashflows::fixings::{ProjectedFixing, materialize_fixings, project_fixings};
 use finstack_quant_cashflows::sculpting::{
     CfadsAlignment, SculptingBindingConstraint, SculptingConstraints, SculptingRequest,
     TargetDscrSpec, sculpt_debt,
@@ -90,16 +88,21 @@ fn tier2_signed_zero_total_cmp_normalization_and_conflict_semantics() {
         (-0.0_f64).to_bits()
     );
 
-    // 2. materialize_fixings AND project_fixing_observations reject [Some(-0.0), Some(+0.0)]!
+    // 2. materialize_fixings AND project_fixings reject [Some(-0.0), Some(+0.0)]!
     let market = MarketContext::new();
     let old_date = d(2025, Month::January, 6);
     let new_date = d(2025, Month::January, 10);
     assert_validation_err_contains(
-        materialize_fixings(&market, [&merged_diff], old_date, new_date),
+        materialize_fixings(
+            &market,
+            &merged_diff.get_meta().projected_fixings,
+            old_date,
+            new_date,
+        ),
         "conflicting pre-roll projections",
     );
     assert_validation_err_contains(
-        project_fixing_observations(
+        project_fixings(
             &market,
             &merged_diff.get_meta().projected_fixings,
             old_date,
@@ -109,8 +112,13 @@ fn tier2_signed_zero_total_cmp_normalization_and_conflict_semantics() {
     );
 
     // Identical [Some(-0.0), Some(-0.0)] and [None, Some(-0.0)] succeed cleanly!
-    let ok_mat = materialize_fixings(&market, [&merged_same], old_date, new_date)
-        .expect("identical -0.0 succeeds");
+    let ok_mat = materialize_fixings(
+        &market,
+        &merged_same.get_meta().projected_fixings,
+        old_date,
+        new_date,
+    )
+    .expect("identical -0.0 succeeds");
     assert_eq!(
         ok_mat
             .get_series("FIXING:USD-SOFR")
@@ -119,7 +127,7 @@ fn tier2_signed_zero_total_cmp_normalization_and_conflict_semantics() {
             .expect("val"),
         0.0
     );
-    let ok_none_pair = project_fixing_observations(
+    let ok_none_pair = project_fixings(
         &market,
         &[
             ProjectedFixing {
@@ -165,15 +173,25 @@ fn tier2_malformed_series_ids_backward_window_and_equal_date_shortcut() {
 
     // 1. Backward window fails on all 3 entry points.
     assert_validation_err_contains(
-        materialize_fixings(&market, [&sched_none], old_date, earlier),
+        materialize_fixings(
+            &market,
+            &sched_none.get_meta().projected_fixings,
+            old_date,
+            earlier,
+        ),
         "forward date window",
     );
     assert_validation_err_contains(
-        project_fixings(&market, &sched_none, old_date, earlier),
+        project_fixings(
+            &market,
+            &sched_none.get_meta().projected_fixings,
+            old_date,
+            earlier,
+        ),
         "forward date window",
     );
     assert_validation_err_contains(
-        project_fixing_observations(
+        project_fixings(
             &market,
             &sched_none.get_meta().projected_fixings,
             old_date,
@@ -183,7 +201,13 @@ fn tier2_malformed_series_ids_backward_window_and_equal_date_shortcut() {
     );
 
     // 2. Equal-date shortcut returns cloned MarketContext untouched even with value: None.
-    let eq = materialize_fixings(&market, [&sched_none], old_date, old_date).expect("eq date");
+    let eq = materialize_fixings(
+        &market,
+        &sched_none.get_meta().projected_fixings,
+        old_date,
+        old_date,
+    )
+    .expect("eq date");
     assert_input_not_found(eq.get_series("FIXING:USD-SOFR"), "FIXING:USD-SOFR");
 
     // 3. Malformed series_id rejected EVEN when date lies completely outside (old_date, new_date]!
@@ -201,7 +225,7 @@ fn tier2_malformed_series_ids_backward_window_and_equal_date_shortcut() {
             value: Some(0.05),
         }];
         assert_validation_err_contains(
-            project_fixing_observations(&market, &obs, old_date, new_date),
+            project_fixings(&market, &obs, old_date, new_date),
             "series",
         );
     }
@@ -288,7 +312,7 @@ fn tier2_conflicting_duplicate_and_nonfinite_atomic_market_preservation() {
 
     for (batch, needle) in failing_batches {
         assert_validation_err_contains(
-            project_fixing_observations(&market, &batch, old_date, new_date),
+            project_fixings(&market, &batch, old_date, new_date),
             needle,
         );
         // Original market remains completely untouched (series A never leaked).
@@ -399,8 +423,8 @@ proptest! {
             .collect();
 
         let market = MarketContext::new();
-        let rolled_single = materialize_fixings(&market, [&single], old_date, new_date).expect("single");
-        let rolled_multi = materialize_fixings(&market, chunks.iter(), old_date, new_date).expect("multi");
+        let rolled_single = materialize_fixings(&market, &single.get_meta().projected_fixings, old_date, new_date).expect("single");
+        let rolled_multi = materialize_fixings(&market, chunks.iter().flat_map(|s| &s.get_meta().projected_fixings), old_date, new_date).expect("multi");
 
         for (sid, observations) in series_ids.into_iter().zip(expected) {
             let single_series=rolled_single.get_series(sid).expect("required single series");
@@ -944,18 +968,15 @@ fn tier2_sculpt_full_deferral_into_a_balloon_preserves_the_coupon_limit() {
 #[test]
 fn tier2_sculpt_floating_full_deferral_closes_on_the_balloon() {
     let issue = d(2025, Month::January, 15);
-    let market = flat_forward_market(
-        "USD-SOFR-3M",
-        d(2025, Month::January, 10),
-        0.045,
-        DayCount::Act360,
-    );
+    let as_of = d(2025, Month::January, 10);
+    let market = flat_forward_market("USD-SOFR-3M", as_of, 0.045, DayCount::Act360);
     let quarters: Vec<Date> = (1..=20)
         .map(|k| issue.add_months(3 * k).expect("quarter end"))
         .collect();
     for spread_bp in [200, 700, 825, 1250, 2000] {
         for target in [dec!(100), dec!(12345.67), dec!(1000000), dec!(750000000)] {
             let mut req = base_sculpt_req();
+            req.as_of = Some(as_of);
             req.issue_date = issue;
             req.maturity = quarters[19];
             req.schedule = quarterly_act360();

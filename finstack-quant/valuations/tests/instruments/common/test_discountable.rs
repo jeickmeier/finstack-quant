@@ -44,7 +44,7 @@ fn test_schedule_discountable_simple() {
             maturity,
         )
         .fixed_cf(fixed)
-        .build(None)
+        .build(None, None)
         .unwrap();
 
     // Act - use explicit day count
@@ -100,7 +100,7 @@ fn test_npv_zero_rate() {
             maturity,
         )
         .fixed_cf(fixed)
-        .build(None)
+        .build(None, None)
         .unwrap();
 
     // Act - use explicit day count

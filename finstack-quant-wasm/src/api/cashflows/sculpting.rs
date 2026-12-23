@@ -3,7 +3,8 @@
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::input::from_js_json;
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_cashflows::sculpting::{SculptingRequest, sculpt_debt as rust_sculpt_debt};
+use finstack_quant_cashflows::sculpting::{SculptingRequest, sculpt_debt};
+use finstack_quant_core::market_data::context::MarketContext;
 use wasm_bindgen::prelude::*;
 
 /// Size debt capacity and sculpt a principal repayment schedule to target DSCR without market curves.
@@ -16,9 +17,7 @@ pub fn sculpt_debt_js(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.SculptingRequest | string")]
     request: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let req: SculptingRequest = from_js_json(&request, "request")?;
-    let res = rust_sculpt_debt(&req, None).map_err(to_js_err)?;
-    to_js_value(&res)
+    sculpt(&request, None)
 }
 
 /// Size debt capacity and sculpt a principal repayment schedule to target DSCR using market curves.
@@ -36,7 +35,10 @@ pub fn sculpt_debt_with_market_js(
     request: JsValue,
     market: &JsMarketContext,
 ) -> Result<JsValue, JsValue> {
-    let req: SculptingRequest = from_js_json(&request, "request")?;
-    let res = rust_sculpt_debt(&req, Some(market.inner())).map_err(to_js_err)?;
-    to_js_value(&res)
+    sculpt(&request, Some(market.inner()))
+}
+
+fn sculpt(request: &JsValue, market: Option<&MarketContext>) -> Result<JsValue, JsValue> {
+    let request: SculptingRequest = from_js_json(request, "request")?;
+    to_js_value(&sculpt_debt(&request, market).map_err(to_js_err)?)
 }

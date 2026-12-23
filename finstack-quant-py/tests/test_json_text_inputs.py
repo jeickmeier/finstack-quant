@@ -1700,12 +1700,14 @@ def _fixed_schedule_text() -> str:
 
 def _schedule(spec: dict[str, Any], market: MarketContext | None = None) -> Callable[[], str]:
     """The typed form of the removed `build_cashflow_schedule_json(spec_json, market_json)`."""
-    return lambda: build_cashflow_schedule(spec, market).to_json()
+    return lambda: build_cashflow_schedule(spec, market, dt.date(2025, 1, 15)).to_json()
 
 
 def _reloaded_schedule(spec: dict[str, Any], market: MarketContext | None = None) -> Callable[[], str]:
     """The schedule text after a `from_json` / `to_json` round trip: canonical text is a fixed point."""
-    return lambda: CashFlowSchedule.from_json(build_cashflow_schedule(spec, market).to_json()).to_json()
+    return lambda: CashFlowSchedule.from_json(
+        build_cashflow_schedule(spec, market, dt.date(2025, 1, 15)).to_json()
+    ).to_json()
 
 
 def _covenant_engine_text(**extra: Any) -> str:

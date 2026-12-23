@@ -99,8 +99,14 @@ fn bumped_default_specs(spec: &DefaultModelSpec) -> (DefaultModelSpec, DefaultMo
                 - down_vec.last().copied().unwrap_or(0.0))
                 / 100.0
                 / severity;
-            let up = DefaultModelSpec::cumulative_loss(up_vec, *severity);
-            let down = DefaultModelSpec::cumulative_loss(down_vec, *severity);
+            let up = DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: up_vec,
+                severity: *severity,
+            };
+            let down = DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: down_vec,
+                severity: *severity,
+            };
             (up, down, achieved)
         }
         DefaultModelSpec::Timing {
@@ -109,16 +115,22 @@ fn bumped_default_specs(spec: &DefaultModelSpec) -> (DefaultModelSpec, DefaultMo
         } => {
             let rate_up = (cumulative_default_rate + DEFAULT_BUMP_CDR).min(1.0);
             let rate_down = (cumulative_default_rate - DEFAULT_BUMP_CDR).max(0.0);
-            let up = DefaultModelSpec::timing(rate_up, annual_weights.clone());
-            let down = DefaultModelSpec::timing(rate_down, annual_weights.clone());
+            let up = DefaultModelSpec::Timing {
+                cumulative_default_rate: rate_up,
+                annual_weights: annual_weights.clone(),
+            };
+            let down = DefaultModelSpec::Timing {
+                cumulative_default_rate: rate_down,
+                annual_weights: annual_weights.clone(),
+            };
             (up, down, rate_up - rate_down)
         }
         DefaultModelSpec::Constant { cdr } => {
             let up = (cdr + DEFAULT_BUMP_CDR).max(0.0);
             let down = (cdr - DEFAULT_BUMP_CDR).max(0.0);
             (
-                DefaultModelSpec::constant_cdr(up),
-                DefaultModelSpec::constant_cdr(down),
+                DefaultModelSpec::Constant { cdr: up },
+                DefaultModelSpec::Constant { cdr: down },
                 up - down,
             )
         }

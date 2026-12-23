@@ -4,8 +4,38 @@ use cf::builder::{
     OvernightRateConstraints,
 };
 use finstack_quant_cashflows as cf;
+use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
 use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use serde_json::{Value, json};
+
+fn semiannual_30360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::semi_annual(),
+        day_count: DayCount::Thirty360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
+
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
 
 fn spec(issue: &str, maturity: &str) -> Value {
     json!({"notional":{"initial":{"amount":"1000000","currency":"USD"},"amort":"none"},
@@ -104,7 +134,7 @@ fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
             }
             let schedule = serde_json::from_value::<cf::CashflowScheduleBuildSpec>(value)
                 .expect("spec")
-                .build(Some(&market), None)
+                .build(Some(&market), Some(date(issue)))
                 .expect("coupon schedule");
             let coupons: Vec<_> = schedule.coupons().collect();
             assert_eq!(coupons.len(), ledger.len());
@@ -338,7 +368,7 @@ fn b14_overnight_principal_events_preserve_cumulative_rate_clock() {
                     .insert(curve)
                     .expect("insert market curve"),
             ),
-            None,
+            Some(date("2025-01-06")),
         )
         .expect("coupon");
     // Sterling RFR working-group NCCR convention: weight each increment of
@@ -731,7 +761,7 @@ fn floating_coupon_and_periodic_fee_emit_their_icma_long_stub_grid() {
         .unwrap();
     let schedule = serde_json::from_value::<cf::CashflowScheduleBuildSpec>(value)
         .unwrap()
-        .build(Some(&market), None)
+        .build(Some(&market), Some(date("2025-01-15")))
         .unwrap();
     for kind in [CFKind::Floating, CFKind::Fee] {
         let flow = schedule
@@ -808,6 +838,7 @@ fn abs_to_smm_follows_the_absolute_prepayment_ramp() {
 }
 
 mod slice1_regressions {
+    use super::semiannual_30360;
     use finstack_quant_cashflows::builder::{
         CashFlowSchedule, CouponType, FeeSpec, FixedCouponSpec, PrincipalEventSpec, ScheduleParams,
     };
@@ -820,7 +851,7 @@ mod slice1_regressions {
     use time::Month;
 
     fn schedule_params(day_count: DayCount, frequency: Tenor) -> ScheduleParams {
-        let mut params = ScheduleParams::semiannual_30360();
+        let mut params = semiannual_30360();
         params.frequency = frequency;
         params.day_count = day_count;
         params.business_day_convention = BusinessDayConvention::Unadjusted;
@@ -914,7 +945,7 @@ mod slice1_regressions {
                     rate: dec!(0.06),
                     schedule: params.clone(),
                 })
-                .build(None)
+                .build(None, None)
                 .unwrap();
             let coupons: Vec<_> = bullet.coupons().collect();
             assert_eq!(coupons.len(), 1);
@@ -937,7 +968,7 @@ mod slice1_regressions {
                     rate: dec!(0.06),
                     schedule: params,
                 })
-                .build(None)
+                .build(None, None)
                 .unwrap();
 
             let segments: Vec<_> = split.coupons().collect();
@@ -969,7 +1000,7 @@ mod slice1_regressions {
                     rate: dec!(0.05),
                     schedule: schedule_base.clone(),
                 })
-                .build(None)
+                .build(None, None)
                 .is_err()
         );
 
@@ -983,7 +1014,7 @@ mod slice1_regressions {
                 rate,
                 schedule: schedule_base.clone(),
             })
-            .build(None)
+            .build(None, None)
             .unwrap();
         let split_sched = CashFlowSchedule::builder()
             .principal(notional, issue, maturity)
@@ -995,7 +1026,7 @@ mod slice1_regressions {
                 rate,
                 schedule: schedule_base,
             })
-            .build(None)
+            .build(None, None)
             .unwrap();
 
         let total_cash_only = all_cash
@@ -1043,7 +1074,7 @@ mod slice1_regressions {
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Pik,
                 rate: dec!(0.08),
-                schedule: ScheduleParams::semiannual_30360(),
+                schedule: semiannual_30360(),
             })
             .payment_split_program(&[(step1, CouponType::Cash)])
             .fee(FeeSpec::Fixed {
@@ -1054,7 +1085,7 @@ mod slice1_regressions {
                 date: exit_fee_date,
                 amount: Money::from((2_500_i64, Currency::USD)),
             })
-            .build(None)
+            .build(None, None)
             .unwrap();
 
         assert!(
@@ -1093,11 +1124,11 @@ mod slice1_regressions {
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.08),
-                schedule: ScheduleParams::semiannual_30360(),
+                schedule: semiannual_30360(),
             })
             .add_payment_window(issue, step1, CouponType::Cash)
             .add_payment_window(issue, step1, CouponType::Pik)
-            .build(None);
+            .build(None, None);
         assert!(
             dup.is_err(),
             "duplicate identical payment windows must fail"
@@ -1106,9 +1137,10 @@ mod slice1_regressions {
 }
 
 mod slice2_regressions {
+    use super::semiannual_30360;
     use finstack_quant_cashflows::builder::{
         AmortizationSpec, CashFlowSchedule, CouponType, FixedCouponSpec, Notional,
-        PrincipalEventSpec, ScheduleParams,
+        PrincipalEventSpec,
     };
     use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
     use finstack_quant_core::currency::Currency;
@@ -1121,7 +1153,7 @@ mod slice2_regressions {
     fn daily_unadjusted_coupons_across_weekend_preserve_all_periods() {
         let friday = Date::from_calendar_date(2025, Month::January, 3).unwrap();
         let monday = Date::from_calendar_date(2025, Month::January, 6).unwrap();
-        let mut sched_params = ScheduleParams::semiannual_30360();
+        let mut sched_params = semiannual_30360();
         sched_params.frequency = Tenor::daily();
         sched_params.day_count = DayCount::Act360;
         sched_params.business_day_convention = BusinessDayConvention::Following;
@@ -1135,7 +1167,7 @@ mod slice2_regressions {
                 rate: dec!(0.036),
                 schedule: sched_params,
             })
-            .build(None)
+            .build(None, None)
             .unwrap();
 
         let coupon_rows: Vec<_> = sched
@@ -1155,7 +1187,7 @@ mod slice2_regressions {
         let q2 = Date::from_calendar_date(2025, Month::July, 15).unwrap();
         let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
 
-        let mut sched_params = ScheduleParams::semiannual_30360();
+        let mut sched_params = semiannual_30360();
         sched_params.frequency = Tenor::quarterly();
 
         let invalid = CashFlowSchedule::builder()
@@ -1168,7 +1200,7 @@ mod slice2_regressions {
                 rate: dec!(0.05),
                 schedule: sched_params.clone(),
             })
-            .build(None);
+            .build(None, None);
         assert!(invalid.is_err());
 
         // Mid-life prepayment leaves 450k before Q2 vs target 400k: Q2 amort is capped at 50k.
@@ -1188,7 +1220,7 @@ mod slice2_regressions {
                 rate: dec!(0.05),
                 schedule: sched_params.clone(),
             })
-            .build(None)
+            .build(None, None)
             .unwrap();
 
         let mut repayments = floored
@@ -1224,7 +1256,7 @@ mod slice2_regressions {
                 rate: dec!(0.05),
                 schedule: sched_params,
             })
-            .build(None);
+            .build(None, None);
         assert!(breached.is_err());
     }
 
@@ -1237,7 +1269,7 @@ mod slice2_regressions {
         let q3 = Date::from_calendar_date(2025, Month::October, 15).unwrap();
         let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
 
-        let mut sched_params = ScheduleParams::semiannual_30360();
+        let mut sched_params = semiannual_30360();
         sched_params.frequency = Tenor::quarterly();
 
         let sched = CashFlowSchedule::builder()
@@ -1257,7 +1289,7 @@ mod slice2_regressions {
                 rate: dec!(0.04),
                 schedule: sched_params,
             })
-            .build(None)
+            .build(None, None)
             .unwrap();
 
         let rows: Vec<_> = sched
@@ -1302,9 +1334,9 @@ mod slice2_regressions {
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: dec!(0.05),
-                schedule: ScheduleParams::semiannual_30360(),
+                schedule: semiannual_30360(),
             })
-            .build(None)
+            .build(None, None)
             .unwrap();
 
         let balances = sched.outstanding_by_date().unwrap();
@@ -1349,10 +1381,10 @@ mod slice2_regressions {
 }
 
 mod slice3_regressions {
-    use super::cf;
+    use super::{cf, quarterly_act360};
     use cf::builder::{
         CashFlowMeta, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-        FloatingRateSpec, Notional, RateSpec, ScheduleParams,
+        FloatingRateSpec, Notional, RateSpec,
     };
     use cf::fixings::{ProjectedFixing, materialize_fixings};
     use finstack_quant_core::cashflow::CFKind;
@@ -1423,10 +1455,10 @@ mod slice3_regressions {
             .floating_cf(FloatingCouponSpec {
                 rate_spec: mismatch.clone(),
                 coupon_type: CouponType::Cash,
-                schedule: ScheduleParams::quarterly_act360(),
+                schedule: quarterly_act360(),
             });
         let err = b
-            .build(Some(&market))
+            .build(Some(&market), Some(d(2025, Month::January, 10)))
             .expect_err("inconsistent contracted index tenor must fail");
         assert!(err.to_string().contains("USD-SOFR-3M"));
         assert!(err.to_string().contains("tenor"), "{err}");
@@ -1438,9 +1470,13 @@ mod slice3_regressions {
             .floating_cf(FloatingCouponSpec {
                 rate_spec: mismatch,
                 coupon_type: CouponType::Cash,
-                schedule: ScheduleParams::quarterly_act360(),
+                schedule: quarterly_act360(),
             });
-        assert!(ok_builder.build(Some(&market)).is_ok());
+        assert!(
+            ok_builder
+                .build(Some(&market), Some(d(2025, Month::January, 10)))
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1461,7 +1497,7 @@ mod slice3_regressions {
         let market = MarketContext::new()
             .insert(fwd_err)
             .expect("insert market curve");
-        let mut schedule_params = ScheduleParams::quarterly_act360();
+        let mut schedule_params = quarterly_act360();
         schedule_params.stub = finstack_quant_core::dates::StubKind::ShortBack;
         let on_spec = base_term_spec(
             None,
@@ -1476,7 +1512,7 @@ mod slice3_regressions {
                 schedule: schedule_params,
             });
         assert!(
-            b1.build(Some(&market)).is_err(),
+            b1.build(Some(&market), Some(base)).is_err(),
             "the curve must report its projection error"
         );
 
@@ -1504,7 +1540,7 @@ mod slice3_regressions {
                 "spec": FloatingCouponSpec {
                     rate_spec: base_term_spec(None, None),
                     coupon_type: CouponType::Cash,
-                    schedule: ScheduleParams::quarterly_act360(),
+                    schedule: quarterly_act360(),
                 }
             }]
         });
@@ -1594,7 +1630,9 @@ mod slice3_regressions {
         let s2 = s(0.0300000000001);
         let err = materialize_fixings(
             &MarketContext::new(),
-            [&s1, &s2],
+            [&s1, &s2]
+                .into_iter()
+                .flat_map(|s| &s.get_meta().projected_fixings),
             d(2025, Month::January, 2),
             d(2025, Month::January, 7),
         )
@@ -1827,15 +1865,27 @@ mod slice4_regressions {
 
         assert!(psa_cpr(1.0, 0).is_err());
         assert!(abs_to_smm(0.015, 0).is_err());
-        assert!(PrepaymentModelSpec::constant_cpr(0.1).smm(0).is_err());
-        assert!(DefaultModelSpec::constant_cdr(0.1).mdr(0).is_err());
+        assert!(
+            PrepaymentModelSpec::constant_cpr(0.1)
+                .expect("valid model")
+                .smm(0)
+                .is_err()
+        );
         assert!(
             DefaultModelSpec::constant_cdr(0.1)
+                .expect("valid model")
+                .mdr(0)
+                .is_err()
+        );
+        assert!(
+            DefaultModelSpec::constant_cdr(0.1)
+                .expect("valid model")
                 .mdr_with_survival(0, 1.0)
                 .is_err()
         );
         assert!(
             RecoveryModelSpec::with_lag(0.4, 12)
+                .expect("valid model")
                 .recovery_rate(0)
                 .is_err()
         );
@@ -1846,7 +1896,7 @@ mod slice4_regressions {
         use finstack_quant_cashflows::builder::{PrepaymentModelSpec, psa_cpr};
 
         assert_eq!(psa_cpr(20.0, 30).unwrap(), 1.0);
-        let spec = PrepaymentModelSpec::psa(20.0);
+        let spec = PrepaymentModelSpec::psa(20.0).expect("valid model");
         spec.validate().unwrap();
         assert_eq!(spec.smm(30).unwrap(), 1.0);
     }
@@ -1855,7 +1905,7 @@ mod slice4_regressions {
     fn mdr_with_survival_rejects_exhausted_pool_and_handles_zero_default() {
         use finstack_quant_cashflows::builder::DefaultModelSpec;
 
-        let spec = DefaultModelSpec::cumulative_loss(vec![1.0, 2.0], 0.5);
+        let spec = DefaultModelSpec::cumulative_loss(vec![1.0, 2.0], 0.5).expect("valid model");
         // Month 1 has cumulative loss 1% / severity 0.5 = 0.02 defaulted fraction.
         assert!(spec.mdr_with_survival(1, 0.0).is_err());
         assert!(spec.mdr_with_survival(1, 0.01).is_err());
@@ -1869,10 +1919,17 @@ mod slice4_regressions {
     fn recovery_rate_validates_spec_and_evaluates_severity_vector() {
         use finstack_quant_cashflows::builder::RecoveryModelSpec;
 
-        let invalid = RecoveryModelSpec::with_lag(-0.1, 12);
+        let invalid = RecoveryModelSpec {
+            rate: -0.1,
+            recovery_lag: 12,
+            severity_vector: None,
+        };
         assert!(invalid.recovery_rate(1).is_err());
 
-        let vectored = RecoveryModelSpec::with_lag(0.40, 12).with_severity_vector(vec![0.7, 0.6]);
+        let vectored = RecoveryModelSpec::with_lag(0.40, 12)
+            .expect("valid model")
+            .with_severity_vector(vec![0.7, 0.6])
+            .expect("valid model");
         close(vectored.recovery_rate(1).unwrap(), 0.3);
         close(vectored.recovery_rate(2).unwrap(), 0.4);
     }
@@ -2095,8 +2152,8 @@ mod slice6_regressions {
             ));
         }
 
-        let checked_total = cf::aggregation::aggregate_cashflows_checked(&flows, Currency::USD)
-            .expect("checked total");
+        let checked_total =
+            cf::aggregation::cash_total(&flows, Currency::USD).expect("checked total");
         assert_eq!(checked_total.amount_decimal(), dec!(300.00));
 
         let periods = vec![Period {

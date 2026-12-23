@@ -299,10 +299,10 @@
           "type": "object"
         },
         {
-          "description": "Two entries in `market_data` share the same `(kind, id)` (or same id\nwithin the quote namespace shared by the eight `*_quote` kinds).",
+          "description": "Two entries in `market_data` share the same `(kind, id)` (or same id\nwithin the quote namespace shared by the `*_quote` kinds).",
           "properties": {
             "datum_kind": {
-              "description": "`\"quote\"` (shared namespace for the eight `*_quote` variants) or\nthe specific datum kind name for non-quote variants.\n\nRenamed to `datum_kind` in the Rust struct because the enum's serde\ntag is already named `kind`; the JSON payload uses `datum_kind`.",
+              "description": "`\"quote\"` (shared namespace for the `*_quote` variants) or\nthe specific datum kind name for non-quote variants.\n\nRenamed to `datum_kind` in the Rust struct because the enum's serde\ntag is already named `kind`; the JSON payload uses `datum_kind`.",
               "type": "string"
             },
             "id": {
@@ -365,29 +365,6 @@
           },
           "required": [
             "kind",
-            "message"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "A JSON response payload could not be serialized.",
-          "properties": {
-            "kind": {
-              "const": "json_serialize",
-              "type": "string"
-            },
-            "message": {
-              "description": "Serializer-provided error description.",
-              "type": "string"
-            },
-            "target": {
-              "description": "Payload being serialized, e.g. `\"CalibrationValidationReport\"`.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "target",
             "message"
           ],
           "type": "object"

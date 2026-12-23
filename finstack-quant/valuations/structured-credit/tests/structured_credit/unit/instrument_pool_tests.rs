@@ -2,7 +2,7 @@
 //! funding of draws, replenishment, and call/put exercise policies.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
+use finstack_quant_cashflows::aggregation::cash_total;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
 use finstack_quant_core::cashflow::CFKind;
@@ -120,8 +120,9 @@ pub(crate) fn deal_with(spec: DealSpec) -> StructuredCredit {
         },
     )
     .expect("valid structured-credit dates");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
     deal
 }
 
@@ -131,7 +132,7 @@ fn note_cash(run: &SimulationRun) -> f64 {
         .values()
         .flat_map(|tranche| tranche.cashflows.iter().copied())
         .collect();
-    aggregate_cashflows_checked(&flows, Currency::USD)
+    cash_total(&flows, Currency::USD)
         .expect("note cash")
         .amount()
 }
@@ -177,7 +178,7 @@ fn assert_standalone_cash(
         .iter()
         .map(|cf| (cf.get_date(), cf.get_amount()))
         .collect();
-    let actual = aggregate_cashflows_checked(&flows, Currency::USD).expect("standalone cash");
+    let actual = cash_total(&flows, Currency::USD).expect("standalone cash");
     assert!(
         (actual.amount() - expected).abs() < 1.0,
         "standalone cash {actual} vs USD {expected}"
@@ -559,7 +560,7 @@ fn principal_funds_the_draw_first_and_then_the_senior_coupon_shortfall() {
             .copied()
             .filter(|(date, _)| *date == first)
             .collect();
-        aggregate_cashflows_checked(&period, Currency::USD)
+        cash_total(&period, Currency::USD)
             .expect("first-period cash")
             .amount()
     };

@@ -74,7 +74,9 @@ class InterestRateSwap(_FactoryOnly):
         ``MakeVanillaSwap`` ergonomics): day counts, frequencies, calendars,
         reset/payment lags and overnight compounding are resolved from the
         convention registry entry for ``index_id``. Each leg applies its business-day
-        convention to coupon accrual boundaries and payment dates.
+        convention to coupon accrual boundaries and payment dates. Coupons roll at
+        month end when the index sets ``swap_end_of_month``, ``start_date`` is the last
+        business day of its month and ``maturity`` is a calendar month end.
 
         Parameters
         ----------

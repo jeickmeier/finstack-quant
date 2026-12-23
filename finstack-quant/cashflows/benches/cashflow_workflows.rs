@@ -22,9 +22,7 @@ use finstack_quant_cashflows::builder::{
     ScheduleParams, annual_to_monthly, evaluate_fee_tiers, monthly_to_annual,
     rate_publication_date, term_index_interval, term_reset_date, validate_projection_tenor,
 };
-use finstack_quant_cashflows::fixings::{
-    materialize_fixings, project_fixing_observations, project_fixings,
-};
+use finstack_quant_cashflows::fixings::{materialize_fixings, project_fixings};
 use finstack_quant_cashflows::sculpting::{
     CfadsAlignment, SculptingBindingConstraint, SculptingConstraints, SculptingRequest,
     TargetDscrSpec, sculpt_debt,
@@ -48,6 +46,42 @@ use rust_decimal_macros::dec;
 use std::hint::black_box;
 use time::Month;
 
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
+
+fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
+    FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    }
+}
+
 const TIMING_WEIGHTS_30Y: [f64; 30] = [
     2.0, 5.0, 8.0, 10.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0, // Y1-Y10 = 70.0
     4.5, 4.0, 3.5, 3.0, 2.5, 2.0, 1.5, 1.5, 1.0, 1.0, // Y11-Y20 = 24.5
@@ -64,7 +98,7 @@ fn quarterly_sofr_schedule() -> ScheduleParams {
         calendar_id: "usny".into(),
         payment_lag_days: 2,
         adjust_accrual_dates: true,
-        ..ScheduleParams::quarterly_act360()
+        ..quarterly_act360()
     }
 }
 
@@ -238,11 +272,11 @@ fn make_fixings_portfolio(
                 CashFlowSchedule::builder()
                     .principal(notional, issue, maturity)
                     .floating_cf(FloatingCouponSpec {
-                        rate_spec: FloatingRateSpec::sofr(spread_bp),
+                        rate_spec: sofr_rate(spread_bp),
                         coupon_type: CouponType::Cash,
                         schedule: quarterly_sofr_schedule(),
                     })
-                    .build_as_of(market, old_date)
+                    .build(Some(market), Some(old_date))
                     .expect("valid overnight schedule for fixing roll")
             } else {
                 let slot = ((i / 2) % 10) as i64;
@@ -272,9 +306,9 @@ fn make_fixings_portfolio(
                             index_day_count: None,
                         },
                         coupon_type: CouponType::Cash,
-                        schedule: ScheduleParams::quarterly_act360(),
+                        schedule: quarterly_act360(),
                     })
-                    .build_as_of(market, old_date)
+                    .build(Some(market), Some(old_date))
                     .expect("valid term schedule for fixing roll")
             }
         })
@@ -383,7 +417,7 @@ fn bench_sculpting(c: &mut Criterion) {
                 target_balloon: Some(usd(1_500_000.0)),
                 ..Default::default()
             },
-            as_of: None,
+            as_of: Some(fixtures::curve_base(base)),
         };
         let res = sculpt_debt(&req, Some(&market)).expect("valid floating sculpting");
         assert_eq!(res.periods.len(), 40);
@@ -627,8 +661,15 @@ fn bench_fixings(c: &mut Criterion) {
                     let market = make_fixings_market(extra_history, None);
                     let schedules = make_fixings_portfolio(&market, old_date, n_schedules);
                     assert_eq!(schedules.len(), n_schedules);
-                    let rolled = materialize_fixings(&market, &schedules, old_date, new_date)
-                        .expect("valid materialize_fixings");
+                    let rolled = materialize_fixings(
+                        &market,
+                        schedules
+                            .iter()
+                            .flat_map(|s| &s.get_meta().projected_fixings),
+                        old_date,
+                        new_date,
+                    )
+                    .expect("valid materialize_fixings");
                     let rolled_sofr = rolled
                         .get_series("FIXING:USD-SOFR")
                         .expect("rolled SOFR series");
@@ -661,7 +702,9 @@ fn bench_fixings(c: &mut Criterion) {
                         black_box(
                             materialize_fixings(
                                 black_box(&market),
-                                black_box(&schedules),
+                                black_box(&schedules)
+                                    .iter()
+                                    .flat_map(|s| &s.get_meta().projected_fixings),
                                 black_box(old_date),
                                 black_box(new_date),
                             )
@@ -683,16 +726,21 @@ fn bench_fixings(c: &mut Criterion) {
                 fixtures::maturity_of(old_date, 10),
             )
             .floating_cf(FloatingCouponSpec {
-                rate_spec: FloatingRateSpec::sofr(dec!(100)),
+                rate_spec: sofr_rate(dec!(100)),
                 coupon_type: CouponType::Cash,
                 schedule: quarterly_sofr_schedule(),
             })
-            .build_as_of(&market, old_date)
+            .build(Some(&market), Some(old_date))
             .expect("valid 10Y Q SOFR schedule");
         assert_eq!(schedule.coupons().count(), 40);
         assert!(schedule.get_meta().projected_fixings.len() > 2_400);
-        let rolled =
-            project_fixings(&market, &schedule, old_date, new_date).expect("valid project_fixings");
+        let rolled = project_fixings(
+            &market,
+            &schedule.get_meta().projected_fixings,
+            old_date,
+            new_date,
+        )
+        .expect("valid project_fixings");
         let rolled_sofr = rolled
             .get_series("FIXING:USD-SOFR")
             .expect("rolled SOFR series");
@@ -719,7 +767,7 @@ fn bench_fixings(c: &mut Criterion) {
             black_box(
                 project_fixings(
                     black_box(&market),
-                    black_box(&schedule),
+                    &black_box(&schedule).get_meta().projected_fixings,
                     black_box(old_date),
                     black_box(new_date),
                 )
@@ -729,61 +777,57 @@ fn bench_fixings(c: &mut Criterion) {
     });
 
     group.throughput(Throughput::Elements(expected_sofr_crossed as u64));
-    group.bench_function(
-        "project_fixing_observations/10y_q_overnight_overwrite_extra2500",
-        |b| {
-            let clean_market = make_fixings_market(2_500, None);
-            let schedule = CashFlowSchedule::builder()
-                .principal(
-                    usd(1_000_000.0),
-                    old_date,
-                    fixtures::maturity_of(old_date, 10),
-                )
-                .floating_cf(FloatingCouponSpec {
-                    rate_spec: FloatingRateSpec::sofr(dec!(100)),
-                    coupon_type: CouponType::Cash,
-                    schedule: quarterly_sofr_schedule(),
-                })
-                .build_as_of(&clean_market, old_date)
-                .expect("valid 10Y Q SOFR schedule");
-            let observations = schedule.get_meta().projected_fixings.clone();
-            let stale_market = make_fixings_market(2_500, Some((old_date, 0.99)));
-            assert_eq!(
-                stale_market
-                    .get_series("FIXING:USD-SOFR")
-                    .expect("stale SOFR series")
-                    .observations()
-                    .len(),
-                2_501
-            );
-            let rolled =
-                project_fixing_observations(&stale_market, &observations, old_date, new_date)
-                    .expect("valid project_fixing_observations");
-            let rolled_sofr = rolled
+    group.bench_function("project_fixings/10y_q_overnight_overwrite_extra2500", |b| {
+        let clean_market = make_fixings_market(2_500, None);
+        let schedule = CashFlowSchedule::builder()
+            .principal(
+                usd(1_000_000.0),
+                old_date,
+                fixtures::maturity_of(old_date, 10),
+            )
+            .floating_cf(FloatingCouponSpec {
+                rate_spec: sofr_rate(dec!(100)),
+                coupon_type: CouponType::Cash,
+                schedule: quarterly_sofr_schedule(),
+            })
+            .build(Some(&clean_market), Some(old_date))
+            .expect("valid 10Y Q SOFR schedule");
+        let observations = schedule.get_meta().projected_fixings.clone();
+        let stale_market = make_fixings_market(2_500, Some((old_date, 0.99)));
+        assert_eq!(
+            stale_market
                 .get_series("FIXING:USD-SOFR")
-                .expect("rolled SOFR series");
-            checks::close(
-                rolled_sofr
-                    .get_value_exact(old_date)
-                    .expect("overwritten Jan 15 SOFR"),
-                0.04500281261719116,
-                1e-10,
-            );
-            assert_eq!(rolled_sofr.observations().len(), 2_561);
-            drop((rolled, schedule, clean_market));
-            b.iter(|| {
-                black_box(
-                    project_fixing_observations(
-                        black_box(&stale_market),
-                        black_box(&observations),
-                        black_box(old_date),
-                        black_box(new_date),
-                    )
-                    .expect("valid project_fixing_observations"),
+                .expect("stale SOFR series")
+                .observations()
+                .len(),
+            2_501
+        );
+        let rolled = project_fixings(&stale_market, &observations, old_date, new_date)
+            .expect("valid project_fixings");
+        let rolled_sofr = rolled
+            .get_series("FIXING:USD-SOFR")
+            .expect("rolled SOFR series");
+        checks::close(
+            rolled_sofr
+                .get_value_exact(old_date)
+                .expect("overwritten Jan 15 SOFR"),
+            0.04500281261719116,
+            1e-10,
+        );
+        assert_eq!(rolled_sofr.observations().len(), 2_561);
+        drop((rolled, schedule, clean_market));
+        b.iter(|| {
+            black_box(
+                project_fixings(
+                    black_box(&stale_market),
+                    black_box(&observations),
+                    black_box(old_date),
+                    black_box(new_date),
                 )
-            });
-        },
-    );
+                .expect("valid project_fixings"),
+            )
+        });
+    });
 
     group.finish();
 }
@@ -1031,11 +1075,11 @@ fn bench_replay(c: &mut Criterion) {
             CashFlowSchedule::builder()
                 .principal(usd(1_000_000.0), base, maturity)
                 .floating_cf(FloatingCouponSpec {
-                    rate_spec: FloatingRateSpec::sofr(dec!(100)),
+                    rate_spec: sofr_rate(dec!(100)),
                     coupon_type: CouponType::Cash,
                     schedule: quarterly_sofr_schedule(),
                 })
-                .build(Some(market))
+                .build(Some(market), Some(curve_base))
                 .expect("valid USD-SOFR 5Y schedule")
         };
         let preflight = build(&market);
@@ -1102,11 +1146,30 @@ fn bench_replay(c: &mut Criterion) {
                         maturity,
                     )
                     .floating_cf(FloatingCouponSpec {
-                        rate_spec: FloatingRateSpec::euribor_3m(dec!(100)),
+                        rate_spec: FloatingRateSpec {
+                            index_id: "EUR-EURIBOR-3M".into(),
+                            forward_curve_id: "EUR-EURIBOR-3M".into(),
+                            spread_bp: dec!(100),
+                            gearing: Decimal::ONE,
+                            gearing_includes_spread: true,
+                            index_floor_bp: None,
+                            all_in_floor_bp: None,
+                            all_in_cap_bp: None,
+                            index_cap_bp: None,
+                            overnight_index_constraints:
+                                OvernightIndexConstraintApplication::default(),
+                            reset_frequency: Tenor::quarterly(),
+                            index_tenor: Some(Tenor::quarterly()),
+                            reset_lag_days: 2,
+                            fixing_calendar_id: Some("target2".into()),
+                            compounding: None,
+                            overnight_basis: None,
+                            index_day_count: None,
+                        },
                         coupon_type: CouponType::Cash,
                         schedule: schedule.clone(),
                     })
-                    .build(Some(market))
+                    .build(Some(market), Some(curve_base))
                     .expect("valid EUR-EURIBOR-3M 5Y schedule")
             };
             let preflight = build(&market, &eur_schedule);
@@ -1236,7 +1299,7 @@ fn bench_replay(c: &mut Criterion) {
         let reset_date =
             Date::from_calendar_date(2025, Month::January, 13).expect("valid reset_date");
         let mid_date = Date::from_calendar_date(2025, Month::March, 1).expect("valid mid_date");
-        let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
+        let coupon = CompiledFloatingCoupon::compile(
             FloatingCouponPeriod {
                 accrual_start: q_start,
                 accrual_end: q_end,
@@ -1304,7 +1367,7 @@ fn bench_replay(c: &mut Criterion) {
         let one_shot = schedule
             .advance(&mut one_acc, q_end, overnight_rate)
             .expect("valid one-shot replay");
-        let coupon = CompiledFloatingCoupon::compile_with_nominal_dates(
+        let coupon = CompiledFloatingCoupon::compile(
             FloatingCouponPeriod {
                 accrual_start: q_start,
                 accrual_end: q_end,
@@ -1326,7 +1389,7 @@ fn bench_replay(c: &mut Criterion) {
             FloatingRateObservation::Overnight {
                 schedule,
                 day_count_basis: 360.0,
-                constraints: daily_bounds,
+                application: daily_bounds.application,
             },
             Vec::new(),
         )
@@ -1411,7 +1474,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
     group.throughput(Throughput::Elements(360));
 
     group.bench_function("prepayment_smm_360m/constant", |b| {
-        let spec = PrepaymentModelSpec::constant_cpr(0.06);
+        let spec = PrepaymentModelSpec::constant_cpr(0.06).expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&references["constant_cpr"]) {
             checks::close(
                 spec.smm(month).expect("valid monthly rate"),
@@ -1431,7 +1494,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
     });
 
     group.bench_function("prepayment_smm_360m/psa_150", |b| {
-        let spec = PrepaymentModelSpec::psa(1.5);
+        let spec = PrepaymentModelSpec::psa(1.5).expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&references["psa"]) {
             checks::close(
                 spec.smm(month).expect("valid monthly rate"),
@@ -1447,7 +1510,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
     });
 
     group.bench_function("prepayment_smm_360m/cmbs_lockout_60", |b| {
-        let spec = PrepaymentModelSpec::cmbs_with_lockout(60, 0.10);
+        let spec = PrepaymentModelSpec::cmbs_with_lockout(60, 0.10).expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&references["cmbs"]) {
             checks::close(
                 spec.smm(month).expect("valid monthly rate"),
@@ -1463,7 +1526,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
     });
 
     group.bench_function("prepayment_smm_360m/abs", |b| {
-        let spec = PrepaymentModelSpec::abs(0.0025);
+        let spec = PrepaymentModelSpec::abs(0.0025).expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&references["abs"]) {
             checks::close(
                 spec.smm(month).expect("valid monthly rate"),
@@ -1480,7 +1543,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
 
     group.bench_function("prepayment_smm_360m/vector_360", |b| {
         let cpr_360 = inputs["cpr"].clone();
-        let spec = PrepaymentModelSpec::vector(cpr_360);
+        let spec = PrepaymentModelSpec::vector(cpr_360).expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&references["vector_cpr"]) {
             checks::close(
                 spec.smm(month).expect("valid monthly rate"),
@@ -1500,7 +1563,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
     });
 
     group.bench_function("default_mdr_360m/constant", |b| {
-        let spec = DefaultModelSpec::constant_cdr(0.02);
+        let spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&references["constant_cdr"]) {
             checks::close(
                 spec.mdr(month).expect("valid monthly rate"),
@@ -1520,7 +1583,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
     });
 
     group.bench_function("default_mdr_360m/sda_150", |b| {
-        let spec = DefaultModelSpec::sda(1.5);
+        let spec = DefaultModelSpec::sda(1.5).expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&references["sda"]) {
             checks::close(
                 spec.mdr(month).expect("valid monthly rate"),
@@ -1537,7 +1600,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
 
     group.bench_function("default_mdr_360m/vector_360", |b| {
         let cdr_360 = inputs["cdr"].clone();
-        let spec = DefaultModelSpec::vector(cdr_360);
+        let spec = DefaultModelSpec::vector(cdr_360).expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&references["vector_cdr"]) {
             checks::close(
                 spec.mdr(month).expect("valid monthly rate"),
@@ -1558,7 +1621,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
 
     group.bench_function("default_mdr_360m/cumulative_loss_360", |b| {
         let cum_loss_360 = inputs["loss"].clone();
-        let spec = DefaultModelSpec::cumulative_loss(cum_loss_360, 0.50);
+        let spec = DefaultModelSpec::cumulative_loss(cum_loss_360, 0.50).expect("valid model");
         let (_, rates): (Vec<f64>, Vec<f64>) =
             serde_json::from_str(include_str!("data/cumulative.json")).unwrap();
         assert_eq!(rates.len(), 360);
@@ -1582,7 +1645,8 @@ fn bench_credit_calculators(c: &mut Criterion) {
     });
 
     group.bench_function("default_mdr_360m/timing_30y", |b| {
-        let spec = DefaultModelSpec::timing(0.08, TIMING_WEIGHTS_30Y.to_vec());
+        let spec =
+            DefaultModelSpec::timing(0.08, TIMING_WEIGHTS_30Y.to_vec()).expect("valid model");
         let (_, rates): (Vec<f64>, Vec<f64>) =
             serde_json::from_str(include_str!("data/timing.json")).unwrap();
         assert_eq!(rates.len(), 360);
@@ -1607,7 +1671,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
 
     group.bench_function("default_mdr_with_survival_360m/cumulative_loss_360", |b| {
         let cum_loss_360 = inputs["loss"].clone();
-        let spec = DefaultModelSpec::cumulative_loss(cum_loss_360, 0.50);
+        let spec = DefaultModelSpec::cumulative_loss(cum_loss_360, 0.50).expect("valid model");
         let (survivals, rates): (Vec<f64>, Vec<f64>) =
             serde_json::from_str(include_str!("data/cumulative.json")).unwrap();
         assert_eq!(survivals.len(), 360);
@@ -1636,7 +1700,8 @@ fn bench_credit_calculators(c: &mut Criterion) {
     });
 
     group.bench_function("default_mdr_with_survival_360m/timing_30y", |b| {
-        let spec = DefaultModelSpec::timing(0.08, TIMING_WEIGHTS_30Y.to_vec());
+        let spec =
+            DefaultModelSpec::timing(0.08, TIMING_WEIGHTS_30Y.to_vec()).expect("valid model");
         let (survivals, rates): (Vec<f64>, Vec<f64>) =
             serde_json::from_str(include_str!("data/timing.json")).unwrap();
         assert_eq!(survivals.len(), 360);
@@ -1665,7 +1730,7 @@ fn bench_credit_calculators(c: &mut Criterion) {
     });
 
     group.bench_function("recovery_rate_360m/flat", |b| {
-        let spec = RecoveryModelSpec::with_lag(0.40, 12);
+        let spec = RecoveryModelSpec::with_lag(0.40, 12).expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&[0.40; 360]) {
             checks::close(
                 spec.recovery_rate(month).expect("valid monthly rate"),
@@ -1687,7 +1752,10 @@ fn bench_credit_calculators(c: &mut Criterion) {
     group.bench_function("recovery_rate_360m/severity_vector_360", |b| {
         let severity_vec_360 = inputs["severity"].clone();
 
-        let spec = RecoveryModelSpec::with_lag(0.40, 12).with_severity_vector(severity_vec_360);
+        let spec = RecoveryModelSpec::with_lag(0.40, 12)
+            .expect("valid model")
+            .with_severity_vector(severity_vec_360)
+            .expect("valid model");
         for (month, &expected) in (1..=360_u32).zip(&references["severity"]) {
             checks::close(
                 spec.recovery_rate(month).expect("valid monthly rate"),

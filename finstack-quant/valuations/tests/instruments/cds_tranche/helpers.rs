@@ -1,8 +1,8 @@
 //! Shared test fixtures and utilities for CDS tranche tests.
 
-use finstack_quant_cashflows::builder::ScheduleParams;
+use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::term_structures::{
@@ -29,7 +29,14 @@ pub fn maturity_5y() -> Date {
 fn tranche_schedule() -> ScheduleParams {
     ScheduleParams {
         stub: finstack_quant_core::dates::StubKind::ShortBack,
-        ..ScheduleParams::quarterly_act360()
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
     }
 }
 

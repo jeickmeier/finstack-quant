@@ -192,14 +192,14 @@ pub fn tranche_scenario_table(
         for &cdr in &grid.cdrs {
             for &severity in &grid.severities {
                 let mut scenario = deal.clone();
-                scenario.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-                scenario.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
+                scenario.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr)?;
+                scenario.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr)?;
                 // Inherit the deal's recovery lag unless the grid overrides it.
                 let lag = grid
                     .recovery_lag
                     .unwrap_or(deal.credit_model.recovery_spec.recovery_lag);
                 scenario.credit_model.recovery_spec =
-                    RecoveryModelSpec::with_lag(1.0 - severity, lag);
+                    RecoveryModelSpec::with_lag(1.0 - severity, lag)?;
 
                 let cashflows = (scenario).tranche_cashflows(tranche_id, market, as_of)?;
                 let quote = super::quote::SettlementQuote::for_tranche(

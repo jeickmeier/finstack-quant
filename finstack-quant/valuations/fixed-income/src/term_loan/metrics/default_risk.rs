@@ -87,11 +87,7 @@ impl MetricCalculator for TermLoanJumpToDefaultCalculator {
             .recovery_rate()
             .clamp(0.0, 1.0);
         let schedule = cached_full_schedule(context)?;
-        let balance = finstack_quant_cashflows::builder::outstanding_on(
-            &schedule.outstanding_by_date()?,
-            context.as_of,
-            schedule.get_notional().initial.amount(),
-        );
+        let balance = schedule.outstanding_at_dates(&[context.as_of])?[0].amount();
         Ok(recovery * balance - context.base_value.amount())
     }
 }

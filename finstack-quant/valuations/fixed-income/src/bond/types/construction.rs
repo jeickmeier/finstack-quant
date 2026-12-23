@@ -581,7 +581,7 @@ impl Bond {
     /// let schedule = CashFlowSchedule::builder()
     ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue_date, maturity)
     ///     .fixed_cf(fixed_spec)
-    ///     .build(None)?;
+    ///     .build(None, None)?;
     ///
     /// let bond = Bond::from_cashflows("PIK-001", schedule, finstack_quant_core::math::Compounding::SEMI_ANNUAL, "USD-HY", Some(95.0))?;
     /// # let _ = bond;
@@ -738,7 +738,7 @@ impl Bond {
     /// # let bond = Bond::example().unwrap();
     /// # let schedule = CashFlowSchedule::builder()
     /// #     .principal(Money::from((1_000_000_i64, Currency::USD)), Date::from_calendar_date(2024, time::Month::January, 1).unwrap(), Date::from_calendar_date(2034, time::Month::January, 1).unwrap())
-    /// #     .build(None).unwrap();
+    /// #     .build(None, None).unwrap();
     /// let bond_with_custom = bond.with_custom_cashflows(schedule);
     /// ```
     pub fn with_custom_cashflows(mut self, schedule: CashFlowSchedule) -> Self {

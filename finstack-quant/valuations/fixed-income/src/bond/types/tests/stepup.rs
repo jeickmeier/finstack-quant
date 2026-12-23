@@ -147,7 +147,7 @@ fn test_bond_serde_allows_missing_issue_date_with_custom_cashflows() {
                 roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .expect("schedule build");
 
     let bond = Bond::from_cashflows(
@@ -241,7 +241,7 @@ fn test_bond_custom_cashflows_serde_roundtrip() {
                 roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .expect("schedule build");
 
     let flow_count = schedule.get_flows().len();

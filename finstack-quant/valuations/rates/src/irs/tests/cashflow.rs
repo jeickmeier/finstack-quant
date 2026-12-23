@@ -36,7 +36,7 @@ fn term_coupon_observation_cutoff_is_valuation_date_not_curve_base() {
         .insert(curve)
         .expect("insert market curve");
     let as_of = date!(2025 - 02 - 01);
-    assert!(float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true).is_err());
+    assert!(float_leg_schedule_with_curves_as_of(&irs, &market, as_of, true).is_err());
     let market = market.insert_series(
         ScalarTimeSeries::new(
             "FIXING:TEST-TERM",
@@ -47,8 +47,8 @@ fn term_coupon_observation_cutoff_is_valuation_date_not_curve_base() {
         )
         .expect("fixing"),
     );
-    let schedule = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true)
-        .expect("schedule");
+    let schedule =
+        float_leg_schedule_with_curves_as_of(&irs, &market, as_of, true).expect("schedule");
     let coupon = schedule
         .get_flows()
         .iter()
@@ -80,7 +80,7 @@ fn future_ois_pv_uses_the_exact_daily_product_of_the_exported_coupon() {
     ] {
         swap.float_leg.compounding = compounding;
         let schedule = |export| {
-            float_leg_schedule_with_curves_as_of(&swap, Some(&market), Some(as_of), export)
+            float_leg_schedule_with_curves_as_of(&swap, &market, as_of, export)
                 .expect("project overnight coupons")
         };
         let pv_only = schedule(false);
@@ -168,10 +168,9 @@ fn ois_economics_mode_omits_only_projected_fixings() {
         irs.float_leg.compounding = compounding;
         irs.validate().expect("valid compact OIS");
         let before = irs.cashflow_schedule(&market, as_of).expect("full export");
-        let economics =
-            float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), false)
-                .expect("economics schedule");
-        let full = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true)
+        let economics = float_leg_schedule_with_curves_as_of(&irs, &market, as_of, false)
+            .expect("economics schedule");
+        let full = float_leg_schedule_with_curves_as_of(&irs, &market, as_of, true)
             .expect("full floating schedule");
         assert!(economics.get_meta().projected_fixings.is_empty());
         assert_eq!(economics.get_flows().len(), 1);
@@ -251,8 +250,8 @@ fn irs_leg_schedules_do_not_emit_notional_flows() {
     )
     .expect("projection");
     let market = MarketContext::new().insert(fwd).expect("insert forward");
-    let float = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true)
-        .expect("float schedule");
+    let float =
+        float_leg_schedule_with_curves_as_of(&irs, &market, as_of, true).expect("float schedule");
     assert!(
         float
             .get_flows()
@@ -462,7 +461,7 @@ fn compounded_irs_spread_uses_holiday_adjusted_accrual_fraction() {
         .insert(ForwardCurve::flat("USD-SOFR", as_of, 0.0, DayCount::Act360).expect("forward"))
         .expect("insert market curve");
 
-    let schedule = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true)
+    let schedule = float_leg_schedule_with_curves_as_of(&irs, &market, as_of, true)
         .expect("compounded schedule");
     // The short front stub ends Jan 6 after adjustment. July 4
     // moves to July 7. Both ACT/360 coupons earn 100 bp on USD 1M.
@@ -556,8 +555,8 @@ fn a_shifted_swap_coupon_pays_its_window_rate_on_the_calculation_period() {
             )
             .expect("fixings"),
         );
-    let schedule = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true)
-        .expect("schedule");
+    let schedule =
+        float_leg_schedule_with_curves_as_of(&irs, &market, as_of, true).expect("schedule");
     let coupons: Vec<_> = schedule
         .get_flows()
         .iter()
@@ -667,12 +666,10 @@ fn single_curve_ois_rate_cutoff_differs_from_no_cutoff() {
         .insert(disc)
         .expect("insert market curve");
 
-    let sched_no_cutoff =
-        float_leg_schedule_with_curves_as_of(&swap_no_cutoff, Some(&ctx), Some(as_of), true)
-            .expect("no-cutoff schedule");
-    let sched_cutoff =
-        float_leg_schedule_with_curves_as_of(&swap_cutoff, Some(&ctx), Some(as_of), true)
-            .expect("cutoff schedule");
+    let sched_no_cutoff = float_leg_schedule_with_curves_as_of(&swap_no_cutoff, &ctx, as_of, true)
+        .expect("no-cutoff schedule");
+    let sched_cutoff = float_leg_schedule_with_curves_as_of(&swap_cutoff, &ctx, as_of, true)
+        .expect("cutoff schedule");
 
     assert_eq!(sched_no_cutoff.get_flows().len(), 1);
     assert_eq!(sched_cutoff.get_flows().len(), 1);
@@ -712,12 +709,12 @@ fn compounded_float_leg_propagates_invalid_fixing_index_id_instead_of_swallowing
 
     // Valid index_id with absent fixing series falls back cleanly to curve projection.
     irs.float_leg.index_id = "USD-SOFR".into();
-    assert!(float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), false).is_ok());
+    assert!(float_leg_schedule_with_curves_as_of(&irs, &market, as_of, false).is_ok());
 
     // Malformed fixing index_id must propagate Validation instead of being swallowed.
     for bad_id in ["", "FIXING:USD-SOFR"] {
         irs.float_leg.index_id = bad_id.into();
-        let err = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), false)
+        let err = float_leg_schedule_with_curves_as_of(&irs, &market, as_of, false)
             .expect_err("invalid fixing index_id must propagate error");
         assert_eq!(
             err.kind(),

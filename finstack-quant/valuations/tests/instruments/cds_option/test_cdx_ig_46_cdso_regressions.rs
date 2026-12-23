@@ -2,7 +2,7 @@
 //! The golden runner compares the original ticket to the archived screen.
 
 use super::cdx_ig_46::cdx_ig_46_fixture;
-use finstack_quant_calibration::recalibration::{bump_hazard_spreads, pricing_options};
+use finstack_quant_calibration::recalibration::{CachedRecalibrationProvider, pricing_options};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
     CdsOptionSpreadModel, CdsOptionStrike,
@@ -10,8 +10,11 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
 use finstack_quant_valuations::market::conventions::CdsValuationConvention;
 use finstack_quant_valuations::market::conventions::ids::CdsDocClause;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::recalibration::QuoteBump;
+use finstack_quant_valuations::recalibration::{
+    HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
+};
 use rust_decimal::Decimal;
+use std::sync::Arc;
 use time::macros::date;
 
 /// The IG 46 coupon gives two directly quoted ways to specify a par strike.
@@ -57,16 +60,19 @@ fn cdx_ig_46_zero_rebootstrap_preserves_supplied_curve_npv() {
         .expect("supplied market npv")
         .amount();
 
-    let hazard = market.get_hazard(&option.credit_curve_id).expect("hazard");
-    let zero_hazard = bump_hazard_spreads(
-        hazard.as_ref(),
-        &market,
-        &QuoteBump::ParallelBp(0.0),
-        &option.discount_curve_id,
-        Some(CdsDocClause::IsdaNa),
-        Some(CdsValuationConvention::BloombergCdswClean),
-    )
-    .expect("zero-bump hazard rebootstrap");
+    let shared = Arc::new(market.clone());
+    let zero_hazard = CachedRecalibrationProvider::default()
+        .rebuild_hazard_curve(&HazardRecalibrationRequest {
+            hazard: market.get_hazard(&option.credit_curve_id).expect("hazard"),
+            source_market: Arc::clone(&shared),
+            target_market: shared,
+            discount_curve_id: option.discount_curve_id.clone(),
+            doc_clause: Some(CdsDocClause::IsdaNa),
+            cds_valuation_convention: Some(CdsValuationConvention::BloombergCdswClean),
+            deal_quote_override: None,
+            action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(0.0)),
+        })
+        .expect("zero-bump hazard rebootstrap");
     let zero_market = market.insert(zero_hazard).expect("insert market curve");
     let zero_pv = option
         .value(&zero_market, as_of)

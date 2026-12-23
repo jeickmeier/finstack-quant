@@ -177,17 +177,12 @@ test('cashflows schedule analytics match the typed Python CashFlowSchedule metho
       ['2025-08-31', 0],
     ]
   );
-  const flows = JSON.parse(schedule.toJson()).flows;
-  const pvs = flows.map((flow) => Number(flow.amount.amount));
-  const ladder = schedule.calendarYearLadder(pvs);
   assert.deepEqual(
-    ladder.map((row) => row.year),
-    [2024, 2025]
-  );
-  assert.ok(ladder.every((row) => Number.isFinite(row.pv)));
-  assert.throws(
-    () => schedule.calendarYearLadder(pvs.slice(1)),
-    (e) => e.kind === 'validation'
+    schedule.calendarYearLadder().map((row) => [row.year, Number(row.principal_cash.amount)]),
+    [
+      [2024, -1000000],
+      [2025, 1000000],
+    ]
   );
 });
 

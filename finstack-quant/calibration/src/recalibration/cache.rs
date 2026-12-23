@@ -39,9 +39,6 @@ impl<K: Eq + Hash, V> KeyedOnceCache<K, V> {
 
     /// Return the value for `key`, computing it with `compute` on first use.
     ///
-    /// When `cache` is `None` the value is computed directly and not memoised,
-    /// which is the uncached public replay path.
-    ///
     /// # Arguments
     ///
     /// * `key` - Memo key identifying the recalibration request.

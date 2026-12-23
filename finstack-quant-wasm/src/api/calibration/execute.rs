@@ -7,7 +7,7 @@ use crate::utils::input::{js_string, json_text};
 use crate::utils::structured_js_error;
 use crate::utils::to_js_value;
 use finstack_quant_calibration::api::engine::{self, ExecuteError};
-use finstack_quant_calibration::api::schema::CalibrationResultEnvelope;
+use finstack_quant_calibration::api::schema::{CalibrationEnvelope, CalibrationResultEnvelope};
 use finstack_quant_calibration::api::validate;
 use wasm_bindgen::prelude::*;
 
@@ -27,9 +27,7 @@ use wasm_bindgen::prelude::*;
 pub fn validate_calibration(
     #[wasm_bindgen(unchecked_param_type = "CalibrationEnvelope | string")] envelope: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let envelope: &str = &json_text(&envelope, "envelope")?;
-    let parsed =
-        validate::parse_envelope(envelope).map_err(|err| execute_error_to_js(err.into()))?;
+    let parsed = load_envelope(&envelope, "envelope")?;
     validate::validate_calibration(&parsed).map_err(|err| execute_error_to_js(err.into()))?;
     to_js_value(&parsed)
 }
@@ -58,11 +56,15 @@ pub fn calibrate(
     )]
     envelope_json: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let envelope_json: &str = &json_text(&envelope_json, "envelopeJson")?;
-    let envelope =
-        validate::parse_envelope(envelope_json).map_err(|err| execute_error_to_js(err.into()))?;
+    let envelope = load_envelope(&envelope_json, "envelopeJson")?;
     let result = engine::calibrate(&envelope).map_err(execute_error_to_js)?;
     to_js_value(&result)
+}
+
+/// Strict-load a calibration envelope (object or JSON, default load limits).
+pub(super) fn load_envelope(value: &JsValue, label: &str) -> Result<CalibrationEnvelope, JsValue> {
+    validate::parse_envelope(&json_text(value, label)?)
+        .map_err(|error| execute_error_to_js(error.into()))
 }
 
 /// Strict-load a calibration result envelope (default load limits).
@@ -101,9 +103,7 @@ pub fn calibration_envelope_content_hash(
     )]
     envelope_json: JsValue,
 ) -> Result<String, JsValue> {
-    let envelope_json: &str = &json_text(&envelope_json, "envelopeJson")?;
-    let envelope =
-        validate::parse_envelope(envelope_json).map_err(|err| execute_error_to_js(err.into()))?;
+    let envelope = load_envelope(&envelope_json, "envelopeJson")?;
     envelope
         .content_hash()
         .map_err(|err| execute_error_to_js(err.into()))
@@ -232,7 +232,10 @@ pub(super) fn execute_error_to_js(err: ExecuteError) -> JsValue {
             .as_deref()
             .map_or(JsValue::UNDEFINED, JsValue::from);
         for (name, value) in [
-            ("stage", JsValue::from(details.stage.as_str())),
+            (
+                "stage",
+                crate::utils::wire::label(&details.stage).map_or_else(|error| error, JsValue::from),
+            ),
             ("step_id", step_id),
             ("solver_diagnostics", solver_diagnostics),
             ("details", JsValue::from(&details_json)),

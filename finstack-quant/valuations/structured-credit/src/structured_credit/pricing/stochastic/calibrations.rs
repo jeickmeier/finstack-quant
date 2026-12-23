@@ -135,7 +135,9 @@ pub(crate) fn rmbs_prepay_spec(pool_coupon: f64) -> StochasticPrepaySpec {
 pub(crate) fn clo_prepay_spec() -> StochasticPrepaySpec {
     let calibration = clo_standard();
     StochasticPrepaySpec::factor_correlated(
-        PrepaymentModelSpec::constant_cpr(calibration.base_cpr),
+        PrepaymentModelSpec::Constant {
+            cpr: calibration.base_cpr,
+        },
         calibration.prepay_factor_loading,
         calibration.cpr_volatility,
     )

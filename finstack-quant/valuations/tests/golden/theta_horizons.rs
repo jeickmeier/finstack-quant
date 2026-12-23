@@ -602,7 +602,7 @@ fn rolled_one_day_theta_across_cashflow_dates_is_never_notional_sized() {
                 .previous_day()
                 .expect("day before payment");
             let rolled_market = if start > opening_as_of {
-                finstack_quant_cashflows::fixings::project_fixing_observations(
+                finstack_quant_cashflows::fixings::project_fixings(
                     &case.market,
                     &observations,
                     opening_as_of,

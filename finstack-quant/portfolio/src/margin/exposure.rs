@@ -497,7 +497,7 @@ fn roll_market(
                 .projected_fixing_observations(market, old_date)?,
         );
     }
-    *market = finstack_quant_cashflows::fixings::materialize_fixing_observations(
+    *market = finstack_quant_cashflows::fixings::materialize_fixings(
         market,
         &observations,
         old_date,

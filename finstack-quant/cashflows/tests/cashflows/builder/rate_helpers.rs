@@ -5,7 +5,7 @@
 
 use finstack_quant_cashflows::builder::{
     FloatingRateParams, FloatingRateSpec, OvernightIndexConstraintApplication,
-    calculate_floating_rate, observed_index_fixing, project_floating_rate, project_index_rate,
+    calculate_floating_rate, observed_index_fixing, project_index_rate,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -58,6 +58,19 @@ fn index_fixing_policy_requires_history_and_ignores_future_observations() {
     }
 }
 
+/// Index projection followed by the coupon terms, as a builder's term coupon applies them.
+fn project_coupon(
+    fwd: &ForwardCurve,
+    params: &FloatingRateParams,
+    start: Date,
+    end: Date,
+    accrual: f64,
+) -> Result<f64> {
+    params.validate()?;
+    let index_rate = project_index_rate(fwd, start, end, accrual)?;
+    Ok(calculate_floating_rate(index_rate, params))
+}
+
 fn project_floating_rate_from_market(
     reset_date: Date,
     forward_curve_id: &str,
@@ -68,7 +81,7 @@ fn project_floating_rate_from_market(
     // Jan 15 to Apr 15, 2025 is a 90-day ACT/360 quarter.
     let period_end = Date::from_calendar_date(2025, Month::April, 15).unwrap();
     let accrual = 0.25;
-    project_floating_rate(fwd.as_ref(), params, reset_date, period_end, accrual)
+    project_coupon(fwd.as_ref(), params, reset_date, period_end, accrual)
 }
 
 fn create_test_market(base_date: Date) -> MarketContext {
@@ -243,7 +256,7 @@ fn test_direct_curve_projection() {
     }; // 150 bp
     let period_end = Date::from_calendar_date(2025, Month::April, 15).unwrap();
     let accrual = 0.25;
-    let rate = project_floating_rate(&fwd_curve, &params, reset, period_end, accrual)
+    let rate = project_coupon(&fwd_curve, &params, reset, period_end, accrual)
         .expect("Rate projection should succeed in test");
 
     assert!((rate - 0.045112781778135755).abs() < 1e-14);
@@ -270,7 +283,7 @@ fn term_projection_projects_factor_growth_over_contractual_period() {
         .rate_between_dates(reset, period_end, accrual)
         .expect("factor interval rate");
 
-    let projected = project_floating_rate(&fwd_curve, &params, reset, period_end, accrual)
+    let projected = project_coupon(&fwd_curve, &params, reset, period_end, accrual)
         .expect("term projection should succeed");
 
     // 91-day return along a log-linear factor curve with 5% slope.
@@ -295,7 +308,7 @@ fn term_projection_converts_curve_basis_before_coupon_constraints() {
         index_floor_bp: Some(398.0),
         ..Default::default()
     };
-    let all_in = project_floating_rate(&fwd, &params, reset, period_end, accrual)
+    let all_in = project_coupon(&fwd, &params, reset, period_end, accrual)
         .expect("floored contractual coupon");
     assert!((all_in - 0.0747).abs() < 1e-14);
 }
@@ -421,7 +434,7 @@ fn test_projection_fails_on_invalid_params() {
 
     let period_end = Date::from_calendar_date(2025, Month::April, 15).unwrap();
     let accrual = 0.25;
-    let result = project_floating_rate(&fwd_curve, &params, reset, period_end, accrual);
+    let result = project_coupon(&fwd_curve, &params, reset, period_end, accrual);
     assert!(result.is_err(), "Should fail with contradictory floor/cap");
 }
 

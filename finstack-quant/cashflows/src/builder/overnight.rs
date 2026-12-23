@@ -15,18 +15,14 @@
 //! contractual endpoints. Mirror convention changes in both.
 
 use finstack_quant_core::dates::{Date, DateExt, DayCount, HolidayCalendar};
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::fixings::FIXING_PREFIX;
+use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
-use finstack_quant_core::math::elementary;
-use finstack_quant_core::{Error, FxHashMap, InputError, Result};
+use finstack_quant_core::{Error, InputError, Result};
 use std::sync::Arc;
 
-use super::compiler::FloatSchedule;
-use super::index_conventions::{ResolvedTermConventions, overnight_index_basis};
+use super::index_conventions::RatePublication;
 use super::overnight_fixings::OvernightFixing;
-use super::periods::{SchedulePeriod, compute_reset_date};
 use super::rate_helpers::{
     FloatingRateParams, apply_bp_bounds, calculate_floating_rate, observed_published_fixing,
     project_overnight_rate,
@@ -238,9 +234,10 @@ impl OvernightObservationSchedule {
         calendar: &dyn HolidayCalendar,
     ) -> Result<Self> {
         let blocks = ObservationBlocks::new(accrual_start, accrual_end, method, calendar)?;
-        let mut observations = (0..blocks.len())
-            .map(|index| blocks.slice(index))
-            .collect::<Result<Vec<_>>>()?;
+        let mut observations = Vec::with_capacity(blocks.len());
+        for index in 0..blocks.len() {
+            observations.push(blocks.slice(index)?);
+        }
         if observations.is_empty() && accrual_start < accrual_end {
             return Err(empty_observation_window(accrual_start, accrual_end));
         }
@@ -833,186 +830,45 @@ fn annualize(accumulator: f64, is_simple: bool, total_days: f64, basis: f64) -> 
     }
 }
 
-/// Consecutive-day factor cache for overnight forward curve projections.
-///
-/// Reuses `P(d_{k+1})` from slice `k` as `P(d_{k+1})` for slice `k + 1` on
-/// strictly monotone actual-day clocks (`Act360`, `Act365F`, `ActAct`) while
-/// preserving bit-exact `ForwardCurve::rate_between_dates` arithmetic.
-pub(crate) struct OvernightCurveCache<'a> {
-    curve: &'a ForwardCurve,
-    fast_clock: bool,
-    last: Option<(Date, f64)>,
+/// Published fixings and forward projections of one overnight index at a valuation cutoff.
+pub(crate) struct OvernightIndexRates<'a> {
+    pub(crate) index_id: &'a str,
+    pub(crate) publication: RatePublication,
+    pub(crate) fixings: Option<&'a ScalarTimeSeries>,
+    pub(crate) curve: Option<&'a ForwardCurve>,
+    pub(crate) as_of: Date,
+    pub(crate) published_today: bool,
 }
 
-impl<'a> OvernightCurveCache<'a> {
-    pub(crate) fn new(curve: &'a ForwardCurve) -> Self {
-        let fast_clock = matches!(
-            curve.day_count(),
-            DayCount::Act360 | DayCount::Act365F | DayCount::ActAct
-        );
-        Self {
+impl OvernightIndexRates<'_> {
+    /// Fixing published by the cutoff, or `None` when the observation is still to be projected.
+    pub(crate) fn observed(&self, value_date: Date) -> Result<Option<f64>> {
+        observed_published_fixing(
+            value_date,
+            self.publication.date(value_date)?,
+            self.fixings,
+            self.index_id,
+            self.as_of,
+            self.published_today,
+        )
+    }
+
+    fn rate(&self, slice: &OvernightObservationSlice, day_count_basis: f64) -> Result<f64> {
+        if let Some(fixing) = self.observed(slice.observation_date)? {
+            return Ok(fixing);
+        }
+        let curve = self.curve.ok_or_else(|| InputError::NotFound {
+            id: format!(
+                "forward curve for unpublished {} observation on {}",
+                self.index_id, slice.observation_date
+            ),
+        })?;
+        project_overnight_rate(
             curve,
-            fast_clock,
-            last: None,
-        }
-    }
-
-    #[inline]
-    pub(crate) fn project_rate(
-        &mut self,
-        start: Date,
-        end: Date,
-        day_count_basis: f64,
-    ) -> Result<f64> {
-        if !self.fast_clock
-            || end <= start
-            || (day_count_basis.to_bits() != 360.0_f64.to_bits()
-                && day_count_basis.to_bits() != 365.0_f64.to_bits())
-        {
-            return project_overnight_rate(self.curve, start, end, day_count_basis);
-        }
-        let alpha = (end - start).whole_days() as f64 / day_count_basis;
-        if !alpha.is_finite() || alpha <= 0.0 {
-            return project_overnight_rate(self.curve, start, end, day_count_basis);
-        }
-        let p1 = match self.last {
-            Some((cached_date, cached_df)) if cached_date == start => cached_df,
-            _ => self.curve.df_on_date(start)?,
-        };
-        let p2 = self.curve.df_on_date(end)?;
-        self.last = Some((end, p2));
-        if p1.to_bits() == p2.to_bits() {
-            return Ok(0.0);
-        }
-        if p1 >= 1e-290 && p2 >= 1e-290 {
-            let q = p1 / p2;
-            if (0.5..=2.0).contains(&q) {
-                let ell = elementary::log1p((p1 - p2) / p2);
-                if ell.is_finite() {
-                    if ell == 0.0 {
-                        return Ok(0.0);
-                    }
-                    let expm1 = elementary::expm1(ell);
-                    if expm1.is_finite() && !(ell < 0.0 && expm1 <= -1.0) {
-                        let rate = expm1 / alpha;
-                        if rate.is_finite()
-                            && rate != 0.0
-                            && !(rate < 0.0 && rate.mul_add(alpha, 1.0) <= 0.0)
-                        {
-                            return Ok(rate);
-                        }
-                    }
-                }
-            }
-        }
-        project_overnight_rate(self.curve, start, end, day_count_basis)
-    }
-}
-
-/// Hoisted per-schedule overnight fixing and forward-projection resolver.
-pub(crate) struct OvernightRateResolver<'a> {
-    conventions: &'a ResolvedTermConventions,
-    index_id: &'a str,
-    day_count_basis: f64,
-    as_of: Date,
-    published_today: bool,
-    raw_fixings: Option<&'a ScalarTimeSeries>,
-    valid_fixings: Option<&'a ScalarTimeSeries>,
-    curve_cache: Option<OvernightCurveCache<'a>>,
-}
-
-impl<'a> OvernightRateResolver<'a> {
-    pub(crate) fn new(
-        schedule: &'a FloatSchedule,
-        day_count_basis: f64,
-        resolved: (Option<&'a ForwardCurve>, Option<&'a ScalarTimeSeries>),
-        cutoff: (Option<Date>, Option<&'a MarketContext>),
-    ) -> Result<Self> {
-        let (curve, _) = resolved;
-        let forward_curve_id = schedule.spec.rate_spec.forward_curve_id.as_str();
-        let index_id = schedule.spec.rate_spec.index_id.as_str();
-        let as_of = cutoff
-            .0
-            .or_else(|| curve.map(ForwardCurve::base_date))
-            .ok_or_else(|| InputError::NotFound {
-                id: format!(
-                    "valuation cutoff or forward curve '{forward_curve_id}' for {index_id}"
-                ),
-            })?;
-        let published_today = cutoff
-            .1
-            .is_some_and(|market| market.get_fixing_published(index_id, as_of));
-        Ok(Self::from_resolved(
-            schedule,
+            slice.observation_date,
+            slice.observation_end,
             day_count_basis,
-            resolved,
-            as_of,
-            published_today,
-        ))
-    }
-
-    pub(crate) fn from_resolved(
-        schedule: &'a FloatSchedule,
-        day_count_basis: f64,
-        resolved: (Option<&'a ForwardCurve>, Option<&'a ScalarTimeSeries>),
-        as_of: Date,
-        published_today: bool,
-    ) -> Self {
-        let (curve, fixings) = resolved;
-        let index_id = schedule.spec.rate_spec.index_id.as_str();
-        let valid_fixings = fixings.filter(|series| {
-            !index_id.is_empty()
-                && index_id.trim() == index_id
-                && !index_id.starts_with(FIXING_PREFIX)
-                && series.id().as_str() == schedule.term_conventions.fixing_series_id.as_str()
-        });
-        Self {
-            conventions: &schedule.term_conventions,
-            index_id,
-            day_count_basis,
-            as_of,
-            published_today,
-            raw_fixings: fixings,
-            valid_fixings,
-            curve_cache: curve.map(OvernightCurveCache::new),
-        }
-    }
-
-    #[inline]
-    fn series_id(&self) -> &'a str {
-        self.conventions.fixing_series_id.as_str()
-    }
-
-    #[inline]
-    pub(crate) fn resolve_rate(&mut self, value_date: Date, maturity: Date) -> Result<f64> {
-        let publication = self.conventions.publication_date(value_date)?;
-        if publication < self.as_of || (publication == self.as_of && self.published_today) {
-            if let Some(series) = self.valid_fixings
-                && let Ok(value) = series.get_value_exact(value_date)
-            {
-                return Ok(value);
-            }
-            if let Some(fixing) = observed_published_fixing(
-                value_date,
-                publication,
-                self.raw_fixings,
-                self.index_id,
-                self.as_of,
-                self.published_today,
-            )? {
-                return Ok(fixing);
-            }
-        }
-        let cache = self
-            .curve_cache
-            .as_mut()
-            .ok_or_else(|| InputError::NotFound {
-                id: format!(
-                    "forward curve for unpublished {} observation on {value_date}",
-                    self.index_id
-                ),
-            })?;
-        cache.project_rate(value_date, maturity, self.day_count_basis)
+        )
     }
 }
 
@@ -1043,169 +899,9 @@ fn overnight_period_rate_adjustment(
         / params.gearing
 }
 
-/// Single-pass streaming projection for a single full-period overnight coupon.
-///
-/// Eliminates intermediate `OvernightObservationSchedule`, `Arc`, `FxHashMap`, and `OvernightRateAccumulator` allocations while preserving
-/// exact 0-ULP arithmetic, validation precedence, and lockout deduplication.
-pub(crate) fn project_single_overnight_period<'a>(
-    schedule: &'a FloatSchedule,
-    parent: &SchedulePeriod,
-    segment_yf: f64,
-    resolved: (Option<&'a ForwardCurve>, Option<&'a ScalarTimeSeries>),
-    cutoff: (Option<Date>, Option<&'a MarketContext>),
-    resolver_slot: &mut Option<OvernightRateResolver<'a>>,
-    mut projected_fixings: Option<&mut Vec<ProjectedFixing>>,
-) -> Result<(Date, f64, f64)> {
-    let spec = &schedule.spec;
-    let method = spec
-        .rate_spec
-        .compounding
-        .filter(FloatingLegCompounding::is_overnight)
-        .ok_or_else(|| {
-            Error::Validation(
-                "overnight observation schedule requires an overnight compounding \
-                 method, got simple"
-                    .to_string(),
-            )
-        })?;
-    let reset_date = if spec.rate_spec.reset_lag_days == 0 {
-        parent.accrual_start
-    } else {
-        compute_reset_date(
-            parent.accrual_start,
-            spec.rate_spec.reset_lag_days,
-            spec.schedule.business_day_convention,
-            schedule.fixing_calendar,
-        )?
-    };
-    let day_count_basis = overnight_index_basis(
-        spec.rate_spec.index_id.as_str(),
-        spec.rate_spec.overnight_basis,
-    )?;
-
-    let blocks = ObservationBlocks::new(
-        parent.accrual_start,
-        parent.accrual_end,
-        method,
-        schedule.fixing_calendar,
-    )?;
-    let total_slices = blocks.len();
-    let lockout_start = lockout_start(total_slices, method)?;
-
-    let mut constraints = OvernightRateConstraints {
-        application: spec.rate_spec.overnight_index_constraints,
-        index_floor_bp: schedule.rate_params.index_floor_bp,
-        index_cap_bp: schedule.rate_params.index_cap_bp,
-    };
-    if constraints.application == OvernightIndexConstraintApplication::Period {
-        constraints.index_floor_bp = None;
-        constraints.index_cap_bp = None;
-    }
-
-    let resolver = match resolver_slot {
-        Some(existing) => existing,
-        None => resolver_slot.insert(OvernightRateResolver::new(
-            schedule,
-            day_count_basis,
-            resolved,
-            cutoff,
-        )?),
-    };
-    validate_replay_config(day_count_basis, constraints)?;
-
-    if total_slices == 0 {
-        return Err(empty_observation_window(
-            parent.accrual_start,
-            parent.accrual_end,
-        ));
-    }
-
-    let mut core = AccumulatorCore::new(
-        parent.accrual_start,
-        day_count_basis,
-        constraints,
-        matches!(method, FloatingLegCompounding::SimpleAverage),
-    );
-
-    if let Some(dest) = projected_fixings.as_deref_mut() {
-        dest.reserve(lockout_start);
-    }
-
-    let mut frozen_obs: Option<(f64, f64)> = None;
-    let mut deferred_rate_err: Option<Error> = None;
-
-    for slice_idx in 0..total_slices {
-        let slice = blocks.slice(slice_idx)?;
-        let (rate, constrained_daily) = if slice_idx >= lockout_start {
-            frozen_obs.ok_or_else(|| {
-                Error::Validation("lockout must leave at least one preceding fixing".into())
-            })?
-        } else {
-            let obs_date = slice.observation_date;
-            let rate = resolver.resolve_rate(obs_date, slice.observation_end)?;
-            if let Some(dest) = projected_fixings.as_deref_mut() {
-                dest.push(ProjectedFixing {
-                    series_id: resolver.series_id().to_owned(),
-                    date: obs_date,
-                    value: Some(rate),
-                });
-            }
-            if !rate.is_finite() {
-                if slice_idx + 1 == lockout_start {
-                    frozen_obs = Some((rate, rate));
-                }
-                deferred_rate_err.get_or_insert_with(|| {
-                    Error::Validation(format!(
-                        "overnight observation {obs_date} returned a non-finite rate"
-                    ))
-                });
-                continue;
-            }
-            let constrained_daily = core.constrain_daily(rate);
-            if slice_idx + 1 == lockout_start {
-                frozen_obs = Some((rate, constrained_daily));
-            }
-            (rate, constrained_daily)
-        };
-
-        // Finish resolving observations first so missing market data takes precedence.
-        if let Err(err) = core.add(rate, constrained_daily, slice.weight_days) {
-            deferred_rate_err.get_or_insert(err);
-            continue;
-        }
-        core.completed_weight += slice.weight_days;
-    }
-
-    if let Some(err) = deferred_rate_err {
-        return Err(err);
-    }
-
-    let OvernightRateReplay {
-        projected_rate,
-        constrained_rate,
-        ..
-    } = core.result()?;
-
-    // Preserve exact `(rate * yf) / yf` floating-point rounding for bit-identical history contracts.
-    let (mut constrained, projected) = if segment_yf == 0.0 {
-        (0.0, 0.0)
-    } else {
-        (
-            (constrained_rate * segment_yf) / segment_yf,
-            (projected_rate * segment_yf) / segment_yf,
-        )
-    };
-    constrained += overnight_period_rate_adjustment(
-        constrained_rate,
-        constraints.application,
-        &schedule.rate_params,
-    );
-    Ok((reset_date, constrained, projected))
-}
-
 /// Inputs for multi-segment overnight projection across intraperiod balance changes.
 pub(crate) struct MultiSegmentOvernightInput<'a> {
-    pub(crate) schedule: &'a FloatSchedule,
+    pub(crate) rate_params: &'a FloatingRateParams,
     pub(crate) observations: &'a OvernightObservationSchedule,
     pub(crate) day_count_basis: f64,
     pub(crate) constraints: OvernightRateConstraints,
@@ -1223,38 +919,42 @@ pub(crate) struct SegmentIndex {
     pub(crate) growth_without_time: f64,
 }
 
-/// Project per-segment raw and constrained overnight index rates using hoisted conventions
-/// and a consecutive-day forward curve cache.
+/// Project the raw and constrained index rate of each balance segment of a coupon.
 pub(crate) fn project_multisegment_overnight(
     input: &MultiSegmentOvernightInput<'_>,
-    resolver: &mut OvernightRateResolver<'_>,
+    index_rates: &OvernightIndexRates<'_>,
     segments: impl ExactSizeIterator<Item = (Date, f64)>,
     projected_fixings: &mut Vec<ProjectedFixing>,
 ) -> Result<Vec<SegmentIndex>> {
     let mut accumulator = input
         .observations
         .accumulator(input.day_count_basis, input.constraints)?;
-    let slices = input.observations.observations();
-    let mut raw_fixings = FxHashMap::with_capacity_and_hasher(slices.len(), Default::default());
-    projected_fixings.reserve(slices.len());
-    let mut last_obs_date: Option<Date> = None;
+    // Resolve every observation first, so missing market data is reported before a rate error.
+    let observations = input.observations.observations();
+    let series_id = fixing_series_id(index_rates.index_id);
+    let mut raw_rates: Vec<f64> = Vec::with_capacity(observations.len());
+    let mut last_date = None;
     let mut full_weight = 0_u32;
-    for slice in slices {
+    projected_fixings.reserve(observations.len());
+    for slice in observations {
         full_weight += slice.weight_days;
-        if last_obs_date == Some(slice.observation_date)
-            || raw_fixings.contains_key(&slice.observation_date)
+        // Lockout repeats the last observation.
+        if let Some(rate) = raw_rates.last().copied()
+            && last_date == Some(slice.observation_date)
         {
+            raw_rates.push(rate);
             continue;
         }
-        let rate = resolver.resolve_rate(slice.observation_date, slice.observation_end)?;
-        raw_fixings.insert(slice.observation_date, rate);
-        last_obs_date = Some(slice.observation_date);
+        let rate = index_rates.rate(slice, input.day_count_basis)?;
+        raw_rates.push(rate);
+        last_date = Some(slice.observation_date);
         projected_fixings.push(ProjectedFixing {
-            series_id: resolver.series_id().to_owned(),
+            series_id: series_id.clone(),
             date: slice.observation_date,
             value: Some(rate),
         });
     }
+    let mut raw_rates = raw_rates.into_iter();
     if full_weight == 0 {
         let (accrual_start, accrual_end) = input.observations.accrual_period();
         return Err(empty_observation_window(accrual_start, accrual_end));
@@ -1266,15 +966,13 @@ pub(crate) fn project_multisegment_overnight(
     for (seg_end, seg_yf) in segments {
         let replay = input
             .observations
-            .advance(&mut accumulator, seg_end, |slice| {
-                raw_fixings
-                    .get(&slice.observation_date)
-                    .copied()
-                    .ok_or_else(|| {
-                        Error::Validation(
-                            "compiled overnight observation is missing its raw fixing".into(),
-                        )
-                    })
+            // Replay asks for each observation once, in order.
+            .advance(&mut accumulator, seg_end, |_| {
+                raw_rates.next().ok_or_else(|| {
+                    Error::Validation(
+                        "compiled overnight observation is missing its raw fixing".into(),
+                    )
+                })
             })?;
         let elapsed =
             input.parent_fraction * (f64::from(replay.weight_days) / f64::from(full_weight));
@@ -1300,7 +998,7 @@ pub(crate) fn project_multisegment_overnight(
     let adjustment = overnight_period_rate_adjustment(
         final_index_rate,
         input.constraints.application,
-        &input.schedule.rate_params,
+        input.rate_params,
     );
     for segment in &mut rates {
         segment.constrained_rate += adjustment;
@@ -1317,6 +1015,7 @@ mod tests {
     };
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
+    use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::{SeriesExtrapolation, SeriesInterpolation};
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::CurveId;
@@ -1374,7 +1073,7 @@ mod tests {
         let single = CashFlowSchedule::builder()
             .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
             .floating_cf(spec.clone())
-            .build_as_of(market, as_of);
+            .build(Some(market), Some(as_of));
 
         let multi = CashFlowSchedule::builder()
             .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
@@ -1382,7 +1081,7 @@ mod tests {
                 items: vec![(mid_amort, Money::from((100_000_i64, Currency::USD)))],
             })
             .floating_cf(spec)
-            .build_as_of(market, as_of);
+            .build(Some(market), Some(as_of));
 
         (single, multi)
     }

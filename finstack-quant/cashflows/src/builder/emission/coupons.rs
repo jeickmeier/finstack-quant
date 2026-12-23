@@ -1,192 +1,122 @@
-//! Coupon cashflow emission (fixed and floating).
+//! Coupon rate projection and cashflow emission.
+//!
+//! [`project_coupons`] fixes every coupon rate first. [`emit_coupon`] then turns
+//! one projected coupon into cash and PIK rows on the balances it accrued on.
 
-use crate::builder::FloatingLegCompounding;
+use crate::builder::date_generation::CompiledPeriod;
+use crate::builder::floating_replay::{floating_interest, settle_floating_rate_amount};
+use crate::builder::index_conventions::{RatePublication, overnight_index_basis};
+use crate::builder::legs::{AccrualGrid, CouponLeg, CouponRate, FloatingTerms};
 use crate::builder::orchestrator::BuildState;
-use crate::builder::pipeline::{
-    CachedFloatComponent, CachedFloatPeriod, CachedFloatProjections, CouponEmitCtx,
-    ResolvedFloatPair, ScheduleCursor,
+use crate::builder::overnight::{
+    MultiSegmentOvernightInput, OvernightIndexRates, OvernightObservationSchedule,
+    OvernightRateConstraints, SegmentIndex, project_multisegment_overnight,
 };
-use finstack_quant_core::InputError;
-use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
+use crate::builder::periods::compute_reset_date;
+use crate::builder::rate_helpers::{observed_index_fixing, project_term_rate};
+use crate::builder::{
+    FloatingCouponSpec, FloatingRateSpec, OvernightCoupon, OvernightIndexConstraintApplication,
+    SchedulePeriod,
+};
+use crate::fixings::ProjectedFixing;
+use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::decimal::{f64_to_decimal, f64_to_decimal_model_value};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::{Error, InputError, Result};
 use rust_decimal::Decimal;
+use smallvec::SmallVec;
+use std::sync::Arc;
 
-use crate::builder::floating_replay::settle_floating_rate_amount;
-use crate::builder::index_conventions::overnight_index_basis;
-use crate::builder::overnight::{
-    MultiSegmentOvernightInput, OvernightObservationSchedule, OvernightRateConstraints,
-    OvernightRateResolver, SegmentIndex, project_multisegment_overnight,
-    project_single_overnight_period,
-};
-use crate::builder::rate_helpers::{observed_published_fixing, project_index_rate};
-use crate::builder::{FloatingCouponEconomics, FloatingRateObservation, SchedulePeriod};
-
-use crate::builder::compiler::{FixedSchedule, FloatSchedule};
-use crate::builder::periods::compute_reset_date;
-use finstack_quant_core::decimal::f64_to_decimal;
-
-/// Add a PIK cashflow if the amount is strictly positive.
-///
-/// # Errors
-///
-/// Returns `Error::Validation` when `pik_amt` is negative. A negative PIK
-/// coupon (negative all-in rate on a PIK/split leg) would have to *reduce*
-/// the outstanding balance; that de-capitalization policy is not modeled, so
-/// it fails loudly instead of being silently dropped. Configure an
-/// `all_in_floor_bp` of zero (or pay cash) for negative-rate PIK structures.
-fn add_pik_flow_if_nonzero(
-    flows: &mut Vec<CashFlow>,
-    date: Date,
-    pik_amt: Decimal,
-    ccy: Currency,
-    rate: Option<f64>,
-    accrual_factor: f64,
-    accrual: CashFlowAccrual,
-) -> finstack_quant_core::Result<()> {
-    if pik_amt < Decimal::ZERO {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "negative PIK coupon amount {pik_amt} on {date}: de-capitalizing PIK is not \
-             supported; floor the all-in rate at zero or use a cash coupon"
-        )));
-    }
-    if pik_amt > Decimal::ZERO {
-        // The capitalized amount is an explicit balance increase
-        // (record CORE-CONVENTIONS-015 #4).
-        flows.push(
-            // PIK is a noncash balance event: zero cash, explicit capitalization
-            // (record CORE-CONVENTIONS-015 #1, #4).
-            CashFlowParams::new(
-                date,
-                None,
-                Money::zero(ccy),
-                CFKind::Pik,
-                accrual_factor,
-                rate,
-            )
-            .with_principal(Money::from_decimal(pik_amt, ccy), date)
-            .with_accrual(accrual)
-            .build()?,
-        );
-    }
-    Ok(())
+/// Market data that one coupon leg projects from. Empty for a fixed leg.
+#[derive(Default)]
+pub(in crate::builder) struct IndexSource<'a> {
+    curve: Option<Arc<ForwardCurve>>,
+    fixings: Option<&'a ScalarTimeSeries>,
+    /// Valuation date, or the market's later fixings-known-through date.
+    as_of: Option<Date>,
+    published_today: bool,
 }
 
-/// Split a contractual Decimal coupon total into `(cash, pik)` legs.
-///
-/// The capitalized amount is rounded once by [`super::generated_principal`] and
-/// posted to `stock`. A split pays the exact remainder in cash, so the two legs
-/// always sum to the coupon.
-fn split_cash_pik_decimal(
-    total: Decimal,
-    cash_fraction: Decimal,
-    pik_fraction: Decimal,
-    context: &str,
-    stock: &mut Money,
-) -> finstack_quant_core::Result<(Decimal, Decimal)> {
-    if pik_fraction.is_zero() {
-        return Ok((total, Decimal::ZERO));
-    }
-    let share = total.checked_mul(pik_fraction).ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "{context} PIK coupon amount exceeds the supported decimal range"
-        ))
-    })?;
-    let ccy = stock.currency();
-    let pik = Money::from_decimal(super::generated_principal(share), ccy);
-    let (closing, posted) = super::post_modelled_principal(*stock, pik)?;
-    *stock = closing;
-    if cash_fraction.is_zero() {
-        return Ok((Decimal::ZERO, posted.amount_decimal()));
-    }
-    let cash = Money::from_decimal(total, ccy)
-        .checked_sum_exact([posted.checked_neg()])?
-        .amount_decimal();
-    if !total.is_zero() && (cash.is_zero() || cash.is_sign_negative() != total.is_sign_negative()) {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "{context} split cannot preserve the cash coupon's sign at the capitalized amount's precision"
-        )));
-    }
-    Ok((cash, posted.amount_decimal()))
-}
-
-/// Summary of coupons emitted for one accrual boundary `d`.
-///
-/// Consumed by [`super::emit_amortization_on`] for level-payment amortization
-/// (including negative-amortization capping on `FixedPaymentNegativeAmort`).
-#[derive(Debug, Clone, Default)]
-pub(crate) struct PeriodCouponSummary {
-    /// Total cash interest emitted across all legs on `d`.
-    pub(crate) cash_interest: Decimal,
-    /// Total PIK interest capitalized across all legs on `d`.
-    pub(crate) pik_interest: Decimal,
-    /// Indices in `BuildState::flows` of the cash coupon flows emitted on `d`.
-    pub(crate) cash_flow_indices: Vec<usize>,
-    /// Effective annual rate of the coupon period ending on `d`, if any.
-    pub(crate) effective_rate: Option<f64>,
-    /// Accrual factor of the coupon period ending on `d`, if any.
-    pub(crate) year_fraction: Option<f64>,
-    /// Contractual accrual metadata of the last complete coupon ending on `d`.
-    pub(crate) last_accrual: Option<CashFlowAccrual>,
-}
-
-impl PeriodCouponSummary {
-    fn record_cash(
-        &mut self,
-        index: usize,
-        amount: Decimal,
-        track_indices: bool,
-    ) -> finstack_quant_core::Result<()> {
-        if track_indices {
-            self.cash_flow_indices.push(index);
+impl<'a> IndexSource<'a> {
+    pub(in crate::builder) fn new(
+        leg: &CouponLeg,
+        market: Option<&'a MarketContext>,
+        as_of: Option<Date>,
+    ) -> Self {
+        let CouponRate::Floating(terms) = &leg.rate else {
+            return Self::default();
+        };
+        let index_id = terms.spec.index_id.as_str();
+        let curve = market.and_then(|m| m.get_forward(&terms.spec.forward_curve_id).ok());
+        let as_of = market
+            .zip(as_of)
+            .map(|(m, date)| m.get_information_date(date));
+        Self {
+            fixings: market.and_then(|m| m.get_series(fixing_series_id(index_id)).ok()),
+            published_today: market
+                .zip(as_of)
+                .is_some_and(|(m, as_of)| m.get_fixing_published(index_id, as_of)),
+            curve,
+            as_of,
         }
-        self.cash_interest = self.cash_interest.checked_add(amount).ok_or_else(|| {
-            finstack_quant_core::Error::Validation("cash coupon total exceeds Decimal range".into())
+    }
+
+    fn cutoff(&self, spec: &FloatingRateSpec) -> Result<Date> {
+        self.as_of.ok_or_else(|| {
+            Error::Validation(format!(
+                "floating coupon on {} needs a market and an as_of date",
+                spec.index_id
+            ))
+        })
+    }
+
+    /// Published term fixing, else the projected term rate.
+    fn term_rate(
+        &self,
+        grid: &AccrualGrid,
+        terms: &FloatingTerms,
+        reset: &SchedulePeriod,
+        reset_date: Date,
+    ) -> Result<f64> {
+        let spec = &terms.spec;
+        let index_id = spec.index_id.as_str();
+        let as_of = self.cutoff(spec)?;
+        if let Some(fixing) = observed_index_fixing(
+            reset_date,
+            self.fixings,
+            index_id,
+            as_of,
+            self.published_today,
+        )? {
+            return Ok(fixing);
+        }
+        let curve = self.curve.as_deref().ok_or_else(|| InputError::NotFound {
+            id: format!(
+                "forward curve '{}' for {index_id} reset on {reset_date}",
+                spec.forward_curve_id
+            ),
         })?;
-        Ok(())
-    }
-
-    /// Merge another leg's coupon summary into `self`.
-    pub(crate) fn merge(&mut self, other: Self) -> finstack_quant_core::Result<()> {
-        self.cash_interest = self
-            .cash_interest
-            .checked_add(other.cash_interest)
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "accumulated cash coupon exceeds the supported decimal range".into(),
-                )
-            })?;
-        self.pik_interest = self
-            .pik_interest
-            .checked_add(other.pik_interest)
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "accumulated PIK principal exceeds the supported decimal range".into(),
-                )
-            })?;
-        self.cash_flow_indices.extend(other.cash_flow_indices);
-        if other.effective_rate.is_some() {
-            self.effective_rate = other.effective_rate;
-        }
-        if other.year_fraction.is_some() {
-            self.year_fraction = other.year_fraction;
-        }
-        if other.last_accrual.is_some() {
-            self.last_accrual = other.last_accrual;
-        }
-        Ok(())
+        let (start, end) = (reset.accrual_start, reset.accrual_end);
+        project_term_rate(
+            spec,
+            reset_date,
+            (start, end, grid.year_fraction(reset, start, end)?),
+            curve,
+            terms.fixing_calendar,
+        )
     }
 }
 
-/// Contractual or curve-projected period rate summary for one coupon period.
+/// Contractual or curve-projected rate of one coupon period.
 ///
-/// Used both by [`crate::builder::AmortizationSpec::LevelPayment`] and by
-/// [`crate::sculpting::sculpt_debt`] so annuity and sculpting math use the
-/// exact same day-count, fixing, forward-curve, cap/floor, and overnight
-/// compounding rules as coupon emission.
+/// Level payments, debt sculpting and coupon emission all read the same rates,
+/// day counts, fixings, caps, floors and overnight compounding from here.
 #[derive(Debug, Clone)]
 pub(crate) struct ProjectedPeriodRate {
     /// Period accrual start date.
@@ -199,703 +129,62 @@ pub(crate) struct ProjectedPeriodRate {
     pub(crate) year_fraction: f64,
     /// Contractual fixed rate or projected all-in floating rate (decimal, e.g., 0.05 = 5%).
     pub(crate) rate: f64,
-    coupon: ProjectedCoupon,
+    /// Exact rate of a fixed coupon.
+    fixed_rate: Option<Decimal>,
+    /// Each reset of a floating coupon settles separately. A blended rate loses
+    /// the last digits that matter when the entire coupon is capitalized.
+    resets: SmallVec<[ProjectedReset; 1]>,
 }
 
-#[derive(Debug, Clone)]
-enum ProjectedCoupon {
-    Fixed(Decimal),
-    // Each reset settles separately. A blended rate loses the last digits
-    // that matter when the entire coupon is capitalized.
-    Floating(smallvec::SmallVec<[(f64, f64); 1]>),
+/// One index reset of a floating coupon.
+#[derive(Debug, Clone, Copy)]
+struct ProjectedReset {
+    reset_date: Date,
+    year_fraction: f64,
+    index: SegmentIndex,
+    all_in_rate: f64,
+}
+
+/// Every coupon of a plan in date order, and the fixings its rates used.
+#[derive(Default)]
+pub(crate) struct ProjectedCoupons {
+    pub(crate) periods: Vec<ProjectedPeriodRate>,
+    pub(in crate::builder) fixings: Vec<ProjectedFixing>,
 }
 
 impl ProjectedPeriodRate {
     pub(super) fn is_floating(&self) -> bool {
-        matches!(self.coupon, ProjectedCoupon::Floating(_))
+        self.fixed_rate.is_none()
     }
 
-    pub(crate) fn interest(&self, opening: Money) -> finstack_quant_core::Result<Decimal> {
-        match &self.coupon {
-            ProjectedCoupon::Fixed(rate) => {
-                checked_fixed_coupon_amount(opening.amount_decimal(), *rate, self.year_fraction)
-            }
-            ProjectedCoupon::Floating(components) => {
-                let notional = opening.amount_decimal().as_f64();
-                components
-                    .iter()
-                    .try_fold(Decimal::ZERO, |total, &(yf, rate)| {
-                        let cash =
-                            crate::builder::floating_replay::floating_interest(notional, yf, rate);
-                        total
-                            .checked_add(finstack_quant_core::decimal::f64_to_decimal_model_value(
-                                cash,
-                            )?)
-                            .ok_or_else(|| {
-                                finstack_quant_core::Error::Validation(
-                                    "projected interest exceeds Decimal range".into(),
-                                )
-                            })
-                    })
-            }
+    pub(crate) fn interest(&self, opening: Money) -> Result<Decimal> {
+        if let Some(rate) = self.fixed_rate {
+            return checked_fixed_coupon_amount(opening.amount_decimal(), rate, self.year_fraction);
         }
-    }
-}
-
-fn fixed_period_day_count_context(
-    schedule: &FixedSchedule,
-    period: &SchedulePeriod,
-    is_stub: bool,
-) -> finstack_quant_core::Result<DayCountContext<'static>> {
-    let spec = &schedule.spec;
-    crate::builder::periods::period_day_count_context(
-        period,
-        schedule.calendar,
-        crate::builder::periods::AccrualConventions {
-            grid_anchor: (spec.schedule.day_count == DayCount::ActActIsma)
-                .then_some(schedule.grid_anchor),
-            is_known_regular: !is_stub
-                && spec.schedule.roll_rule == crate::builder::specs::RollRule::None,
-            ..crate::builder::periods::AccrualConventions::from_schedule(&spec.schedule)
-        },
-        schedule.terminal_accrual_end == Some(period.accrual_end),
-    )
-}
-
-fn fixed_period_accrual(
-    schedule: &FixedSchedule,
-    period: &SchedulePeriod,
-    is_stub: bool,
-) -> finstack_quant_core::Result<(DayCountContext<'static>, CashFlowAccrual)> {
-    let spec = &schedule.spec;
-    let day_count_ctx = fixed_period_day_count_context(schedule, period, is_stub)?;
-    let original = crate::builder::schedule_cashflow_accrual(
-        period.accrual_start,
-        period.accrual_end,
-        spec.schedule.day_count,
-        None,
-        super::accrual_context_state(
-            &spec.schedule,
-            day_count_ctx.coupon_period,
-            schedule.terminal_accrual_end == Some(period.accrual_end),
-        )?,
-        schedule.grid_anchor,
-        spec.schedule.end_of_month,
-    )?;
-
-    Ok((day_count_ctx, original))
-}
-
-fn fixed_accrual_fraction(
-    schedule: &FixedSchedule,
-    period: &SchedulePeriod,
-    day_count_ctx: DayCountContext<'_>,
-    start: Date,
-    end: Date,
-) -> finstack_quant_core::Result<f64> {
-    let spec = &schedule.spec;
-    if spec.schedule.day_count == DayCount::ActActIsma {
-        crate::builder::date_generation::icma_sliced_year_fraction(
-            start,
-            end,
-            day_count_ctx,
-            Some(spec.schedule.end_of_month),
-            Some(schedule.grid_anchor),
-        )
-    } else {
-        crate::builder::periods::contractual_accrual(
-            spec.schedule.day_count,
-            (period.accrual_start, period.accrual_end),
-            start,
-            end,
-            day_count_ctx,
-        )
+        let notional = opening.amount_decimal().as_f64();
+        self.resets.iter().try_fold(Decimal::ZERO, |total, reset| {
+            let cash = floating_interest(notional, reset.year_fraction, reset.all_in_rate);
+            total
+                .checked_add(f64_to_decimal_model_value(cash)?)
+                .ok_or_else(|| Error::Validation("projected interest exceeds Decimal range".into()))
+        })
     }
 }
 
 /// Contractual fixed interest for a constant balance over a year fraction.
-fn checked_fixed_coupon_amount(
-    base: Decimal,
-    rate: Decimal,
-    yf: f64,
-) -> finstack_quant_core::Result<Decimal> {
+fn checked_fixed_coupon_amount(base: Decimal, rate: Decimal, yf: f64) -> Result<Decimal> {
     let yf_dec = f64_to_decimal(yf)?;
     base.checked_mul(rate)
         .and_then(|amount| amount.checked_mul(yf_dec))
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "fixed coupon amount exceeds Decimal range".into(),
-            )
-        })
+        .ok_or_else(|| Error::Validation("fixed coupon amount exceeds Decimal range".into()))
 }
 
-struct FixedSegmentInput {
-    pay_date: Date,
-    accrual_end: Date,
-    kind: CFKind,
-    rate_f64: f64,
-    yf: f64,
-    base_out: Decimal,
-    retain_accrual: bool,
-}
-
-#[inline]
-fn emit_fixed_segment_flows(
-    ctx: CouponEmitCtx,
-    spec: &crate::builder::specs::FixedCouponSpec,
-    seg: FixedSegmentInput,
-    accrual: CashFlowAccrual,
-    stock: &mut Money,
-    out_flows: &mut Vec<CashFlow>,
-    summary: &mut PeriodCouponSummary,
-) -> finstack_quant_core::Result<Option<CashFlowAccrual>> {
-    let coupon_total_dec = checked_fixed_coupon_amount(seg.base_out, spec.rate, seg.yf)?;
-    let (cash_fraction, pik_fraction) = spec.coupon_type.split_parts()?;
-    let (cash_amt_dec, pik_amt_dec) = split_cash_pik_decimal(
-        coupon_total_dec,
-        cash_fraction,
-        pik_fraction,
-        "fixed",
-        stock,
-    )?;
-    let emit_cash = cash_fraction > Decimal::ZERO;
-    let emit_pik = !pik_amt_dec.is_zero();
-    let mut accrual_slot = Some(accrual);
-    if emit_cash {
-        summary.record_cash(out_flows.len(), cash_amt_dec, ctx.track_neg_amort)?;
-        let cash_accrual = if !emit_pik && !seg.retain_accrual {
-            accrual_slot.take()
-        } else {
-            accrual_slot.clone()
-        };
-        let mut params = CashFlowParams::new(
-            seg.pay_date,
-            None,
-            Money::from_decimal(cash_amt_dec, ctx.ccy),
-            seg.kind,
-            seg.yf,
-            Some(seg.rate_f64),
-        );
-        if let Some(a) = cash_accrual {
-            params = params.with_accrual(a);
-        }
-        out_flows.push(params.build()?);
-    }
-    if emit_pik {
-        let pik_accrual = if !seg.retain_accrual {
-            accrual_slot.take()
-        } else {
-            accrual_slot.clone()
-        };
-        if let Some(a) = pik_accrual {
-            add_pik_flow_if_nonzero(
-                out_flows,
-                seg.accrual_end,
-                pik_amt_dec,
-                ctx.ccy,
-                Some(seg.rate_f64),
-                seg.yf,
-                a,
-            )?;
-        }
-    }
-    Ok(accrual_slot)
-}
-
-#[inline]
-fn next_schedule_on<S>(
-    schedules: &[S],
-    cursor: &mut ScheduleCursor,
-    date: Date,
-    periods_of: impl Fn(&S) -> &[crate::builder::date_generation::CompiledPeriod],
-) -> Option<usize> {
-    while cursor.schedule_idx < schedules.len() {
-        let periods = periods_of(&schedules[cursor.schedule_idx]);
-        while cursor.period_idx < periods.len()
-            && periods[cursor.period_idx].period.accrual_end < date
-        {
-            cursor.period_idx += 1;
-        }
-        if cursor.period_idx >= periods.len() {
-            cursor.schedule_idx += 1;
-            cursor.period_idx = 0;
-            continue;
-        }
-        return (periods[cursor.period_idx].period.accrual_end == date)
-            .then_some(cursor.schedule_idx);
-    }
-    None
-}
-
-#[inline]
-fn pik_delta(stock: Money, opening_stock: Money) -> finstack_quant_core::Result<Decimal> {
-    if stock.amount_decimal() == opening_stock.amount_decimal() {
-        Ok(Decimal::ZERO)
-    } else {
-        Ok(stock
-            .checked_sum_exact([opening_stock.checked_neg()])?
-            .amount_decimal())
-    }
-}
-
-/// Emit fixed coupon cashflows on a specific date.
-///
-/// Processes all fixed coupon schedules for the given date, computing coupon
-/// amounts based on outstanding balances and splitting into cash/PIK according
-/// to the coupon type. Cash and PIK flows are appended directly into the
-/// provided `out_flows` buffer to avoid per-date allocations.
-pub(crate) fn emit_fixed_coupons_on(
-    ctx: CouponEmitCtx,
-    fixed_schedules: &[FixedSchedule],
-    cursor: &mut ScheduleCursor,
-    stock: &mut Money,
-    state: &mut BuildState,
-) -> finstack_quant_core::Result<PeriodCouponSummary> {
-    let d = ctx.date;
-    let track_neg_amort = ctx.track_neg_amort;
-    let opening_stock = *stock;
-    let mut summary = PeriodCouponSummary::default();
-    let BuildState {
-        flows: out_flows,
-        outstanding_history,
-        outstanding: outstanding_fallback,
-        ..
-    } = state;
-    let outstanding_fallback = *outstanding_fallback;
-
-    while let Some(sched_idx) = next_schedule_on(fixed_schedules, cursor, d, |s| &s.periods) {
-        let schedule = &fixed_schedules[sched_idx];
-
-        let spec = &schedule.spec;
-        let rate_f64 = spec.rate.as_f64();
-        while cursor.period_idx < schedule.periods.len()
-            && schedule.periods[cursor.period_idx].period.accrual_end == d
-        {
-            let entry = &schedule.periods[cursor.period_idx];
-            cursor.period_idx += 1;
-            let period = &entry.period;
-            let pay_date = period.payment_date;
-            let is_stub = entry.is_stub;
-            let kind = if is_stub { CFKind::Stub } else { CFKind::Fixed };
-            let (day_count_ctx, original) = fixed_period_accrual(schedule, period, is_stub)?;
-            let segments = super::balances::balance_segments(
-                outstanding_history,
-                period.accrual_start,
-                period.accrual_end,
-                outstanding_fallback,
-            );
-            let seg_slice = segments.as_slice();
-            if let &[(seg_start, seg_end, base_out)] = seg_slice
-                && seg_start == period.accrual_start
-                && seg_end == period.accrual_end
-            {
-                let yf =
-                    fixed_accrual_fraction(schedule, period, day_count_ctx, seg_start, seg_end)?;
-                let retained = emit_fixed_segment_flows(
-                    ctx,
-                    spec,
-                    FixedSegmentInput {
-                        pay_date,
-                        accrual_end: period.accrual_end,
-                        kind,
-                        rate_f64,
-                        yf,
-                        base_out,
-                        retain_accrual: track_neg_amort,
-                    },
-                    original,
-                    stock,
-                    out_flows,
-                    &mut summary,
-                )?;
-                if track_neg_amort {
-                    summary.year_fraction = Some(yf);
-                    summary.effective_rate = Some(rate_f64);
-                    summary.last_accrual = retained;
-                }
-            } else {
-                for &(accrual_start, accrual_end, base_out) in seg_slice {
-                    let accrual = original
-                        .subperiod(accrual_start, accrual_end)?
-                        .with_coupon_period(&original)?;
-                    let seg_ctx = DayCountContext {
-                        end_is_termination_date: day_count_ctx
-                            .end_is_termination_date
-                            .map(|terminal| terminal && accrual_end == period.accrual_end),
-                        ..day_count_ctx
-                    };
-                    let yf = fixed_accrual_fraction(
-                        schedule,
-                        period,
-                        seg_ctx,
-                        accrual_start,
-                        accrual_end,
-                    )?;
-                    let _ = emit_fixed_segment_flows(
-                        ctx,
-                        spec,
-                        FixedSegmentInput {
-                            pay_date,
-                            accrual_end: period.accrual_end,
-                            kind,
-                            rate_f64,
-                            yf,
-                            base_out,
-                            retain_accrual: false,
-                        },
-                        accrual,
-                        stock,
-                        out_flows,
-                        &mut summary,
-                    )?;
-                }
-                if track_neg_amort {
-                    summary.year_fraction = Some(fixed_accrual_fraction(
-                        schedule,
-                        period,
-                        day_count_ctx,
-                        period.accrual_start,
-                        period.accrual_end,
-                    )?);
-                    summary.effective_rate = Some(rate_f64);
-                    summary.last_accrual = Some(original);
-                }
-            }
-        }
-    }
-    summary.pik_interest = pik_delta(*stock, opening_stock)?;
-    Ok(summary)
-}
-
-/// Per-build market data resolved once for floating coupon emission.
-///
-/// Deduplicated `(curve, fixing_series)` pairs are indexed via
-/// `schedule_to_entry` (empty when every schedule shares `entries[0]`).
-#[derive(Clone, Copy)]
-pub(crate) struct ResolvedFloatMarket<'a> {
-    pub(crate) snapshot: Option<&'a finstack_quant_core::market_data::context::MarketContext>,
-    /// Explicit observation cutoff; absent for curve-base projection builds.
-    pub(crate) observation_date: Option<Date>,
-    /// Deduplicated `(forward_curve, fixing_series)` pairs.
-    pub(crate) entries: &'a [ResolvedFloatPair<'a>],
-    /// Maps schedule index to `entries` index; empty when all schedules share `entries[0]`.
-    pub(crate) schedule_to_entry: &'a [usize],
-    /// Floating components already projected for level payments or debt sculpting.
-    pub(crate) cached_projections: Option<&'a CachedFloatProjections>,
-}
-
-impl<'a> ResolvedFloatMarket<'a> {
-    #[inline]
-    pub(crate) fn for_schedule(
-        &self,
-        sched_idx: usize,
-    ) -> (Option<&'a ForwardCurve>, Option<&'a ScalarTimeSeries>) {
-        let entry_idx = if self.schedule_to_entry.is_empty() {
-            0
-        } else {
-            self.schedule_to_entry[sched_idx]
-        };
-        match self.entries.get(entry_idx) {
-            Some((curve, fixings)) => (curve.as_deref(), *fixings),
-            None => (None, None),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct FloatingAccrualSegment {
-    start: Date,
-    end: Date,
-    notional: Decimal,
-    year_fraction: f64,
-}
-
-#[inline]
-fn validate_segment_yf(yf: f64) -> finstack_quant_core::Result<()> {
-    if !yf.is_finite() || yf < 0.0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "floating coupon segment accrual factor must be non-negative and finite".into(),
-        ));
-    }
-    Ok(())
-}
-
-#[inline]
-fn float_schedule_accrual(
-    schedule: &FloatSchedule,
-    start: Date,
-    end: Date,
-    projected_index_rate: Option<f64>,
-    coupon_period: Option<(Date, Date)>,
-) -> finstack_quant_core::Result<CashFlowAccrual> {
-    let spec = &schedule.spec;
-    crate::builder::schedule_cashflow_accrual(
-        start,
-        end,
-        spec.schedule.day_count,
-        projected_index_rate,
-        super::accrual_context_state(
-            &spec.schedule,
-            coupon_period,
-            schedule.terminal_accrual_end == Some(end),
-        )?,
-        schedule.grid_anchor,
-        spec.schedule.end_of_month,
-    )
-}
-
-fn floating_accrual_context(
-    schedule: &FloatSchedule,
-    period: &SchedulePeriod,
-    end: Date,
-    is_known_regular: bool,
-) -> finstack_quant_core::Result<DayCountContext<'static>> {
-    crate::builder::periods::period_day_count_context(
-        period,
-        schedule.calendar,
-        crate::builder::periods::AccrualConventions {
-            grid_anchor: (schedule.spec.schedule.day_count == DayCount::ActActIsma)
-                .then_some(schedule.grid_anchor),
-            is_known_regular,
-            ..crate::builder::periods::AccrualConventions::from_schedule(&schedule.spec.schedule)
-        },
-        schedule.terminal_accrual_end == Some(end),
-    )
-}
-
-fn floating_year_fraction_with_ctx(
-    schedule: &FloatSchedule,
-    period: &SchedulePeriod,
-    context: DayCountContext<'_>,
-    start: Date,
-    end: Date,
-) -> finstack_quant_core::Result<f64> {
-    if schedule.spec.schedule.day_count == DayCount::ActActIsma {
-        return crate::builder::date_generation::icma_sliced_year_fraction(
-            start,
-            end,
-            context,
-            Some(schedule.spec.schedule.end_of_month),
-            Some(schedule.grid_anchor),
-        );
-    }
-    crate::builder::periods::contractual_accrual(
-        schedule.spec.schedule.day_count,
-        (period.accrual_start, period.accrual_end),
-        start,
-        end,
-        context,
-    )
-}
-
-fn floating_year_fraction(
-    schedule: &FloatSchedule,
-    period: &SchedulePeriod,
-    start: Date,
-    end: Date,
-) -> finstack_quant_core::Result<f64> {
-    let context = floating_accrual_context(schedule, period, end, false)?;
-    floating_year_fraction_with_ctx(schedule, period, context, start, end)
-}
-
-fn resolve_term_index_rate(
-    schedule: &FloatSchedule,
-    period: &SchedulePeriod,
-    parent_accrual: Option<f64>,
-    reset_date: Date,
-    resolved: (Option<&ForwardCurve>, Option<&ScalarTimeSeries>),
-    cutoff: (
-        Option<Date>,
-        Option<&finstack_quant_core::market_data::context::MarketContext>,
-    ),
-) -> finstack_quant_core::Result<f64> {
-    let (curve, fixings) = resolved;
-    let forward_curve_id = schedule.spec.rate_spec.forward_curve_id.as_str();
-    let index_id = schedule.spec.rate_spec.index_id.as_str();
-    let as_of = cutoff
-        .0
-        .or_else(|| curve.map(ForwardCurve::base_date))
-        .ok_or_else(|| InputError::NotFound {
-            id: format!("valuation cutoff or forward curve '{forward_curve_id}' for {index_id}"),
-        })?;
-    let published_today = cutoff
-        .1
-        .is_some_and(|market| market.get_fixing_published(index_id, as_of));
-    let publication = schedule.term_conventions.publication_date(reset_date)?;
-    if let Some(fixing) = observed_published_fixing(
-        reset_date,
-        publication,
-        fixings,
-        index_id,
-        as_of,
-        published_today,
-    )? {
-        return Ok(fixing);
-    }
-    let curve = curve.ok_or_else(|| InputError::NotFound {
-        id: format!("forward curve '{forward_curve_id}' for {index_id} reset on {reset_date}"),
-    })?;
-    schedule
-        .term_conventions
-        .validate_projection_tenor(schedule.spec.rate_spec.index_tenor, curve)?;
-    let parent_accrual = match parent_accrual {
-        Some(yf) => yf,
-        None => floating_year_fraction(schedule, period, period.accrual_start, period.accrual_end)?,
-    };
-    let (start, end, alpha) = schedule.term_conventions.term_index_interval(
-        &schedule.spec.rate_spec,
-        reset_date,
-        (period.accrual_start, period.accrual_end, parent_accrual),
-        schedule.fixing_calendar,
-    )?;
-    project_index_rate(curve, start, end, alpha)
-}
-
-/// Project a reset component over its whole balance interval, with or without
-/// the level-payment cache. Overnight projection can constrain the index before
-/// settlement, while a term fixing supplies both rates unchanged.
-fn project_component<'a>(
-    schedule: &'a FloatSchedule,
-    period: &SchedulePeriod,
-    component_fraction: f64,
-    resolved: (Option<&'a ForwardCurve>, Option<&'a ScalarTimeSeries>),
-    cutoff: (
-        Option<Date>,
-        Option<&'a finstack_quant_core::market_data::context::MarketContext>,
-    ),
-    overnight_resolver: &mut Option<OvernightRateResolver<'a>>,
-    projected_fixings: Option<&mut Vec<crate::fixings::ProjectedFixing>>,
-) -> finstack_quant_core::Result<CachedFloatComponent> {
-    let spec = &schedule.spec;
-    let (reset_date, index_rate, raw_rate) =
-        if spec.rate_spec.compounding.is_some_and(|c| c.is_overnight()) {
-            project_single_overnight_period(
-                schedule,
-                period,
-                component_fraction,
-                resolved,
-                cutoff,
-                overnight_resolver,
-                projected_fixings,
-            )?
-        } else {
-            let reset_date = schedule.term_conventions.term_reset_date(
-                spec.rate_spec.index_id.as_str(),
-                period.accrual_start,
-                spec.rate_spec.reset_lag_days,
-                spec.schedule.business_day_convention,
-            )?;
-            // On a reset grid, the index denominator belongs to the reset itself.
-            // The cash amount uses the corresponding slice of the parent coupon.
-            let index_accrual = schedule
-                .term_reset_starts
-                .is_none()
-                .then_some(component_fraction);
-            let index_rate = resolve_term_index_rate(
-                schedule,
-                period,
-                index_accrual,
-                reset_date,
-                resolved,
-                cutoff,
-            )?;
-            if let Some(dest) = projected_fixings {
-                dest.push(crate::fixings::ProjectedFixing {
-                    series_id: schedule.term_conventions.fixing_series_id.clone(),
-                    date: reset_date,
-                    value: Some(index_rate),
-                });
-            }
-            (reset_date, index_rate, index_rate)
-        };
-    Ok(CachedFloatComponent {
-        reset_date,
-        component_fraction,
-        single_segment_rates: (index_rate, raw_rate),
-    })
-}
-
-/// Project each segment's raw and constrained index rates with one period replay.
-fn project_segment_indices(
-    schedule: &FloatSchedule,
-    period: &SchedulePeriod,
-    segments: &[FloatingAccrualSegment],
-    observation: &FloatingRateObservation,
-    resolved: (Option<&ForwardCurve>, Option<&ScalarTimeSeries>),
-    cutoff: (
-        Option<Date>,
-        Option<&finstack_quant_core::market_data::context::MarketContext>,
-    ),
-    projected_fixings: &mut Vec<crate::fixings::ProjectedFixing>,
-) -> finstack_quant_core::Result<Vec<SegmentIndex>> {
-    let (curve, fixings) = resolved;
-    let forward_curve_id = schedule.spec.rate_spec.forward_curve_id.as_str();
-    let index_id = schedule.spec.rate_spec.index_id.as_str();
-    let series_id = schedule.term_conventions.fixing_series_id.clone();
-    let as_of = cutoff
-        .0
-        .or_else(|| curve.map(ForwardCurve::base_date))
-        .ok_or_else(|| InputError::NotFound {
-            id: format!("valuation cutoff or forward curve '{forward_curve_id}' for {index_id}"),
-        })?;
-    let published_today = cutoff
-        .1
-        .is_some_and(|market| market.get_fixing_published(index_id, as_of));
-    match observation {
-        FloatingRateObservation::Term { reset_date, .. } => {
-            let index_rate =
-                resolve_term_index_rate(schedule, period, None, *reset_date, resolved, cutoff)?;
-            projected_fixings.push(crate::fixings::ProjectedFixing {
-                series_id,
-                date: *reset_date,
-                value: Some(index_rate),
-            });
-            Ok(vec![
-                SegmentIndex {
-                    constrained_rate: index_rate,
-                    projected_rate: index_rate,
-                    growth_without_time: 0.0,
-                };
-                segments.len()
-            ])
-        }
-        FloatingRateObservation::Overnight {
-            schedule: observations,
-            day_count_basis,
-            constraints,
-        } => {
-            let parent_fraction =
-                floating_year_fraction(schedule, period, period.accrual_start, period.accrual_end)?;
-            let mut resolver = OvernightRateResolver::from_resolved(
-                schedule,
-                *day_count_basis,
-                (curve, fixings),
-                as_of,
-                published_today,
-            );
-            project_multisegment_overnight(
-                &MultiSegmentOvernightInput {
-                    schedule,
-                    observations,
-                    day_count_basis: *day_count_basis,
-                    constraints: *constraints,
-                    parent_fraction,
-                },
-                &mut resolver,
-                segments
-                    .iter()
-                    .map(|segment| (segment.end, segment.year_fraction)),
-                projected_fixings,
-            )
-        }
-    }
-}
-
+/// Parts of a coupon that observe their index separately.
 fn reset_components(
-    schedule: &FloatSchedule,
+    terms: &FloatingTerms,
     parent: SchedulePeriod,
 ) -> impl Iterator<Item = SchedulePeriod> + '_ {
-    let starts = schedule.term_reset_starts.as_deref().unwrap_or(&[]);
+    let starts = terms.reset_starts.as_deref().unwrap_or(&[]);
     let first = starts.partition_point(|start| *start <= parent.accrual_start);
     let last = starts.partition_point(|start| *start < parent.accrual_end);
     let mut start = parent.accrual_start;
@@ -914,656 +203,437 @@ fn reset_components(
         })
 }
 
-fn component_observation(
-    schedule: &FloatSchedule,
-    period: &SchedulePeriod,
-) -> finstack_quant_core::Result<(Date, FloatingRateObservation)> {
-    let spec = &schedule.spec;
-    let overnight = spec
-        .rate_spec
-        .compounding
-        .filter(FloatingLegCompounding::is_overnight);
-    let reset_date = match overnight {
-        // The overnight row records the contractual start. Daily fixings
-        // are dated separately in the compiled observation schedule.
-        Some(_) if spec.rate_spec.reset_lag_days == 0 => period.accrual_start,
-        Some(_) => compute_reset_date(
-            period.accrual_start,
-            spec.rate_spec.reset_lag_days,
-            spec.schedule.business_day_convention,
-            schedule.fixing_calendar,
-        )?,
-        None => schedule.term_conventions.term_reset_date(
-            spec.rate_spec.index_id.as_str(),
-            period.accrual_start,
-            spec.rate_spec.reset_lag_days,
-            spec.schedule.business_day_convention,
-        )?,
-    };
-    let params = &schedule.rate_params;
-    let observation = if let Some(method) = overnight {
-        let day_count_basis = overnight_index_basis(
-            spec.rate_spec.index_id.as_str(),
-            spec.rate_spec.overnight_basis,
+/// Reset date of one reset component, and the index rate of each part of it.
+///
+/// `segments` are the end date and year fraction of each part, in date order.
+fn project_index(
+    grid: &AccrualGrid,
+    terms: &FloatingTerms,
+    source: &IndexSource<'_>,
+    reset: &SchedulePeriod,
+    segments: &[(Date, f64)],
+    fixings: &mut Vec<ProjectedFixing>,
+) -> Result<(Date, Vec<SegmentIndex>)> {
+    let spec = &terms.spec;
+    let index_id = spec.index_id.as_str();
+    let convention = grid.schedule.business_day_convention;
+    let Some(method) = terms.overnight() else {
+        let reset_date = terms.term_reset.date(
+            index_id,
+            reset.accrual_start,
+            spec.reset_lag_days,
+            Some(convention),
         )?;
-        let observations = OvernightObservationSchedule::compile(
-            period.accrual_start,
-            period.accrual_end,
-            method,
-            schedule.fixing_calendar,
-        )?;
-        let mut constraints = OvernightRateConstraints {
-            application: spec.rate_spec.overnight_index_constraints,
-            index_floor_bp: params.index_floor_bp,
-            index_cap_bp: params.index_cap_bp,
+        let rate = source.term_rate(grid, terms, reset, reset_date)?;
+        fixings.push(ProjectedFixing {
+            series_id: fixing_series_id(index_id),
+            date: reset_date,
+            value: Some(rate),
+        });
+        let index = SegmentIndex {
+            constrained_rate: rate,
+            projected_rate: rate,
+            growth_without_time: 0.0,
         };
-        if constraints.application == crate::builder::OvernightIndexConstraintApplication::Period {
-            // Preserve unbounded prefixes; final period bounds are applied once below.
-            constraints.index_floor_bp = None;
-            constraints.index_cap_bp = None;
-        }
-        FloatingRateObservation::Overnight {
-            schedule: observations,
+        return Ok((reset_date, vec![index; segments.len()]));
+    };
+    // The overnight row records the contractual start. Daily fixings are dated
+    // separately in the compiled observation schedule.
+    let reset_date = if spec.reset_lag_days == 0 {
+        reset.accrual_start
+    } else {
+        compute_reset_date(
+            reset.accrual_start,
+            spec.reset_lag_days,
+            convention,
+            terms.fixing_calendar,
+        )?
+    };
+    let day_count_basis = overnight_index_basis(index_id, spec.overnight_basis)?;
+    let observations = OvernightObservationSchedule::compile(
+        reset.accrual_start,
+        reset.accrual_end,
+        method,
+        terms.fixing_calendar,
+    )?;
+    let application = spec.overnight_index_constraints;
+    // Keep unbounded prefixes: the engine applies final period bounds once.
+    let daily = application == OvernightIndexConstraintApplication::Daily;
+    let constraints = OvernightRateConstraints {
+        application,
+        index_floor_bp: terms.rate_params.index_floor_bp.filter(|_| daily),
+        index_cap_bp: terms.rate_params.index_cap_bp.filter(|_| daily),
+    };
+    let index_rates = OvernightIndexRates {
+        index_id,
+        publication: RatePublication::resolve(index_id)?,
+        fixings: source.fixings,
+        curve: source.curve.as_deref(),
+        as_of: source.cutoff(spec)?,
+        published_today: source.published_today,
+    };
+    let indices = project_multisegment_overnight(
+        &MultiSegmentOvernightInput {
+            rate_params: &terms.rate_params,
+            observations: &observations,
             day_count_basis,
             constraints,
-        }
-    } else {
-        FloatingRateObservation::Term { reset_date }
-    };
-    Ok((reset_date, observation))
+            parent_fraction: grid.year_fraction(reset, reset.accrual_start, reset.accrual_end)?,
+        },
+        &index_rates,
+        segments.iter().copied(),
+        fixings,
+    )?;
+    Ok((reset_date, indices))
 }
 
-fn coupon_economics(
-    schedule: &FloatSchedule,
-    is_overnight: bool,
-) -> finstack_quant_core::Result<(Decimal, Decimal, FloatingCouponEconomics)> {
-    let spec = &schedule.spec;
-    let mut settlement_params = schedule.rate_params.clone();
-    if is_overnight {
-        settlement_params.index_floor_bp = None;
-        settlement_params.index_cap_bp = None;
-        settlement_params.all_in_floor_bp = None;
-        settlement_params.all_in_cap_bp = None;
-    }
-    let (cash_fraction_dec, pik_fraction_dec) = spec.coupon_type.split_parts()?;
-    let economics = FloatingCouponEconomics {
-        cash_fraction: cash_fraction_dec.as_f64(),
-        pik_fraction: pik_fraction_dec.as_f64(),
-        rate_params: settlement_params,
-    };
-    Ok((cash_fraction_dec, pik_fraction_dec, economics))
-}
-
-fn build_float_segments(
-    schedule: &FloatSchedule,
-    parent: &SchedulePeriod,
-    parent_ctx: DayCountContext<'_>,
-    raw_slice: &[(Date, Date, Decimal)],
-) -> finstack_quant_core::Result<Vec<FloatingAccrualSegment>> {
-    raw_slice
-        .iter()
-        .map(|&(start, end, notional)| {
-            let seg_ctx = DayCountContext {
-                end_is_termination_date: Some(schedule.terminal_accrual_end == Some(end)),
-                ..parent_ctx
-            };
-            let year_fraction =
-                floating_year_fraction_with_ctx(schedule, parent, seg_ctx, start, end)?;
-            validate_segment_yf(year_fraction)?;
-            Ok(FloatingAccrualSegment {
-                start,
-                end,
-                notional,
-                year_fraction,
-            })
-        })
-        .collect()
-}
-
-struct FloatFlowPush {
-    payment_date: Date,
-    parent_accrual_end: Date,
-    reset_date: Date,
-    year_fraction: f64,
-    all_in_rate: f64,
-    emit_cash: bool,
-    cash_dec: Decimal,
-    pik_dec: Decimal,
-}
-
-#[inline]
-fn push_float_cash_and_pik(
-    ctx: CouponEmitCtx,
-    flow: FloatFlowPush,
-    accrual: CashFlowAccrual,
-    out_flows: &mut Vec<CashFlow>,
-    summary: &mut PeriodCouponSummary,
-) -> finstack_quant_core::Result<()> {
-    let emit_pik = !flow.pik_dec.is_zero();
-    let mut accrual_slot = Some(accrual);
-    if flow.emit_cash {
-        summary.record_cash(out_flows.len(), flow.cash_dec, ctx.track_neg_amort)?;
-        let cash_accrual = if emit_pik {
-            accrual_slot.clone()
-        } else {
-            accrual_slot.take()
-        };
-        let mut params = CashFlowParams::new(
-            flow.payment_date,
-            Some(flow.reset_date),
-            Money::from_decimal(flow.cash_dec, ctx.ccy),
-            CFKind::Floating,
-            flow.year_fraction,
-            Some(flow.all_in_rate),
-        );
-        if let Some(a) = cash_accrual {
-            params = params.with_accrual(a);
-        }
-        out_flows.push(params.build()?);
-    }
-    if emit_pik {
-        let mut params = CashFlowParams::new(
-            flow.parent_accrual_end,
-            None,
-            Money::zero(ctx.ccy),
-            CFKind::Pik,
-            flow.year_fraction,
-            Some(flow.all_in_rate),
-        )
-        .with_principal(
-            Money::from_decimal(flow.pik_dec, ctx.ccy),
-            flow.parent_accrual_end,
-        );
-        if let Some(a) = accrual_slot.take() {
-            params = params.with_accrual(a);
-        }
-        out_flows.push(params.build()?);
-    }
-    Ok(())
-}
-
-/// Emit floating coupon cashflows on a specific date.
-///
-/// Processes all floating coupon schedules for the given date, looking up forward
-/// rates from the optional market context and computing coupon rates with
-/// [`crate::builder::calculate_floating_rate`] (by default
-/// `(index + spread) * gearing`). Splits into cash/PIK according to coupon type.
-/// Cash and PIK flows are appended to the build state's flow buffer.
-///
-/// Seasoned coupons (observation dates before the valuation cutoff) resolve
-/// realized index fixings from `market.entries`, the deduplicated
-/// `FIXING:{index_id}` series aligned with `market.schedule_to_entry` (exact-date
-/// observations for both overnight and term resets). The cutoff is the curve
-/// base date under `build` and `as_of` under `build_as_of`. Missing required
-/// published data and missing projection sources fail the coupon build.
-pub(crate) fn emit_float_coupons_on(
-    ctx: CouponEmitCtx,
-    float_schedules: &[FloatSchedule],
-    cursor: &mut ScheduleCursor,
-    market: ResolvedFloatMarket<'_>,
-    stock: &mut Money,
-    state: &mut BuildState,
-) -> finstack_quant_core::Result<PeriodCouponSummary> {
-    let d = ctx.date;
-    let ccy = ctx.ccy;
-    let track_neg_amort = ctx.track_neg_amort;
-    let opening_stock = *stock;
-    let mut summary = PeriodCouponSummary::default();
-    let BuildState {
-        flows: out_flows,
-        projected_fixings,
-        overnight_coupons,
-        outstanding_history,
-        outstanding: outstanding_fallback,
-        ..
-    } = state;
-    let outstanding_fallback = *outstanding_fallback;
-    let mut scratch_fixings = Vec::new();
-
-    while let Some(sched_idx) = next_schedule_on(float_schedules, cursor, d, |s| &s.periods) {
-        let schedule = &float_schedules[sched_idx];
-        let (resolved_curve, resolved_fixing) = market.for_schedule(sched_idx);
-        let spec = &schedule.spec;
-        let is_overnight = spec.rate_spec.compounding.is_some_and(|c| c.is_overnight());
-
-        while cursor.period_idx < schedule.periods.len()
-            && schedule.periods[cursor.period_idx].period.accrual_end == d
-        {
-            let period_idx = cursor.period_idx;
-            let entry = &schedule.periods[period_idx];
-            cursor.period_idx += 1;
-            let parent = &entry.period;
-            let is_known_regular =
-                !entry.is_stub && spec.schedule.roll_rule == crate::builder::specs::RollRule::None;
-            let parent_ctx =
-                floating_accrual_context(schedule, parent, parent.accrual_end, is_known_regular)?;
-            let cached_period = market
-                .cached_projections
-                .and_then(|c| c.period_and_components(sched_idx, period_idx));
-            let parent_accrual = || {
-                float_schedule_accrual(
-                    schedule,
-                    parent.accrual_start,
-                    parent.accrual_end,
-                    None,
-                    parent_ctx.coupon_period,
-                )
-            };
-
-            // With a single reset and balance, settle directly without segment buffers.
-            if schedule.term_reset_starts.is_none() {
-                let raw_segments = super::balances::balance_segments(
-                    outstanding_history,
-                    parent.accrual_start,
-                    parent.accrual_end,
-                    outstanding_fallback,
-                );
-                if let &[(seg_start, seg_end, notional)] = raw_segments.as_slice()
-                    && seg_start == parent.accrual_start
-                    && seg_end == parent.accrual_end
-                {
-                    let yf = if let Some((cached_yf, _)) = cached_period {
-                        cached_yf
-                    } else {
-                        floating_year_fraction_with_ctx(
-                            schedule,
-                            parent,
-                            parent_ctx,
-                            parent.accrual_start,
-                            parent.accrual_end,
-                        )?
-                    };
-                    validate_segment_yf(yf)?;
-                    let component = if let Some((_, [cached])) = cached_period {
-                        *cached
-                    } else {
-                        project_component(
-                            schedule,
-                            parent,
-                            yf,
-                            (resolved_curve, resolved_fixing),
-                            (market.observation_date, market.snapshot),
-                            &mut None,
-                            Some(projected_fixings),
-                        )?
-                    };
-                    let overnight_accrual = is_overnight.then(parent_accrual).transpose()?;
-                    let (index_rate, projected_index_rate) = component.single_segment_rates;
-                    let (cash_fraction_dec, pik_fraction_dec, economics) =
-                        coupon_economics(schedule, is_overnight)?;
-                    let settlement = settle_floating_rate_amount(
-                        &economics,
-                        notional.as_f64(),
-                        index_rate,
-                        projected_index_rate,
-                        yf,
-                    )?;
-                    let total_dec = finstack_quant_core::decimal::f64_to_decimal_model_value(
-                        settlement.total_amount,
-                    )?;
-                    let (cash_dec, pik_dec) = split_cash_pik_decimal(
-                        total_dec,
-                        cash_fraction_dec,
-                        pik_fraction_dec,
-                        "floating",
-                        stock,
-                    )?;
-                    let accrual = float_schedule_accrual(
-                        schedule,
-                        parent.accrual_start,
-                        parent.accrual_end,
-                        Some(settlement.projected_index_rate),
-                        parent_ctx.coupon_period,
-                    )?;
-                    push_float_cash_and_pik(
-                        ctx,
-                        FloatFlowPush {
-                            payment_date: parent.payment_date,
-                            parent_accrual_end: parent.accrual_end,
-                            reset_date: component.reset_date,
-                            year_fraction: yf,
-                            all_in_rate: settlement.all_in_rate,
-                            emit_cash: !cash_fraction_dec.is_zero(),
-                            cash_dec,
-                            pik_dec,
-                        },
-                        accrual,
-                        out_flows,
-                        &mut summary,
-                    )?;
-                    if track_neg_amort {
-                        summary.year_fraction = Some(yf);
-                        summary.effective_rate = Some(if yf > 0.0 {
-                            (settlement.all_in_rate * yf) / yf
-                        } else {
-                            0.0
-                        });
-                        summary.last_accrual = Some(match &overnight_accrual {
-                            Some(accrual) => accrual.clone(),
-                            None => parent_accrual()?,
-                        });
-                    }
-                    if let Some(accrual) = overnight_accrual {
-                        overnight_coupons.push(crate::builder::OvernightCoupon {
-                            accrual,
-                            payment_date: parent.payment_date,
-                            currency: ccy,
-                            spec: spec.clone(),
-                        });
-                    }
-                    if pik_dec < Decimal::ZERO {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "negative PIK coupon net amount {pik_dec} on {}",
-                            parent.accrual_end
-                        )));
-                    }
-                    continue;
-                }
-            }
-
-            let parent_accrual = parent_accrual()?;
-            let mut parent_pik = Decimal::ZERO;
-            let mut total_rate_accrual = 0.0;
-            for (comp_idx, component) in reset_components(schedule, *parent).enumerate() {
-                let period = &component;
-                let raw_segments = super::balances::balance_segments(
-                    outstanding_history,
-                    period.accrual_start,
-                    period.accrual_end,
-                    outstanding_fallback,
-                );
-                let raw_slice = raw_segments.as_slice();
-                let cached_comp = cached_period
-                    .and_then(|(_, comps)| comps.get(comp_idx))
-                    .copied();
-
-                // The cache holds a whole-component rate. A changing overnight
-                // balance needs the cumulative rate at each segment boundary.
-                let reusable = cached_comp.filter(|_| !is_overnight || raw_slice.len() == 1);
-                let segments =
-                    if let (Some(cached), &[(start, end, notional)]) = (reusable, raw_slice) {
-                        validate_segment_yf(cached.component_fraction)?;
-                        vec![FloatingAccrualSegment {
-                            start,
-                            end,
-                            notional,
-                            year_fraction: cached.component_fraction,
-                        }]
-                    } else {
-                        build_float_segments(schedule, parent, parent_ctx, raw_slice)?
-                    };
-                let (reset_date, indices) = if let Some(cached) = reusable {
-                    let (constrained_rate, projected_rate) = cached.single_segment_rates;
-                    let index = SegmentIndex {
-                        constrained_rate,
-                        projected_rate,
-                        growth_without_time: 0.0,
-                    };
-                    (cached.reset_date, vec![index; segments.len()])
-                } else {
-                    let (reset_date, observation) = component_observation(schedule, period)?;
-                    let fixing_sink = if cached_comp.is_some() {
-                        scratch_fixings.clear();
-                        &mut scratch_fixings
-                    } else {
-                        &mut *projected_fixings
-                    };
-                    let indices = project_segment_indices(
-                        schedule,
-                        period,
-                        &segments,
-                        &observation,
-                        (resolved_curve, resolved_fixing),
-                        (market.observation_date, market.snapshot),
-                        fixing_sink,
-                    )?;
-                    (reset_date, indices)
-                };
-                // Overnight schedules have no term reset grid. All balance
-                // segments belong to the same contractual coupon.
-                if is_overnight {
-                    overnight_coupons.push(crate::builder::OvernightCoupon {
-                        accrual: parent_accrual.clone(),
-                        payment_date: period.payment_date,
-                        currency: ccy,
-                        spec: spec.clone(),
-                    });
-                }
-                let (cash_fraction_dec, pik_fraction_dec, economics) =
-                    coupon_economics(schedule, is_overnight)?;
-
-                let settlements = segments
-                    .iter()
-                    .zip(indices)
-                    .map(|(segment, index)| {
-                        let mut settlement = settle_floating_rate_amount(
-                            &economics,
-                            segment.notional.as_f64(),
-                            index.constrained_rate,
-                            index.projected_rate,
-                            segment.year_fraction,
-                        )?;
-                        let growth = economics.rate_params.gearing * index.growth_without_time;
-                        settlement.total_amount += segment.notional.as_f64() * growth;
-                        total_rate_accrual += growth;
-                        Ok(settlement)
-                    })
-                    .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-                let mut split_amounts = Vec::with_capacity(settlements.len());
-                let mut period_pik = Decimal::ZERO;
-                for settlement in &settlements {
-                    let total_dec = finstack_quant_core::decimal::f64_to_decimal_model_value(
-                        settlement.total_amount,
-                    )?;
-                    let (cash_dec, pik_dec) = split_cash_pik_decimal(
-                        total_dec,
-                        cash_fraction_dec,
-                        pik_fraction_dec,
-                        "floating",
-                        stock,
-                    )?;
-                    period_pik = period_pik.checked_add(pik_dec).ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(
-                            "PIK coupon net amount exceeds the supported decimal range".into(),
-                        )
-                    })?;
-                    split_amounts.push((cash_dec, pik_dec));
-                }
-                for ((segment, settlement), (cash_dec, pik_dec)) in
-                    segments.iter().zip(settlements).zip(split_amounts)
-                {
-                    let accrual = float_schedule_accrual(
-                        schedule,
-                        segment.start,
-                        segment.end,
-                        Some(settlement.projected_index_rate),
-                        parent_ctx.coupon_period,
-                    )?
-                    .with_coupon_period(&parent_accrual)?;
-                    total_rate_accrual += settlement.all_in_rate * segment.year_fraction;
-                    push_float_cash_and_pik(
-                        ctx,
-                        FloatFlowPush {
-                            payment_date: period.payment_date,
-                            parent_accrual_end: parent.accrual_end,
-                            reset_date,
-                            year_fraction: segment.year_fraction,
-                            all_in_rate: settlement.all_in_rate,
-                            emit_cash: !cash_fraction_dec.is_zero(),
-                            cash_dec,
-                            pik_dec,
-                        },
-                        accrual,
-                        out_flows,
-                        &mut summary,
-                    )?;
-                }
-                parent_pik = parent_pik.checked_add(period_pik).ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "coupon PIK exceeds the decimal range".into(),
-                    )
-                })?;
-            }
-            if track_neg_amort {
-                let year_fraction = if let Some((cached_yf, _)) = cached_period {
-                    cached_yf
-                } else {
-                    floating_year_fraction_with_ctx(
-                        schedule,
-                        parent,
-                        parent_ctx,
-                        parent.accrual_start,
-                        parent.accrual_end,
-                    )?
-                };
-                summary.year_fraction = Some(year_fraction);
-                summary.effective_rate = Some(if year_fraction > 0.0 {
-                    total_rate_accrual / year_fraction
-                } else {
-                    0.0
-                });
-                summary.last_accrual = Some(parent_accrual);
-            }
-            if parent_pik < Decimal::ZERO {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "negative PIK coupon net amount {parent_pik} on {}",
-                    parent.accrual_end
-                )));
-            }
-        }
-    }
-    summary.pik_interest = pik_delta(*stock, opening_stock)?;
-    Ok(summary)
-}
-
-/// Compute the contractual coupon rates and retain their projections for emission.
-pub(in crate::builder) fn project_coupon_period_rates(
-    fixed_schedules: &[FixedSchedule],
-    float_schedules: &[FloatSchedule],
-    market: ResolvedFloatMarket<'_>,
-) -> finstack_quant_core::Result<(Vec<ProjectedPeriodRate>, CachedFloatProjections)> {
-    let fixed_periods: usize = fixed_schedules.iter().map(|s| s.periods.len()).sum();
-    let float_periods: usize = float_schedules.iter().map(|s| s.periods.len()).sum();
-    let mut out = Vec::with_capacity(fixed_periods + float_periods);
-    let mut cache = CachedFloatProjections {
-        schedule_period_bases: Vec::with_capacity(float_schedules.len()),
-        periods: Vec::with_capacity(float_periods),
-        components: Vec::with_capacity(float_periods),
-        projected_fixings: Vec::new(),
-    };
-    for schedule in fixed_schedules {
-        let rate = schedule.spec.rate.as_f64();
-        for entry in &schedule.periods {
+/// Project the rate of every coupon over its whole period.
+pub(in crate::builder) fn project_coupons(
+    legs: &[CouponLeg],
+    sources: &[IndexSource<'_>],
+) -> Result<ProjectedCoupons> {
+    let mut projected = ProjectedCoupons::default();
+    for (leg, source) in legs.iter().zip(sources) {
+        let grid = &leg.grid;
+        for entry in &grid.periods {
             let period = &entry.period;
-            let ctx = fixed_period_day_count_context(schedule, period, entry.is_stub)?;
-            let year_fraction = fixed_accrual_fraction(
-                schedule,
-                period,
-                ctx,
-                period.accrual_start,
-                period.accrual_end,
-            )?;
-            out.push(ProjectedPeriodRate {
+            let year_fraction =
+                grid.year_fraction(period, period.accrual_start, period.accrual_end)?;
+            let mut resets = SmallVec::new();
+            let (rate, fixed_rate) = match &leg.rate {
+                CouponRate::Fixed(rate) => (rate.as_f64(), Some(*rate)),
+                CouponRate::Floating(terms) => {
+                    let mut rate_accrual = 0.0;
+                    for reset in reset_components(terms, *period) {
+                        let fraction =
+                            grid.year_fraction(period, reset.accrual_start, reset.accrual_end)?;
+                        let (reset_date, indices) = project_index(
+                            grid,
+                            terms,
+                            source,
+                            &reset,
+                            &[(reset.accrual_end, fraction)],
+                            &mut projected.fixings,
+                        )?;
+                        for index in indices {
+                            let all_in_rate = settle_floating_rate_amount(
+                                &terms.settlement,
+                                1.0,
+                                index.constrained_rate,
+                                index.projected_rate,
+                                fraction,
+                            )?
+                            .all_in_rate;
+                            rate_accrual += all_in_rate * fraction;
+                            resets.push(ProjectedReset {
+                                reset_date,
+                                year_fraction: fraction,
+                                index,
+                                all_in_rate,
+                            });
+                        }
+                    }
+                    let rate = if year_fraction > 0.0 {
+                        rate_accrual / year_fraction
+                    } else {
+                        0.0
+                    };
+                    (rate, None)
+                }
+            };
+            projected.periods.push(ProjectedPeriodRate {
                 accrual_start: period.accrual_start,
                 accrual_end: period.accrual_end,
                 payment_date: period.payment_date,
                 year_fraction,
                 rate,
-                coupon: ProjectedCoupon::Fixed(schedule.spec.rate),
+                fixed_rate,
+                resets,
             });
         }
     }
-    for (sched_idx, schedule) in float_schedules.iter().enumerate() {
-        let (curve, fixings) = market.for_schedule(sched_idx);
-        let is_overnight = schedule
-            .spec
-            .rate_spec
-            .compounding
-            .is_some_and(|c| c.is_overnight());
-        cache.schedule_period_bases.push(cache.periods.len());
-        let mut ov_resolver = None;
-        for entry in &schedule.periods {
-            let parent = &entry.period;
-            let is_known_regular = !entry.is_stub
-                && schedule.spec.schedule.roll_rule == crate::builder::specs::RollRule::None;
-            let parent_ctx =
-                floating_accrual_context(schedule, parent, parent.accrual_end, is_known_regular)?;
-            let year_fraction = floating_year_fraction_with_ctx(
-                schedule,
-                parent,
-                parent_ctx,
-                parent.accrual_start,
-                parent.accrual_end,
-            )?;
-            let comp_start = cache.components.len();
-            let mut components = smallvec::SmallVec::new();
-            let mut project = |period: &SchedulePeriod, yf| -> finstack_quant_core::Result<f64> {
-                let component = project_component(
-                    schedule,
-                    period,
-                    yf,
-                    (curve, fixings),
-                    (market.observation_date, market.snapshot),
-                    &mut ov_resolver,
-                    Some(&mut cache.projected_fixings),
-                )?;
-                let (_, _, economics) = coupon_economics(schedule, is_overnight)?;
-                let (index_rate, raw_rate) = component.single_segment_rates;
-                let settlement =
-                    settle_floating_rate_amount(&economics, 1.0, index_rate, raw_rate, yf)?;
-                cache.components.push(component);
-                components.push((yf, settlement.all_in_rate));
-                Ok(settlement.all_in_rate * yf)
-            };
-            let total_rate_accrual = if schedule.term_reset_starts.is_none() {
-                project(parent, year_fraction)?
-            } else {
-                let mut accum = 0.0;
-                for component in reset_components(schedule, *parent) {
-                    let component_fraction = if component.accrual_start == parent.accrual_start
-                        && component.accrual_end == parent.accrual_end
-                    {
-                        year_fraction
-                    } else {
-                        let comp_ctx = DayCountContext {
-                            end_is_termination_date: Some(
-                                schedule.terminal_accrual_end == Some(component.accrual_end),
-                            ),
-                            ..parent_ctx
-                        };
-                        floating_year_fraction_with_ctx(
-                            schedule,
-                            parent,
-                            comp_ctx,
-                            component.accrual_start,
-                            component.accrual_end,
-                        )?
-                    };
-                    accum += project(&component, component_fraction)?;
-                }
-                accum
-            };
-            cache.periods.push(CachedFloatPeriod {
-                parent_year_fraction: year_fraction,
-                comp_start,
-                comp_len: cache.components.len() - comp_start,
-            });
-            out.push(ProjectedPeriodRate {
-                accrual_start: parent.accrual_start,
-                accrual_end: parent.accrual_end,
-                payment_date: parent.payment_date,
+    Ok(projected)
+}
+
+/// One coupon of the plan, ready to emit.
+#[derive(Clone, Copy)]
+pub(in crate::builder) struct Coupon<'a> {
+    pub(in crate::builder) leg: &'a CouponLeg,
+    pub(in crate::builder) source: &'a IndexSource<'a>,
+    pub(in crate::builder) entry: &'a CompiledPeriod,
+    pub(in crate::builder) projected: &'a ProjectedPeriodRate,
+}
+
+/// What scheduled amortization reads from the coupon ending on its date.
+pub(in crate::builder) struct EmittedCoupon {
+    /// Interest capitalized by the coupon.
+    pub(in crate::builder) pik_interest: Decimal,
+    /// Effective annual rate over the balances the coupon accrued on.
+    pub(in crate::builder) effective_rate: f64,
+    /// Accrual factor of the whole coupon period.
+    pub(in crate::builder) year_fraction: f64,
+    /// Contractual accrual metadata of the whole coupon period.
+    pub(in crate::builder) accrual: CashFlowAccrual,
+}
+
+/// Interest earned on one constant balance.
+struct Earned {
+    start: Date,
+    end: Date,
+    reset_date: Option<Date>,
+    year_fraction: f64,
+    rate: f64,
+    index_rate: Option<f64>,
+    /// Rate times years earned beyond `rate * year_fraction`.
+    growth: f64,
+    interest: Decimal,
+}
+
+/// Interest of each balance segment and reset of `coupon`, in date order.
+fn earned_interest(coupon: &Coupon<'_>, state: &BuildState) -> Result<SmallVec<[Earned; 1]>> {
+    let grid = &coupon.leg.grid;
+    let period = &coupon.entry.period;
+    let balances = |span: &SchedulePeriod| {
+        super::balances::balance_segments(
+            &state.outstanding_history,
+            span.accrual_start,
+            span.accrual_end,
+            state.outstanding,
+        )
+    };
+    // A balance held for the whole span keeps the fraction the span was projected with.
+    let fraction = |span: &SchedulePeriod, projected: f64, start: Date, end: Date| {
+        if start == span.accrual_start && end == span.accrual_end {
+            Ok(projected)
+        } else {
+            grid.year_fraction(period, start, end)
+        }
+    };
+    let mut earned = SmallVec::new();
+    let terms = match &coupon.leg.rate {
+        CouponRate::Floating(terms) => terms,
+        CouponRate::Fixed(rate) => {
+            for (start, end, balance) in balances(period) {
+                let year_fraction = fraction(period, coupon.projected.year_fraction, start, end)?;
+                earned.push(Earned {
+                    start,
+                    end,
+                    reset_date: None,
+                    year_fraction,
+                    rate: coupon.projected.rate,
+                    index_rate: None,
+                    growth: 0.0,
+                    interest: checked_fixed_coupon_amount(balance, *rate, year_fraction)?,
+                });
+            }
+            return Ok(earned);
+        }
+    };
+    for (reset, projected) in reset_components(terms, *period).zip(&coupon.projected.resets) {
+        let segments = balances(&reset);
+        let fractions = segments
+            .iter()
+            .map(|&(start, end, _)| {
+                Ok((end, fraction(&reset, projected.year_fraction, start, end)?))
+            })
+            .collect::<Result<SmallVec<[(Date, f64); 1]>>>()?;
+        // The projected rate covers the whole reset. A changing overnight balance
+        // needs the cumulative rate at each change.
+        let indices = if terms.overnight().is_some() && segments.len() > 1 {
+            let mut known_fixings = Vec::new();
+            project_index(
+                grid,
+                terms,
+                coupon.source,
+                &reset,
+                &fractions,
+                &mut known_fixings,
+            )?
+            .1
+        } else {
+            vec![projected.index; segments.len()]
+        };
+        for ((&(start, end, balance), &(_, year_fraction)), index) in
+            segments.iter().zip(&fractions).zip(indices)
+        {
+            let balance = balance.as_f64();
+            let settled = settle_floating_rate_amount(
+                &terms.settlement,
+                balance,
+                index.constrained_rate,
+                index.projected_rate,
                 year_fraction,
-                rate: if year_fraction > 0.0 {
-                    total_rate_accrual / year_fraction
-                } else {
-                    0.0
-                },
-                coupon: ProjectedCoupon::Floating(components),
+            )?;
+            let growth = terms.settlement.rate_params.gearing * index.growth_without_time;
+            earned.push(Earned {
+                start,
+                end,
+                reset_date: Some(projected.reset_date),
+                year_fraction,
+                rate: settled.all_in_rate,
+                index_rate: Some(settled.projected_index_rate),
+                growth,
+                interest: f64_to_decimal_model_value(settled.total_amount + balance * growth)?,
             });
         }
     }
-    if !fixed_schedules.is_empty() && !float_schedules.is_empty() {
-        out.sort_by_key(|p| p.accrual_end);
+    Ok(earned)
+}
+
+/// Split a contractual Decimal coupon total into `(cash, pik)` legs.
+///
+/// The capitalized amount is rounded once by [`super::generated_principal`] and
+/// posted to `stock`. A split pays the exact remainder in cash, so the two legs
+/// always sum to the coupon.
+fn split_cash_pik_decimal(
+    total: Decimal,
+    cash_fraction: Decimal,
+    pik_fraction: Decimal,
+    context: &str,
+    stock: &mut Money,
+) -> Result<(Decimal, Decimal)> {
+    if pik_fraction.is_zero() {
+        return Ok((total, Decimal::ZERO));
     }
-    Ok((out, cache))
+    let share = total.checked_mul(pik_fraction).ok_or_else(|| {
+        Error::Validation(format!(
+            "{context} PIK coupon amount exceeds the supported decimal range"
+        ))
+    })?;
+    let ccy = stock.currency();
+    let pik = Money::from_decimal(super::generated_principal(share), ccy);
+    let (closing, posted) = super::post_modelled_principal(*stock, pik)?;
+    *stock = closing;
+    if cash_fraction.is_zero() {
+        return Ok((Decimal::ZERO, posted.amount_decimal()));
+    }
+    let cash = Money::from_decimal(total, ccy)
+        .checked_sum_exact([posted.checked_neg()])?
+        .amount_decimal();
+    if !total.is_zero() && (cash.is_zero() || cash.is_sign_negative() != total.is_sign_negative()) {
+        return Err(Error::Validation(format!(
+            "{context} split cannot preserve the cash coupon's sign at the capitalized amount's precision"
+        )));
+    }
+    Ok((cash, posted.amount_decimal()))
+}
+
+/// Emit the cash and PIK rows of one coupon and capitalize its PIK interest.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` when the coupon would capitalize a negative
+/// amount. Reducing principal through a negative-rate PIK coupon is not
+/// modelled, so it fails instead of being dropped.
+pub(in crate::builder) fn emit_coupon(
+    coupon: &Coupon<'_>,
+    ccy: Currency,
+    state: &mut BuildState,
+) -> Result<EmittedCoupon> {
+    let CouponLeg {
+        grid,
+        coupon_type,
+        rate,
+    } = coupon.leg;
+    let period = &coupon.entry.period;
+    let (label, kind) = match rate {
+        CouponRate::Floating(_) => ("floating", CFKind::Floating),
+        CouponRate::Fixed(_) if coupon.entry.is_stub => ("fixed", CFKind::Stub),
+        CouponRate::Fixed(_) => ("fixed", CFKind::Fixed),
+    };
+    let accrual = grid.accrual(period, period.accrual_start, period.accrual_end, None)?;
+    let earned = earned_interest(coupon, state)?;
+    let (cash_fraction, pik_fraction) = coupon_type.split_parts()?;
+
+    let opening = Money::from_decimal(state.outstanding, ccy);
+    let mut stock = opening;
+    for piece in &earned {
+        let (cash, pik) = split_cash_pik_decimal(
+            piece.interest,
+            cash_fraction,
+            pik_fraction,
+            label,
+            &mut stock,
+        )?;
+        let row = |date, reset_date, amount, kind| -> Result<CashFlowParams> {
+            let accrual = grid
+                .accrual(period, piece.start, piece.end, piece.index_rate)?
+                .with_coupon_period(&accrual)?;
+            Ok(CashFlowParams::new(
+                date,
+                reset_date,
+                amount,
+                kind,
+                piece.year_fraction,
+                Some(piece.rate),
+            )
+            .with_accrual(accrual))
+        };
+        if !cash_fraction.is_zero() {
+            let amount = Money::from_decimal(cash, ccy);
+            state
+                .flows
+                .push(row(period.payment_date, piece.reset_date, amount, kind)?.build()?);
+        }
+        if !pik.is_zero() {
+            // PIK is a noncash balance event: zero cash, explicit capitalization
+            // (record CORE-CONVENTIONS-015 #1, #4).
+            let end = period.accrual_end;
+            state.flows.push(
+                row(end, None, Money::zero(ccy), CFKind::Pik)?
+                    .with_principal(Money::from_decimal(pik, ccy), end)
+                    .build()?,
+            );
+        }
+    }
+
+    let pik_interest = if stock.amount_decimal() == opening.amount_decimal() {
+        Decimal::ZERO
+    } else {
+        stock
+            .checked_sum_exact([opening.checked_neg()])?
+            .amount_decimal()
+    };
+    if pik_interest < Decimal::ZERO {
+        return Err(Error::Validation(format!(
+            "negative PIK coupon amount {pik_interest} on {}: de-capitalizing PIK is not \
+             supported; floor the all-in rate at zero or use a cash coupon",
+            period.accrual_end
+        )));
+    }
+    state.outstanding = stock.amount_decimal();
+
+    if let CouponRate::Floating(terms) = rate
+        && terms.overnight().is_some()
+    {
+        state.overnight_coupons.push(OvernightCoupon {
+            accrual: accrual.clone(),
+            payment_date: period.payment_date,
+            currency: ccy,
+            spec: FloatingCouponSpec {
+                rate_spec: terms.spec.clone(),
+                coupon_type: *coupon_type,
+                schedule: grid.schedule.clone(),
+            },
+        });
+    }
+
+    let year_fraction = coupon.projected.year_fraction;
+    let effective_rate = match rate {
+        CouponRate::Fixed(_) => coupon.projected.rate,
+        CouponRate::Floating(_) if year_fraction > 0.0 => {
+            let growth: f64 = earned.iter().map(|piece| piece.growth).sum();
+            let rate_accrual = earned
+                .iter()
+                .fold(growth, |sum, piece| sum + piece.rate * piece.year_fraction);
+            rate_accrual / year_fraction
+        }
+        CouponRate::Floating(_) => 0.0,
+    };
+    Ok(EmittedCoupon {
+        pik_interest,
+        effective_rate,
+        year_fraction,
+        accrual,
+    })
 }

@@ -349,25 +349,6 @@ pub(super) fn compute_curve_factor(inputs: CurveFactorInputs<'_>) -> Result<Tayl
     })
 }
 
-/// Replay parameters of a calibrated hazard curve.
-///
-/// `operation` names the Taylor step in the error raised for a curve built
-/// without a calibration recipe.
-pub(super) fn hazard_replay_params(
-    hazard: &finstack_quant_core::market_data::term_structures::HazardCurve,
-    operation: &str,
-) -> Result<finstack_quant_calibration::api::schema::HazardCurveParams> {
-    let recipe = hazard.hazard_calibration().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "{operation} requires a calibration recipe for '{}'",
-            hazard.id()
-        ))
-    })?;
-    serde_json::from_value(recipe.hazard_params().clone()).map_err(|error| {
-        finstack_quant_core::Error::Validation(format!("invalid hazard replay parameters: {error}"))
-    })
-}
-
 /// Apply a parallel credit spread bump in basis points.
 /// Hazard curves replay their calibrated par CDS quotes; discount curves
 /// serving a credit role bump their zero rates in the same units.
@@ -378,13 +359,13 @@ pub(super) fn bump_credit_market(
     provider: &dyn RecalibrationProvider,
 ) -> Result<MarketContext> {
     if let Ok(hazard) = market.get_hazard(curve_id.as_str()) {
-        let params = hazard_replay_params(&hazard, "Taylor quote-space credit risk")?;
+        let discount_curve_id = provider.get_hazard_discount_curve_id(&hazard)?;
         let source = Arc::new(market.clone());
         let bumped = provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
             hazard,
             source_market: Arc::clone(&source),
             target_market: source,
-            discount_curve_id: params.discount_curve_id,
+            discount_curve_id,
             doc_clause: None,
             cds_valuation_convention: None,
             deal_quote_override: None,
@@ -407,7 +388,7 @@ pub(super) fn bump_credit_keyrates(
     provider: &dyn RecalibrationProvider,
 ) -> Result<MarketContext> {
     if let Ok(hazard) = market.get_hazard(curve_id.as_str()) {
-        let params = hazard_replay_params(&hazard, "Taylor credit gamma")?;
+        let discount_curve_id = provider.get_hazard_discount_curve_id(&hazard)?;
         let mut bumped = market.clone();
         for bucket in buckets {
             let quote_index = bucket.quote_index.ok_or_else(|| {
@@ -421,7 +402,7 @@ pub(super) fn bump_credit_keyrates(
                 hazard,
                 source_market: Arc::clone(&source),
                 target_market: source,
-                discount_curve_id: params.discount_curve_id.clone(),
+                discount_curve_id: discount_curve_id.clone(),
                 doc_clause: None,
                 cds_valuation_convention: None,
                 deal_quote_override: None,

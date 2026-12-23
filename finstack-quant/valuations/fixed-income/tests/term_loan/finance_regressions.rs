@@ -1,7 +1,9 @@
 //! Loan cashflow and call-exercise regressions from the finance review.
 
 use finstack_quant_cashflows::CashflowProvider;
-use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, OvernightIndexConstraintApplication, RateSpec,
+};
 use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -16,6 +18,7 @@ use finstack_quant_valuations_fixed_income::bond::MakeWholeSpec;
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
 };
+use rust_decimal::Decimal;
 use time::Duration;
 use time::macros::date;
 
@@ -65,7 +68,25 @@ fn overnight_loan(mode: FloatingLegCompounding) -> (TermLoan, MarketContext, Dat
     loan.maturity = date!(2025 - 04 - 01);
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Act360;
-    let mut spec = FloatingRateSpec::sofr(0.into());
+    let mut spec = FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp: 0.into(),
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    };
     spec.index_id = "TEST-ON".into();
     spec.forward_curve_id = "TEST-ON".into();
     spec.reset_frequency = Tenor::quarterly();

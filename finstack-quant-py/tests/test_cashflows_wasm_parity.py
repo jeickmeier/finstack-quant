@@ -25,8 +25,8 @@ from finstack_quant import cashflows
 from finstack_quant.cashflows.accrual import AccrualConfig, AccrualIndex, ExCouponRule, accrued_interest_amount
 from finstack_quant.cashflows.aggregation import (
     aggregate_by_period,
-    aggregate_cashflows_checked,
     calendar_year_ladder,
+    cash_total,
 )
 from finstack_quant.cashflows.builder import (
     AmortizationSpec,
@@ -60,6 +60,7 @@ REFERENCES = json.loads((GOLDEN_DIR / "cashflows_independent.json").read_text())
 MARKET_JSON = (GOLDEN_DIR / "parity_market.json").read_text()
 
 ISSUE = dt.date(2025, 1, 15)
+CURVE_DATE = dt.date(2025, 1, 1)
 MATURITY = dt.date(2027, 1, 15)
 FIXED_SPEC = {
     "coupon_type": "cash",
@@ -262,8 +263,8 @@ def _windows() -> Any:
 
 def _margin_steps() -> Any:
     return [
-        wire(builder().float_margin_steps([(dt.date(2026, 1, 15), "250")], floating()).build(market())),
-        wire(builder().add_floating_window(ISSUE, MATURITY, floating()).build(market())),
+        wire(builder().float_margin_steps([(dt.date(2026, 1, 15), "250")], floating()).build(market(), CURVE_DATE)),
+        wire(builder().add_floating_window(ISSUE, MATURITY, floating()).build(market(), CURVE_DATE)),
     ]
 
 
@@ -279,10 +280,17 @@ def _accessors() -> Any:
     }
 
 
+def ladder_rows(table: Any) -> Any:
+    """The rows a WASM caller sees for a ladder table."""
+    return [
+        {"year": row["year"]}
+        | {column: wire(Money(row[column], row["currency"])) for column in ("principal_cash", "other_cash")}
+        for row in table.to_records()
+    ]
+
+
 def _ladder() -> Any:
-    schedule = bond()
-    frame = schedule.calendar_year_ladder([0.5, 1.5, 2.5, 3.5, 4.5, 5.5])
-    return frame.to_records()
+    return ladder_rows(bond().calendar_year_ladder())
 
 
 def _from_parts() -> Any:
@@ -301,7 +309,7 @@ def _build_cashflow_schedule() -> Any:
         "maturity": "2027-01-15",
         "coupon_program": [{"kind": "floating", "spec": FLOATING_SPEC}],
     }
-    return wire(cashflows.build_cashflow_schedule(spec, market()))
+    return wire(cashflows.build_cashflow_schedule(spec, market(), CURVE_DATE))
 
 
 def _merge() -> Any:
@@ -353,24 +361,19 @@ def _aggregation() -> Any:
         (dt.date(2026, 2, 2), usd(0.1)),
     ]
     aggregation = aggregate_by_period(flows, periods())
-    ladder = calendar_year_ladder(
-        [dt.date(2025, 3, 15), dt.date(2025, 9, 15), dt.date(2026, 2, 1)],
-        ["fixed", "amortization", "fee"],
-        [100.25, 50, 75],
-        [99, 48.5, 70.125],
-    )
+    ladder = calendar_year_ladder([
+        CashFlow(dt.date(2025, 3, 15), usd(100.25), "fixed", 0.0),
+        CashFlow(dt.date(2025, 9, 15), usd(50), "amortization", 0.0, principal=(usd(-50), dt.date(2025, 9, 15))),
+        CashFlow(dt.date(2026, 2, 1), Money(75, "EUR"), "fee", 0.0),
+    ])
     return {
         "by_period": wire(aggregation),
         "get_amount": [
             wire(aggregation.get_amount("2026Q1", "EUR")),
             wire(aggregation.get_amount("2025Q1", "EUR")),
-            wire(aggregation.get_amount("nope", "USD")),
         ],
-        "checked": wire(aggregate_cashflows_checked(flows[:2], "USD")),
-        "ladder": [
-            {"year": year, "non_principal": non_principal, "principal": principal, "pv": pv}
-            for year, non_principal, principal, pv in ladder
-        ],
+        "checked": wire(cash_total(flows[:2], "USD")),
+        "ladder": ladder_rows(ladder),
     }
 
 
@@ -421,7 +424,13 @@ def _primitives() -> Any:
 
 def _coupon_type_wire(coupon_type: CouponType) -> Any:
     """``CouponType`` has no ``to_json``; read it back from a spec that embeds it."""
-    return json.loads(FixedCouponSpec("0.05", ScheduleParams.semiannual_30360(), coupon_type).to_json())["coupon_type"]
+    schedule = ScheduleParams(
+        frequency=Tenor.parse("6M"),
+        day_count="30_360",
+        calendar_id="weekends_only",
+        business_day_convention="modified_following",
+    )
+    return json.loads(FixedCouponSpec("0.05", schedule, coupon_type).to_json())["coupon_type"]
 
 
 def _rate_spec_field(field: str, value: Any) -> Any:
@@ -456,9 +465,6 @@ def _coupon_fee_floating() -> Any:
         _rate_spec_field("compounding", FloatingLegCompounding.compounded_in_arrears(5)),
         _rate_spec_field("compounding", FloatingLegCompounding.compounded_with_observation_shift(2)),
         _rate_spec_field("compounding", FloatingLegCompounding.rate_cutoff(3)),
-        wire(FloatingRateSpec.sofr("150")),
-        wire(FloatingRateSpec.sonia("25.5")),
-        wire(FloatingRateSpec.euribor_3m("-10")),
     ]
 
 
@@ -519,17 +525,15 @@ CASES: dict[str, Callable[[], Any]] = {
     "builder.payment_window": lambda: wire(
         builder().fixed_cf(fixed()).add_payment_window(ISSUE, dt.date(2026, 1, 15), CouponType.PIK).build()
     ),
-    "builder.floating_with_market": lambda: wire(builder().floating_cf(floating()).build(market())),
+    "builder.floating_with_market": lambda: wire(builder().floating_cf(floating()).build(market(), CURVE_DATE)),
     "builder.fixed_to_float": lambda: wire(
         builder()
         .fixed_to_float(dt.date(2026, 1, 15), fixed(frequency={"count": 3, "unit": "months"}), floating())
-        .build(market())
+        .build(market(), CURVE_DATE)
     ),
     "builder.float_margin_steps_and_floating_window": _margin_steps,
     "schedule.accessors": _accessors,
     "schedule.outstanding_by_date": lambda: dated(bond().outstanding_by_date()),
-    "schedule.with_representation": lambda: wire(bond().with_representation("projected")),
-    "schedule.with_notional": lambda: wire(bond().with_notional(Notional.par(2_000_000, "USD"))),
     "schedule.calendar_year_ladder": _ladder,
     "schedule.from_parts_and_from_flows": _from_parts,
     "build_cashflow_schedule": _build_cashflow_schedule,
@@ -551,16 +555,6 @@ CASES: dict[str, Callable[[], Any]] = {
     "specs.default_model": _default_models,
     "specs.prepayment_model": _prepayment_models,
     "specs.recovery_model": _recovery_models,
-    "specs.schedule_params": lambda: wire([
-        ScheduleParams.quarterly_act360(),
-        ScheduleParams.semiannual_30360(),
-        ScheduleParams.annual_actact(),
-        ScheduleParams.usd_corporate_bond(),
-        ScheduleParams.eur_estr_swap(),
-        ScheduleParams.eur_gov_bond(),
-        ScheduleParams.gbp_sonia_swap(),
-        ScheduleParams.jpy_tona_swap(),
-    ]),
     "materialize_fixings": _materialize_fixings,
 }
 
@@ -600,7 +594,7 @@ def test_period_aggregation_get_amount_is_the_rust_lookup() -> None:
     assert not hasattr(aggregation, "get")
 
 
-def test_period_lookup_preserves_exact_labels_and_empty_buckets() -> None:
+def test_period_lookup_parses_labels_and_keeps_empty_buckets() -> None:
     from finstack_quant.cashflows.aggregation import PeriodAggregation
 
     aggregation = PeriodAggregation.from_json('{"2025Q1":{"USD":{"amount":"100.25","currency":"USD"}},"2025Q2":{}}')
@@ -612,11 +606,16 @@ def test_period_lookup_preserves_exact_labels_and_empty_buckets() -> None:
     assert aggregation["2025Q2"] == {}
     assert "2025Q2" in aggregation
     assert len(aggregation) == 2
-    for missing in ["2025Q3", "2025q1", " 2025Q1", "nope", ""]:
-        assert aggregation.get_period(missing) is None
+    assert aggregation.get_period("2025Q3") is None
+    with pytest.raises(KeyError):
+        _ = aggregation["2025Q3"]
+    for missing in ["2025Q3", "nope", ""]:
         assert missing not in aggregation
-        with pytest.raises(KeyError):
-            _ = aggregation[missing]
+    for malformed in ["nope", ""]:
+        with pytest.raises(ValueError, match="invalid period"):
+            aggregation.get_period(malformed)
+        with pytest.raises(ValueError, match="invalid period"):
+            aggregation.get_amount(malformed, "USD")
 
 
 @pytest.mark.parametrize(("end_of_month", "expected"), [(False, 8319672.131147541), (True, 8328767.123287671)])
@@ -658,10 +657,11 @@ def test_principal_and_aggregation_references() -> None:
     ]
     actual = _aggregation()
     assert actual["checked"] == {"amount": "150.25", "currency": "USD"}
-    assert actual["get_amount"] == [{"amount": "75", "currency": "EUR"}, None, None]
+    assert actual["get_amount"] == [{"amount": "75", "currency": "EUR"}, None]
+    zero_eur, fee = ({"amount": amount, "currency": "EUR"} for amount in ("0", "75"))
     assert actual["ladder"] == [
-        {"year": 2025, "non_principal": 100.25, "principal": 50, "pv": 147.5},
-        {"year": 2026, "non_principal": 75, "principal": 0, "pv": 70.125},
+        {"year": 2025, "principal_cash": wire(usd(50)), "other_cash": wire(usd(100.25))},
+        {"year": 2026, "principal_cash": zero_eur, "other_cash": fee},
     ]
 
 
@@ -743,7 +743,7 @@ def test_term_projection_uses_the_benchmark_spot_interval(
     reset: dt.date, expected_index: float, expected_amount: float
 ) -> None:
     """Check the fixture against QuantLib log-linear projection factors and ACT/360."""
-    flows = builder().floating_cf(floating()).build(market()).get_flows()
+    flows = builder().floating_cf(floating()).build(market(), CURVE_DATE).get_flows()
     coupon = next(flow for flow in flows if flow.kind == CFKind.FLOATING and flow.reset_date == reset)
     assert coupon.accrual is not None
     assert coupon.accrual.projected_index_rate == pytest.approx(expected_index, abs=1e-13, rel=0)
@@ -767,7 +767,7 @@ def test_historical_coupon_uses_contractual_index_after_projection_curve_replace
             .builder()
             .principal(usd(100_000_000), ISSUE, dt.date(2025, 4, 15))
             .floating_cf(FloatingCouponSpec.from_json(json.dumps(spec)))
-            .build_as_of(mkt, dt.date(2025, 2, 1))
+            .build(mkt, dt.date(2025, 2, 1))
         )
         row = next(row for row in json.loads(schedule.to_json())["flows"] if row["kind"] == "floating")
         return Decimal(row["amount"]["amount"])

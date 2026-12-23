@@ -37,8 +37,8 @@ const CREDIT_KEYS: [&str; 9] = [
 
 /// A model with all nine keys present and none of them at its default.
 fn full_credit_model() -> CreditModelConfig {
-    let prepayment_spec = PrepaymentModelSpec::constant_cpr(0.12);
-    let default_spec = DefaultModelSpec::constant_cdr(0.03);
+    let prepayment_spec = PrepaymentModelSpec::constant_cpr(0.12).expect("valid model");
+    let default_spec = DefaultModelSpec::constant_cdr(0.03).expect("valid model");
     CreditModelConfig {
         stochastic_prepay_spec: Some(StochasticPrepaySpec::Deterministic(prepayment_spec.clone())),
         stochastic_default_spec: Some(StochasticDefaultSpec::factor_correlated(
@@ -57,7 +57,7 @@ fn full_credit_model() -> CreditModelConfig {
         card: Some(CardPortfolioSpec::new(0.15, 0.18, 0.05)),
         prepayment_spec,
         default_spec,
-        recovery_spec: RecoveryModelSpec::with_lag(0.7, 3),
+        recovery_spec: RecoveryModelSpec::with_lag(0.7, 3).expect("valid model"),
     }
 }
 

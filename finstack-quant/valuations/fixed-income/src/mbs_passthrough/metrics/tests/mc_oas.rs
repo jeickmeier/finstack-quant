@@ -55,7 +55,7 @@ fn create_test_mbs() -> AgencyMbsPassthrough {
         .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
         .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Thirty360)
         .build()
@@ -248,7 +248,7 @@ fn test_rate_adjusted_smm() {
 #[test]
 fn prepayment_uses_post_amortization_balance_not_gross() {
     let mut mbs = create_test_mbs();
-    mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.80);
+    mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.80).expect("valid model");
     let steps = mc_step_schedule(
         &mbs,
         mbs.issue_date,
@@ -312,7 +312,7 @@ fn mc_oas_is_semiannual_unless_the_pool_says_otherwise() {
     let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
     let market = create_test_market(as_of);
     let mut mbs = create_test_mbs();
-    mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
+    mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     let model = &mut mbs.instrument_pricing_overrides.model_config;
     model.mc_paths = Some(1);
     model.hw1f_mean_reversion = Some(0.05);
@@ -463,7 +463,7 @@ fn mc_oas_projects_prepayment_from_actual_pool_seasoning() {
         .issue_date(fresh_issue)
         .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2056, Month::January, 1).expect("valid"))
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Thirty360)
         .build()
@@ -487,7 +487,7 @@ fn mc_oas_projects_prepayment_from_actual_pool_seasoning() {
         .issue_date(seasoned_issue)
         .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2051, Month::January, 1).expect("valid"))
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Thirty360)
         .build()
@@ -592,7 +592,7 @@ fn mc_zero_vol_matches_deterministic_pricer_for_act360_seasoned_pool() {
         .issue_date(Date::from_calendar_date(2021, Month::January, 1).expect("valid"))
         .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2051, Month::January, 1).expect("valid"))
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act360)
         .build()

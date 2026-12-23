@@ -387,9 +387,11 @@ mod tests {
         )
         .expect("deal");
         deal.credit_model.prepayment_spec =
-            finstack_quant_cashflows::builder::PrepaymentModelSpec::constant_cpr(0.0);
+            finstack_quant_cashflows::builder::PrepaymentModelSpec::constant_cpr(0.0)
+                .expect("valid model");
         deal.credit_model.default_spec =
-            finstack_quant_cashflows::builder::DefaultModelSpec::constant_cdr(0.0);
+            finstack_quant_cashflows::builder::DefaultModelSpec::constant_cdr(0.0)
+                .expect("valid model");
         deal
     }
 

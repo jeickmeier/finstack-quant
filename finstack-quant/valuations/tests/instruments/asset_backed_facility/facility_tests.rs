@@ -116,9 +116,10 @@ fn facility(drawn: f64, commitment: f64) -> AssetBackedFacility {
         .discount_curve_id(CurveId::new("USD-OIS".to_string()))
         .build()
         .expect("facility");
-    facility.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    facility.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    facility.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 6);
+    facility.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    facility.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    facility.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 6).expect("valid model");
     facility
 }
 
@@ -306,7 +307,8 @@ fn commitment_fee_accrues_on_the_undrawn_commitment() {
 #[test]
 fn term_out_amortizes_the_facility_sequentially() {
     let mut facility = facility(60_000_000.0, 100_000_000.0);
-    facility.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.60);
+    facility.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.60).expect("valid model");
     facility.amortization_events = vec![AmortizationEvent::Date {
         date: d(2025, 1, 1),
     }];
@@ -512,7 +514,8 @@ fn an_amortization_event_starts_the_term_out_clock() {
     facility.amortization_events = vec![AmortizationEvent::ExcessSpread {
         min_excess_spread_3m: 1.0,
     }];
-    facility.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
+    facility.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
     let projection = facility.project(&market(), close()).expect("projection");
     let event = projection
         .diagnostics

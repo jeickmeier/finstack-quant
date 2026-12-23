@@ -17,7 +17,9 @@
 //! use finstack_quant_core::currency::Currency;
 //! use finstack_quant_core::dates::{Date, Tenor, DayCount, BusinessDayConvention, StubKind};
 //! use finstack_quant_core::money::Money;
-//! use finstack_quant_cashflows::builder::{CashFlowSchedule, ScheduleParams, FixedCouponSpec, CouponType};
+//! use finstack_quant_cashflows::builder::{
+//!     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+//! };
 //! use rust_decimal_macros::dec;
 //! use time::Month;
 //!
@@ -28,13 +30,23 @@
 //! let fixed_spec = FixedCouponSpec {
 //!     coupon_type: CouponType::Cash,
 //!     rate: dec!(0.05),
-//!     schedule: ScheduleParams::semiannual_30360(),
+//!     schedule: ScheduleParams {
+//!         frequency: Tenor::semi_annual(),
+//!         day_count: DayCount::Thirty360,
+//!         business_day_convention: BusinessDayConvention::ModifiedFollowing,
+//!         calendar_id: "weekends_only".into(),
+//!         stub: StubKind::ShortFront,
+//!         end_of_month: false,
+//!         payment_lag_days: 0,
+//!         adjust_accrual_dates: false,
+//!         roll_rule: RollRule::None,
+//!     },
 //! };
 //!
 //! let schedule = CashFlowSchedule::builder()
 //!     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
 //!     .fixed_cf(fixed_spec)
-//!     .build(None)?;
+//!     .build(None, None)?;
 //!
 //! assert!(!schedule.get_flows().is_empty());
 //! # Ok(())
@@ -48,6 +60,7 @@ pub(crate) mod date_generation;
 mod emission;
 mod floating_replay;
 pub(crate) mod index_conventions;
+mod legs;
 mod orchestrator;
 mod overnight;
 mod overnight_fixings;
@@ -82,14 +95,14 @@ pub use overnight::{
 pub use overnight_fixings::{OvernightFixing, OvernightFixings};
 pub use periods::{
     BuildPeriodsParams, SchedulePeriod, build_periods, build_single_period, compute_reset_date,
-    contractual_accrual, period_accrual, schedule_cashflow_accrual, term_reset_starts,
+    contractual_accrual, period_accrual, schedule_cashflow_accrual,
 };
 pub use pipeline::CompiledCashFlowPlan;
 pub use rate_helpers::{
     FloatingRateParams, apply_bp_bounds, calculate_floating_rate, observed_index_fixing,
-    observed_published_fixing, project_floating_rate, project_index_rate, project_overnight_rate,
+    observed_published_fixing, project_index_rate, project_overnight_rate,
 };
-pub use schedule::merge::{merge_cashflow_schedules, outstanding_on};
+pub use schedule::merge::merge_cashflow_schedules;
 pub use schedule::table::CashFlowRow;
 pub use schedule::types::{
     CashFlowMeta, CashFlowSchedule, CashflowRepresentation, OvernightCoupon,

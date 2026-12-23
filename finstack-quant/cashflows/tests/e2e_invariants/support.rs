@@ -21,12 +21,9 @@ use time::Month;
 
 /// Request a checked USD total for the supplied dated rows.
 pub(super) fn aggregate_usd(rows: impl Iterator<Item = (Date, Money)>) -> Decimal {
-    finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
-        &rows.collect::<Vec<_>>(),
-        Currency::USD,
-    )
-    .expect("USD cash aggregation")
-    .amount_decimal()
+    finstack_quant_cashflows::aggregation::cash_total(&rows.collect::<Vec<_>>(), Currency::USD)
+        .expect("USD cash aggregation")
+        .amount_decimal()
 }
 
 /// Construct a valid civil date.

@@ -43,10 +43,10 @@ surface (`CashflowScheduleBuildSpec`). Dated amounts use
 
 ```rust
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
+    CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
 };
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use rust_decimal_macros::dec;
 use time::Month;
@@ -60,9 +60,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.05),
-            schedule: ScheduleParams::semiannual_30360(),
+            schedule: ScheduleParams {
+                frequency: Tenor::semi_annual(),
+                day_count: DayCount::Thirty360,
+                business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::ShortFront,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+                roll_rule: RollRule::None,
+            },
         })
-        .build(None)?;
+        .build(None, None)?;
 
     assert!(!schedule.get_flows().is_empty());
     Ok(())
@@ -77,7 +87,7 @@ Builder surface, grouped:
 | Coupons | `fixed_cf`, `floating_cf`, `step_up_cf`, `fixed_to_float`, `add_fixed_window`, `add_floating_window`, `float_margin_steps` |
 | Fees | `fee` |
 | Payment split | `add_payment_window`, `payment_split_program` |
-| Build and projection | `build(curves)`, `build_as_of(curves, as_of)`, `compile_plan()` |
+| Build and projection | `build(market, as_of)`, `compile_plan()` |
 
 Setters record deferred configuration errors rather than panicking; `build`
 returns the first one. `principal()` still defaults to issue funding plus
@@ -105,7 +115,7 @@ repayment.cap_to_outstanding = true;
 let schedule = CashFlowSchedule::builder()
     .principal(usd(15_000), date!(2026-01-01), date!(2027-01-01))
     .add_principal_event(repayment)
-    .build(None)?;
+    .build(None, None)?;
 assert_eq!(schedule.outstanding_at_dates(&[date!(2026-07-01)])?, [usd(0)]);
 assert!(schedule.dated_flows()?.contains(&(date!(2026-07-03), usd(15_000))));
 # Ok::<(), finstack_quant_core::Error>(())
@@ -126,15 +136,10 @@ how a prepayment reduces later installments.
 
 `ScheduleParams` owns frequency, day count, calendar id, business-day
 convention, stub kind, end-of-month rolling, payment lag, accrual-date
-adjustment, and the roll rule (standard or CDS IMM grids). Named presets cover
-the common desks:
+adjustment, and the roll rule (standard or CDS IMM grids).
 
-`quarterly_act360`, `semiannual_30360`, `annual_actact`,
-`usd_corporate_bond`, `eur_estr_swap`, `eur_gov_bond`,
-`gbp_sonia_swap`, `jpy_tona_swap`.
-
-Accrual boundaries are left unadjusted by default (bond/ICMA convention); the
-swap presets set `adjust_accrual_dates = true` so both accrual boundaries roll
+Accrual boundaries are left unadjusted by default (bond/ICMA convention). Set
+`adjust_accrual_dates = true` for a swap leg, so both accrual boundaries roll
 with the business-day convention (ISDA 2006 §4.10). Only payment dates roll in
 the bond case. Every coupon- or payment-window boundary (a fixed-to-float
 switch, margin step or PIK toggle) cuts the horizon, and each piece gets its
@@ -198,8 +203,8 @@ sorted and non-overlapping; the public entry points validate this and return
 | Function | Returns |
 |----------|---------|
 | `aggregate_by_period(flows, periods)` | `IndexMap<PeriodId, IndexMap<Currency, Money>>`; unsorted input is sorted first |
-| `aggregate_cashflows_checked(flows, target)` | Single `Money`; every flow must already be in `target`, otherwise `Error::CurrencyMismatch` |
-| `calendar_year_ladder(dates, kind_labels, amounts, pvs)` | `Vec<CalendarYearLadderRow>` keyed by calendar year |
+| `cash_total(flows, currency)` | Single `Money`; every flow must already be in `currency`, otherwise `Error::CurrencyMismatch` |
+| `calendar_year_ladder(flows)` | `Vec<CalendarYearCash>`: principal and other cash by payment year and currency |
 | `repayment_life(principal, as_of, currency, include_as_of)` | ACT/365F average time to product-qualified, nonnegative principal repayments, or `None` for no eligible weight |
 
 The period aggregator sums currency-tagged `Money` amounts. To report PV by

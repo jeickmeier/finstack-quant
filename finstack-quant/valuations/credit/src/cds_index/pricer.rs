@@ -17,8 +17,7 @@ use crate::cds::pricing::{
 use crate::cds_index::{CdsIndex, IndexPricing};
 use crate::constants::credit;
 use crate::per_name::PerName;
-use finstack_quant_cashflows::builder::merge_cashflow_schedules;
-use finstack_quant_cashflows::builder::{CashFlowSchedule, Notional};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
 use finstack_quant_cashflows::{
     CashflowProvider, ScheduleBuildOpts, schedule_from_classified_flows,
 };
@@ -219,48 +218,29 @@ impl CdsIndex {
         as_of: Date,
     ) -> Result<CashFlowSchedule> {
         let index = self;
-        let mut schedule = match index.pricing {
+        let mut flows = Vec::new();
+        match index.pricing {
             IndexPricing::SingleCurve => {
                 let cds = index.to_synthetic_cds()?;
                 let surv = curves.get_hazard(&cds.protection_leg.credit_curve_id)?;
-                schedule_from_classified_flows(
-                    project_cds_flows(&cds, surv.as_ref(), as_of)?,
-                    index.premium_leg.day_count,
-                    ScheduleBuildOpts {
-                        notional_hint: Some(index.notional),
-                        ..Default::default()
-                    },
-                )?
+                flows.extend(project_cds_flows(&cds, surv.as_ref(), as_of)?);
             }
             IndexPricing::Constituents => {
                 let mut cds = index.to_synthetic_cds()?;
-                let mut schedules = Vec::with_capacity(index.constituents.len());
                 for_each_constituent(index, |position| {
                     position.apply_to_cds(index, &mut cds)?;
                     let surv = curves.get_hazard(position.credit_curve_id)?;
-                    schedules.push(schedule_from_classified_flows(
-                        project_cds_flows(&cds, surv.as_ref(), as_of)?,
-                        index.premium_leg.day_count,
-                        ScheduleBuildOpts {
-                            notional_hint: Some(index.notional),
-                            ..Default::default()
-                        },
-                    )?);
+                    flows.extend(project_cds_flows(&cds, surv.as_ref(), as_of)?);
                     Ok(())
                 })?;
-                merge_cashflow_schedules(
-                    schedules,
-                    Notional::par(index.notional.amount(), index.notional.currency())?,
-                    index.premium_leg.day_count,
-                )?
             }
-        };
+        }
         // The synthetic CDS carries no upfront, so the index upfront is added
         // and signed only here, with the same side convention as `npv`.
         if let Some((dt, amount)) = index.upfront.filter(|(dt, _)| {
             crate::cds::cash_is_eligible(*dt, as_of, index.include_valuation_date_cashflows)
         }) {
-            schedule.push_flow(
+            flows.push(
                 CashFlowParams::new(
                     dt,
                     None,
@@ -270,9 +250,19 @@ impl CdsIndex {
                     None,
                 )
                 .build()?,
-            )?;
+            );
         }
-        Ok(schedule)
+        schedule_from_classified_flows(
+            flows,
+            index.premium_leg.day_count,
+            ScheduleBuildOpts {
+                notional_hint: Some(index.notional),
+                meta: CashFlowMeta {
+                    representation: CashflowRepresentation::Projected,
+                    ..Default::default()
+                },
+            },
+        )
     }
 
     /// Calculate CS01 under the default parallel credit-spread bump; the
@@ -595,14 +585,15 @@ fn project_cds_flows(
     survival: &HazardCurve,
     as_of: Date,
 ) -> Result<Vec<CashFlow>> {
-    let mut schedule = CashflowProvider::cashflow_schedule(cds, &MarketContext::new(), as_of)?;
+    let mut premiums =
+        CashflowProvider::cashflow_schedule(cds, &MarketContext::new(), as_of)?.into_flows();
     let premium_sign = cds.side.sign();
     let protection_sign = -premium_sign;
     let loss_given_default = 1.0 - cds.protection_leg.recovery_rate;
 
-    schedule.retain_flows(|flow| {
+    premiums.retain(|flow| {
         crate::cds::cash_is_eligible(flow.get_date(), as_of, cds.include_valuation_date_cashflows)
-    })?;
+    });
     let mut prev_survival = if as_of <= survival.base_date() {
         1.0
     } else {
@@ -614,10 +605,10 @@ fn project_cds_flows(
         survival.sp(t)?
     };
     let conditioning_survival = prev_survival.max(f64::EPSILON);
-    let mut projected_flows = Vec::with_capacity(schedule.get_flows().len() * 2);
+    let mut projected_flows = Vec::with_capacity(premiums.len() * 2);
     let mut previous_premium_date = as_of;
 
-    for flow in schedule.into_flows() {
+    for flow in premiums {
         if matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub) {
             let t = survival.day_count().year_fraction(
                 survival.base_date(),
@@ -1017,11 +1008,6 @@ mod tests {
                 .any(|cf| cf.get_kind() == CFKind::ProtectionPayment)
         );
         // Protection is settlement cash, so the cash ladder counts it.
-        let amounts: Vec<f64> = schedule
-            .get_flows()
-            .iter()
-            .map(|cf| cf.get_amount().amount())
-            .collect();
         // Offline expected cash by payment year. The projection starts
         // January 1, samples 2% exponential survival on adjusted quarterly
         // dates and credits half a coupon on a mid-period default.
@@ -1033,12 +1019,12 @@ mod tests {
             (2028, 54_254.408_219_723_7),
             (2029, 52_885.070_160_260_05),
         ];
-        let ladder = schedule.calendar_year_ladder(&amounts).expect("ladder");
+        let ladder = schedule.calendar_year_ladder().expect("ladder");
         assert_eq!(ladder.len(), expected.len());
         for (row, (year, amount)) in ladder.iter().zip(expected) {
             assert_eq!(row.year, year);
-            assert_eq!(row.principal, 0.0);
-            assert!((row.non_principal - amount).abs() < 1e-6, "{row:?}");
+            assert_eq!(row.principal_cash.amount(), 0.0);
+            assert!((row.other_cash.amount() - amount).abs() < 1e-6, "{row:?}");
         }
     }
 

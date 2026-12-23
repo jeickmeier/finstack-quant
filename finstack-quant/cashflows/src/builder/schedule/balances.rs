@@ -1,13 +1,11 @@
 //! Principal replay by economic date, independent of cash settlement order.
 
-use super::ordering::{compare_flows, is_canonically_sorted};
+use super::ordering::compare_flows;
 use super::types::CashFlowSchedule;
-use crate::scaled::{add_scaled_i128, scaled_money};
 use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
-use smallvec::SmallVec;
 
 impl CashFlowSchedule {
     /// Outstanding balance after each unique date, including amortization, PIK, and draws/repays.
@@ -36,17 +34,11 @@ impl CashFlowSchedule {
     /// flows and notional or decimal overflow during replay.
     pub fn outstanding_by_date(&self) -> Result<Vec<(Date, Money)>> {
         self.require_tracked_principal()?;
-        replay_balances(
-            &self.flows,
-            self.notional.initial,
-            Vec::new,
-            |path, date, balance| {
-                if path.is_empty() {
-                    path.reserve(self.flows.len());
-                }
-                path.push((date, balance));
-            },
-        )
+        let mut path = Vec::new();
+        replay_balances(&self.flows, self.notional.initial, |date, balance| {
+            path.push((date, balance));
+        })?;
+        Ok(path)
     }
 
     /// Return the outstanding principal at each requested date.
@@ -70,41 +62,21 @@ impl CashFlowSchedule {
     /// Returns a validation error for unsorted dates or untracked principal,
     /// and propagates currency mismatches or decimal overflow from balance replay.
     pub fn outstanding_at_dates(&self, dates: &[Date]) -> Result<Vec<Money>> {
-        self.snapshots(dates, std::convert::identity)
-    }
-
-    pub(super) fn outstanding_f64_at_dates(&self, dates: &[Date]) -> Result<Vec<f64>> {
-        self.snapshots(dates, |balance| balance.amount())
-    }
-
-    fn snapshots<T: Copy>(&self, dates: &[Date], convert: impl Fn(Money) -> T) -> Result<Vec<T>> {
         if !dates.is_sorted() {
             return Err(Error::Validation(
                 "outstanding snapshot dates must be sorted".into(),
             ));
         }
-        self.require_tracked_principal()?;
-        let initial = self.notional.initial;
-        let (mut out, last) = replay_balances(
-            &self.flows,
-            initial,
-            || (Vec::with_capacity(dates.len()), initial),
-            |(out, held), date, closing| {
+        let path = self.outstanding_by_date()?;
+        Ok(dates
+            .iter()
+            .map(|date| {
                 // A query on an event date takes that day's closing balance.
-                let mut end = out.len();
-                while end < dates.len() && dates[end] < date {
-                    end += 1;
-                }
-                if end > out.len() {
-                    out.resize(end, convert(*held));
-                }
-                *held = closing;
-            },
-        )?;
-        if out.len() < dates.len() {
-            out.resize(dates.len(), convert(last));
-        }
-        Ok(out)
+                path[..path.partition_point(|(event, _)| event <= date)]
+                    .last()
+                    .map_or(self.notional.initial, |&(_, balance)| balance)
+            })
+            .collect())
     }
 
     fn require_tracked_principal(&self) -> Result<()> {
@@ -118,17 +90,13 @@ impl CashFlowSchedule {
 
     /// Opening balance on `as_of`, excluding movements effective that day.
     pub(super) fn closing_balance_before(&self, as_of: Date) -> Result<Money> {
-        let initial = self.notional.initial;
-        replay_balances(
-            &self.flows,
-            initial,
-            || initial,
-            |held, date, closing| {
-                if date < as_of {
-                    *held = closing;
-                }
-            },
-        )
+        let mut held = self.notional.initial;
+        replay_balances(&self.flows, held, |date, closing| {
+            if date < as_of {
+                held = closing;
+            }
+        })?;
+        Ok(held)
     }
 
     /// Outstanding principal before and after each flow, aligned with
@@ -157,17 +125,10 @@ impl CashFlowSchedule {
     pub fn balances_by_flow(&self) -> Result<Vec<Option<(Money, Money)>>> {
         self.require_tracked_principal()?;
         let mut balances = vec![None; self.flows.len()];
-        let mut path = Vec::with_capacity(self.flows.len());
-        let initial = self.notional.initial;
-        if !record_ordered_rows(&self.flows, initial, &mut balances, &mut path) {
-            // Settlement dates and principal dates can run in different orders.
-            balances.fill(None);
-            path.clear();
-            let order = balance_replay_order(&self.flows);
-            let mut opening = initial;
-            for group in order.chunk_by(|left, right| left.1 == right.1) {
-                opening = record_group(&self.flows, opening, group, &mut balances, &mut path)?;
-            }
+        let mut path = Vec::new();
+        let mut opening = self.notional.initial;
+        for group in balance_replay_order(&self.flows).chunk_by(|left, right| left.1 == right.1) {
+            opening = record_group(&self.flows, opening, group, &mut balances, &mut path)?;
         }
 
         let mut cursor = 0usize;
@@ -197,36 +158,6 @@ impl CashFlowSchedule {
     }
 }
 
-/// Try the schedule order first. A later movement can change a previously
-/// visited day's closing balance, so defer errors until ordered replay.
-fn record_ordered_rows(
-    flows: &[CashFlow],
-    mut opening: Money,
-    balances: &mut [Option<(Money, Money)>],
-    path: &mut Vec<(Date, Money)>,
-) -> bool {
-    let mut group = SmallVec::<[(usize, Date); 4]>::new();
-    for (idx, flow) in flows.iter().enumerate() {
-        let Some(date) = flow.get_balance_date() else {
-            continue;
-        };
-        if let Some(&(prev_idx, prev)) = group.last() {
-            if date < prev || (date == prev && compare_flows(&flows[prev_idx], flow).is_gt()) {
-                return false;
-            }
-            if date != prev {
-                let Ok(closing) = record_group(flows, opening, &group, balances, path) else {
-                    return false;
-                };
-                opening = closing;
-                group.clear();
-            }
-        }
-        group.push((idx, date));
-    }
-    group.is_empty() || record_group(flows, opening, &group, balances, path).is_ok()
-}
-
 fn record_group(
     flows: &[CashFlow],
     opening: Money,
@@ -235,32 +166,15 @@ fn record_group(
     path: &mut Vec<(Date, Money)>,
 ) -> Result<Money> {
     let date = group[0].1;
-    if let [(index, _)] = group {
-        let closing = match movement(&flows[*index]) {
-            None => ensure_non_negative_closing(date, opening)?,
-            Some(delta) => {
-                let closing = add_single_principal_delta(opening, delta, date)?;
-                path.push((date, closing));
-                closing
-            }
-        };
-        balances[*index] = Some((opening, closing));
-        return Ok(closing);
-    }
-
     // A day's net movement can be valid even when an intermediate row
     // would go negative or exceed the Decimal range.
-    let closing = closing_balance_group(flows, opening, date, group)?;
+    let closing = closing_balance(opening, date, group.iter().map(|&(index, _)| &flows[index]))?;
     let mut current = opening;
     let mut moved = false;
     for &(index, _) in group {
         let delta = movement(&flows[index]);
         moved |= delta.is_some();
-        let next = match delta {
-            None => (!current.amount_decimal().is_sign_negative()).then_some(current),
-            Some(d) => add_single_principal_delta(current, d, date).ok(),
-        };
-        let Some(next) = next else {
+        let Ok(next) = closing_balance(current, date, [&flows[index]]) else {
             for &(unavailable, _) in group {
                 balances[unavailable] = None;
             }
@@ -275,58 +189,9 @@ fn record_group(
     Ok(closing)
 }
 
-#[inline]
 fn movement(flow: &CashFlow) -> Option<Money> {
     flow.get_principal_delta()
         .filter(|d| !d.amount_decimal().is_zero())
-}
-
-#[inline]
-fn non_negative_scaled_to_money(
-    mantissa: i128,
-    scale: u32,
-    currency: finstack_quant_core::currency::Currency,
-) -> Option<Money> {
-    if mantissa < 0 {
-        return None;
-    }
-    // Principal replay resets the scale whenever a balance is paid down to zero.
-    scaled_money(mantissa, if mantissa == 0 { 0 } else { scale }, currency)
-}
-
-#[inline]
-fn ensure_non_negative_closing(date: Date, closing: Money) -> Result<Money> {
-    if closing.amount_decimal().is_sign_negative() {
-        return Err(Error::Validation(format!(
-            "principal repayments exceed outstanding on {date}: {}",
-            closing.amount_decimal()
-        )));
-    }
-    Ok(closing)
-}
-
-#[inline]
-fn add_single_principal_delta(opening: Money, delta: Money, date: Date) -> Result<Money> {
-    let currency = opening.currency();
-    if delta.currency() != currency {
-        return Err(Error::CurrencyMismatch {
-            expected: currency,
-            actual: delta.currency(),
-        });
-    }
-    let op_dec = opening.amount_decimal();
-    let d_dec = delta.amount_decimal();
-    if let Some((sum_m, sum_s)) = add_scaled_i128(
-        op_dec.mantissa(),
-        op_dec.scale(),
-        d_dec.mantissa(),
-        d_dec.scale(),
-    ) && let Some(closing) = non_negative_scaled_to_money(sum_m, sum_s, currency)
-    {
-        return Ok(closing);
-    }
-    let closing = opening.checked_sum_exact([delta])?;
-    ensure_non_negative_closing(date, closing)
 }
 
 fn balance_replay_order(flows: &[CashFlow]) -> Vec<(usize, Date)> {
@@ -336,127 +201,45 @@ fn balance_replay_order(flows: &[CashFlow]) -> Vec<(usize, Date)> {
             order.push((index, date));
         }
     }
-    if is_canonically_sorted(flows) {
-        order.sort_unstable_by_key(|&(index, date)| (date, index));
-    } else {
-        order.sort_by(|&(left, left_date), &(right, right_date)| {
-            left_date
-                .cmp(&right_date)
-                .then_with(|| compare_flows(&flows[left], &flows[right]))
-        });
-    }
+    order.sort_by(|&(left, left_date), &(right, right_date)| {
+        left_date
+            .cmp(&right_date)
+            .then_with(|| compare_flows(&flows[left], &flows[right]))
+    });
     order
 }
 
-fn closing_balance_group(
-    flows: &[CashFlow],
+/// Apply one date's principal movements to its opening balance.
+fn closing_balance<'a>(
     opening: Money,
     date: Date,
-    group: &[(usize, Date)],
+    flows: impl IntoIterator<Item = &'a CashFlow>,
 ) -> Result<Money> {
-    let currency = opening.currency();
-    let op_dec = opening.amount_decimal();
-    let mut acc = Some((op_dec.mantissa(), op_dec.scale()));
-    for &(index, _) in group {
-        if let Some(delta) = movement(&flows[index]) {
-            if delta.currency() != currency {
-                return Err(Error::CurrencyMismatch {
-                    expected: currency,
-                    actual: delta.currency(),
-                });
-            }
-            if let Some((m, s)) = acc {
-                let d_dec = delta.amount_decimal();
-                acc = add_scaled_i128(m, s, d_dec.mantissa(), d_dec.scale());
-            }
-        }
+    let closing = opening.checked_sum_exact(flows.into_iter().filter_map(movement))?;
+    if closing.amount_decimal().is_sign_negative() {
+        return Err(Error::Validation(format!(
+            "principal repayments exceed outstanding on {date}: {}",
+            closing.amount_decimal()
+        )));
     }
-    if let Some((m, s)) = acc
-        && let Some(closing) = non_negative_scaled_to_money(m, s, currency)
-    {
-        return Ok(closing);
-    }
-    let changes = group
-        .iter()
-        .filter_map(|&(index, _)| movement(&flows[index]));
-    let closing = opening.checked_sum_exact(changes)?;
-    ensure_non_negative_closing(date, closing)
+    Ok(closing)
 }
 
-/// Most schedules can stream their balances without a separate index.
-/// Restart from a fresh output when a late event reopens a date or the
-/// widened sum needs the exact, currency-checked implementation.
-fn replay_balances<T>(
-    flows: &[CashFlow],
-    initial: Money,
-    start: impl Fn() -> T,
-    mut visit: impl FnMut(&mut T, Date, Money),
-) -> Result<T> {
-    let mut out = start();
-    if try_stream_closing_balances(flows, initial, |date, balance| {
-        visit(&mut out, date, balance)
-    })
-    .is_none()
-    {
-        out = start();
-        let mut balance = initial;
-        let order = balance_replay_order(flows);
-        for group in order.chunk_by(|left, right| left.1 == right.1) {
-            let date = group[0].1;
-            balance = closing_balance_group(flows, balance, date, group)?;
-            visit(&mut out, date, balance);
-        }
-    }
-    Ok(out)
-}
-
-pub(super) fn validate_balances(flows: &[CashFlow], initial: Money) -> Result<()> {
-    replay_balances(flows, initial, || (), |_, _, _| {})
-}
-
-fn try_stream_closing_balances(
+/// Visit the closing balance of each economic date in turn.
+fn replay_balances(
     flows: &[CashFlow],
     initial: Money,
     mut visit: impl FnMut(Date, Money),
-) -> Option<()> {
-    let currency = initial.currency();
-    let init_dec = initial.amount_decimal();
-    let mut acc_m = init_dec.mantissa();
-    let mut acc_s = init_dec.scale();
-    let mut cur_date: Option<Date> = None;
+) -> Result<()> {
+    let mut balance = initial;
+    for group in balance_replay_order(flows).chunk_by(|left, right| left.1 == right.1) {
+        let date = group[0].1;
+        balance = closing_balance(balance, date, group.iter().map(|&(index, _)| &flows[index]))?;
+        visit(date, balance);
+    }
+    Ok(())
+}
 
-    for flow in flows {
-        let Some(bal_date) = flow.get_balance_date() else {
-            continue;
-        };
-        match cur_date {
-            None => {
-                cur_date = Some(bal_date);
-            }
-            Some(prev) if bal_date > prev => {
-                let closing = non_negative_scaled_to_money(acc_m, acc_s, currency)?;
-                visit(prev, closing);
-                if acc_m == 0 {
-                    acc_s = 0;
-                }
-                cur_date = Some(bal_date);
-            }
-            Some(prev) if bal_date == prev => {}
-            Some(_) => return None,
-        }
-        if let Some(delta) = movement(flow) {
-            if delta.currency() != currency {
-                return None;
-            }
-            let d_dec = delta.amount_decimal();
-            let (next_m, next_s) = add_scaled_i128(acc_m, acc_s, d_dec.mantissa(), d_dec.scale())?;
-            acc_m = next_m;
-            acc_s = next_s;
-        }
-    }
-    if let Some(last_date) = cur_date {
-        let closing = non_negative_scaled_to_money(acc_m, acc_s, currency)?;
-        visit(last_date, closing);
-    }
-    Some(())
+pub(super) fn validate_balances(flows: &[CashFlow], initial: Money) -> Result<()> {
+    replay_balances(flows, initial, |_, _| {})
 }

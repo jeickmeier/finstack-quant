@@ -504,7 +504,7 @@ mod tests {
             .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
             .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -663,7 +663,7 @@ mod tests {
             .maturity(Date::from_calendar_date(2044, Month::January, 1).expect("valid"))
             // Zero prepayment so the payoff horizon is purely scheduled
             // level-pay amortization.
-            .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0))
+            .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -697,7 +697,7 @@ mod tests {
             Money::from_decimal_str("999999.99999999991111", Currency::USD).unwrap();
         let as_of = time::macros::date!(2024 - 01 - 15);
         for speed in [0.0, 1.0, 5.0] {
-            pool.prepayment_spec = PrepaymentModelSpec::psa(speed);
+            pool.prepayment_spec = PrepaymentModelSpec::psa(speed).expect("valid model");
             let schedule = build_projected_schedule(&pool, as_of, None).unwrap();
             assert_eq!(schedule.get_notional().initial, pool.current_face);
             let balances = schedule.outstanding_by_date().expect("principal ledger");
@@ -759,7 +759,7 @@ mod tests {
             .issue_date(future_issue)
             .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::March, 20).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -818,10 +818,10 @@ mod tests {
         let market = create_test_market(as_of);
 
         let mut mbs_slow = create_test_mbs();
-        mbs_slow.prepayment_spec = PrepaymentModelSpec::psa(0.5);
+        mbs_slow.prepayment_spec = PrepaymentModelSpec::psa(0.5).expect("valid model");
 
         let mut mbs_fast = create_test_mbs();
-        mbs_fast.prepayment_spec = PrepaymentModelSpec::psa(2.0);
+        mbs_fast.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("valid model");
 
         let pv_slow = price_mbs(&mbs_slow, &market, as_of).expect("should price");
         let pv_fast = price_mbs(&mbs_fast, &market, as_of).expect("should price");
@@ -839,7 +839,7 @@ mod tests {
     fn smm_at_max_cpr_passes_through_pricer_unchanged() {
         let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
         let mut mbs = create_test_mbs();
-        mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0);
+        mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0).expect("valid model");
 
         let expected_smm = 1.0;
         let cashflows = generate_cashflows(&mbs, as_of, Some(1)).expect("should generate");
@@ -879,7 +879,7 @@ mod tests {
             .issue_date(Date::from_calendar_date(2024, Month::October, 1).expect("valid"))
             .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::October, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -944,7 +944,7 @@ mod tests {
             .issue_loan_age_months(1)
             .last_paid_accrual_end(Date::from_calendar_date(1989, Month::May, 31).expect("valid"))
             .maturity(Date::from_calendar_date(2018, Month::February, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.5))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.5).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()

@@ -118,9 +118,7 @@ pub struct ScheduleParams {
     ///   unadjusted schedule anchors; only payment dates roll.
     /// - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
     ///   both accrual-period boundaries are rolled with `business_day_convention` before year
-    ///   fractions and overnight observation windows are computed. The swap
-    ///   presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
-    ///   [`Self::jpy_tona_swap`]) set this to `true`.
+    ///   fractions and overnight observation windows are computed.
     ///
     /// Serialized only when `true`, so existing wire payloads are unchanged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -137,323 +135,7 @@ pub struct ScheduleParams {
     pub roll_rule: RollRule,
 }
 
-const WK: &str = finstack_quant_core::dates::WEEKENDS_ONLY_ID;
-
 impl ScheduleParams {
-    /// Default stub rule for coupon and periodic-fee schedules when omitted.
-    ///
-    /// This is short-front, independently of the general-purpose
-    /// `StubKind::default()` value (`None`).
-    pub(crate) const DEFAULT_STUB: StubKind = StubKind::ShortFront;
-
-    fn preset(
-        frequency: Tenor,
-        day_count: DayCount,
-        business_day_convention: BusinessDayConvention,
-        calendar_id: &str,
-    ) -> Self {
-        Self {
-            frequency,
-            day_count,
-            business_day_convention,
-            calendar_id: calendar_id.into(),
-            stub: Self::DEFAULT_STUB,
-            end_of_month: false,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        }
-    }
-
-    /// Swap-style preset: accrual periods are business-day adjusted
-    /// (ISDA 2006 §4.10; ARRC SOFR conventions).
-    fn swap_preset(
-        frequency: Tenor,
-        day_count: DayCount,
-        business_day_convention: BusinessDayConvention,
-        calendar_id: &str,
-        payment_lag_days: i32,
-    ) -> Self {
-        Self {
-            payment_lag_days,
-            adjust_accrual_dates: true,
-            ..Self::preset(frequency, day_count, business_day_convention, calendar_id)
-        }
-    }
-
-    /// Quarterly payments with Act/360 day count and Modified Following BDC.
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters using a weekends-only calendar, short-front stubs,
-    /// no end-of-month rolling, and no payment lag.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::quarterly_act360();
-    /// assert_eq!(params.frequency, Tenor::quarterly());
-    /// assert_eq!(params.day_count, DayCount::Act360);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::ModifiedFollowing);
-    /// assert_eq!(params.calendar_id, "weekends_only");
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
-    pub fn quarterly_act360() -> Self {
-        Self::preset(
-            Tenor::quarterly(),
-            DayCount::Act360,
-            BusinessDayConvention::ModifiedFollowing,
-            WK,
-        )
-    }
-
-    /// Semi-annual payments with 30/360 day count and Modified Following BDC.
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters using a weekends-only calendar, short-front stubs,
-    /// no end-of-month rolling, and no payment lag.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::semiannual_30360();
-    /// assert_eq!(params.frequency, Tenor::semi_annual());
-    /// assert_eq!(params.day_count, DayCount::Thirty360);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::ModifiedFollowing);
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
-    pub fn semiannual_30360() -> Self {
-        Self::preset(
-            Tenor::semi_annual(),
-            DayCount::Thirty360,
-            BusinessDayConvention::ModifiedFollowing,
-            WK,
-        )
-    }
-
-    /// Annual payments with ISDA Act/Act day count and Following BDC.
-    ///
-    /// This uses the ISDA Actual/Actual convention ([`DayCount::ActAct`]).
-    /// For a Treasury coupon select ICMA and the security's contractual roll.
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters using a weekends-only calendar, short-front stubs,
-    /// no end-of-month rolling, and no payment lag.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::annual_actact();
-    /// assert_eq!(params.frequency, Tenor::annual());
-    /// assert_eq!(params.day_count, DayCount::ActAct);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::Following);
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
-    pub fn annual_actact() -> Self {
-        Self::preset(
-            Tenor::annual(),
-            DayCount::ActAct,
-            BusinessDayConvention::Following,
-            WK,
-        )
-    }
-
-    /// USD corporate bond (semi-annual, 30/360, Following, USNY).
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters for a plain USD corporate bond coupon schedule.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::usd_corporate_bond();
-    /// assert_eq!(params.frequency, Tenor::semi_annual());
-    /// assert_eq!(params.day_count, DayCount::Thirty360);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::Following);
-    /// assert_eq!(params.calendar_id, "usny");
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#icma-rule-book`
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
-    pub fn usd_corporate_bond() -> Self {
-        Self::preset(
-            Tenor::semi_annual(),
-            DayCount::Thirty360,
-            BusinessDayConvention::Following,
-            "usny",
-        )
-    }
-
-    /// EUR ESTR swap (annual, Act/360, Modified Following, TARGET2, T+1 payment lag).
-    ///
-    /// Interest pays one business day after the period ends, as in the index
-    /// registry. Follows ECB €STR compounding conventions for the day count.
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters for a EUR €STR-style floating leg with TARGET2
-    /// calendar and a one-business-day payment lag.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::eur_estr_swap();
-    /// assert_eq!(params.frequency, Tenor::annual());
-    /// assert_eq!(params.day_count, DayCount::Act360);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::ModifiedFollowing);
-    /// assert_eq!(params.calendar_id, "target2");
-    /// assert_eq!(params.payment_lag_days, 1);
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#ecb-estr-methodology`
-    /// - `docs/REFERENCES.md#arrc-sofr-frn-matrix`
-    pub fn eur_estr_swap() -> Self {
-        Self::swap_preset(
-            Tenor::annual(),
-            DayCount::Act360,
-            BusinessDayConvention::ModifiedFollowing,
-            "target2",
-            1,
-        )
-    }
-
-    /// EUR government bond (annual, Act/Act, Following, TARGET2).
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters for an annual EUR government bond coupon schedule.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::eur_gov_bond();
-    /// assert_eq!(params.frequency, Tenor::annual());
-    /// assert_eq!(params.day_count, DayCount::ActActIsma);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::Following);
-    /// assert_eq!(params.calendar_id, "target2");
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#icma-rule-book`
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
-    pub fn eur_gov_bond() -> Self {
-        Self::preset(
-            Tenor::annual(),
-            DayCount::ActActIsma,
-            BusinessDayConvention::Following,
-            "target2",
-        )
-    }
-
-    /// GBP SONIA swap (annual, Act/365F, Modified Following, GBLO, no payment lag).
-    ///
-    /// Follows BoE SONIA conventions.
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters for a GBP SONIA-style floating leg with GBLO
-    /// calendar and no payment lag.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::gbp_sonia_swap();
-    /// assert_eq!(params.frequency, Tenor::annual());
-    /// assert_eq!(params.day_count, DayCount::Act365F);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::ModifiedFollowing);
-    /// assert_eq!(params.calendar_id, "gblo");
-    /// assert_eq!(params.payment_lag_days, 0);
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#boe-sonia-key-features`
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
-    pub fn gbp_sonia_swap() -> Self {
-        Self::swap_preset(
-            Tenor::annual(),
-            DayCount::Act365F,
-            BusinessDayConvention::ModifiedFollowing,
-            "gblo",
-            0,
-        )
-    }
-
-    /// JPY TONA swap (annual, Act/365F, Modified Following, JPTO, T+2 payment lag).
-    ///
-    /// Follows BoJ TONA conventions.
-    ///
-    /// # Returns
-    ///
-    /// Schedule parameters for a JPY TONA-style floating leg with JPTO
-    /// calendar and two-business-day payment lag.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
-    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
-    ///
-    /// let params = ScheduleParams::jpy_tona_swap();
-    /// assert_eq!(params.frequency, Tenor::annual());
-    /// assert_eq!(params.day_count, DayCount::Act365F);
-    /// assert_eq!(params.business_day_convention, BusinessDayConvention::ModifiedFollowing);
-    /// assert_eq!(params.calendar_id, "jpto");
-    /// assert_eq!(params.payment_lag_days, 2);
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#boj-tona`
-    /// - `docs/REFERENCES.md#isda-2006-definitions`
-    pub fn jpy_tona_swap() -> Self {
-        Self::swap_preset(
-            Tenor::annual(),
-            DayCount::Act365F,
-            BusinessDayConvention::ModifiedFollowing,
-            "jpto",
-            2,
-        )
-    }
-
     /// Fail-fast validation of the schedule conventions.
     ///
     /// Checks that `calendar_id` resolves to a registered holiday calendar
@@ -473,12 +155,23 @@ impl ScheduleParams {
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_cashflows::builder::ScheduleParams;
+    /// use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
     ///
-    /// assert!(ScheduleParams::usd_corporate_bond().validate().is_ok());
-    /// let mut bad = ScheduleParams::usd_corporate_bond();
-    /// bad.calendar_id = "not-a-calendar".into();
-    /// assert!(bad.validate().is_err());
+    /// let mut params = ScheduleParams {
+    ///     frequency: Tenor::semi_annual(),
+    ///     day_count: DayCount::Thirty360,
+    ///     business_day_convention: BusinessDayConvention::Following,
+    ///     calendar_id: "usny".into(),
+    ///     stub: StubKind::ShortFront,
+    ///     end_of_month: false,
+    ///     payment_lag_days: 0,
+    ///     adjust_accrual_dates: false,
+    ///     roll_rule: RollRule::None,
+    /// };
+    /// assert!(params.validate().is_ok());
+    /// params.calendar_id = "not-a-calendar".into();
+    /// assert!(params.validate().is_err());
     /// ```
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         finstack_quant_core::dates::calendar_by_id_strict(&self.calendar_id).map_err(|err| {

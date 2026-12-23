@@ -8,10 +8,10 @@ use crate::builder::{
     CashFlowSchedule, CouponType, FeeSpec, FixedCouponSpec, FloatingCouponSpec, Notional,
     PrepaymentApplicationOrder, PrincipalEventSpec, PrincipalExchange, StepUpCouponSpec,
 };
+use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::{Error, Result};
 use rust_decimal::Decimal;
 
 /// Specification for building a [`CashFlowSchedule`] from JSON.
@@ -54,7 +54,8 @@ pub struct CashflowScheduleBuildSpec {
         skip_serializing_if = "PrepaymentApplicationOrder::is_inverse_order"
     )]
     pub prepayment_application_order: PrepaymentApplicationOrder,
-    /// Optional valuation cutoff date separating realized fixings from forward projections.
+    /// Valuation date separating realized fixings from forward projections; a floating
+    /// coupon needs it here or as the `build` argument.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub as_of: Option<Date>,
@@ -207,9 +208,9 @@ impl CashflowScheduleBuildSpec {
     /// * `market` - Optional market context providing forward curves and
     ///   `FIXING:{index_id}` series for floating coupons. Fixed-rate schedules
     ///   can pass `None`.
-    /// * `as_of` - Optional cutoff date overriding `self.as_of`. Resets before
-    ///   the effective cutoff require historical fixings; on the cutoff
-    ///   published fixings take precedence over projection.
+    /// * `as_of` - Valuation date overriding `self.as_of`; a floating coupon
+    ///   needs one of the two. Resets before it require historical fixings; on
+    ///   the date itself published fixings take precedence over projection.
     ///
     /// # Returns
     ///
@@ -218,10 +219,9 @@ impl CashflowScheduleBuildSpec {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when an effective cutoff is supplied without
-    /// `market` for a floating-rate schedule, when the specification is
-    /// internally inconsistent, or when schedule compilation or projection
-    /// fails.
+    /// Returns a validation error when a floating coupon has no `market` or
+    /// effective valuation date, when the specification is internally
+    /// inconsistent, or when schedule compilation or projection fails.
     ///
     /// # Examples
     ///
@@ -266,24 +266,6 @@ impl CashflowScheduleBuildSpec {
         market: Option<&MarketContext>,
         as_of: Option<Date>,
     ) -> Result<CashFlowSchedule> {
-        let cutoff = as_of.or(self.as_of);
-        if cutoff.is_some()
-            && market.is_none()
-            && self.coupon_program.iter().any(|leg| {
-                matches!(
-                    leg,
-                    CouponLegSpec::Floating { .. }
-                        | CouponLegSpec::FloatingWindow { .. }
-                        | CouponLegSpec::FixedToFloat { .. }
-                        | CouponLegSpec::FloatingMarginProgram { .. }
-                )
-            })
-        {
-            return Err(Error::Validation(
-                "as_of cutoff requires a MarketContext when building a floating-rate schedule"
-                    .into(),
-            ));
-        }
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
             .principal(self.notional.initial, self.issue_date, self.maturity)
@@ -318,10 +300,8 @@ impl CashflowScheduleBuildSpec {
                     let _ = builder.fixed_to_float(*switch, fixed.clone(), floating.clone());
                 }
                 CouponLegSpec::FloatingMarginProgram { steps, base } => {
-                    builder.margin_steps(
-                        steps.iter().map(|step| (step.date, step.spread_bp)),
-                        base.clone(),
-                    );
+                    let steps: Vec<_> = steps.iter().map(|s| (s.date, s.spread_bp)).collect();
+                    let _ = builder.float_margin_steps(&steps, base.clone());
                 }
             }
         }
@@ -331,7 +311,8 @@ impl CashflowScheduleBuildSpec {
                     let _ = builder.add_payment_window(*start, *end, *split);
                 }
                 PaymentProgramSpec::Program { steps } => {
-                    builder.payment_steps(steps.iter().map(|step| (step.date, step.split)));
+                    let steps: Vec<_> = steps.iter().map(|s| (s.date, s.split)).collect();
+                    let _ = builder.payment_split_program(&steps);
                 }
             }
         }
@@ -342,6 +323,6 @@ impl CashflowScheduleBuildSpec {
             let _ = builder.add_principal_event(event.clone());
         }
 
-        builder.build_with_cutoff(market, cutoff)
+        builder.build(market, as_of.or(self.as_of))
     }
 }

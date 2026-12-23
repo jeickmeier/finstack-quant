@@ -86,7 +86,9 @@ fn default_cpr_volatility() -> f64 {
 
 impl Default for StochasticPrepaySpec {
     fn default() -> Self {
-        StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::psa(1.0))
+        StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::Psa {
+            speed_multiplier: 1.0,
+        })
     }
 }
 
@@ -250,8 +252,10 @@ mod tests {
     #[test]
     fn factor_correlated_prepayment_rejects_bad_curves_and_preserves_zero() {
         for base in [
-            PrepaymentModelSpec::constant_cpr(1.01),
-            PrepaymentModelSpec::vector(vec![]),
+            PrepaymentModelSpec::Constant { cpr: 1.01 },
+            PrepaymentModelSpec::Vector {
+                monthly_cpr: vec![],
+            },
         ] {
             assert!(
                 StochasticPrepaySpec::factor_correlated(base, 0.4, 0.2)
@@ -260,7 +264,7 @@ mod tests {
             );
         }
         let model = StochasticPrepaySpec::factor_correlated(
-            PrepaymentModelSpec::constant_cpr(0.0),
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model"),
             0.4,
             0.2,
         )
@@ -286,8 +290,11 @@ mod tests {
 
     #[test]
     fn test_factor_correlated_spec() {
-        let spec =
-            StochasticPrepaySpec::factor_correlated(PrepaymentModelSpec::psa(1.0), 0.4, 0.20);
+        let spec = StochasticPrepaySpec::factor_correlated(
+            PrepaymentModelSpec::psa(1.0).expect("valid model"),
+            0.4,
+            0.20,
+        );
 
         assert!(spec.is_stochastic());
         assert_eq!(spec.factor_loading(), Some(0.4));
@@ -329,12 +336,14 @@ mod tests {
 
     #[test]
     fn test_deterministic_build_returns_none() {
-        let spec = StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::psa(1.0));
+        let spec = StochasticPrepaySpec::Deterministic(
+            PrepaymentModelSpec::psa(1.0).expect("valid model"),
+        );
 
         assert!(!spec.is_stochastic());
         assert!(spec.build().unwrap().is_none());
         assert!(
-            StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::constant_cpr(1.1))
+            StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::Constant { cpr: 1.1 })
                 .build()
                 .is_err()
         );
@@ -344,7 +353,7 @@ mod tests {
     fn test_clamping() {
         // Factor loading should be clamped to [-1, 1]
         let spec = StochasticPrepaySpec::factor_correlated(
-            PrepaymentModelSpec::psa(1.0),
+            PrepaymentModelSpec::psa(1.0).expect("valid model"),
             5.0, // Too high
             2.0, // Too high
         );

@@ -1064,7 +1064,7 @@ proptest! {
                     roll_rule: RollRule::None,
                 },
             });
-        let sched = b.build(None).expect("sched");
+        let sched = b.build(None, None).expect("sched");
         let cfg = AccrualConfig {
             ex_coupon: ex_days.map(|days| ExCouponRule { days_before_coupon: days, calendar_id: None }),
         };

@@ -29,25 +29,25 @@ fn rate_shift_prepayment(model: &PrepaymentModelSpec, rate_shift: f64) -> Prepay
         PrepaymentModelSpec::Psa { speed_multiplier } => PrepaymentModelSpec::Psa {
             speed_multiplier: (speed_multiplier * multiplier).max(0.0),
         },
-        PrepaymentModelSpec::Abs { speed } => {
-            PrepaymentModelSpec::abs((speed * multiplier).clamp(0.0, 1.0))
-        }
-        PrepaymentModelSpec::Vector { monthly_cpr } => PrepaymentModelSpec::vector(
-            monthly_cpr
+        PrepaymentModelSpec::Abs { speed } => PrepaymentModelSpec::Abs {
+            speed: (speed * multiplier).clamp(0.0, 1.0),
+        },
+        PrepaymentModelSpec::Vector { monthly_cpr } => PrepaymentModelSpec::Vector {
+            monthly_cpr: monthly_cpr
                 .iter()
                 .map(|cpr| (cpr * multiplier).clamp(0.0, 1.0))
                 .collect(),
-        ),
-        PrepaymentModelSpec::Constant { cpr } => {
-            PrepaymentModelSpec::constant_cpr((cpr * multiplier).clamp(0.0, 1.0))
-        }
+        },
+        PrepaymentModelSpec::Constant { cpr } => PrepaymentModelSpec::Constant {
+            cpr: (cpr * multiplier).clamp(0.0, 1.0),
+        },
         PrepaymentModelSpec::CmbsLockout {
             lockout_months,
             post_lockout_cpr,
-        } => PrepaymentModelSpec::cmbs_with_lockout(
-            *lockout_months,
-            (post_lockout_cpr * multiplier).clamp(0.0, 1.0),
-        ),
+        } => PrepaymentModelSpec::CmbsLockout {
+            lockout_months: *lockout_months,
+            post_lockout_cpr: (post_lockout_cpr * multiplier).clamp(0.0, 1.0),
+        },
     }
 }
 
@@ -189,7 +189,7 @@ mod tests {
             .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
             .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-TSY"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -299,7 +299,7 @@ mod tests {
             .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
             .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(2.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(2.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-TSY"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -325,7 +325,7 @@ mod tests {
     /// fall and slow it when rates rise.
     #[test]
     fn rate_shift_prepayment_responds_to_rate_direction() {
-        let base = PrepaymentModelSpec::psa(1.0);
+        let base = PrepaymentModelSpec::psa(1.0).expect("valid model");
 
         // Rates up (+50 bp): prepayment slows → speed multiplier below base.
         let up = rate_shift_prepayment(&base, 0.005);
@@ -458,7 +458,7 @@ mod production_mortgage_audit {
     fn duration_is_positive_for_a_fixed_prepayment_pool() {
         let as_of = date!(2024 - 01 - 15);
         let mut mbs = AgencyMbsPassthrough::example().expect("mbs");
-        mbs.prepayment_spec = PrepaymentModelSpec::psa(0.0);
+        mbs.prepayment_spec = PrepaymentModelSpec::psa(0.0).expect("valid model");
         let market = MarketContext::new()
             .insert(
                 DiscountCurve::builder("USD-OIS")

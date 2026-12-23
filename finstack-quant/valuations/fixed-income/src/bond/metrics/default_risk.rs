@@ -110,11 +110,9 @@ impl MetricCalculator for BondJumpToDefaultCalculator {
             .clamp(0.0, 1.0);
         let schedule = bond.full_cashflow_schedule(&context.curves, context.as_of)?;
         let path = crate::bond::pricing::settlement::recovery_principal_path(&schedule)?;
-        let principal = finstack_quant_cashflows::builder::outstanding_on(
-            &path,
-            context.as_of,
-            schedule.get_notional().initial.amount(),
-        );
+        let principal =
+            crate::balance_path::balance_on(&path, context.as_of, schedule.get_notional().initial)
+                .amount();
         Ok(recovery * principal - context.base_value.amount())
     }
 }

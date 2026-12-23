@@ -1,13 +1,12 @@
 //! Quote-to-CDS-instrument construction tests.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use crate::build::BuildCtx;
+use crate::build::CreditBuildCtx;
 use crate::build::cds::build_cds_instrument;
-use crate::build::cds_tranche::{CdsTrancheBuildOverrides, build_cds_tranche_instrument};
+use crate::build::cds_tranche::build_cds_tranche_instrument;
 use crate::quotes::CdsQuote;
 use crate::quotes::CdsTrancheQuote;
 use crate::quotes::Pillar;
-use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -21,10 +20,7 @@ use time::macros::date;
 #[test]
 fn test_build_cds_par_spread() {
     let as_of = Date::from_calendar_date(2025, time::Month::January, 10).unwrap();
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("credit".to_string(), "XYZ-CORP-SNR".to_string());
-    let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+    let ctx = CreditBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "XYZ-CORP-SNR");
 
     // Use USD:IsdaNa
     let key = CdsConventionKey {
@@ -55,7 +51,7 @@ fn test_build_cds_par_spread() {
         assert_eq!(cds.protection_leg.settlement_delay, 0);
         assert_eq!(cds.convention, CdsConvention::IsdaNa);
         assert_eq!(cds.doc_clause, Some(CdsDocClause::IsdaNa));
-        // Verify discount/credit curve ids come from BuildCtx role mappings
+        // Verify discount/credit curve ids come from the build context
         assert_eq!(cds.premium_leg.discount_curve_id.as_str(), "USD-OIS");
         assert_eq!(cds.protection_leg.credit_curve_id.as_str(), "XYZ-CORP-SNR");
     }
@@ -64,11 +60,7 @@ fn test_build_cds_par_spread() {
 #[test]
 fn test_build_cds_upfront() {
     let as_of = Date::from_calendar_date(2025, time::Month::January, 10).unwrap();
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("credit".to_string(), "XYZ-CREDIT".to_string());
-
-    let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids.clone());
+    let ctx = CreditBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "XYZ-CREDIT");
 
     let key = CdsConventionKey {
         currency: Currency::USD,
@@ -101,8 +93,7 @@ fn test_build_cds_upfront() {
         assert_eq!(cds.protection_leg.credit_curve_id.as_str(), "XYZ-CREDIT");
     }
 
-    let dirty_ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids)
-        .with_cds_valuation_convention(Some(CdsValuationConvention::IsdaDirty));
+    let dirty_ctx = ctx.with_cds_valuation_convention(Some(CdsValuationConvention::IsdaDirty));
     let actual_quote = CdsQuote::CdsUpfront {
         id: "CDS-TEST-UP-CASH".into(),
         entity: "XYZ-CORP-SNR".to_string(),
@@ -121,16 +112,7 @@ fn test_build_cds_upfront() {
 fn clean_upfront_settles_at_t_plus_three_on_the_quote_calendar() {
     // TARGET closes for Good Friday and Easter Monday. Only the dirty
     // convention takes the regional one-day lag from the EUR registry.
-    let ctx = BuildCtx::new(
-        date!(2025 - 04 - 17),
-        1_000_000.0,
-        [
-            ("discount".into(), "EUR-OIS".into()),
-            ("credit".into(), "XYZ-EUR".into()),
-        ]
-        .into_iter()
-        .collect(),
-    );
+    let ctx = CreditBuildCtx::new(date!(2025 - 04 - 17), 1_000_000.0, "EUR-OIS", "XYZ-EUR");
     let quote = CdsQuote::CdsUpfront {
         id: "CDS-EUR".into(),
         entity: "XYZ-EUR".into(),
@@ -193,10 +175,7 @@ fn clean_cds_anchors_follow_adjusted_step_in_and_tranches_keep_trade_date_rolls(
     ] {
         for day in days {
             let trade = Date::from_calendar_date(2026, month, day).unwrap();
-            let mut curve_ids = FxHashMap::default();
-            curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-            curve_ids.insert("credit".to_string(), "CDX.NA.IG".to_string());
-            let ctx = BuildCtx::new(trade, 1_000_000.0, curve_ids);
+            let ctx = CreditBuildCtx::new(trade, 1_000_000.0, "USD-OIS", "CDX.NA.IG");
             let convention = CdsConventionKey {
                 currency: Currency::USD,
                 doc_clause: CdsDocClause::IsdaNa,
@@ -243,9 +222,7 @@ fn clean_cds_anchors_follow_adjusted_step_in_and_tranches_keep_trade_date_rolls(
             let tranche = build_cds_tranche_instrument(
                 &tranche_quote,
                 &ctx,
-                &CdsTrancheBuildOverrides::for_regime(
-                    finstack_quant_valuations_credit::CdsDateRegime::Standard,
-                ),
+                finstack_quant_valuations_credit::CdsDateRegime::Standard,
             )
             .unwrap();
             assert_eq!(
@@ -267,10 +244,7 @@ fn cds_coupon_anchor_cash_settlement_and_protection_step_in_remain_distinct() {
     use time::Month::{December, March};
 
     let trade = Date::from_calendar_date(2026, March, 18).unwrap();
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("credit".to_string(), "XYZ-CREDIT".to_string());
-    let ctx = BuildCtx::new(trade, 1_000_000.0, curve_ids);
+    let ctx = CreditBuildCtx::new(trade, 1_000_000.0, "USD-OIS", "XYZ-CREDIT");
     let quote = CdsQuote::CdsUpfront {
         id: "CDS-CROSS-ROLL".into(),
         entity: "XYZ-CREDIT".to_string(),

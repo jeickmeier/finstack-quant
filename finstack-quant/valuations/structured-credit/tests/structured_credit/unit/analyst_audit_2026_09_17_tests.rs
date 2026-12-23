@@ -5,7 +5,7 @@
 //! Tests start `#[ignore]`d with the task that fixes them; each task removes
 //! its ignore attribute. Fixture conventions: flat 5% continuously
 //! compounded USD-OIS curve, `with_calendar_id("nyse")`, fees `None`,
-//! `constant_cpr(0)`, `constant_cdr(0)`, `RecoveryModelSpec::with_lag(0.40, 0)`
+//! `constant_cpr(0)`, `constant_cdr(0)`, `RecoveryModelSpec::with_lag(0.40, 0).unwrap()`
 //! unless a test says otherwise.
 
 use finstack_quant_cashflows::builder::RateSpec;
@@ -69,9 +69,10 @@ fn tranche(
 
 fn quiet(mut deal: StructuredCredit, cpr: f64) -> StructuredCredit {
     deal.fees = None;
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
     deal.with_calendar_id("nyse")
 }
 
@@ -81,7 +82,7 @@ fn flows_on(flows: &[(Date, Money)], date: Date) -> f64 {
         .copied()
         .filter(|(dt, _)| *dt == date)
         .collect();
-    finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(&dated, Currency::USD)
+    finstack_quant_cashflows::aggregation::cash_total(&dated, Currency::USD)
         .expect("USD distributions")
         .amount()
 }
@@ -553,7 +554,7 @@ fn p7_tranche_bump_metrics_are_per_tranche_and_severity01_is_live() {
         .expect("valid structured-credit dates"),
         0.0,
     );
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
     let mkt = market(close);
     let a =
         tranche_metrics(&deal, "A", &mkt, close, None, &[MetricId::Default01]).expect("A metrics");
@@ -580,7 +581,7 @@ fn p7_tranche_bump_metrics_are_per_tranche_and_severity01_is_live() {
     // At 1% CDR the lifetime loss stays inside the 10M equity, so the
     // senior's sensitivity is a small fraction of equity's.
     let mut mild = deal.clone();
-    mild.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.01);
+    mild.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.01).expect("valid model");
     let a_mild = tranche_metrics(&mild, "A", &mkt, close, None, &[MetricId::Default01])
         .expect("A metrics")
         .metrics[&MetricId::Default01];
@@ -758,7 +759,7 @@ fn card_accumulation_uses_a_fixed_investor_allocation() {
         .expect("valid structured-credit dates"),
         0.0,
     );
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
     deal.credit_model.card = Some(CardPortfolioSpec::new(0.15, 0.18, 0.0));
     deal.waterfall_rules = Some(WaterfallRules {
         controlled_accumulation: Some(ControlledAccumulationSpec {
@@ -880,7 +881,8 @@ fn cumulative_loss_curve_is_based_on_the_original_pool_balance() {
         2.9166666666666665,
         3.0,
     ];
-    deal.credit_model.default_spec = DefaultModelSpec::cumulative_loss(curve, 0.5);
+    deal.credit_model.default_spec =
+        DefaultModelSpec::cumulative_loss(curve, 0.5).expect("valid model");
     let run = deal.run_simulation(&market(close), close).expect("run");
     // Each remaining 1/12 percentage point of net losses on USD 20m
     // implies USD 33,333.33 of defaults at 50% severity. No loss remains
@@ -961,11 +963,9 @@ fn deal_call_values_unresolved_npl_rows_at_net_proceeds() {
         .expect("run");
     // Net proceeds equal 50% of USD 100m. A receives deferred
     // interest and the remaining principal, with nothing left for E.
-    let a_total = finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
-        &results["A"].cashflows,
-        Currency::USD,
-    )
-    .expect("A distributions");
+    let a_total =
+        finstack_quant_cashflows::aggregation::cash_total(&results["A"].cashflows, Currency::USD)
+            .expect("A distributions");
     assert!((a_total.amount() - 50_000_000.0).abs() < 1.0);
     assert_eq!(results["E"].total_interest, usd(0.0));
     assert_eq!(results["E"].total_principal, usd(0.0));

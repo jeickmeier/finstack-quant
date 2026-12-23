@@ -1,5 +1,5 @@
 //! Tests for amortization and notional functionality.
-use finstack_quant_cashflows::builder::{AmortizationSpec, Notional};
+use finstack_quant_cashflows::builder::{AmortizationSpec, Notional, RollRule};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
@@ -259,7 +259,7 @@ fn step_remaining_increases_require_funding_before_target() {
         .amortization(notional.amort);
     assert!(
         builder
-            .build(None)
+            .build(None, None)
             .expect_err("unfunded increase must fail at its effective date")
             .to_string()
             .contains("exceeds outstanding principal")
@@ -486,7 +486,7 @@ mod computation {
                         items: vec![(first, usd(80)), (end, usd(last))],
                     })
                     .fixed_cf(standard_fixed_spec())
-                    .build(None)
+                    .build(None, None)
             };
             let schedule = build(20).unwrap();
             assert_cash(&schedule, CFKind::Amortization, &expected);
@@ -528,7 +528,7 @@ mod computation {
                 .add_principal_event(PrincipalEventSpec::new(date, date, usd(1), kind))
                 .amortization(rule)
                 .fixed_cf(standard_fixed_spec())
-                .build(None)
+                .build(None, None)
         };
         for (feasible, impossible) in rules(101).into_iter().zip(rules(200)) {
             let schedule = build(feasible.clone(), draw, CFKind::Notional).unwrap();
@@ -536,7 +536,8 @@ mod computation {
             let restored: CashFlowSchedule = serde_json::from_str(&wire).unwrap();
             assert_eq!(restored.get_notional(), schedule.get_notional());
             let bad = Notional::new(usd(100), impossible.clone()).unwrap();
-            assert!(restored.with_notional(bad).is_err());
+            let (flows, _, day_count, meta) = restored.into_parts();
+            assert!(CashFlowSchedule::from_flows(flows, bad, day_count, meta).is_err());
             assert!(build(impossible, draw, CFKind::Notional).is_err());
             assert!(build(feasible.clone(), end, CFKind::Notional).is_err());
             assert!(build(feasible.clone(), draw, CFKind::RevolvingDraw).is_ok());
@@ -561,7 +562,7 @@ mod computation {
                 final_notional: Some(usd(101)),
             })
             .fixed_cf(standard_fixed_spec())
-            .build(None);
+            .build(None, None);
         assert!(invalid.is_err());
     }
 
@@ -584,7 +585,7 @@ mod computation {
             })
             .fixed_cf(standard_fixed_spec());
 
-        let schedule = builder.build(None).unwrap();
+        let schedule = builder.build(None, None).unwrap();
 
         // Get amortization flows
         assert_cash(
@@ -618,7 +619,7 @@ mod computation {
             .fixed_cf(standard_fixed_spec());
 
         let schedule = builder
-            .build(None)
+            .build(None, None)
             .expect("issue-dated amortization should build");
         let issue_amort: Vec<_> = schedule
             .get_flows()
@@ -667,7 +668,7 @@ mod computation {
             })
             .fixed_cf(standard_fixed_spec());
 
-        let schedule = builder.build(None).unwrap();
+        let schedule = builder.build(None, None).unwrap();
         let outstanding = schedule.outstanding_by_date().unwrap();
 
         let first_payment = schedule
@@ -734,7 +735,7 @@ mod computation {
             },
         );
 
-        let schedule = builder.build(None).unwrap();
+        let schedule = builder.build(None, None).unwrap();
 
         let amortization: Vec<_> = schedule
             .get_flows()
@@ -795,7 +796,7 @@ mod computation {
         );
 
         let err = builder
-            .build(None)
+            .build(None, None)
             .expect_err("negative custom principal entries must be rejected");
         assert!(err.to_string().contains("non-negative"));
     }
@@ -834,7 +835,7 @@ mod computation {
             })
             .fixed_cf(standard_fixed_spec());
 
-        let schedule = builder.build(None).unwrap();
+        let schedule = builder.build(None, None).unwrap();
 
         // At maturity: scheduled step-down 800K -> 200K = 600K Amortization.
         assert_cash(
@@ -872,7 +873,7 @@ mod computation {
             })
             .fixed_cf(standard_fixed_spec());
 
-        let schedule = builder.build(None).unwrap();
+        let schedule = builder.build(None, None).unwrap();
 
         assert_cash(
             &schedule,
@@ -930,7 +931,7 @@ mod computation {
             })
             .fixed_cf(standard_fixed_spec());
 
-        let schedule = builder.build(None).unwrap();
+        let schedule = builder.build(None, None).unwrap();
         let outstanding = schedule.outstanding_by_date().unwrap();
 
         let expected_remaining = [
@@ -981,7 +982,7 @@ mod computation {
             })
             .fixed_cf(spec);
 
-        let schedule = builder.build(None).expect("lagged LinearTo schedule");
+        let schedule = builder.build(None, None).expect("lagged LinearTo schedule");
 
         let last_amort = schedule
             .get_flows()
@@ -1080,7 +1081,7 @@ mod declining_and_dated_linear {
             .amortization(amort)
             .fixed_cf(quarterly_spec());
         builder
-            .build(None)
+            .build(None, None)
             .expect("schedule")
             .get_flows()
             .iter()
@@ -1106,7 +1107,7 @@ mod declining_and_dated_linear {
                 .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
                 .amortization(rule)
                 .fixed_cf(quarterly_spec());
-            let schedule = builder.build(None).unwrap();
+            let schedule = builder.build(None, None).unwrap();
             let payment = schedule
                 .get_flows()
                 .iter()
@@ -1135,7 +1136,7 @@ mod declining_and_dated_linear {
                 .amortization(rule)
                 .fixed_cf(quarterly_spec());
             assert!(matches!(
-                builder.build(None),
+                builder.build(None, None),
                 Err(finstack_quant_core::Error::Input(
                     finstack_quant_core::InputError::DecimalUnderflow
                 ))
@@ -1218,7 +1219,7 @@ mod declining_and_dated_linear {
                 reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
             })
             .fixed_cf(spec);
-        let sched = builder.build(None).expect("level payment schedule");
+        let sched = builder.build(None, None).expect("level payment schedule");
 
         // Offline 8% annual annuity of USD 250456.4545668366. Check each
         // principal and interest entry separately, including the last payment.
@@ -1275,7 +1276,9 @@ mod declining_and_dated_linear {
                     reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
                 })
                 .fixed_cf(spec);
-            let schedule = builder.build(None).expect("level payment with balloon");
+            let schedule = builder
+                .build(None, None)
+                .expect("level payment with balloon");
             assert_cash(&schedule, CFKind::Amortization, &[(maturity, principal)]);
             assert_cash(
                 &schedule,
@@ -1306,7 +1309,9 @@ mod declining_and_dated_linear {
                 reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
             })
             .fixed_cf(quarterly_spec());
-        let sched = builder.build(None).expect("act360 balloon level_payment");
+        let sched = builder
+            .build(None, None)
+            .expect("act360 balloon level_payment");
         // ACT/360 service of USD 159832.6312476865 over 4 periods.
         assert_cash(
             &sched,
@@ -1349,7 +1354,9 @@ mod declining_and_dated_linear {
                 reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
             })
             .fixed_cf(quarterly_spec());
-        let sched2 = builder2.build(None).expect("amortization_periods balloon");
+        let sched2 = builder2
+            .build(None, None)
+            .expect("amortization_periods balloon");
         // ACT/360 service of USD 56914.71783344695 over the 20 real quarters
         // from January 2025 to January 2030, solved by rolling the balance.
         assert_cash(
@@ -1430,7 +1437,17 @@ mod declining_and_dated_linear {
                 overnight_basis: None,
                 index_day_count: None,
             },
-            schedule: ScheduleParams::semiannual_30360(),
+            schedule: ScheduleParams {
+                frequency: Tenor::semi_annual(),
+                day_count: DayCount::Thirty360,
+                business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::ShortFront,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+                roll_rule: RollRule::None,
+            },
         };
 
         let build = |policy: LevelPaymentResetPolicy| {
@@ -1445,7 +1462,8 @@ mod declining_and_dated_linear {
                     reset_policy: policy,
                 })
                 .floating_cf(float_spec.clone());
-            b.build(Some(&market)).expect("floating level payment")
+            b.build(Some(&market), Some(issue))
+                .expect("floating level payment")
         };
 
         // 1. ReamortizeOnReset recasts higher payment in Y2 and still pays positive principal
@@ -1561,7 +1579,7 @@ mod declining_and_dated_linear {
                     CFKind::PrePayment,
                 ))
                 .fixed_cf(quarterly_spec());
-            b.build(None).expect("prepaid weighted schedule")
+            b.build(None, None).expect("prepaid weighted schedule")
         };
         let inverse = run_order(PrepaymentApplicationOrder::InverseOrder);
         assert_cash(

@@ -134,15 +134,17 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AgencyMbsPassthrough {
         as_of: Date,
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let _ = curves;
-        let mut schedule = crate::mbs_passthrough::pricer::build_projected_schedule(
-            self,
-            as_of,
-            Some(self.wam_months + 12),
-        )?;
-        schedule.retain_flows(|flow| flow.get_date() > as_of)?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        let (mut flows, notional, day_count, meta) =
+            crate::mbs_passthrough::pricer::build_projected_schedule(
+                self,
+                as_of,
+                Some(self.wam_months + 12),
+            )?
+            .into_parts();
+        flows.retain(|flow| flow.get_date() > as_of);
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+            flows, notional, day_count, meta,
+        )
     }
 }
 
@@ -220,7 +222,7 @@ pub enum PoolType {
 ///     .issue_date(Date::from_calendar_date(2022, Month::January, 1).unwrap())
 ///     .issue_loan_age_months(0)
 ///     .maturity(Date::from_calendar_date(2052, Month::January, 1).unwrap())
-///     .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+///     .prepayment_spec(PrepaymentModelSpec::psa(1.0).unwrap())
 ///     .discount_curve_id(CurveId::new("USD-OIS"))
 ///     .day_count(finstack_quant_core::dates::DayCount::Thirty360)
 ///     .build()
@@ -364,7 +366,7 @@ impl AgencyMbsPassthrough {
             .last_paid_accrual_end_opt(None)
             .issue_loan_age_months(0)
             .maturity(date!(2052 - 01 - 01))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0)?)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .instrument_pricing_overrides(InstrumentPricingOverrides::default())

@@ -73,6 +73,7 @@ pub struct CashFlowMeta {
     ///
     /// Informational: carried through merge and host views, but no Rust
     /// engine reads it; accrual uses each flow's `accrual.calendar_id`.
+    #[serde(default)]
     pub calendar_ids: Vec<String>,
     /// Total facility commitment for revolving and delayed-draw facilities;
     /// `None` for instruments without one.
@@ -249,17 +250,7 @@ impl CashFlowSchedule {
         day_count: DayCount,
         meta: CashFlowMeta,
     ) -> finstack_quant_core::Result<Self> {
-        sort_flows_canonical(&mut flows);
-        Self::from_sorted_flows(flows, notional, day_count, meta)
-    }
-
-    pub(super) fn from_sorted_flows(
-        flows: Vec<CashFlow>,
-        notional: Notional,
-        day_count: DayCount,
-        meta: CashFlowMeta,
-    ) -> finstack_quant_core::Result<Self> {
-        debug_assert!(is_canonically_sorted(&flows));
+        flows.sort_by(compare_flows);
         let schedule = Self {
             flows,
             notional,
@@ -304,84 +295,13 @@ impl CashFlowSchedule {
         &self.meta
     }
 
-    /// Rebuild every cashflow from edited inputs, atomically.
+    /// Split the schedule into the inputs of [`Self::from_flows`].
     ///
-    /// Each row's [`CashFlowParams`] are passed to `update` in the current
-    /// order and rebuilt through validation (record CORE-CONVENTIONS-015
-    /// #10); the schedule is replaced and re-sorted only when every row
-    /// succeeds, so on error it is unchanged.
-    ///
-    /// # Arguments
-    ///
-    /// * `update` - Closure editing one row's inputs in place; returning an
-    ///   error stops the update.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the first error from `update` or from rebuilding a row.
-    pub fn update_flows(
-        &mut self,
-        mut update: impl FnMut(&mut CashFlowParams) -> finstack_quant_core::Result<()>,
-    ) -> finstack_quant_core::Result<()> {
-        let mut flows = Vec::with_capacity(self.flows.len());
-        for flow in &self.flows {
-            let mut params = CashFlowParams::from(flow);
-            update(&mut params)?;
-            flows.push(params.build()?);
-        }
-        self.replace_checked_flows(flows)
-    }
-
-    fn replace_checked_flows(
-        &mut self,
-        mut flows: Vec<CashFlow>,
-    ) -> finstack_quant_core::Result<()> {
-        sort_flows_canonical(&mut flows);
-        validate_parts(&flows, &self.notional, &self.meta)?;
-        self.flows = flows;
-        Ok(())
-    }
-
-    /// Retain matching cashflows when the remaining schedule reconciles.
-    ///
-    /// # Arguments
-    ///
-    /// * `keep` - Predicate selecting rows to preserve in canonical order.
-    pub fn retain_flows(
-        &mut self,
-        mut keep: impl FnMut(&CashFlow) -> bool,
-    ) -> finstack_quant_core::Result<()> {
-        let mut flows = Vec::with_capacity(self.flows.len());
-        for flow in &self.flows {
-            if keep(flow) {
-                flows.push(flow.clone());
-            }
-        }
-        self.replace_checked_flows(flows)
-    }
-
-    /// Add one cashflow after verifying that the updated schedule reconciles.
-    ///
-    /// # Arguments
-    ///
-    /// * `flow` - Classified settlement or principal movement to insert.
-    pub fn push_flow(&mut self, flow: CashFlow) -> finstack_quant_core::Result<()> {
-        let mut flows = Vec::with_capacity(self.flows.len() + 1);
-        if is_canonically_sorted(&self.flows) {
-            let pos = self.flows.partition_point(|existing| {
-                compare_flows(existing, &flow) != std::cmp::Ordering::Greater
-            });
-            flows.extend_from_slice(&self.flows[..pos]);
-            flows.push(flow);
-            flows.extend_from_slice(&self.flows[pos..]);
-            validate_parts(&flows, &self.notional, &self.meta)?;
-            self.flows = flows;
-            Ok(())
-        } else {
-            flows.extend_from_slice(&self.flows);
-            flows.push(flow);
-            self.replace_checked_flows(flows)
-        }
+    /// Edit any part and pass all four back to `from_flows`, which sorts and
+    /// validates the replacement.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<CashFlow>, Notional, DayCount, CashFlowMeta) {
+        (self.flows, self.notional, self.day_count, self.meta)
     }
 
     /// Start a cashflow builder.
@@ -389,9 +309,11 @@ impl CashFlowSchedule {
     /// # Example
     /// ```
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::Date;
+    /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     /// use finstack_quant_core::money::Money;
-    /// use finstack_quant_cashflows::builder::{CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams};
+    /// use finstack_quant_cashflows::builder::{
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+    /// };
     /// use rust_decimal_macros::dec;
     /// use time::Month;
     ///
@@ -403,13 +325,23 @@ impl CashFlowSchedule {
     /// let spec = FixedCouponSpec {
     ///     coupon_type: CouponType::Cash,
     ///     rate: dec!(0.05),
-    ///     schedule: ScheduleParams::semiannual_30360(),
+    ///     schedule: ScheduleParams {
+    ///         frequency: Tenor::semi_annual(),
+    ///         day_count: DayCount::Thirty360,
+    ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///         calendar_id: "weekends_only".into(),
+    ///         stub: StubKind::ShortFront,
+    ///         end_of_month: false,
+    ///         payment_lag_days: 0,
+    ///         adjust_accrual_dates: false,
+    ///         roll_rule: RollRule::None,
+    ///     },
     /// };
     ///
     /// let schedule = CashFlowSchedule::builder()
     ///     .principal(notional, issue, maturity)
     ///     .fixed_cf(spec)
-    ///     .build(None)?;
+    ///     .build(None, None)?;
     /// # let _ = schedule;
     /// # Ok(())
     /// # }
@@ -417,24 +349,6 @@ impl CashFlowSchedule {
     #[must_use]
     pub fn builder() -> super::super::CashFlowBuilder {
         super::super::CashFlowBuilder::default()
-    }
-
-    /// Attach the economic representation produced by a raw schedule source.
-    #[must_use]
-    pub fn with_representation(mut self, representation: CashflowRepresentation) -> Self {
-        self.meta.representation = representation;
-        self
-    }
-
-    /// Replace the opening notional after verifying that its principal path reconciles.
-    ///
-    /// # Arguments
-    ///
-    /// * `notional` - Replacement opening principal in its native currency.
-    pub fn with_notional(mut self, notional: Notional) -> finstack_quant_core::Result<Self> {
-        self.notional = notional;
-        self.validate()?;
-        Ok(self)
     }
 
     /// Returns the list of dates for all flows in schedule order.
@@ -495,7 +409,7 @@ impl CashFlowSchedule {
         // The remaining rows already resolve the contractual amortization.
         // An inception recipe cannot be reapplied to the rebased opening balance.
         self.notional.amort = AmortizationSpec::None;
-        sort_flows_canonical(&mut self.flows);
+        self.flows.sort_by(compare_flows);
         self.notional.validate()?;
         validate_dates(&self.flows, self.meta.issue_date)?;
         Ok(self)

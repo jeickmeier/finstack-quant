@@ -384,7 +384,7 @@ def sculpt_debt(
         ``currency``, ``cfads``, ``target_dscr`` (``{"type": "constant", "dscr": ...}``
         or ``{"type": "stepped", "schedule": [...]}``), ``rate``, ``schedule``,
         and optional ``cfads_alignment``, ``periodic_fee_bp``, ``constraints``,
-        and ``as_of``. Enter annual rates as decimals and fees in annual basis
+        and ``as_of``, which a floating ``rate`` requires. Enter annual rates as decimals and fees in annual basis
         points. Fees settle on their contractual dates and count toward coverage
         in the periods that earn them. Set ``constraints.non_negative_principal``
         to ``False`` to allow unpaid coupon interest to increase principal as

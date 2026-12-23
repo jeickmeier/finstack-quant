@@ -101,7 +101,8 @@ fn one_of_each() -> Vec<OperationSpec> {
         OperationSpec::StructuredCreditAssumptions {
             prepayment_spec: None,
             default_spec: Some(
-                finstack_quant_cashflows::builder::DefaultModelSpec::constant_cdr(0.02),
+                finstack_quant_cashflows::builder::DefaultModelSpec::constant_cdr(0.02)
+                    .expect("valid model"),
             ),
             recovery_spec: None,
         },

@@ -16,9 +16,7 @@ mod history_workloads;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_cashflows::accrual::{AccrualConfig, ExCouponRule, accrued_interest_amount};
-use finstack_quant_cashflows::aggregation::{
-    aggregate_by_period, aggregate_cashflows_checked, calendar_year_ladder, repayment_life,
-};
+use finstack_quant_cashflows::aggregation::{aggregate_by_period, cash_total, repayment_life};
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, BuildPeriodsParams, CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
     CouponType, FeeAccrualBasis, FeeBase, FeeSpec, FixedCouponSpec, FloatingLegCompounding,
@@ -197,12 +195,12 @@ fn bench_aggregate_precise(c: &mut Criterion) {
     group.throughput(Throughput::Elements(120));
     group.bench_function("120", |b| {
         let flows = fixtures::make_dated_flows(120, fixtures::base_date());
-        let preflight = aggregate_cashflows_checked(&flows, Currency::USD).unwrap();
+        let preflight = cash_total(&flows, Currency::USD).unwrap();
         assert_eq!(preflight.currency(), Currency::USD);
         checks::close(preflight.amount(), 1_200_000.0, 0.0);
         b.iter(|| {
             black_box(
-                aggregate_cashflows_checked(black_box(&flows), black_box(Currency::USD))
+                cash_total(black_box(&flows), black_box(Currency::USD))
                     .expect("valid single-currency sum"),
             )
         });
@@ -532,7 +530,7 @@ fn bench_schedule_lifecycle(c: &mut Criterion) {
                 },
             })
             .payment_split_program(&split_steps)
-            .build(None)
+            .build(None, None)
             .expect("valid 10Y monthly PIK/split schedule");
         assert_eq!(schedule.get_flows().len(), 158);
         let dated = schedule.dated_flows().expect("valid dated flows");
@@ -1091,7 +1089,7 @@ fn bench_build_structured(c: &mut Criterion) {
                     maturity,
                 )
                 .step_up_cf(spec.clone())
-                .build(None)
+                .build(None, None)
                 .expect("valid step-up schedule")
         };
         let preflight = build(&spec);
@@ -1145,7 +1143,7 @@ fn bench_build_structured(c: &mut Criterion) {
                     maturity,
                 )
                 .fixed_to_float(switch, fixed.clone(), floating.clone())
-                .build(Some(market))
+                .build(Some(market), Some(fixtures::curve_base(base)))
                 .expect("valid fixed-to-float schedule")
         };
         let preflight = build(&fixed_spec, &floating_spec, &market);
@@ -1203,7 +1201,7 @@ fn bench_build_structured(c: &mut Criterion) {
                     maturity,
                 )
                 .float_margin_steps(steps, base_spec.clone())
-                .build(Some(market))
+                .build(Some(market), Some(fixtures::curve_base(base)))
                 .expect("valid float margin steps schedule")
         };
         let preflight = build(&steps, &base_spec, &market);
@@ -1263,7 +1261,7 @@ fn bench_build_structured(c: &mut Criterion) {
                 )
                 .fixed_cf(spec.clone())
                 .payment_split_program(steps)
-                .build(None)
+                .build(None, None)
                 .expect("valid PIK/split program schedule")
         };
         let preflight = build(&fixed_spec, &steps);
@@ -1412,7 +1410,7 @@ fn bench_build_structured(c: &mut Criterion) {
             for event in prepays {
                 let _ = builder.add_principal_event(event.clone());
             }
-            builder.build(None).expect("valid DDTL schedule")
+            builder.build(None, None).expect("valid DDTL schedule")
         };
         let preflight = build(&draw_events, &prepay_events, &fixed_spec, &fee_spec);
         preflight.validate().expect("valid DDTL schedule");
@@ -1492,7 +1490,7 @@ fn bench_build_structured(c: &mut Criterion) {
                 )
                 .amortization(amort.clone())
                 .fixed_cf(fixed.clone())
-                .build(None)
+                .build(None, None)
                 .expect("valid weighted amortization schedule")
         };
         let preflight = build(&amort, &fixed_spec);
@@ -1559,7 +1557,7 @@ fn bench_build_structured(c: &mut Criterion) {
                 )
                 .amortization(amort.clone())
                 .fixed_cf(fixed.clone())
-                .build(None)
+                .build(None, None)
                 .expect("valid linear-between amortization schedule")
         };
         let preflight = build(&amort, &fixed_spec);
@@ -1615,7 +1613,7 @@ fn bench_build_structured(c: &mut Criterion) {
                 )
                 .amortization(amort.clone())
                 .fixed_cf(fixed.clone())
-                .build(None)
+                .build(None, None)
                 .expect("valid custom principal amortization schedule")
         };
         let preflight = build(&amort, &fixed_spec);
@@ -1744,40 +1742,12 @@ fn bench_calendar_year_ladder(c: &mut Criterion) {
         let base = fixtures::base_date();
         let schedule = fixtures::make_fixed_schedule(base, 10, Tenor::quarterly());
         checks::fixed_bullet(&schedule, base, 40, "quarterly");
-        let dates: Vec<Date> = schedule
-            .get_flows()
-            .iter()
-            .map(|cf| cf.get_date())
-            .collect();
-        let kind_strings: Vec<String> = schedule
-            .get_flows()
-            .iter()
-            .map(|cf| cf.get_kind().to_string())
-            .collect();
-        let kinds: Vec<&str> = kind_strings.iter().map(String::as_str).collect();
-        for (label, flow) in kinds.iter().zip(schedule.get_flows()) {
-            assert_eq!(label.parse::<CFKind>().unwrap(), flow.get_kind());
-        }
-        let amounts: Vec<f64> = schedule
-            .get_flows()
-            .iter()
-            .map(|cf| cf.get_amount().amount())
-            .collect();
-        let ladder = checks::Ladder::load(42);
-        let pvs = &ladder.pvs;
-        let preflight = calendar_year_ladder(&dates, &kinds, &amounts, pvs)
-            .expect("canonical ladder kind labels");
-        ladder.check(&preflight);
-        drop(preflight);
+        checks::ladder(42, &schedule.calendar_year_ladder().expect("ladder"));
         b.iter(|| {
             black_box(
-                calendar_year_ladder(
-                    black_box(&dates),
-                    black_box(&kinds),
-                    black_box(&amounts),
-                    black_box(pvs),
-                )
-                .expect("valid calendar-year ladder"),
+                black_box(&schedule)
+                    .calendar_year_ladder()
+                    .expect("valid calendar-year ladder"),
             )
         });
     });
@@ -1851,7 +1821,7 @@ fn bench_history_builds(c: &mut Criterion) {
                         history_workloads::fixture(case, history_workloads::mixed_cutoff());
                     let output = fixture
                         .builder
-                        .build_as_of(&fixture.market, fixture.as_of)
+                        .build(Some(&fixture.market), Some(fixture.as_of))
                         .expect("valid mixed-history floating build");
                     drop(history_workloads::check(&fixture, &output));
                     drop(output);
@@ -1868,7 +1838,7 @@ fn bench_history_builds(c: &mut Criterion) {
                     b.iter(|| {
                         black_box(
                             black_box(&builder)
-                                .build_as_of(black_box(&market), black_box(as_of))
+                                .build(Some(black_box(&market)), Some(black_box(as_of)))
                                 .expect("valid mixed-history floating build"),
                         )
                     });

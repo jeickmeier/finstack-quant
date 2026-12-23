@@ -8,10 +8,7 @@ use crate::report::{CalibrationDiagnostics, DiagnosticUnavailableReason, QuoteQu
 use crate::{CalibrationConfig, CalibrationReport};
 use finstack_quant_core::Result;
 use finstack_quant_core::explain::{ExplanationTrace, TraceEntry};
-use finstack_quant_core::math::solver_multi::{
-    FiniteDiffError, FiniteDiffStencil, fornberg_three_point_derivative, one_sided_derivative,
-    plan_finite_diff_stencil,
-};
+use finstack_quant_core::math::solver_multi::finite_diff_column;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -28,10 +25,6 @@ struct NoBracketContext<'a> {
     quote_label: &'a str,
     diag: &'a BracketDiagnostics,
     validation_tolerance: f64,
-    /// When `true`, a no-sign-change-bracket best point that reprices within
-    /// `validation_tolerance` is accepted as an approximate knot rather than a
-    /// hard failure (see `BootstrapTarget::allow_approximate_knots`).
-    allow_approximate: bool,
     first_eval_error: Option<String>,
 }
 
@@ -148,56 +141,19 @@ fn normalize_scan_points(mut points: Vec<f64>, initial_guess: f64, time: f64) ->
     Ok(points)
 }
 
-/// Resolve the solved value when the bracketing solver did not return a formally
-/// converged root (`tentative = None`).
+/// Resolve the knot value when the bracketing solver returned no candidate from a
+/// sign-change bracket.
 ///
-/// Returns `(solved_x, is_approximate)`. `is_approximate` is always `false` here: the
-/// only `Ok` outcome is a genuinely bracketed root (see below); every other case is a
-/// hard `Err`.
-///
-/// # Item 10: a *no-sign-change-bracket* local minimum is a hard failure
-///
-/// A previous implementation accepted a grid-local `|f|`-minimum here whenever
-/// `|f| <= validation_tolerance`, returning `(best_x, /* is_approximate */ true)`.
-/// The bootstrap report's `success` flag is derived from the final residuals, and an
-/// accepted local minimum trivially satisfies the residual tolerance — so the curve was
-/// reported as a **successful calibration** with only an `approximate_knots` metadata
-/// breadcrumb. A knot pinned to a local minimum *with no sign-change bracket* is not a
-/// solved root: its residual is small by construction, not because the instrument
-/// reprices to par. Silently shipping such a curve as `success = true` is a correctness
-/// defect (the W-40 metadata flag does not gate `success`), so that case is now a hard
-/// failure.
-///
-/// # Genuine bracketed root vs. local minimum
-///
-/// `tentative = None` does NOT always mean "no bracket". `bracket_solve_1d`
-/// returns `None` whenever its bisection / false-position loop did not formally hit the
-/// **solver** tolerance — which can be tighter than the **validation** tolerance. When a
-/// real sign-change bracket *was* discovered (`diag.is_sign_change_bracket`) and the best
-/// observed `|f|` is within the validation tolerance, the best point IS a properly
-/// bracketed root; rejecting it would spuriously fail well-converged calibrations. That
-/// case is accepted. The hard failure is reserved for the true item-10 defect: no
-/// sign-change bracket at all.
-fn resolve_no_bracket(ctx: NoBracketContext<'_>) -> Result<(f64, bool)> {
+/// The solver tolerance can be tighter than `validation_tolerance`, so a genuine
+/// sign-change bracket whose best point reprices within the validation tolerance is
+/// accepted. A best point without a sign change is a local `|f|`-minimum. Its small
+/// residual does not show that the quote reprices to par, so it is a hard failure.
+fn resolve_no_bracket(ctx: NoBracketContext<'_>) -> Result<f64> {
     if let (Some(best_x), Some(best_f)) = (ctx.diag.best_point, ctx.diag.best_value) {
         let within_tol = best_f.is_finite() && best_f.abs() <= ctx.validation_tolerance;
 
-        // A genuine sign-change bracket was found and the best point reprices within
-        // the validation tolerance: this is a real bracketed root, not a local-minimum
-        // guess. Accept it (the bracketed-root contract — `is_approximate = false`).
         if ctx.diag.is_sign_change_bracket && within_tol {
-            return Ok((best_x, false));
-        }
-
-        // No sign-change bracket, but the target explicitly opts into best-effort
-        // knots and the best point reprices within the validation tolerance. This is
-        // the explicit caller opt-in: used by base-correlation
-        // bootstrapping, whose objective (tranche upfront vs. correlation) is monotone,
-        // so a best point pinned at a scan bound is the genuine "closest reachable"
-        // knot, not a spurious local minimum. Flagged `is_approximate = true` so the
-        // report records it under `approximate_knots`.
-        if ctx.allow_approximate && within_tol {
-            return Ok((best_x, true));
+            return Ok(best_x);
         }
 
         // No sign-change bracket (or the residual exceeds tolerance): hard failure.
@@ -228,25 +184,14 @@ fn resolve_no_bracket(ctx: NoBracketContext<'_>) -> Result<(f64, bool)> {
         });
     }
 
-    // All evaluations invalid
-    if ctx.diag.valid_eval_count == 0 {
-        let hint = ctx.first_eval_error.unwrap_or_else(|| {
-            "no error recorded (all evaluations penalized or non-finite)".to_string()
-        });
-        return Err(finstack_quant_core::Error::Calibration {
-            message: format!(
-                "Bootstrap failed at t={:.6}: all {} objective evaluations returned invalid/penalized values (|f| >= {:.3e}). First error: {}",
-                ctx.time, ctx.diag.eval_count, OBJECTIVE_VALID_ABS_MAX, hint
-            ),
-            category: "bootstrapping".to_string(),
-        });
-    }
-
-    // Valid evaluations but no bracket
+    // A valid evaluation always sets the best point, so none was valid here.
+    let hint = ctx.first_eval_error.unwrap_or_else(|| {
+        "no error recorded (all evaluations penalized or non-finite)".to_string()
+    });
     Err(finstack_quant_core::Error::Calibration {
         message: format!(
-            "Bootstrap failed at t={:.6}: no bracket found despite {} valid evaluations (scan_bounds=[{:.3e}, {:.3e}]).",
-            ctx.time, ctx.diag.valid_eval_count, ctx.diag.scan_bounds.0, ctx.diag.scan_bounds.1
+            "Bootstrap failed at t={:.6}: all {} objective evaluations returned invalid/penalized values (|f| >= {:.3e}). First error: {}",
+            ctx.time, ctx.diag.eval_count, OBJECTIVE_VALID_ABS_MAX, hint
         ),
         category: "bootstrapping".to_string(),
     })
@@ -274,7 +219,7 @@ fn validate_residual(time: f64, residual: f64, tolerance: f64) -> Result<()> {
     Ok(())
 }
 
-/// Validate the solved value and commit its knot, rolling back on failure.
+/// Validate the solved value and commit its knot.
 ///
 /// Returns the quote's residual on the curve built from the committed knots.
 fn validate_and_commit_knot<T: BootstrapTarget>(
@@ -286,21 +231,11 @@ fn validate_and_commit_knot<T: BootstrapTarget>(
     validation_tolerance: f64,
 ) -> Result<f64> {
     target.validate_knot(time, solved_value)?;
-
-    // PERF: avoid `knots.clone()` by temporarily pushing the candidate knot and popping
-    // on error. This keeps the hot loop allocation-free while preserving correctness.
     knots.push((time, solved_value));
-    let result = (|| {
-        let curve = target.build_curve_for_solver(knots)?;
-        let residual = target.calculate_residual(&curve, quote)?;
-        validate_residual(time, residual, validation_tolerance)?;
-        Ok(residual)
-    })();
-
-    if result.is_err() {
-        knots.pop();
-    }
-    result
+    let curve = target.build_curve_for_solver(knots)?;
+    let residual = target.calculate_residual(&curve, quote)?;
+    validate_residual(time, residual, validation_tolerance)?;
+    Ok(residual)
 }
 
 // Main Bootstrapper
@@ -313,20 +248,9 @@ fn validate_and_commit_knot<T: BootstrapTarget>(
 /// and credit curves where causality (independence of knots at earlier times)
 /// is preserved.
 ///
-/// The algorithm uses a scan-then-bracket approach (see
-/// [`bracket_solve_1d`](super::bracketing)):
-/// 1. **Scan**: Evaluates the objective on a caller-supplied grid to find a
-///    sign-change bracket (the bracket whose midpoint is closest to the
-///    initial guess wins).
-/// 2. **Bisection**: Halves the bracket until `|f| < tol` or the bracket
-///    width collapses to machine precision.
-/// 3. **False-position polish**: Bounded false-position (regula falsi)
-///    updates inside the bracket for f-space convergence when bisection
-///    stalls on penalized midpoints or runs out of iterations.
-/// 4. **No-bracket fallback**: A bounded secant iteration from the best
-///    observed point; results from this path carry
-///    `is_sign_change_bracket = false` and are gated by
-///    [`BootstrapTarget::allow_approximate_knots`].
+/// Each knot is solved by [`bracket_solve_1d`](super::bracketing): scan the
+/// target's grid for the sign change nearest the initial guess, then polish the
+/// root inside that bracket. A candidate without a sign change is rejected.
 ///
 /// Execute the sequential bootstrapping algorithm.
 ///
@@ -351,7 +275,6 @@ pub(crate) fn bootstrap<T>(
 ) -> Result<(T::Curve, CalibrationReport)>
 where
     T: BootstrapTarget,
-    T::Quote: std::fmt::Debug,
 {
     let validation_tolerance = tolerance;
     let sorted_quotes = sort_quotes_by_time(target, quotes)?;
@@ -359,10 +282,6 @@ where
     let mut knots = initial_knots;
     let mut total_iterations = 0;
     let mut last_time = knots.iter().map(|(t, _)| *t).fold(0.0_f64, f64::max);
-    // W-40: track knot times accepted without a sign-change bracket so the
-    // report can flag them as approximate rather than silently treating them
-    // as true bracketed roots.
-    let mut approximate_knot_times: Vec<f64> = Vec::new();
     let mut trace = config
         .explain
         .enabled
@@ -373,7 +292,7 @@ where
         let quote = &quotes[sq.original_idx];
         let time = sq.time;
 
-        let (solved_value, eval_count, is_approximate) = solve_single_knot(
+        let (solved_value, eval_count) = solve_single_knot(
             target,
             quote,
             &target.residual_key(quote, index),
@@ -382,10 +301,6 @@ where
             config,
             validation_tolerance,
         )?;
-
-        if is_approximate {
-            approximate_knot_times.push(time);
-        }
 
         let residual = validate_and_commit_knot(
             target,
@@ -408,7 +323,6 @@ where
                         "residual": residual,
                         "quote_value": target.quote_value(quote),
                         "evaluations": eval_count,
-                        "approximate": is_approximate,
                     })),
                 },
                 config.explain.max_entries,
@@ -446,17 +360,6 @@ where
     .with_solver_method(crate::report::SolverMethod::SequentialBootstrap)
     .with_residual_units(target.residual_units());
 
-    // W-40: flag approximate knots in report metadata so callers can
-    // distinguish true bracketed roots from accepted local |f|-minima.
-    if !approximate_knot_times.is_empty() {
-        let times_str = approximate_knot_times
-            .iter()
-            .map(|t| format!("{t:.6}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        report = report.with_metadata("approximate_knots", times_str);
-    }
-
     // Compute optional diagnostics if requested.
     if config.compute_diagnostics {
         let diagnostics =
@@ -472,9 +375,7 @@ where
 
 /// Solve for a single knot value using bracket + polish.
 ///
-/// Returns `(solved_value, eval_count, is_approximate)`.
-/// `is_approximate = true` means the knot was accepted from a local `|f|`-minimum
-/// without a sign-change bracket (W-40).
+/// Returns `(solved_value, eval_count)`.
 fn solve_single_knot<T>(
     target: &T,
     quote: &T::Quote,
@@ -483,10 +384,9 @@ fn solve_single_knot<T>(
     time: f64,
     config: &CalibrationConfig,
     validation_tolerance: f64,
-) -> Result<(f64, usize, bool)>
+) -> Result<(f64, usize)>
 where
     T: BootstrapTarget,
-    T::Quote: std::fmt::Debug,
 {
     let initial_guess = target.initial_guess(quote, knots)?;
 
@@ -555,33 +455,20 @@ where
         scan_strategy,
     )?;
 
-    // W-40: a result is "approximate" if it was NOT derived from a true sign-change
-    // bracket (two scan-grid points with opposite signs). This covers:
-    //   - `tentative = None` → `resolve_no_bracket` accepted a local |f|-minimum
-    //   - `tentative = Some` but found via secant/best-point (no sign change)
-    //
-    // Gate-bypass fix: a `Some` candidate without a sign-change bracket (no-bracket
-    // secant fallback or scan-grid |f|-minimum hit) must pass the SAME opt-in gate
-    // as the `None` path. Previously it committed unconditionally with only the
-    // metadata flag, so identical economics got opposite outcomes depending on
-    // whether the secant landed just below or just above the solver tolerance.
-    let (solved_value, is_approximate) = match tentative {
-        Some(root) if diag.is_sign_change_bracket => (root, false),
-        Some(root) if target.allow_approximate_knots() => (root, true),
-        // `Some` without a bracket and without the opt-in, or `None`: resolve
-        // through the shared no-bracket policy (hard error unless a genuinely
-        // bracketed best point exists within tolerance).
+    // A candidate without a sign-change bracket (secant fallback or scan-grid
+    // |f|-minimum) is resolved like no candidate at all.
+    let solved_value = match tentative {
+        Some(root) if diag.is_sign_change_bracket => root,
         Some(_) | None => resolve_no_bracket(NoBracketContext {
             time,
             quote_label,
             diag: &diag,
             validation_tolerance,
-            allow_approximate: target.allow_approximate_knots(),
             first_eval_error: first_eval_error.borrow().clone(),
         })?,
     };
 
-    Ok((solved_value, diag.eval_count, is_approximate))
+    Ok((solved_value, diag.eval_count))
 }
 
 /// Compute bootstrap diagnostics via per-knot finite-difference sensitivity.
@@ -599,7 +486,6 @@ fn compute_bootstrap_diagnostics<T>(
 ) -> Result<CalibrationDiagnostics>
 where
     T: BootstrapTarget,
-    T::Quote: std::fmt::Debug,
 {
     let resid_values: Vec<f64> = residuals.values().copied().collect();
     let n = residuals.len();
@@ -613,11 +499,7 @@ where
     // For each sorted quote, compute a finite-difference sensitivity.
     // The knots vector has initial_knots + solved knots. The solved knots
     // correspond 1:1 with the sorted quotes (appended in order).
-    let n_initial = if knots.len() >= sorted_quotes.len() {
-        knots.len() - sorted_quotes.len()
-    } else {
-        0
-    };
+    let n_initial = knots.len() - sorted_quotes.len();
 
     // Reusable scratch knot vector for the per-knot FD bumps, restored to the
     // base knots each iteration instead of allocating two fresh vectors.
@@ -636,118 +518,32 @@ where
             }
         })?;
 
-        let (sensitivity, sensitivity_unavailable_reason) = if knot_idx < knots.len() {
-            let (t, v) = knots[knot_idx];
-            let (lower, upper) = target.knot_bounds(quote, t);
-            match plan_finite_diff_stencil(v, bump_h, lower, upper) {
-                Ok(FiniteDiffStencil::Central {
-                    x_minus,
-                    x_plus,
-                    span_minus,
-                    span_plus,
-                }) => {
-                    knots_scratch.copy_from_slice(knots);
-                    knots_scratch[knot_idx] = (t, x_plus);
-                    let resid_up = target
-                        .build_curve_final(&knots_scratch)
-                        .and_then(|c| target.calculate_residual(&c, quote));
-                    knots_scratch[knot_idx] = (t, x_minus);
-                    let resid_dn = target
-                        .build_curve_final(&knots_scratch)
-                        .and_then(|c| target.calculate_residual(&c, quote));
-
-                    match (resid_up, resid_dn) {
-                        (Ok(r_up), Ok(r_dn)) => match fornberg_three_point_derivative(
-                            r_dn, resid, r_up, span_minus, span_plus,
-                        ) {
-                            Ok(deriv) => (Some(deriv), None),
-                            Err(FiniteDiffError::CollapsedStep) => {
-                                (None, Some(DiagnosticUnavailableReason::CollapsedStep))
-                            }
-                            Err(_) => (None, Some(DiagnosticUnavailableReason::NumericalFailure)),
-                        },
-                        (resid_up, resid_dn) => {
-                            if let Err(err) = &resid_up {
-                                tracing::warn!(
-                                    knot_time = t,
-                                    %err,
-                                    "bootstrap diagnostics: upward FD probe failed"
-                                );
-                            }
-                            if let Err(err) = &resid_dn {
-                                tracing::warn!(
-                                    knot_time = t,
-                                    %err,
-                                    "bootstrap diagnostics: downward FD probe failed"
-                                );
-                            }
-                            (None, Some(DiagnosticUnavailableReason::ProbeFailed))
-                        }
-                    }
-                }
-                Ok(FiniteDiffStencil::Forward { x_plus, span }) => {
-                    knots_scratch.copy_from_slice(knots);
-                    knots_scratch[knot_idx] = (t, x_plus);
-                    match target
-                        .build_curve_final(&knots_scratch)
-                        .and_then(|c| target.calculate_residual(&c, quote))
-                    {
-                        Ok(r_up) => match one_sided_derivative(resid, r_up, span) {
-                            Ok(deriv) => (Some(deriv), None),
-                            Err(FiniteDiffError::CollapsedStep) => {
-                                (None, Some(DiagnosticUnavailableReason::CollapsedStep))
-                            }
-                            Err(_) => (None, Some(DiagnosticUnavailableReason::NumericalFailure)),
-                        },
-                        Err(err) => {
-                            tracing::warn!(
-                                knot_time = t,
-                                %err,
-                                "bootstrap diagnostics: boundary forward FD probe failed"
-                            );
-                            (None, Some(DiagnosticUnavailableReason::ProbeFailed))
-                        }
-                    }
-                }
-                Ok(FiniteDiffStencil::Backward { x_minus, span }) => {
-                    knots_scratch.copy_from_slice(knots);
-                    knots_scratch[knot_idx] = (t, x_minus);
-                    match target
-                        .build_curve_final(&knots_scratch)
-                        .and_then(|c| target.calculate_residual(&c, quote))
-                    {
-                        Ok(r_dn) => match one_sided_derivative(resid, r_dn, -span) {
-                            Ok(deriv) => (Some(deriv), None),
-                            Err(FiniteDiffError::CollapsedStep) => {
-                                (None, Some(DiagnosticUnavailableReason::CollapsedStep))
-                            }
-                            Err(_) => (None, Some(DiagnosticUnavailableReason::NumericalFailure)),
-                        },
-                        Err(err) => {
-                            tracing::warn!(
-                                knot_time = t,
-                                %err,
-                                "bootstrap diagnostics: boundary backward FD probe failed"
-                            );
-                            (None, Some(DiagnosticUnavailableReason::ProbeFailed))
-                        }
-                    }
-                }
-                Err(FiniteDiffError::CollapsedStep) => {
-                    (None, Some(DiagnosticUnavailableReason::CollapsedStep))
-                }
-                Err(_) => (None, Some(DiagnosticUnavailableReason::NumericalFailure)),
-            }
-        } else {
-            (None, Some(DiagnosticUnavailableReason::NotComputed))
-        };
+        let (t, v) = knots[knot_idx];
+        let (lower, upper) = target.knot_bounds(quote, t);
+        let sensitivity = finite_diff_column(v, bump_h, lower, upper, &[resid], |x, out| {
+            knots_scratch.copy_from_slice(knots);
+            knots_scratch[knot_idx] = (t, x);
+            out[0] = target
+                .build_curve_final(&knots_scratch)
+                .and_then(|curve| target.calculate_residual(&curve, quote))
+                .inspect_err(|err| {
+                    tracing::warn!(
+                        knot_time = t,
+                        knot_value = x,
+                        %err,
+                        "bootstrap diagnostics: finite-difference probe failed"
+                    );
+                })?;
+            Ok(())
+        })
+        .and_then(|column| column[0]);
 
         per_quote.push(QuoteQuality {
             quote_label,
             quote_value: target.quote_value(quote),
             residual: resid,
-            sensitivity,
-            sensitivity_unavailable_reason,
+            sensitivity: sensitivity.ok(),
+            sensitivity_unavailable_reason: sensitivity.err().map(Into::into),
         });
     }
 
@@ -898,10 +694,6 @@ mod tests {
             quote.label.to_string()
         }
 
-        fn allow_approximate_knots(&self) -> bool {
-            true
-        }
-
         fn knot_bounds(&self, _quote: &Self::Quote, _time: f64) -> (Option<f64>, Option<f64>) {
             (Some(0.0), None)
         }
@@ -927,22 +719,25 @@ mod tests {
             ..Default::default()
         };
 
-        // Both opt-in approximate knots settle at the declared lower bound (0.0),
-        // pre-qualifying a forward one-sided difference with signed derivatives.
+        // Both knots sit at the declared lower bound (0.0), which pre-qualifies a
+        // forward one-sided difference with signed derivatives.
+        let knots = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)];
+        let residuals = BTreeMap::from([
+            (short.label.to_string(), short.residual),
+            (long.label.to_string(), long.residual),
+        ]);
         for quotes in [
             vec![short.clone(), long.clone()],
             vec![long.clone(), short.clone()],
         ] {
-            let (curve, report) = bootstrap(
+            let diagnostics = compute_bootstrap_diagnostics(
                 &BoundaryDiagnosticTarget,
                 &quotes,
-                vec![(0.0, 0.0)],
+                &knots,
+                &residuals,
                 &config,
-                0.1,
             )
-            .expect("boundary knots are explicitly accepted within tolerance");
-            assert_eq!(curve.0, vec![(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]);
-            let diagnostics = report.diagnostics.expect("diagnostics enabled");
+            .expect("diagnostics at a boundary knot");
             assert_eq!(diagnostics.per_quote.len(), 2);
             assert!(diagnostics.jacobian.is_none());
             assert_eq!(
@@ -953,7 +748,6 @@ mod tests {
                 assert_eq!(quality.quote_label, quote.label);
                 assert_eq!(quality.residual, quote.residual);
                 assert_eq!(quality.quote_value, None);
-                assert_eq!(report.residuals[&quality.quote_label], quality.residual);
                 assert_eq!(quality.sensitivity_unavailable_reason, None);
                 let sens = quality.sensitivity.expect("signed boundary sensitivity");
                 assert!(
@@ -965,7 +759,6 @@ mod tests {
                 );
             }
             assert_eq!(diagnostics.max_residual, 0.02);
-            assert_eq!(diagnostics.rms_residual, report.rmse);
         }
     }
 
@@ -1024,10 +817,6 @@ mod tests {
             fn residual_key(&self, quote: &Self::Quote, _: usize) -> String {
                 quote.label.to_string()
             }
-
-            fn allow_approximate_knots(&self) -> bool {
-                true
-            }
         }
 
         // Case 1: Knot at 0.0 WITHOUT declared `knot_bounds` must NOT fall back to one-sided FD.
@@ -1042,15 +831,14 @@ mod tests {
             compute_diagnostics: true,
             ..Default::default()
         };
-        let (_curve, report) = bootstrap(
+        let diag = compute_bootstrap_diagnostics(
             &FinalDiffersTarget,
             std::slice::from_ref(&quote_fail_probe),
-            vec![(0.0, 0.0)],
+            &[(0.0, 0.0), (1.0, 0.0)],
+            &BTreeMap::from([("unbounded-fail".to_string(), quote_fail_probe.residual)]),
             &config,
-            0.1,
         )
-        .expect("bootstrap succeeds");
-        let diag = report.diagnostics.expect("diagnostics");
+        .expect("diagnostics");
         assert_eq!(diag.per_quote[0].sensitivity, None);
         assert_eq!(
             diag.per_quote[0].sensitivity_unavailable_reason,
@@ -1104,8 +892,7 @@ mod tests {
 
 #[cfg(test)]
 mod w40_tests {
-    //! W-40: `resolve_no_bracket` must flag approximate (no-bracket) knots and
-    //! must not silently commit the wrong local minimum for non-monotone residuals.
+    //! W-40: a local `|f|`-minimum without a sign change is never committed as a knot.
     use super::*;
     use crate::solver::traits::BootstrapTarget;
 
@@ -1121,12 +908,8 @@ mod w40_tests {
     /// NOT via a bracket.
     ///
     /// f(x) = (x - root)^2 - eps:   minimum value = -eps (small, negative),
-    /// reached at x = root.  If eps is within tolerance the solver would accept
-    /// x=root as the "best point". But f changes sign at x = root ± sqrt(eps),
-    /// so a sign-change bracket DOES exist; we hide those from the scan grid so
-    /// the bracket is never found, forcing the no-bracket path.
-    ///
-    /// After the fix, the knot must be flagged as approximate in the report.
+    /// reached at x = root. f changes sign at x = root ± sqrt(eps), so a
+    /// sign-change bracket exists and the solver must converge to it.
     #[derive(Debug, Clone)]
     struct NonMonotoneQuote {
         t: f64,
@@ -1211,7 +994,6 @@ mod w40_tests {
 
     /// W-40 regression: with the scan grid including sign-change points, the
     /// bracketing solver should find a true root, not accept a local minimum.
-    /// After the fix, when NO bracket exists, the result must be flagged approximate.
     ///
     /// This test constructs the case where the bracket IS discoverable (sign
     /// changes are in the grid), but verifies the solver actually finds a real
@@ -1255,12 +1037,7 @@ mod w40_tests {
         assert!(report.success, "report should be successful");
     }
 
-    /// W-40 regression: when NO sign-change bracket is discoverable, the solver
-    /// must flag the accepted knot as approximate in the report metadata, not
-    /// silently commit it as if it were a true root.
-    ///
-    /// We hide the sign-change points from the grid so the solver can only find
-    /// the local minimum, not a proper bracket.
+    /// A strictly positive residual: its minimum is within tolerance, but it has no root.
     #[derive(Debug, Clone)]
     struct NonMonotoneNoBracketQuote {
         t: f64,
@@ -1337,58 +1114,6 @@ mod w40_tests {
         }
     }
 
-    /// W-40: when no sign-change bracket is found but best |f| <= tolerance,
-    /// the report must flag the result as approximate (not silently treat it as
-    /// a true bracketed root). Pre-fix: the report has no such flag. Post-fix:
-    /// the report metadata includes "approximate_knots".
-    ///
-    /// Residual: f(x) = (x - root)^2 + eps, strictly positive everywhere.
-    /// No zero crossing exists. The minimum |f| = eps < tolerance is at x=root.
-    /// The solver accepts this as "best point" — this is the W-40 defect.
-    #[test]
-    fn w40_no_bracket_approximate_knot_is_flagged_in_report() {
-        let target = NonMonotoneNoBracketTarget;
-        let tolerance = 1e-4;
-        let eps = tolerance * 0.4; // |f_min| = eps < tolerance at x=root
-        let q = NonMonotoneNoBracketQuote {
-            t: 1.0,
-            root: 0.5,
-            eps,
-        };
-        let cfg = crate::CalibrationConfig {
-            solver: crate::solver::SolverConfig::default()
-                .with_tolerance(tolerance)
-                .with_max_iterations(200),
-            ..crate::CalibrationConfig::default()
-        };
-
-        // After the fix: when a knot is accepted without a bracket, the report
-        // must flag it. Pre-fix: this test detects the ABSENCE of the flag.
-        let result = bootstrap(&target, &[q], vec![(0.0, 0.0)], &cfg, tolerance);
-
-        // The test verifies:
-        // 1. If bootstrap succeeds (best point accepted), the report MUST contain
-        //    an "approximate_knots" metadata key.
-        // 2. If bootstrap fails (rejects no-bracket), that's also acceptable — but
-        //    the current code DOES accept it silently (the defect).
-        match result {
-            Ok((_curve, report)) => {
-                // Post-fix: must have flag indicating approximate acceptance.
-                assert!(
-                    report.metadata.contains_key("approximate_knots"),
-                    "W-40: bootstrap accepted a knot without a sign-change bracket but \
-                     did not flag it as approximate in report.metadata; \
-                     metadata keys: {:?}",
-                    report.metadata.keys().collect::<Vec<_>>()
-                );
-            }
-            Err(_) => {
-                // Also acceptable: rejecting a no-bracket result is a valid fix.
-                // This branch means the fix chose to reject rather than flag.
-            }
-        }
-    }
-
     /// Item 10: a no-bracket knot — a grid-local |f|-minimum that satisfies the residual
     /// tolerance but has NO sign-change bracket — must be a HARD calibration failure,
     /// not a silently-accepted knot with `report.success = true`.
@@ -1434,16 +1159,13 @@ mod w40_tests {
         );
     }
 
-    /// Gate-bypass regression: a no-bracket candidate returned on the solver's
-    /// `Some` path (here: a scan-grid point with `|f| < solver_tol` but NO
-    /// sign-change bracket) must be a HARD failure for targets that do not opt
-    /// into approximate knots — identical to the `None` path policy.
-    ///
-    /// Pre-fix: the knot committed with only the `approximate_knots` metadata
-    /// flag, so identical economics got opposite outcomes depending on whether
-    /// the candidate landed just below or just above the solver tolerance.
+    /// A no-bracket candidate returned on the solver's `Some` path (here: a scan-grid
+    /// point with `|f| < solver_tol` but NO sign-change bracket) must be a HARD
+    /// failure, like the `None` path. Otherwise identical economics would get opposite
+    /// outcomes depending on whether the candidate landed just below or just above the
+    /// solver tolerance.
     #[test]
-    fn no_bracket_some_path_is_hard_failure_without_opt_in() {
+    fn no_bracket_some_path_is_hard_failure() {
         let target = NonMonotoneNoBracketTarget;
         let tolerance = 1e-4;
         // |f_min| = eps < solver tolerance at x=root: the scan hit returns
@@ -1461,10 +1183,8 @@ mod w40_tests {
             ..crate::CalibrationConfig::default()
         };
 
-        let err = bootstrap(&target, &[q], vec![(0.0, 0.0)], &cfg, tolerance).expect_err(
-            "a no-bracket Some-path knot must be a hard failure when the target \
-             does not opt into approximate knots",
-        );
+        let err = bootstrap(&target, &[q], vec![(0.0, 0.0)], &cfg, tolerance)
+            .expect_err("a no-bracket Some-path knot must be a hard failure");
         let finstack_quant_core::Error::Calibration { message, category } = err else {
             unreachable!("no-bracket failure should return a Calibration error");
         };
@@ -1472,91 +1192,6 @@ mod w40_tests {
         assert!(
             message.contains("sign-change root"),
             "error must explain the no-bracket failure mode; got: {message}"
-        );
-    }
-
-    /// Same target/quote economics as
-    /// [`no_bracket_some_path_is_hard_failure_without_opt_in`], but the target
-    /// opts into approximate knots: the knot must commit AND be flagged in the
-    /// report's `approximate_knots` metadata.
-    struct NonMonotoneNoBracketOptInTarget;
-
-    impl BootstrapTarget for NonMonotoneNoBracketOptInTarget {
-        type Quote = NonMonotoneNoBracketQuote;
-        type Curve = f64;
-
-        fn quote_time(&self, quote: &Self::Quote) -> finstack_quant_core::Result<f64> {
-            NonMonotoneNoBracketTarget.quote_time(quote)
-        }
-
-        fn build_curve_for_solver(
-            &self,
-            knots: &[(f64, f64)],
-        ) -> finstack_quant_core::Result<Self::Curve> {
-            NonMonotoneNoBracketTarget.build_curve_for_solver(knots)
-        }
-
-        fn residual_units(&self) -> crate::report::ResidualUnits {
-            crate::report::ResidualUnits::PvPerUnitNotional
-        }
-
-        fn calculate_residual(
-            &self,
-            curve: &Self::Curve,
-            quote: &Self::Quote,
-        ) -> finstack_quant_core::Result<f64> {
-            NonMonotoneNoBracketTarget.calculate_residual(curve, quote)
-        }
-
-        fn initial_guess(
-            &self,
-            quote: &Self::Quote,
-            previous_knots: &[(f64, f64)],
-        ) -> finstack_quant_core::Result<f64> {
-            NonMonotoneNoBracketTarget.initial_guess(quote, previous_knots)
-        }
-
-        fn scan_points(
-            &self,
-            quote: &Self::Quote,
-            initial_guess: f64,
-        ) -> finstack_quant_core::Result<Vec<f64>> {
-            NonMonotoneNoBracketTarget.scan_points(quote, initial_guess)
-        }
-
-        fn allow_approximate_knots(&self) -> bool {
-            true
-        }
-    }
-
-    #[test]
-    fn no_bracket_some_path_commits_as_approximate_with_opt_in() {
-        let target = NonMonotoneNoBracketOptInTarget;
-        let tolerance = 1e-4;
-        let eps = tolerance * 0.4;
-        let q = NonMonotoneNoBracketQuote {
-            t: 1.0,
-            root: 0.5,
-            eps,
-        };
-        let cfg = crate::CalibrationConfig {
-            solver: crate::solver::SolverConfig::default()
-                .with_tolerance(tolerance)
-                .with_max_iterations(200),
-            ..crate::CalibrationConfig::default()
-        };
-
-        let (curve, report) = bootstrap(&target, &[q], vec![(0.0, 0.0)], &cfg, tolerance)
-            .expect("opt-in target must accept the best-effort knot");
-
-        assert!(
-            (curve - 0.5).abs() < 1e-6,
-            "knot should commit at the |f|-minimum; got {curve}"
-        );
-        assert!(
-            report.metadata.contains_key("approximate_knots"),
-            "opt-in approximate knot must be flagged in report metadata; keys: {:?}",
-            report.metadata.keys().collect::<Vec<_>>()
         );
     }
 }

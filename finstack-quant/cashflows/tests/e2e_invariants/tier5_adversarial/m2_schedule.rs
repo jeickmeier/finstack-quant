@@ -5,8 +5,8 @@ use std::cmp::Ordering;
 
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, FloatingCouponSpec,
-    FloatingRateSpec, LevelPaymentResetPolicy, Notional, RollRule, ScheduleParams,
-    merge_cashflow_schedules,
+    FloatingLegCompounding, FloatingRateSpec, LevelPaymentResetPolicy, Notional,
+    OvernightIndexConstraintApplication, RollRule, ScheduleParams, merge_cashflow_schedules,
 };
 use finstack_quant_cashflows::fixings::ProjectedFixing;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
@@ -630,7 +630,27 @@ fn tier5_gap09_merge_k_way_loser_tree_non_pow2_collisions_and_overnight_flatten(
         let _ = b
             .principal(usd_i(100_000), issue, mat)
             .floating_cf(FloatingCouponSpec {
-                rate_spec: FloatingRateSpec::sofr(spread),
+                rate_spec: FloatingRateSpec {
+                    index_id: "USD-SOFR".into(),
+                    forward_curve_id: "USD-SOFR".into(),
+                    spread_bp: spread,
+                    gearing: Decimal::ONE,
+                    gearing_includes_spread: true,
+                    index_floor_bp: None,
+                    all_in_floor_bp: None,
+                    all_in_cap_bp: None,
+                    index_cap_bp: None,
+                    overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+                    reset_frequency: Tenor::quarterly(),
+                    index_tenor: None,
+                    reset_lag_days: 0,
+                    fixing_calendar_id: Some("sofr".into()),
+                    compounding: Some(FloatingLegCompounding::CompoundedInArrears {
+                        lookback_days: 0,
+                    }),
+                    overnight_basis: Some(DayCount::Act360),
+                    index_day_count: None,
+                },
                 coupon_type: CouponType::Cash,
                 schedule: ScheduleParams {
                     frequency: Tenor::quarterly(),
@@ -644,7 +664,8 @@ fn tier5_gap09_merge_k_way_loser_tree_non_pow2_collisions_and_overnight_flatten(
                     roll_rule: RollRule::None,
                 },
             });
-        b.build_as_of(&market, issue).expect("overnight sched")
+        b.build(Some(&market), Some(issue))
+            .expect("overnight sched")
     };
 
     // 1. Merge 3 real overnight schedules + 1 empty schedule to verify `flatten_runs`

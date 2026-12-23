@@ -184,11 +184,6 @@ fn envelope(
                     discount_curve_id: "USD-OIS".into(),
                     currency: Currency::USD,
                     notional,
-                    frequency: None,
-                    day_count: None,
-                    business_day_convention: None,
-                    calendar_id: None,
-                    detachment_points: quotes.iter().map(|q| q.detachment).collect(),
                     date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
                 }),
             }],
@@ -483,12 +478,7 @@ fn base_correlation_rejects_unanchored_mezzanine_and_whole_portfolio() {
         let request = envelope(base, cal_utils::STANDARD_NOTIONAL, &[q], &market);
         let error = engine::calibrate(&request)
             .expect_err("one quote cannot identify both endpoints or the entire pool");
-        let expected = if detachment == 1.0 {
-            "detachment point"
-        } else {
-            "does not identify"
-        };
-        assert!(error.to_string().contains(expected), "{error}");
+        assert!(error.to_string().contains("does not identify"), "{error}");
     }
 }
 
@@ -508,15 +498,5 @@ fn base_correlation_rejects_two_quotes_for_the_same_effective_knot() {
         &market,
     ))
     .expect_err("two indistinguishable detachments cannot identify two correlations");
-    assert!(
-        error.to_string().contains("colliding detachment"),
-        "{error}"
-    );
-    let mut implicit = envelope(base, cal_utils::STANDARD_NOTIONAL, &quotes, &market);
-    let StepParams::BaseCorrelation(params) = &mut implicit.plan.steps[0].params else {
-        panic!("expected base correlation step");
-    };
-    params.detachment_points.clear();
-    let error = engine::calibrate(&implicit).expect_err("implicit knots must also remain distinct");
     assert!(error.to_string().contains("does not identify"), "{error}");
 }

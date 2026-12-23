@@ -77,8 +77,8 @@ The registries also publish reusable, runtime-backed components:
 - cashflow schedule, coupon, fee, amortization, prepayment, recovery, and
   default-model contracts under
   [`cashflow/1`](../finstack-quant/cashflows/schemas/cashflow/1/);
-- rate, credit, volatility, and scalar market quotes in
-  [`market_quote.schema.json`](../finstack-quant/calibration/schemas/market/1/market_quote.schema.json);
+- rate, credit, inflation, volatility, and cross-currency market quotes under
+  [`market/1`](../finstack-quant/calibration/schemas/market/1/);
 - `Date`, `Decimal`, `Currency`, `Money`, IDs, tenors, day counts, business-day
   conventions, diagnostics, and closed pricing-override maps under
   [`common/1`](../finstack-quant/valuations/schemas/common/1/);

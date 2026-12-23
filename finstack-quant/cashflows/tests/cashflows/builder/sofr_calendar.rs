@@ -1,30 +1,54 @@
 //! SOFR fixing-calendar regression tests against New York Fed closure notices.
 
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingRateSpec,
-    OvernightObservationSchedule, OvernightRateConstraints, ScheduleParams,
+    CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
+    OvernightIndexConstraintApplication, OvernightObservationSchedule, OvernightRateConstraints,
+    RollRule, ScheduleParams,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, calendar_by_id_strict};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DayCount, StubKind, Tenor, calendar_by_id_strict,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
+use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use time::macros::date;
 
+fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
+    FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    }
+}
+
 #[test]
-fn sofr_preset_carries_thursday_fixing_across_repo_market_holidays() {
+fn sofr_calendar_carries_thursday_fixing_across_repo_market_holidays() {
     for (start, end) in [
         (date!(2025 - 04 - 17), date!(2025 - 04 - 21)),
         (date!(2026 - 04 - 02), date!(2026 - 04 - 06)),
         (date!(2026 - 07 - 02), date!(2026 - 07 - 06)),
     ] {
-        let spec = FloatingRateSpec::sofr(dec!(0));
-        let calendar_id = spec.fixing_calendar_id.as_ref().expect("fixing calendar");
-        assert_eq!(calendar_id.as_str(), "sofr");
-        let calendar = calendar_by_id_strict(calendar_id.as_str()).unwrap();
+        let spec = sofr_rate(dec!(0));
+        let calendar = calendar_by_id_strict("sofr").unwrap();
         let schedule = OvernightObservationSchedule::compile(
             start,
             end,
@@ -72,15 +96,25 @@ fn historical_sofr_coupon(start: Date, end: Date) -> f64 {
         .with_published_fixings(end, vec!["USD-SOFR".into()])
         .expect("Monday SOFR release");
     let spec = FloatingCouponSpec {
-        rate_spec: FloatingRateSpec::sofr(dec!(0)),
+        rate_spec: sofr_rate(dec!(0)),
         coupon_type: CouponType::Cash,
-        schedule: ScheduleParams::quarterly_act360(),
+        schedule: ScheduleParams {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::ShortFront,
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
+        },
     };
     let mut builder = CashFlowSchedule::builder();
     builder
         .principal(Money::new(1_000_000.0, Currency::USD).unwrap(), start, end)
         .floating_cf(spec)
-        .build(Some(&market))
+        .build(Some(&market), Some(end))
         .expect("SOFR coupon requires no nonexistent Friday fixing")
         .get_flows()
         .iter()

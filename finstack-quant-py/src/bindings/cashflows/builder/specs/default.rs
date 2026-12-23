@@ -29,9 +29,8 @@ wire_methods!(
 );
 
 impl PyDefaultModelSpec {
-    fn validated(inner: DefaultModelSpec) -> PyResult<Self> {
-        inner.validate().map_err(core_to_py)?;
-        Ok(Self { inner })
+    fn checked(model: finstack_quant_core::Result<DefaultModelSpec>) -> PyResult<Self> {
+        model.map(|inner| Self { inner }).map_err(core_to_py)
     }
 }
 
@@ -41,21 +40,21 @@ impl PyDefaultModelSpec {
     #[staticmethod]
     #[pyo3(text_signature = "(cdr)")]
     fn constant_cdr(#[pyo3(from_py_with = real)] cdr: f64) -> PyResult<Self> {
-        Self::validated(DefaultModelSpec::constant_cdr(cdr))
+        Self::checked(DefaultModelSpec::constant_cdr(cdr))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.sda")]
     #[staticmethod]
     #[pyo3(text_signature = "(speed_multiplier)")]
     fn sda(#[pyo3(from_py_with = real)] speed_multiplier: f64) -> PyResult<Self> {
-        Self::validated(DefaultModelSpec::sda(speed_multiplier))
+        Self::checked(DefaultModelSpec::sda(speed_multiplier))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.vector")]
     #[staticmethod]
     #[pyo3(text_signature = "(monthly_cdr)")]
     fn vector(#[pyo3(from_py_with = reals)] monthly_cdr: Vec<f64>) -> PyResult<Self> {
-        Self::validated(DefaultModelSpec::vector(monthly_cdr))
+        Self::checked(DefaultModelSpec::vector(monthly_cdr))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.cumulative_loss")]
@@ -65,7 +64,7 @@ impl PyDefaultModelSpec {
         #[pyo3(from_py_with = reals)] cumulative_net_loss_pct: Vec<f64>,
         #[pyo3(from_py_with = real)] severity: f64,
     ) -> PyResult<Self> {
-        Self::validated(DefaultModelSpec::cumulative_loss(
+        Self::checked(DefaultModelSpec::cumulative_loss(
             cumulative_net_loss_pct,
             severity,
         ))
@@ -78,7 +77,7 @@ impl PyDefaultModelSpec {
         #[pyo3(from_py_with = real)] cumulative_default_rate: f64,
         #[pyo3(from_py_with = reals)] annual_weights: Vec<f64>,
     ) -> PyResult<Self> {
-        Self::validated(DefaultModelSpec::timing(
+        Self::checked(DefaultModelSpec::timing(
             cumulative_default_rate,
             annual_weights,
         ))

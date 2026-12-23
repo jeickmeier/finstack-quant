@@ -212,8 +212,12 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     let totals = envelope
         .native_pv_by_period(&[far_period])
         .expect("native PV buckets");
-    let usd = totals.get_amount("2024Q4", Currency::USD).expect("USD leg");
-    let eur = totals.get_amount("2024Q4", Currency::EUR).expect("EUR leg");
+    let usd = totals
+        .get_amount("2024Q4".parse().expect("period id"), Currency::USD)
+        .expect("USD leg");
+    let eur = totals
+        .get_amount("2024Q4".parse().expect("period id"), Currency::EUR)
+        .expect("EUR leg");
     assert!((usd.amount() - 95_000_000.0).abs() < 1e-7);
     assert!((eur.amount() + 98_000_000.0).abs() < 1e-7);
     assert_eq!(envelope.scenario_price_shock_decimal, Some(-0.10));
