@@ -6,6 +6,16 @@
 - **Implementation status:** Partial reconciliation on 2026-12-12. The original implementation observations describe the audit revision.
 - **Validation status:** Independent deterministic, 1D grid and Heston Fourier reference checks completed. Production PDE pricing, risk and host qualification remain pending.
 
+> **Amended 2026-12-22 (owner: read PDE delta and gamma from the solved grid).**
+> In item 6, delta and gamma are derivatives of the prepared valuation, taken from
+> its solved grid as
+> [record 011](../models-numerical/pde-grids-interpolation-and-greeks.md) defines
+> them, not record 08 reprices at bumped spots. Item 1 of
+> [record 08](08-selected-risk-and-implied-vol.md) allows a derivative of the same
+> prepared valuation. An option without a solved grid still reprices: one at zero
+> volatility, one with an observed exercise, or one priced by a caller's own
+> pricer.
+
 ## Accepted decision for checked equity Black–Scholes and Heston PDE pricing
 
 1. **Select the live model explicitly and resolve the contract first.**
@@ -173,11 +183,10 @@ repriced stencil, as does a caller's replacement for either pricer. Cash
 dividends lower the solved spot by a fixed amount, so the slope with respect to
 the quoted spot is the same.
 
-Section 6 asks for record 08 reprices on one retained grid. Two parts of this
-update differ and await the owner's approval: delta and gamma are derivatives
-rather than reprices, which section 1 of record 08 permits for the same
-prepared valuation, and speed, charm and color still solve one grid for each
-spot or date.
+Section 6 asks for record 08 reprices on one retained grid. The owner approved
+reading delta and gamma from the grid instead, in the amendment above. One
+difference still awaits the owner's approval: speed, charm and color solve one
+grid for each spot or date.
 
 The original observations below refer to the 2026-11-05 audit baseline.
 

@@ -423,7 +423,8 @@ volatility uses an explicit gross premium basis and checked cash residuals.
 Equity PDEs require explicit model selection and a checked dated payoff basis.
 Use the qualified exercise set, actual prepared grid and query coordinates.
 Verify the unit premium on the admitted settlement basis before applying
-signed quantity. Qualify grid convergence and repriced risk separately.
+signed quantity. Read delta and gamma from the solved grid. Qualify grid
+convergence and repriced risk separately.
 [Accepted equity Black–Scholes and Heston PDE pricing](docs/decisions/financial/valuations-equity-and-composition/09-equity-pde.md#accepted-decision-for-checked-equity-blackscholes-and-heston-pde-pricing).
 
 Equity Heston Fourier and QE-M bind the qualified risk-neutral parameter block,
@@ -3879,7 +3880,8 @@ refinement acceptance in annual-variance units.
 
 Choose finite-strip coverage or full flat-Black wings. Compute modeled
 wings through the positive finite-domain identity with bounded quadrature.
-Preserve exact zero, checked errors, native contributions and actual work.
+A wing below its numerical budget counts as zero. Preserve exact zero, checked
+errors, native contributions and actual work.
 
 Reconcile equity and FX product callers and preserve their dated,
 observation and settlement ownership. Independent numerical and product
