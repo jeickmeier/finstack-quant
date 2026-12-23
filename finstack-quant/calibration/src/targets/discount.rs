@@ -15,7 +15,7 @@ use crate::solver::traits::{BootstrapTarget, GlobalSolveTarget};
 use crate::targets::rate_recipe::rate_calibration_recipe;
 use crate::targets::setup::{
     ContextScratch, discount_and_forward_curve_ids, prepare_rate_calibration_quotes,
-    pv01_residual_weight, sorted_knot_grid, validate_global_knot_grid,
+    pv01_residual_weight, sorted_knot_grid,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
@@ -235,8 +235,6 @@ impl DiscountCurveTarget {
     }
 
     fn knots_from_params(&self, times: &[f64], params: &[f64]) -> Result<Vec<(f64, f64)>> {
-        validate_global_knot_grid(times, params, "")?;
-
         let mut knots = Vec::with_capacity(times.len() + 2);
         knots.push((0.0, 1.0));
 
@@ -621,25 +619,6 @@ impl BootstrapTarget for DiscountCurveTarget {
     }
 
     fn build_curve_for_solver(&self, knots: &[(f64, f64)]) -> Result<Self::Curve> {
-        if knots.len() < 2 {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: "Failed to build temp curve: need at least two knots".into(),
-                category: "bootstrapping".to_string(),
-            });
-        }
-        if knots.windows(2).any(|w| w[1].0 <= w[0].0) {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "Failed to build temp curve: non-increasing knot times: {:?}",
-                    knots
-                        .windows(2)
-                        .find(|w| w[1].0 <= w[0].0)
-                        .map(|w| (w[0].0, w[1].0))
-                ),
-                category: "bootstrapping".to_string(),
-            });
-        }
-
         self.curve_builder(&self.params.curve_id, knots)
             .build()
             .map_err(|e| finstack_quant_core::Error::Calibration {
@@ -666,12 +645,6 @@ impl BootstrapTarget for DiscountCurveTarget {
     fn calculate_residual(&self, curve: &Self::Curve, quote: &Self::Quote) -> Result<f64> {
         self.scratch.with_curve(curve, |ctx| {
             let pv = quote.calibration_value_raw(ctx, self.params.base_date)?;
-            if !self.params.residual_notional.is_finite() || self.params.residual_notional <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Invalid residual_notional {}: expected finite positive value",
-                    self.params.residual_notional
-                )));
-            }
             Ok(pv / self.params.residual_notional)
         })
     }
@@ -796,12 +769,9 @@ impl GlobalSolveTarget for DiscountCurveTarget {
         residuals: &mut [f64],
     ) -> Result<()> {
         self.scratch.with_curve(curve, |ctx| {
-            for (i, quote) in quotes.iter().enumerate() {
-                if i >= residuals.len() {
-                    break;
-                }
+            for (residual, quote) in residuals.iter_mut().zip(quotes) {
                 let pv = quote.calibration_value_raw(ctx, self.params.base_date)?;
-                residuals[i] = pv / self.params.residual_notional;
+                *residual = pv / self.params.residual_notional;
             }
             Ok(())
         })

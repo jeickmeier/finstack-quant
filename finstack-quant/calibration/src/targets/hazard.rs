@@ -13,7 +13,7 @@ use crate::solver::bootstrap;
 use crate::solver::global;
 use crate::solver::traits::TimeGridAndGuesses;
 use crate::solver::traits::{BootstrapTarget, GlobalSolveTarget};
-use crate::targets::setup::{scheme_factor, sorted_knot_grid, validate_global_knot_grid};
+use crate::targets::setup::{scheme_factor, sorted_knot_grid};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -727,8 +727,6 @@ impl GlobalSolveTarget for HazardCurveTarget {
     }
 
     fn build_curve_from_params(&self, times: &[f64], params: &[f64]) -> Result<Self::Curve> {
-        validate_global_knot_grid(times, params, "hazard ")?;
-
         let mut knots = Vec::with_capacity(times.len());
 
         for (&t, &lambda) in times.iter().zip(params.iter()) {
@@ -749,19 +747,8 @@ impl GlobalSolveTarget for HazardCurveTarget {
         quotes: &[Self::Quote],
         residuals: &mut [f64],
     ) -> Result<()> {
-        if residuals.len() < quotes.len() {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "Global solve residuals buffer too small: got {} need {}",
-                    residuals.len(),
-                    quotes.len()
-                ),
-                category: "global_solve".to_string(),
-            });
-        }
-
-        for (i, quote) in quotes.iter().enumerate() {
-            residuals[i] = self.calculate_residual(curve, quote)?;
+        for (residual, quote) in residuals.iter_mut().zip(quotes) {
+            *residual = self.calculate_residual(curve, quote)?;
         }
         Ok(())
     }

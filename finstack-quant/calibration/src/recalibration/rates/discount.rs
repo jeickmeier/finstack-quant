@@ -233,35 +233,6 @@ impl RateQuoteShock<'_> {
     }
 }
 
-/// Bump a discount curve by shocking its stored market-rate calibration quotes.
-///
-/// The unshocked fit must reproduce the supplied curve. A successful bump
-/// returns the curve produced by the accepted solve with its shocked quotes.
-///
-/// # Arguments
-///
-/// * `curve` - Source discount curve whose factors must reproduce the unshocked fit.
-/// * `calibration` - Exact typed recipe retained when the curve was calibrated.
-/// * `context` - Market context supplying the recipe's pricing dependencies.
-/// * `bump` - Parallel or tenor-specific quote shock in basis points.
-pub(crate) fn bump_discount_curve_from_rate_calibration(
-    curve: &DiscountCurve,
-    calibration: &RateCalibrationRecipe,
-    context: &MarketContext,
-    bump: &QuoteBump,
-) -> finstack_quant_core::Result<DiscountCurve> {
-    if let QuoteBump::RateQuoteBp { curve_id, .. } = bump
-        && curve_id != curve.id()
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "rate quote bump targets {curve_id}, but this replay owns {}",
-            curve.id()
-        )));
-    }
-    bump.validate()?;
-    bump_discount_with_shock(curve, calibration, context, RateQuoteShock::Bucket(bump))
-}
-
 /// Reprice one exact rate quote of a calibrated discount curve, holding the supplied dependencies fixed.
 ///
 /// The unshocked calibration must reproduce the source curve and quote bindings.
@@ -292,6 +263,18 @@ pub fn bump_discount_rate_quote(
     )
 }
 
+/// Bump a discount curve by shocking its stored market-rate calibration quotes.
+///
+/// The unshocked fit must reproduce the supplied curve. A successful bump
+/// returns the curve produced by the accepted solve with its shocked quotes.
+///
+/// # Arguments
+///
+/// * `cache` - Batch-local cache of proven source fits and shocked curves.
+/// * `curve` - Source discount curve whose factors must reproduce the unshocked fit.
+/// * `calibration` - Exact typed recipe retained when the curve was calibrated.
+/// * `context` - Market context supplying the recipe's pricing dependencies.
+/// * `bump` - Parallel or tenor-specific quote shock in basis points.
 pub(crate) fn bump_discount_curve_from_rate_calibration_cached(
     cache: &RateRecalibrationCache,
     curve: &DiscountCurve,

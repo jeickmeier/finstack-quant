@@ -311,10 +311,6 @@ impl BootstrapTarget for XccyBasisTarget {
         Ok(quote.pillar_time())
     }
 
-    fn build_curve_final(&self, knots: &[(f64, f64)]) -> Result<Self::Curve> {
-        self.curve_builder(knots).build()
-    }
-
     fn build_curve_for_solver(&self, knots: &[(f64, f64)]) -> Result<Self::Curve> {
         self.curve_builder(knots).build()
     }

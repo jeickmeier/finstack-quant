@@ -35,6 +35,41 @@ use finstack_quant_core::market_data::term_structures::{
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_valuations_core::market::conventions::ids::IrFutureContractId;
 
+/// Replay the discount and projection pair with nothing cached yet.
+fn bump_market_via_rate_quote_shock(
+    market: &MarketContext,
+    discount_curve_id: &CurveId,
+    forward_curve_id: &CurveId,
+    bump: &QuoteBump,
+) -> finstack_quant_core::Result<Arc<MarketContext>> {
+    bump_market_via_rate_quote_shock_cached(
+        &RateRecalibrationCache::default(),
+        market,
+        discount_curve_id,
+        forward_curve_id,
+        bump,
+    )
+}
+
+fn fixing_seed(
+    id: &str,
+    base_date: Date,
+    rate: f64,
+) -> finstack_quant_core::Result<ScalarTimeSeries> {
+    ScalarTimeSeries::new(
+        format!("FIXING:{id}"),
+        vec![
+            (base_date - Duration::days(3), rate),
+            (base_date - Duration::days(2), rate),
+            (base_date - Duration::days(1), rate),
+            (base_date, rate),
+        ],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+}
+
 const LINKED_OIS_TENORS: [&str; 3] = ["6M", "1Y", "2Y"];
 const LINKED_OIS_DEPOSIT_RATES: [f64; 3] = [0.0430, 0.0410, 0.0390];
 
@@ -675,7 +710,8 @@ fn rate_replay_preserves_observed_fixings_and_does_not_publish_seeds() {
     )
     .expect("single-OIS history");
     let single_market = single_market.insert_series(single_history.clone());
-    let replayed = bump_single_ois_market_via_rate_quote_shock(
+    let replayed = bump_single_ois_market_via_rate_quote_shock_cached(
+        &RateRecalibrationCache::default(),
         &single_market,
         &CurveId::new("USD-OIS"),
         &QuoteBump::ParallelBp(0.0),
@@ -940,11 +976,23 @@ fn replay_checks_source_unit_cashflow_before_publishing_target() {
                 }),
         )
         .unwrap();
-    let err =
-        bump_discount_curve_from_rate_calibration(&altered, recipe, &context, &bump).unwrap_err();
+    let err = bump_discount_curve_from_rate_calibration_cached(
+        &RateRecalibrationCache::default(),
+        &altered,
+        recipe,
+        &context,
+        &bump,
+    )
+    .unwrap_err();
     assert!(err.to_string().contains("source factor"));
-    let replayed =
-        bump_discount_curve_from_rate_calibration(&source, recipe, &context, &bump).unwrap();
+    let replayed = bump_discount_curve_from_rate_calibration_cached(
+        &RateRecalibrationCache::default(),
+        &source,
+        recipe,
+        &context,
+        &bump,
+    )
+    .unwrap();
     let target = replayed.df_on_date(maturity).unwrap();
     assert!((target - 0.9499).abs() < 1e-10);
     // Reprice the one-pound par deposit on its shocked curve.
@@ -1034,7 +1082,8 @@ fn sofr_cutoff_recipe_replays_zero_and_symmetric_quote_shocks() {
     let altered = source
         .rebuild_with_knots(source.knots().iter().copied().zip([1.0, 0.987, 0.94, 0.9]))
         .expect("valid curve with mismatched prices");
-    let error = bump_discount_curve_from_rate_calibration(
+    let error = bump_discount_curve_from_rate_calibration_cached(
+        &RateRecalibrationCache::default(),
         &altered,
         &calibration,
         &context,
@@ -1054,7 +1103,8 @@ fn sofr_cutoff_recipe_replays_zero_and_symmetric_quote_shocks() {
         )
     ));
 
-    let zero = bump_discount_curve_from_rate_calibration(
+    let zero = bump_discount_curve_from_rate_calibration_cached(
+        &RateRecalibrationCache::default(),
         &source,
         &calibration,
         &context,
@@ -1069,7 +1119,8 @@ fn sofr_cutoff_recipe_replays_zero_and_symmetric_quote_shocks() {
     }
 
     for bump_bp in [-1.0, 1.0] {
-        let replayed = bump_discount_curve_from_rate_calibration(
+        let replayed = bump_discount_curve_from_rate_calibration_cached(
+            &RateRecalibrationCache::default(),
             &source,
             &calibration,
             &context,

@@ -4,6 +4,7 @@ use crate::constants::RESIDUAL_PENALTY_ABS_MIN;
 use crate::solver::SolverConfig;
 use finstack_quant_core::config::ResultsMeta;
 use finstack_quant_core::explain::ExplanationTrace;
+use finstack_quant_core::math::solver_multi::FiniteDiffError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -170,6 +171,18 @@ impl DiagnosticUnavailableReason {
             Self::ZeroMatrix => "zero_matrix",
             Self::RankDeficient => "rank_deficient",
             Self::NumericalFailure => "numerical_failure",
+        }
+    }
+}
+
+impl From<FiniteDiffError> for DiagnosticUnavailableReason {
+    fn from(error: FiniteDiffError) -> Self {
+        match error {
+            FiniteDiffError::CollapsedStep => Self::CollapsedStep,
+            FiniteDiffError::ProbeFailed => Self::ProbeFailed,
+            FiniteDiffError::NonFiniteInput | FiniteDiffError::NonFiniteResult => {
+                Self::NumericalFailure
+            }
         }
     }
 }

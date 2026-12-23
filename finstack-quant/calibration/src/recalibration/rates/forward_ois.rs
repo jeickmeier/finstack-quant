@@ -7,19 +7,13 @@ use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
 use crate::step_runtime;
 use crate::targets::rate_recipe::{original_execution, rate_quotes_from_recipe};
-#[cfg(test)]
-use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-#[cfg(test)]
-use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::{
     DiscountCurve, ForwardCurve, RateCalibrationCurveRole, RateCalibrationRecipe, RateQuoteBinding,
 };
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::recalibration::QuoteBump;
 use std::sync::Arc;
-#[cfg(test)]
-use time::Duration;
 
 /// Bump a forward curve by shocking its stored market-rate calibration quotes
 /// and globally recalibrating against source and target dependency markets.
@@ -196,24 +190,8 @@ pub(super) fn has_linked_single_curve_ois_recipes(
 ///
 /// Both solves use the source market's observed fixings. A quote shock must
 /// not synthesize historical or valuation-date fixings from market quotes.
-#[cfg(test)]
-pub(crate) fn bump_market_via_rate_quote_shock(
-    market: &MarketContext,
-    discount_curve_id: &CurveId,
-    forward_curve_id: &CurveId,
-    bump: &QuoteBump,
-) -> finstack_quant_core::Result<MarketContext> {
-    bump_market_via_rate_quote_shock_with_cache(
-        None,
-        market,
-        discount_curve_id,
-        forward_curve_id,
-        bump,
-    )
-}
-
-fn bump_market_via_rate_quote_shock_with_cache(
-    cache: Option<&RateRecalibrationCache>,
+fn bump_market_via_rate_quote_shock(
+    cache: &RateRecalibrationCache,
     market: &MarketContext,
     discount_curve_id: &CurveId,
     forward_curve_id: &CurveId,
@@ -239,22 +217,14 @@ fn bump_market_via_rate_quote_shock_with_cache(
     let discount_cal = required_discount_rate_calibration(discount.as_ref())?;
     let forward_cal = required_forward_rate_calibration(forward.as_ref())?;
 
-    let bump_discount = || -> finstack_quant_core::Result<DiscountCurve> {
-        if let Some(cache) = cache {
-            Ok(
-                super::discount::bump_discount_curve_from_rate_calibration_cached(
-                    cache,
-                    &discount,
-                    discount_cal,
-                    market,
-                    bump,
-                )?
-                .as_ref()
-                .clone(),
-            )
-        } else {
-            bump_discount_curve_from_rate_calibration(&discount, discount_cal, market, bump)
-        }
+    let bump_discount = || {
+        super::discount::bump_discount_curve_from_rate_calibration_cached(
+            cache,
+            &discount,
+            discount_cal,
+            market,
+            bump,
+        )
     };
 
     if linked_single_curve {
@@ -262,7 +232,7 @@ fn bump_market_via_rate_quote_shock_with_cache(
     }
     let bumped_discount = if matches!(bump, QuoteBump::RateQuoteBp { curve_id, .. } if curve_id == forward_curve_id)
     {
-        discount.as_ref().clone()
+        discount
     } else {
         bump_discount()?
     };
@@ -329,13 +299,7 @@ pub(crate) fn bump_market_via_rate_quote_shock_cached(
         bump: bump.into(),
     };
     cache.market.get_or_compute(key, || {
-        bump_market_via_rate_quote_shock_with_cache(
-            Some(cache),
-            market,
-            discount_curve_id,
-            forward_curve_id,
-            bump,
-        )
+        bump_market_via_rate_quote_shock(cache, market, discount_curve_id, forward_curve_id, bump)
     })
 }
 
@@ -344,18 +308,6 @@ pub(crate) fn bump_market_via_rate_quote_shock_cached(
 /// This path is used when discounting and compounded-overnight projection are
 /// two views of the same curve and no separate [`ForwardCurve`] is stored.
 /// Pricing derives overnight forwards directly from discount-factor ratios.
-#[cfg(test)]
-pub(crate) fn bump_single_ois_market_via_rate_quote_shock(
-    market: &MarketContext,
-    curve_id: &CurveId,
-    bump: &QuoteBump,
-) -> finstack_quant_core::Result<MarketContext> {
-    let cache = RateRecalibrationCache::default();
-    let bumped =
-        bump_single_ois_market_via_rate_quote_shock_cached(&cache, market, curve_id, bump)?;
-    Ok(Arc::unwrap_or_clone(bumped))
-}
-
 pub(crate) fn bump_single_ois_market_via_rate_quote_shock_cached(
     cache: &RateRecalibrationCache,
     market: &MarketContext,
@@ -426,26 +378,6 @@ pub(super) fn ensure_recipe_has_quotes(
         )));
     }
     Ok(())
-}
-
-#[cfg(test)]
-pub(super) fn fixing_seed(
-    id: &str,
-    base_date: Date,
-    rate: f64,
-) -> finstack_quant_core::Result<ScalarTimeSeries> {
-    ScalarTimeSeries::new(
-        format!("FIXING:{id}"),
-        vec![
-            (base_date - Duration::days(3), rate),
-            (base_date - Duration::days(2), rate),
-            (base_date - Duration::days(1), rate),
-            (base_date, rate),
-        ],
-        None,
-        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-    )
 }
 
 /// Apply a parallel quote move or exact, nonambiguous pillar moves.

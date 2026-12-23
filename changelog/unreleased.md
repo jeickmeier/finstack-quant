@@ -4769,3 +4769,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `+0.0`, not `-0.0`, when cash and refinancing exactly cover a period's payments.
 - **reporting (Python):** `plots.scenario_comparison` labels the rows of a `scenario_pnl` batch by
   each scenario's name, falling back to its ID, as `ScenarioPnlBatchItem.concat` tables do.
+- **core (breaking, Rust):** `math::solver_multi::finite_diff_column` differentiates a residual
+  vector in one coordinate and replaces the public `plan_finite_diff_stencil`,
+  `fornberg_three_point_derivative`, `one_sided_derivative` and `FiniteDiffStencil`.
+  `FiniteDiffError` gains `ProbeFailed`.

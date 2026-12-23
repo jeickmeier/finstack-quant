@@ -241,7 +241,8 @@ fn discount_floor_fixture(
 fn discount_replay_preserves_absent_forward_floor_in_negative_rate_market()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let (source, recipe) = discount_floor_fixture(-0.015)?;
-    let replay = bump_discount_curve_from_rate_calibration(
+    let replay = bump_discount_curve_from_rate_calibration_cached(
+        &RateRecalibrationCache::default(),
         &source,
         &recipe,
         &MarketContext::new(),
@@ -262,7 +263,8 @@ fn discount_replay_preserves_absent_forward_floor_in_negative_rate_market()
 fn discount_replay_supports_negative_shifted_positive_curve()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let (source, recipe) = discount_floor_fixture(0.03)?;
-    let replay = bump_discount_curve_from_rate_calibration(
+    let replay = bump_discount_curve_from_rate_calibration_cached(
+        &RateRecalibrationCache::default(),
         &source,
         &recipe,
         &MarketContext::new(),
@@ -276,7 +278,8 @@ fn discount_replay_supports_negative_shifted_positive_curve()
         );
     }
 
-    let down = bump_discount_curve_from_rate_calibration(
+    let down = bump_discount_curve_from_rate_calibration_cached(
+        &RateRecalibrationCache::default(),
         &source,
         &recipe,
         &MarketContext::new(),

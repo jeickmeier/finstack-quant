@@ -110,28 +110,6 @@ impl BaseCorrelationTarget {
         })
     }
 
-    fn validate_monotone_and_bounds(knots: &[(f64, f64)]) -> Result<()> {
-        if knots.windows(2).any(|w| w[1].0 <= w[0].0) {
-            return Err(finstack_quant_core::Error::Validation(
-                "base correlation knots must have strictly increasing detachments".to_string(),
-            ));
-        }
-
-        for (detachment, corr) in knots {
-            if !detachment.is_finite() || *detachment <= 0.0 || *detachment >= 100.0 {
-                return Err(finstack_quant_core::Error::Validation(
-                    "fitted base correlation detachment must be finite and in (0, 100)".to_string(),
-                ));
-            }
-            if !corr.is_finite() || *corr < 0.0 || *corr > 1.0 {
-                return Err(finstack_quant_core::Error::Validation(
-                    "base correlation must be finite and in [0, 1]".to_string(),
-                ));
-            }
-        }
-        Ok(())
-    }
-
     fn build_ctx(&self) -> BuildCtx {
         let mut curve_ids = FxHashMap::default();
         curve_ids.insert(
@@ -374,25 +352,8 @@ impl BootstrapTarget for BaseCorrelationTarget {
     }
 
     fn build_curve_for_solver(&self, knots: &[(f64, f64)]) -> Result<Self::Curve> {
-        let mut sorted_knots = knots.to_vec();
-        if sorted_knots.iter().any(|(d, _)| !d.is_finite()) {
-            return Err(finstack_quant_core::Error::Validation(
-                "base correlation knot detachments must be finite".to_string(),
-            ));
-        }
-
-        sorted_knots.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-        if sorted_knots.is_empty() {
-            return Err(finstack_quant_core::Error::Input(
-                finstack_quant_core::InputError::TooFewPoints,
-            ));
-        }
-
-        Self::validate_monotone_and_bounds(&sorted_knots)?;
-
         BaseCorrelationCurve::builder(self.params.curve_id.clone())
-            .knots(sorted_knots)
+            .knots(knots.iter().copied())
             .build()
     }
 
@@ -605,27 +566,6 @@ mod tests {
             wire["detachment_points"] = serde_json::json!([invalid]);
             assert!(serde_json::from_value::<BaseCorrelationParams>(wire.clone()).is_err());
         }
-    }
-
-    #[test]
-    fn validate_monotone_and_bounds_rejects_invalid_knots() {
-        assert!(
-            BaseCorrelationTarget::validate_monotone_and_bounds(&[(3.0, 0.25), (7.0, 0.45)])
-                .is_ok()
-        );
-        assert!(
-            BaseCorrelationTarget::validate_monotone_and_bounds(&[(7.0, 0.45), (3.0, 0.25)])
-                .is_err()
-        );
-        assert!(
-            BaseCorrelationTarget::validate_monotone_and_bounds(&[(0.0, 0.25), (7.0, 0.45)])
-                .is_err()
-        );
-        assert!(BaseCorrelationTarget::validate_monotone_and_bounds(&[(100.0, 0.45)]).is_err());
-        assert!(
-            BaseCorrelationTarget::validate_monotone_and_bounds(&[(3.0, 1.2), (7.0, 0.45)])
-                .is_err()
-        );
     }
 
     #[test]

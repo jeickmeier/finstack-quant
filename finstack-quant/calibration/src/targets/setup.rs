@@ -23,38 +23,6 @@ use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-/// Check the `(times, params)` pair handed to a global-solve curve build:
-/// equal lengths and strictly increasing, strictly positive knot times.
-///
-/// `label` names the curve kind in the error message (`""`, `"hazard "`,
-/// `"inflation "`).
-pub(crate) fn validate_global_knot_grid(times: &[f64], params: &[f64], label: &str) -> Result<()> {
-    if times.len() != params.len() {
-        return Err(finstack_quant_core::Error::Calibration {
-            message: format!(
-                "Global solve dimension mismatch: {} times vs {} params",
-                times.len(),
-                params.len()
-            ),
-            category: "global_solve".to_string(),
-        });
-    }
-    let mut last_t = 0.0;
-    for &t in times {
-        if t <= last_t {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "Non-increasing {label}knot time {t:.10} detected (previous {last_t:.10}). \
-Global solve requires strictly increasing times."
-                ),
-                category: "global_solve".to_string(),
-            });
-        }
-        last_t = t;
-    }
-    Ok(())
-}
-
 #[derive(Debug)]
 pub(crate) struct EquityForwardInputs {
     base_date: Date,
