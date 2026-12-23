@@ -5,14 +5,13 @@
 //! premium settled during that roll.
 
 use crate::cap_floor::CapFloor;
-use crate::cap_floor::pricing::projection::{resolve_optioned_coupon, term_index_rate};
+use crate::cap_floor::pricing::projection::resolve_optioned_coupon;
+use crate::cap_floor::pricing::settlement::{projected_fixings, settled_payments};
 use finstack_quant_cashflows::builder::rate_publication_date;
-use finstack_quant_cashflows::fixings::{ProjectedFixing, project_fixing_observations};
+use finstack_quant_cashflows::fixings::project_fixing_observations;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::fixings::{fixing_series_id, validate_fixing_index_id};
-use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::metrics::sensitivities::theta::{
     calculate_theta_date, theta_period,
 };
@@ -52,11 +51,6 @@ impl MetricCalculator for ThetaCalculator {
     }
 }
 
-fn cap_fixing_series_id(option: &CapFloor) -> Result<String> {
-    let index_id = validate_fixing_index_id(option.contractual_index())?;
-    Ok(fixing_series_id(index_id))
-}
-
 /// Project fixings for surviving coupons and settle cash in (as_of, rolled_date].
 fn theta_roll(
     option: &CapFloor,
@@ -65,53 +59,30 @@ fn theta_roll(
     rolled_date: Date,
     model: Option<ModelKey>,
 ) -> Result<(MarketContext, f64)> {
-    let series_id = cap_fixing_series_id(option)?;
-    let mut cash = option
-        .premium
-        .filter(|(date, _)| *date > as_of && *date <= rolled_date)
-        .map_or(0.0, |(_, premium)| -premium.amount());
-    let direction = OptionType::from(option.rate_option_type.is_cap());
-    let strike = option.strike_f64()?;
+    // The roll stops at the next live fixing, so settling coupons use their
+    // opening fixings (including any spread) without discount.
+    let cash = settled_payments(option, market, as_of, rolled_date)?
+        .into_iter()
+        .fold(0.0, |total, (_, paid)| total + paid);
     // The publication clock determines when observations enter the closing
     // information set. A prior overnight value date can still be unpublished.
     let mut fixings = Vec::new();
     let mut first_future = Date::MAX;
     for period in option.pricing_periods()? {
-        if period.payment_date <= as_of {
-            continue;
-        }
         if period.payment_date <= rolled_date {
-            // The roll stops at the next live fixing. Settling coupons use
-            // their opening fixings (including any spread) without discount.
-            let coupon = resolve_optioned_coupon(option, &period, market, as_of)?;
-            cash += option.notional.amount()
-                * coupon.accrual_year_fraction
-                * direction.intrinsic(coupon.forward, strike);
             continue;
         }
-        if option.overnight_coupon.is_some() {
-            let coupon = resolve_optioned_coupon(option, &period, market, as_of)?;
-            for obs in coupon.observation_exposures {
-                if obs.observation_start > rolled_date {
-                    first_future = first_future.min(obs.observation_start);
+        for fixing in projected_fixings(option, &period, market, as_of)? {
+            if option.overnight_coupon.is_some() {
+                if fixing.date > rolled_date {
+                    first_future = first_future.min(fixing.date);
                     continue;
                 }
-                fixings.push(ProjectedFixing {
-                    series_id: series_id.clone(),
-                    date: obs.observation_start,
-                    value: Some(obs.projected_rate),
-                });
+            } else if rate_publication_date(option.contractual_index(), fixing.date)? > rolled_date
+            {
+                continue;
             }
-        } else {
-            let date = period.reset_date.unwrap_or(period.accrual_start);
-            let publication = rate_publication_date(option.contractual_index(), date)?;
-            if publication >= as_of && publication <= rolled_date {
-                fixings.push(ProjectedFixing {
-                    series_id: series_id.clone(),
-                    date,
-                    value: Some(term_index_rate(option, &period, market, as_of)?),
-                });
-            }
+            fixings.push(fixing);
         }
     }
     // The HW shock stops at the value date, even when the benchmark is

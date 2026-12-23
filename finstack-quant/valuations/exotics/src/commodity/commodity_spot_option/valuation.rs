@@ -180,6 +180,62 @@ impl Instrument for CommoditySpotOption {
         Some(self.expiry)
     }
 
+    fn last_payment_date(&self, _market: &MarketContext, _as_of: Date) -> Result<Option<Date>> {
+        Ok(Some(
+            self.exercise
+                .map_or(self.expiry, |exercise| exercise.settlement_date),
+        ))
+    }
+
+    /// The recorded spot fixes a cash payoff. A physical exercise also needs
+    /// the commodity price on delivery, which the contract does not record.
+    fn has_settlement_record(&self) -> bool {
+        self.exercise
+            .is_some_and(|exercise| !exercise.exercised || self.settlement == SettlementType::Cash)
+    }
+
+    /// Exercise or expire the option at the opening price when a roll reaches expiry.
+    ///
+    /// The option exercises at the held `spot_id` price, or without one at the
+    /// opening forward for expiry, and settles on the recorded settlement date
+    /// or at expiry. An exercise recorded after `as_of` is unknown to the
+    /// opening valuation, so the roll ignores it.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Opening market supplying the held spot or forward price.
+    /// * `as_of` - Valuation date the roll starts from.
+    /// * `rolled_date` - Date the prepared copy will be priced at.
+    /// * `_model` - Selected pricing model. Every model settles alike.
+    fn theta_observed_state(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> Result<Option<Box<dyn Instrument>>> {
+        if as_of >= self.expiry || self.exercise.is_some_and(|exercise| exercise.date <= as_of) {
+            return Ok(None);
+        }
+        let mut held = self.clone();
+        if rolled_date < self.expiry {
+            return Ok(held.exercise.take().map(|_| {
+                let held: Box<dyn Instrument> = Box::new(held);
+                held
+            }));
+        }
+        let spot = self.expiry_price(market, as_of)?;
+        held.exercise = Some(CommoditySpotOptionExercise {
+            date: self.expiry,
+            spot,
+            settlement_date: self.exercise.map_or(self.expiry, |exercise| {
+                exercise.settlement_date.max(self.expiry)
+            }),
+            exercised: self.intrinsic_value(spot) > 0.0,
+        });
+        Ok(Some(Box::new(held)))
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

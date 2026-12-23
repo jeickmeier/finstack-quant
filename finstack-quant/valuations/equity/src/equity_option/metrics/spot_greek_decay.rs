@@ -5,9 +5,11 @@
 //! - Charm (∂²V/∂S∂t, delta decay) ≈ (Delta(t+h) − Delta(t)) / h
 //! - Color (∂³V/∂S²∂t, gamma decay) ≈ (Gamma(t+h) − Gamma(t)) / h
 //!
-//! Delta and gamma come from central spot-bump stencils repriced at the
-//! valuation date and one calendar day later.
+//! Delta and gamma are taken at the valuation date and one calendar day later:
+//! from the solved grid for the PDE models, and from central spot-bump
+//! stencils for every other model.
 
+use super::pde_grid::spot_greeks;
 use crate::equity_option::EquityOption;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -54,10 +56,6 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
         return Ok(0.0);
     }
     let as_of = context.as_of;
-    let base_pv = match greek {
-        SpotGreek::Delta => 0.0,
-        SpotGreek::Gamma => context.reprice_instrument_raw(option, &context.curves, as_of)?,
-    };
 
     let t = option.day_count.year_fraction(
         as_of,
@@ -96,6 +94,17 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
             .unwrap_or_else(|| option.default_model()),
     )?;
     let rolled = held.as_deref().unwrap_or(option);
+    if let Some(rolled) = rolled.as_any().downcast_ref::<EquityOption>()
+        && let (Some(now), Some(later)) = (
+            spot_greeks(context, option, &context.curves, as_of)?,
+            spot_greeks(context, rolled, &context.curves, rolled_date)?,
+        )
+    {
+        return Ok(match greek {
+            SpotGreek::Delta => (later.delta - now.delta) / h_years,
+            SpotGreek::Gamma => (later.gamma - now.gamma) / h_years,
+        });
+    }
     let spot_greek_at = |instrument: &dyn Instrument, date, base_pv: f64| -> Result<f64> {
         let curves_up = bump_scalar_price(&context.curves, &option.spot_id, bump_fraction)?;
         let pv_up = context.reprice_instrument_raw(instrument, &curves_up, date)?;
@@ -107,6 +116,10 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
         })
     };
 
+    let base_pv = match greek {
+        SpotGreek::Delta => 0.0,
+        SpotGreek::Gamma => context.reprice_instrument_raw(option, &context.curves, as_of)?,
+    };
     let greek_t = spot_greek_at(option, as_of, base_pv)?;
 
     let base_pv_future = match greek {

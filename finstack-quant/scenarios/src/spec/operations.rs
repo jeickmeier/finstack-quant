@@ -64,7 +64,8 @@ pub enum OperationSpec {
     /// };
     /// ```
     EquityPricePct {
-        /// Equity identifiers to shock.
+        /// Equity identifiers to shock, each listed once. Historical fixings
+        /// (`FIXING:` identifiers) cannot be shocked.
         ids: Vec<String>,
         /// Percentage price change.
         pct: f64,
@@ -335,7 +336,8 @@ pub enum OperationSpec {
     VolSurfaceBucketPct {
         /// Volatility-surface identifier.
         vol_surface_id: CurveId,
-        /// Optional tenor strings (e.g., "1M", "3M").
+        /// Optional tenor strings (e.g., "1M", "3M"). Each must fall exactly on
+        /// a stored expiry on the surface's clock; there is no snapping.
         tenors: Option<Vec<String>>,
         /// Optional strike levels.
         strikes: Option<Vec<f64>>,
@@ -468,7 +470,7 @@ pub enum OperationSpec {
     /// };
     /// ```
     InstrumentPricePctByType {
-        /// Instrument types to shock.
+        /// Instrument types to shock; at least one.
         instrument_types: Vec<InstrumentType>,
         /// Percentage price change.
         pct: f64,
@@ -492,7 +494,7 @@ pub enum OperationSpec {
     /// };
     /// ```
     InstrumentSpreadBpByType {
-        /// Instrument types to shock.
+        /// Instrument types to shock; at least one.
         instrument_types: Vec<InstrumentType>,
         /// Basis point shift to apply.
         bp: f64,
@@ -521,31 +523,6 @@ pub enum OperationSpec {
     /// };
     /// ```
     AssetCorrelationPts {
-        /// Additive shock in decimal correlation (`0.02` = +0.02).
-        delta_pts: f64,
-    },
-
-    /// Shock prepay-default correlation for structured credit instruments.
-    ///
-    /// Applies a parallel shift to the correlation between prepayment and
-    /// default rates. This is typically negative (higher prepayment = lower
-    /// defaults due to selection effects).
-    ///
-    /// # Arguments
-    /// - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)
-    ///
-    /// # Clamping
-    /// Prepay-default correlation is clamped to [-0.99, 0.99].
-    ///
-    /// # Example
-    /// ```rust
-    /// use finstack_quant_scenarios::OperationSpec;
-    ///
-    /// let op = OperationSpec::PrepayDefaultCorrelationPts {
-    ///     delta_pts: 0.10, // +0.10 decimal correlation (less negative)
-    /// };
-    /// ```
-    PrepayDefaultCorrelationPts {
         /// Additive shock in decimal correlation (`0.02` = +0.02).
         delta_pts: f64,
     },
@@ -768,7 +745,6 @@ impl OperationSpec {
             Self::InstrumentPricePctByType { .. } => "instrument_price_pct_by_type",
             Self::InstrumentSpreadBpByType { .. } => "instrument_spread_bp_by_type",
             Self::AssetCorrelationPts { .. } => "asset_correlation_pts",
-            Self::PrepayDefaultCorrelationPts { .. } => "prepay_default_correlation_pts",
             Self::StructuredCreditAssumptions { .. } => "structured_credit_assumptions",
             Self::HierarchyCurveParallelBp { .. } => "hierarchy_curve_parallel_bp",
             Self::HierarchyCommodityCurveParallelPct { .. } => {
@@ -817,7 +793,6 @@ impl OperationSpec {
                 | Self::InstrumentPricePctByType { .. }
                 | Self::InstrumentSpreadBpByType { .. }
                 | Self::AssetCorrelationPts { .. }
-                | Self::PrepayDefaultCorrelationPts { .. }
                 | Self::StructuredCreditAssumptions { .. }
         )
     }
@@ -879,7 +854,6 @@ impl OperationSpec {
             | Self::InstrumentPricePctByType { .. }
             | Self::InstrumentSpreadBpByType { .. }
             | Self::AssetCorrelationPts { .. }
-            | Self::PrepayDefaultCorrelationPts { .. }
             | Self::StructuredCreditAssumptions { .. }
             | Self::HierarchyCommodityCurveParallelPct { .. }
             | Self::HierarchyVolSurfaceParallelPct { .. }

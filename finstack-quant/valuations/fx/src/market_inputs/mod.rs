@@ -20,5 +20,5 @@ pub(crate) use greeks::{
 pub(crate) use option::{
     FxOptionInputRequest, FxOptionInputs, FxOptionInputsNoVol, collect_fx_option_inputs,
     collect_fx_option_inputs_at_spot, collect_fx_option_inputs_no_vol, discount_rates_for_curves,
-    discount_rates_to, resolve_fx_spot,
+    discount_rates_to, held_volatility, resolve_fx_spot,
 };

@@ -17,6 +17,21 @@
 
 Independent arithmetic gave USD `22` MTM for EUR marks `100 → 110` at USD/EUR `1.10 → 1.20`, including USD `10` of opening-principal translation. With EUR `5` of eligible period cash, full closing-equivalent P&L was USD `28`.
 
+## Implementation update on 2026-12-22
+
+`AttributionRequest` has two new inputs. `simulated_closing` says that the
+closing market is a scenario horizon with no closing records. Levels observed
+inside the window then stay at their opening values, and period cash is the
+opening projection. The scenario engine and the portfolio scenario batch set
+it; portfolio replay does not. `prepared_measures` hands a metrics-based run
+the two valuations a portfolio engine has already priced, so that a simulated
+portfolio item goes through the same `attribute_pnl` path as the other methods.
+
+A contract with a dated record, such as the publication and payment state of a
+variance swap, is restated at each endpoint through `Instrument::recorded_at`.
+The restated copy keeps the original record, so the closing endpoint still sees
+a payment that was confirmed after the opening.
+
 ## Observed choice and scope
 
 `attribute_pnl` explicitly dispatches Parallel, ordered Waterfall, Taylor or MetricsBased. The enum default is Parallel; the execution-policy default is Serial, a separate scheduling choice. This applies to instruments implementing the valuations instrument contract, with two market states and a non-reversed date interval. The raw `pnl_bridge` is a separate two-price mark-to-market calculation and does not collect period cash or validate date order.

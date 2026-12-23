@@ -141,18 +141,20 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
             t_end,
             ..
         } = *inputs;
+        // A held level comes first: the series can record a later observation
+        // that a roll of the opening market does not know.
+        let recorded = |date: Date| -> Option<f64> {
+            let held = self.trs.theta_fixings.iter().find(|(d, _)| *d == date);
+            held.map(|&(_, level)| level).or_else(|| {
+                let series = context
+                    .get_series(self.trs.fixing_series_id.as_ref()?)
+                    .ok()?;
+                series.get_value_exact(date).ok()
+            })
+        };
         let fixing = |date: Date| -> Result<f64> {
-            let level = if let Some(id) = &self.trs.fixing_series_id
-                && let Ok(val) = context.get_series(id).and_then(|s| s.get_value_exact(date))
-            {
-                val
-            } else if let Some(val) = self
-                .trs
-                .theta_fixings
-                .iter()
-                .find_map(|&(d, v)| (d == date).then_some(v))
-            {
-                val
+            let level = if let Some(level) = recorded(date) {
+                level
             } else if let Some(id) = &self.trs.fixing_series_id {
                 context.get_series(id)?.get_value_exact(date)?
             } else if date == self.trs.schedule.reset_date_for(self.trs.schedule.start)? {
@@ -173,7 +175,14 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
             }
             Ok(level)
         };
-        if period_end <= inputs.as_of {
+        // On a market that knows later resets, a completed period settles on its
+        // recorded levels. It may project while it is neither paid nor recorded.
+        let known = context.get_information_date(inputs.as_of);
+        let completed = period_end <= inputs.as_of
+            || (period_end <= known
+                && (recorded(period_end).is_some()
+                    || self.trs.schedule.payment_date_for(period_end)? <= known));
+        if completed {
             return Ok(fixing(period_end)? / fixing(period_start)? - 1.0);
         }
         if t_start < 0.0 {

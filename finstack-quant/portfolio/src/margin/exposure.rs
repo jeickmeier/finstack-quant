@@ -19,6 +19,7 @@ use finstack_quant_models::monte_carlo::simulate::{
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec, TimeRollMode,
 };
+use finstack_quant_valuations::instruments::HorizonHold;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -460,7 +461,10 @@ fn observe_crossed_levels(
             old_date,
             date,
             instrument.default_model(),
-            false,
+            HorizonHold {
+                observations: true,
+                volatility: false,
+            },
         )? {
             let updated = positions.get_or_insert_with(|| portfolio.positions().to_vec());
             updated[index].instrument = rolled.into();

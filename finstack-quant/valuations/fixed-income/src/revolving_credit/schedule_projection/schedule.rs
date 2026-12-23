@@ -5,16 +5,13 @@ use finstack_quant_cashflows::builder::{
     FloatingLegCompounding, FloatingRateSpec, RateSpec, SchedulePeriod,
 };
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, Tenor,
-};
+use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::pricing::overnight::{
-    OvernightCouponProjectionInput, OvernightProjectionCurve, adjust_overnight_accrual_boundaries,
-    project_overnight_coupon,
+    OvernightCouponProjectionInput, OvernightProjectionCurve, project_overnight_coupon,
 };
 use finstack_quant_valuations_core::instruments::pricing::overnight_conventions;
 
@@ -488,6 +485,10 @@ pub(crate) fn resolved_overnight_compounding(
 
 /// Project a revolver coupon on a compounded overnight index.
 ///
+/// The rate averages over the days the window accrues. Balance, margin and
+/// commitment changes can cut a window on a day the fixing calendar is closed;
+/// the fixing that spans the cut then counts for each side's own days.
+///
 /// Term indices are projected per fixing by [`project_term_index`].
 ///
 /// # Arguments
@@ -507,18 +508,6 @@ pub(crate) fn project_revolver_overnight_rate(
         input.spec.index_id.as_str(),
         input.spec.overnight_basis,
     )?;
-    let (accrual_start, accrual_end) = adjust_overnight_accrual_boundaries(
-        input.accrual_start,
-        input.accrual_end,
-        BusinessDayConvention::ModifiedFollowing,
-        calendar,
-    )?;
-    if accrual_end <= accrual_start {
-        return Ok(finstack_quant_cashflows::builder::calculate_floating_rate(
-            0.0, &params,
-        ));
-    }
-
     // Index bounds applied per daily fixing (the default for floored SOFR
     // loans) act on each observation before compounding, as in the cashflows
     // builder's overnight replay; `Period` bounds act on the compounded rate.
@@ -531,12 +520,12 @@ pub(crate) fn project_revolver_overnight_rate(
         fixings: input.fixings,
         fixing_id: input.spec.index_id.as_str(),
         as_of: input.as_of,
-        accrual_start,
-        accrual_end,
+        accrual_start: input.accrual_start,
+        accrual_end: input.accrual_end,
         end_is_termination_date: None,
         day_count,
         coupon_frequency: None,
-        coupon_period: (accrual_start, accrual_end),
+        coupon_period: (input.accrual_start, input.accrual_end),
         compounding: &input.compounding,
         fixing_calendar: calendar,
         compounded_spread: 0.0,

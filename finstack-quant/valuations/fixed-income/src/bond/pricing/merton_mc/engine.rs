@@ -3,7 +3,7 @@ use crate::bond::pricing::time_basis::{BondModelSchedule, merton_grid};
 use crate::{BarrierCrossing, MertonMcConfig, PikMode};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::math::random::Pcg64Rng;
+use finstack_quant_core::math::random::{Pcg64Rng, path_stream};
 use finstack_quant_core::math::stats::{self, exact};
 use finstack_quant_core::math::{Compounding, MAX_WORKSPACE_BYTES, z_spread_discount_factor};
 use finstack_quant_core::money::Money;
@@ -524,22 +524,6 @@ impl MertonMcEngine {
                 if matches!(model, ToggleExerciseModel::Stochastic(_)) {
                     logistic_coupons.push(coupon_idx);
                 }
-                if let ToggleExerciseModel::EquityComparison(first) =
-                    model.for_decision(coupon_idx as u64)?
-                {
-                    let params = first.get_params();
-                    // One equity grid per concurrent worker, reused in size
-                    // across every decision. The inner constructor bounds steps.
-                    nested_grid_values = 2 * params.steps + 1;
-                    if params.asset_vol > 0.0
-                        && params.seed == run.seed
-                        && params.stream < n_base as u64
-                    {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "nested equity PCG stream overlaps an outer Merton stream".into(),
-                        ));
-                    }
-                }
                 let last = (leg_count - 1)
                     .checked_mul(num_coupons)
                     .and_then(|base| base.checked_add(coupon_idx))
@@ -548,7 +532,27 @@ impl MertonMcEngine {
                             "Merton decision index overflow".into(),
                         )
                     })?;
-                model.for_decision(last as u64)?;
+                if let (
+                    ToggleExerciseModel::EquityComparison(first),
+                    ToggleExerciseModel::EquityComparison(last),
+                ) = (
+                    model.for_decision(coupon_idx as u64)?,
+                    model.for_decision(last as u64)?,
+                ) {
+                    let params = first.get_params();
+                    // One equity grid per concurrent worker, reused in size
+                    // across every decision. The inner constructor bounds steps.
+                    nested_grid_values = 2 * params.steps + 1;
+                    let decisions = params.stream..=last.get_params().stream;
+                    if params.asset_vol > 0.0
+                        && params.seed == run.seed
+                        && (0..n_base as u64).any(|path| decisions.contains(&path_stream(path)))
+                    {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "nested equity PCG stream overlaps an outer Merton stream".into(),
+                        ));
+                    }
+                }
             }
         }
         #[derive(Default)]
@@ -670,7 +674,8 @@ impl MertonMcEngine {
         }
 
         // The base-path loop is embarrassingly parallel: every path draws from
-        // a distinct per-path RNG stream (`Pcg64Rng::new(seed, path_idx)`).
+        // a distinct per-path RNG stream (`Pcg64Rng::new(seed, path_stream(path))`,
+        // because streams numbered directly by path start out correlated).
         // We simulate the paths concurrently and collect one small vector of
         // per-leg outcomes per base path. `into_par_iter` over a range is
         // order-preserving, and the outcomes are folded back into the running
@@ -692,7 +697,7 @@ impl MertonMcEngine {
                              path_idx: usize,
                              mut rec: Option<&mut PathRecorder>| {
             // Per-path RNG for determinism
-            let mut rng = Pcg64Rng::new(run.seed, path_idx as u64);
+            let mut rng = Pcg64Rng::new(run.seed, path_stream(path_idx as u64));
 
             // Reserve draws before defaults or elections can change the path.
             for n in normals.iter_mut() {

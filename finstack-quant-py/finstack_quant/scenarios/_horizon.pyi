@@ -583,8 +583,9 @@ def horizon_breakeven(
         Opening valuation date (ISO 8601 accepted).
     scenario : ScenarioSpec
         The horizon without the move: usually a ``time_roll_forward``
-        holding period plus any fixed moves. It must not already contain the
-        shift.
+        holding period plus any fixed moves. It must not already contain a
+        ``curve_parallel_bp`` of the curve ``shift`` names, directly or through
+        the hierarchy, and its roll must apply shocks.
     shift : OperationSpec
         A :meth:`OperationSpec.curve_parallel_bp` naming the curve to move. Its
         ``bp`` is the far end of the search: the breakeven is sought between
@@ -604,8 +605,9 @@ def horizon_breakeven(
     Raises
     ------
     ValueError
-        If an input fails to parse or ``shift`` is not a nonzero
-        ``curve_parallel_bp``.
+        If an input fails to parse, ``shift`` is not a nonzero
+        ``curve_parallel_bp``, or ``scenario`` already moves the same curve in
+        parallel or rolls with ``apply_shocks=False``.
     KeyError
         If ``calendar_id`` is unknown or the scenario names missing market data.
     RuntimeError

@@ -216,10 +216,24 @@ pub fn resolve_overnight_fixing_calendar(
     calendar_by_id_strict(id)
 }
 
-/// Adjust an overnight coupon's contractual accrual boundaries before daily compounding.
+/// Roll an overnight coupon's accrual start and end on the leg's own coupon calendar.
 ///
-/// The schedule builder may preserve unadjusted roll dates, while overnight observations
-/// must start and end on business days. IRS and cap/floor projection share this helper.
+/// Schedules built with unadjusted accrual dates need this roll before daily
+/// compounding; dates already rolled on the same calendar do not move. A boundary
+/// may still be a day without a fixing: SOFR is not published on Good Friday, when
+/// New York is open. The projector then clips that fixing's weight to the coupon.
+///
+/// # Arguments
+///
+/// * `accrual_start` - First accrual date of the coupon, rolled or unrolled.
+/// * `accrual_end` - Exclusive end date of the coupon, rolled or unrolled.
+/// * `business_day_convention` - The leg's roll convention for both dates.
+/// * `calendar` - Calendar the leg's coupon and payment dates roll on. The fixing
+///   calendar is wrong here: it would move this leg's accrual off the other leg's.
+///
+/// # Errors
+///
+/// Returns an error when `calendar` does not cover a date or a roll leaves its range.
 pub fn adjust_overnight_accrual_boundaries(
     accrual_start: Date,
     accrual_end: Date,

@@ -571,35 +571,11 @@ fn correlation_shocks_update_inventory_and_report_clamping() {
     use finstack_quant_valuations::instruments::{
         Instrument, fixed_income::structured_credit::StructuredCredit,
     };
-    for (operation, expected_asset, expected_prepay, clamped) in [
-        (
-            OperationSpec::AssetCorrelationPts { delta_pts: 0.05 },
-            0.25,
-            -0.30,
-            false,
-        ),
-        (
-            OperationSpec::AssetCorrelationPts { delta_pts: 0.90 },
-            0.99,
-            -0.30,
-            true,
-        ),
-        (
-            OperationSpec::PrepayDefaultCorrelationPts { delta_pts: 0.10 },
-            0.20,
-            -0.20,
-            false,
-        ),
-        (
-            OperationSpec::PrepayDefaultCorrelationPts { delta_pts: -0.90 },
-            0.20,
-            -0.99,
-            true,
-        ),
-    ] {
+    for (delta_pts, expected_asset, clamped) in [(0.05, 0.25, false), (0.90, 0.99, true)] {
+        let operation = OperationSpec::AssetCorrelationPts { delta_pts };
         let mut instrument = StructuredCredit::example().expect("example");
         instrument.credit_model.correlation_structure =
-            Some(CorrelationStructure::flat(0.20, -0.30).expect("valid correlations"));
+            Some(CorrelationStructure::flat(0.20).expect("valid correlations"));
         let mut inventory: Vec<Box<dyn Instrument>> = vec![Box::new(instrument)];
         let mut market = MarketContext::new();
         let mut ctx = ExecutionContext {
@@ -608,11 +584,6 @@ fn correlation_shocks_update_inventory_and_report_clamping() {
             instruments: Some(&mut inventory),
             calendar: None,
             as_of: date!(2025 - 01 - 01),
-        };
-        let (OperationSpec::AssetCorrelationPts { delta_pts }
-        | OperationSpec::PrepayDefaultCorrelationPts { delta_pts }) = operation
-        else {
-            panic!("fixture lists correlation operations only");
         };
         let report = ScenarioEngine::default()
             .apply(&single_op_spec("correlation", operation), &mut ctx)
@@ -647,8 +618,31 @@ fn correlation_shocks_update_inventory_and_report_clamping() {
             .as_ref()
             .expect("correlations");
         assert!((correlations.asset_correlation() - expected_asset).abs() < 1e-12);
-        assert!((correlations.prepay_default_correlation() - expected_prepay).abs() < 1e-12);
     }
+}
+
+#[test]
+fn correlation_shock_without_a_target_only_warns() {
+    let mut inventory = Vec::new();
+    let mut market = MarketContext::new();
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut inventory),
+        calendar: None,
+        as_of: date!(2025 - 01 - 01),
+    };
+    let report = ScenarioEngine::default()
+        .apply(
+            &single_op_spec(
+                "correlation",
+                OperationSpec::AssetCorrelationPts { delta_pts: 0.10 },
+            ),
+            &mut ctx,
+        )
+        .expect("nothing to shock");
+    assert_eq!(report.operations_applied, 0);
+    assert_eq!(report.warnings, vec![Warning::CorrelationShockNoMatch]);
 }
 
 #[test]

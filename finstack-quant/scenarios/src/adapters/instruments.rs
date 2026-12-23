@@ -6,6 +6,7 @@
 //! false for a spread shock) is left unchanged, is not counted as applied, and
 //! raises [`Warning::InstrumentShockNotApplied`].
 
+use crate::error::{Error, Result};
 use crate::warning::{UnresolvedTargetKind, Warning};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations::instruments::Instrument;
@@ -62,7 +63,7 @@ fn apply_shock<M>(
     matcher: M,
     kind: ShockKind,
     raw_value: f64,
-) -> InstrumentShockOutcome
+) -> Result<InstrumentShockOutcome>
 where
     M: Fn(&dyn Instrument) -> bool,
 {
@@ -71,48 +72,49 @@ where
     let mut warnings = Vec::new();
 
     for (index, instrument) in instruments.iter_mut().enumerate() {
-        let changed = apply_shock_to_instrument(instrument, &matcher, kind, delta, &mut warnings);
+        let changed = apply_shock_to_instrument(instrument, &matcher, kind, delta, &mut warnings)?;
         if changed > 0 {
             changed_indices.push(index);
         }
     }
 
-    InstrumentShockOutcome {
+    Ok(InstrumentShockOutcome {
         count: changed_indices.len(),
         changed_indices,
         warnings,
-    }
+    })
 }
 
 /// Apply at the first matching node on each instrument branch.
 ///
 /// A matching composite receives the shock once and stops descent. Otherwise
 /// its self-contained legs are rebuilt recursively with unchanged quantities,
-/// so scenario application cannot trigger a rebalance.
+/// so scenario application cannot trigger a rebalance. A leg that cannot be
+/// rebuilt fails the shock: skipping it would stress only part of the composite.
 fn apply_shock_to_instrument<M>(
     instrument: &mut Box<dyn Instrument>,
     matcher: &M,
     kind: ShockKind,
     delta: f64,
     warnings: &mut Vec<Warning>,
-) -> usize
+) -> Result<usize>
 where
     M: Fn(&dyn Instrument) -> bool,
 {
     if matcher(instrument.as_ref()) {
-        return usize::from(apply_shock_to_matching_instrument(
+        return Ok(usize::from(apply_shock_to_matching_instrument(
             instrument.as_mut(),
             kind,
             delta,
             warnings,
-        ));
+        )));
     }
 
     let Some(composite) = instrument
         .as_any_mut()
         .downcast_mut::<finstack_quant_valuations::instruments::composite::CompositeInstrument>(
     ) else {
-        return 0;
+        return Ok(0);
     };
 
     // Composite cloning preserves frozen state and overrides while clearing
@@ -121,22 +123,32 @@ where
     let mut rebuilt = composite.clone();
     let mut changed = 0usize;
     for leg in &mut rebuilt.spec.legs {
-        let Ok(mut child) = leg.instrument.as_ref().clone().into_boxed() else {
-            continue;
+        let leg_error = |reason: &str| {
+            Error::Validation(format!(
+                "Cannot apply a {} shock to composite '{}': leg '{}' {reason}",
+                kind.label(),
+                composite.spec.id,
+                leg.instrument_id
+            ))
         };
-        let child_changed = apply_shock_to_instrument(&mut child, matcher, kind, delta, warnings);
+        let mut child = leg
+            .instrument
+            .as_ref()
+            .clone()
+            .into_boxed()
+            .map_err(|error| leg_error(&format!("does not build: {error}")))?;
+        let child_changed = apply_shock_to_instrument(&mut child, matcher, kind, delta, warnings)?;
         if child_changed == 0 {
             continue;
         }
-        if let Some(updated) = instrument_json_of(child.as_ref()) {
-            *leg.instrument = updated;
-            changed += child_changed;
-        }
+        *leg.instrument = instrument_json_of(child.as_ref())
+            .ok_or_else(|| leg_error("has no registered instrument definition"))?;
+        changed += child_changed;
     }
     if changed > 0 {
         *instrument = Box::new(rebuilt);
     }
-    changed
+    Ok(changed)
 }
 
 /// Route a shock to a matched instrument's scenario pricing overrides.
@@ -185,13 +197,14 @@ pub(crate) enum InstrumentFilter<'a> {
 /// Apply a price (percent) or spread (bp) shock to the instruments selected by `filter`.
 ///
 /// A filter that matches no instrument records
-/// [`Warning::UnresolvedTarget`].
+/// [`Warning::UnresolvedTarget`]. A composite leg that cannot be rebuilt with
+/// the shock is an error.
 pub(crate) fn apply_instrument_shock(
     instruments: &mut [Box<dyn Instrument>],
     filter: InstrumentFilter<'_>,
     kind: ShockKind,
     raw_value: f64,
-) -> InstrumentShockOutcome {
+) -> Result<InstrumentShockOutcome> {
     let (mut outcome, target_kind, target) = match filter {
         InstrumentFilter::Types(types) => (
             apply_shock(
@@ -199,7 +212,7 @@ pub(crate) fn apply_instrument_shock(
                 |inst| types.contains(&inst.key()),
                 kind,
                 raw_value,
-            ),
+            )?,
             UnresolvedTargetKind::InstrumentTypes,
             types
                 .iter()
@@ -215,7 +228,7 @@ pub(crate) fn apply_instrument_shock(
                     |inst| matches_attr_filter(inst.attributes(), &filters),
                     kind,
                     raw_value,
-                ),
+                )?,
                 UnresolvedTargetKind::InstrumentAttrs,
                 attrs
                     .iter()
@@ -233,7 +246,7 @@ pub(crate) fn apply_instrument_shock(
             target,
         });
     }
-    outcome
+    Ok(outcome)
 }
 
 fn matches_attr_filter(attrs: &Attributes, filters: &[(String, String)]) -> bool {
@@ -269,13 +282,15 @@ mod tests {
                 InstrumentFilter::Types(&[InstrumentType::Bond]),
                 ShockKind::Price,
                 -60.0,
-            );
+            )
+            .expect("price shock");
             apply_instrument_shock(
                 &mut instruments,
                 InstrumentFilter::Types(&[InstrumentType::Bond]),
                 ShockKind::Spread,
                 25.0,
-            );
+            )
+            .expect("spread shock");
         }
         let overrides = instruments[0]
             .get_scenario_pricing_overrides()
@@ -301,7 +316,8 @@ mod tests {
             InstrumentFilter::Types(&[InstrumentType::Equity]),
             ShockKind::Price,
             10.0,
-        );
+        )
+        .expect("leg shock");
         assert_eq!(outcome.count, 1);
         let shocked = instruments[0]
             .as_any()
@@ -342,7 +358,8 @@ mod tests {
             InstrumentFilter::Types(&[InstrumentType::Composite]),
             ShockKind::Price,
             10.0,
-        );
+        )
+        .expect("composite shock");
         assert_eq!(outcome.count, 1);
         let shocked = instruments[0]
             .as_any()

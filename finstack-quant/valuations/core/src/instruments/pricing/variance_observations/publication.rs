@@ -81,6 +81,22 @@ impl VariancePublication {
             ..self.clone()
         }
     }
+
+    /// The publication state at the close of `as_of`.
+    ///
+    /// The stated phase is kept on its own date. Any other date counts as
+    /// released, so pricing then requires the official level in the market.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Valuation date, before or after the stated cutoff.
+    pub fn recorded_at(&self, as_of: Date) -> Self {
+        if self.as_of == as_of {
+            self.clone()
+        } else {
+            self.rolled(as_of)
+        }
+    }
 }
 
 /// Evidence of the outstanding claim, separate from the observation cutoff.
@@ -106,6 +122,21 @@ pub enum VariancePayment {
 }
 
 impl VariancePayment {
+    /// The settlement evidence as it stood on `as_of`.
+    ///
+    /// A claim discharged later was still unpaid. A claim that is overdue
+    /// stays unpaid, because its payment is never inferred.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Valuation date the evidence is stated at.
+    pub fn recorded_at(&self, as_of: Date) -> Self {
+        match *self {
+            Self::Discharged { date } if date > as_of => Self::Unpaid,
+            stated => stated,
+        }
+    }
+
     /// Validate the chronology and amount of the supplied settlement evidence.
     ///
     /// # Arguments

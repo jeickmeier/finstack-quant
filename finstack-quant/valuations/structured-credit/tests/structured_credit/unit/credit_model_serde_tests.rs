@@ -49,7 +49,7 @@ fn full_credit_model() -> CreditModelConfig {
         stochastic_recovery_spec: Some(
             RecoverySpec::market_correlated(0.4, 0.25, 0.4).expect("correlated recovery"),
         ),
-        correlation_structure: Some(CorrelationStructure::flat(0.3, 0.0).expect("correlation")),
+        correlation_structure: Some(CorrelationStructure::flat(0.3).expect("correlation")),
         delinquency: Some(DelinquencyModel::new(
             vec![0.5, 0.5, 0.5],
             vec![0.2, 0.2, 0.2],

@@ -800,3 +800,145 @@ fn an_observation_shift_without_a_window_is_an_error() {
         "{error}"
     );
 }
+
+/// New York is open on Good Friday, April 3, 2026, and SOFR is not published. A
+/// coupon that ends or starts there keeps that date. Thursday's fixing covers
+/// Thursday to Monday: the coupon ending on Friday takes one of those days and
+/// the next coupon takes the other three. Rates and growth were worked outside
+/// the engine in exact decimals on QuantLib's SOFR calendar.
+#[test]
+fn coupons_meeting_on_a_fixing_holiday_share_its_fixing_by_days() {
+    use FloatingLegCompounding::{
+        CompoundedInArrears, CompoundedWithObservationShift, CompoundedWithRateCutoff,
+    };
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        vec![
+            (date!(2026 - 03 - 24), 0.0400),
+            (date!(2026 - 03 - 25), 0.0403),
+            (date!(2026 - 03 - 26), 0.0406),
+            (date!(2026 - 03 - 27), 0.0409),
+            (date!(2026 - 03 - 30), 0.0412),
+            (date!(2026 - 03 - 31), 0.0415),
+            (date!(2026 - 04 - 01), 0.0418),
+            (date!(2026 - 04 - 02), 0.0421),
+            (date!(2026 - 04 - 06), 0.0424),
+            (date!(2026 - 04 - 07), 0.0427),
+            (date!(2026 - 04 - 08), 0.0430),
+            (date!(2026 - 04 - 09), 0.0433),
+        ],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("fixings");
+    let as_of = date!(2026 - 04 - 14);
+    let forward = ForwardCurve::flat("USD-SOFR", as_of, 0.04, DayCount::Act360).expect("curve");
+    let calendar = finstack_quant_core::dates::calendar_by_id_strict("sofr").expect("calendar");
+    let (monday, good_friday, next_friday) = (
+        date!(2026 - 03 - 30),
+        date!(2026 - 04 - 03),
+        date!(2026 - 04 - 10),
+    );
+    // (start, end, method, rate, growth of one unit, last fixing)
+    let cases = [
+        (
+            monday,
+            good_friday,
+            CompoundedInArrears { lookback_days: 0 },
+            0.041_657_228_411_640_4,
+            1.000_462_858_093_462_7,
+            date!(2026 - 04 - 02),
+        ),
+        (
+            monday,
+            good_friday,
+            CompoundedInArrears { lookback_days: 2 },
+            0.041_057_021_637_892_06,
+            1.000_456_189_129_31,
+            date!(2026 - 03 - 31),
+        ),
+        (
+            monday,
+            good_friday,
+            CompoundedWithObservationShift { shift_days: 2 },
+            0.041_009_351_041_684_64,
+            1.000_455_659_456_018_7,
+            date!(2026 - 03 - 31),
+        ),
+        (
+            monday,
+            good_friday,
+            CompoundedWithRateCutoff { cutoff_days: 2 },
+            0.041_432_150_652_684_52,
+            1.000_460_357_229_474_3,
+            date!(2026 - 03 - 31),
+        ),
+        (
+            good_friday,
+            next_friday,
+            CompoundedInArrears { lookback_days: 0 },
+            0.042_541_535_345_014_44,
+            1.000_827_196_520_597_5,
+            date!(2026 - 04 - 09),
+        ),
+        (
+            good_friday,
+            next_friday,
+            CompoundedInArrears { lookback_days: 2 },
+            0.041_941_172_695_307_98,
+            1.000_815_522_802_408_8,
+            date!(2026 - 04 - 07),
+        ),
+        (
+            good_friday,
+            next_friday,
+            CompoundedWithObservationShift { shift_days: 2 },
+            0.042_196_325_532_217_16,
+            1.000_820_484_107_571,
+            date!(2026 - 04 - 07),
+        ),
+        (
+            good_friday,
+            next_friday,
+            CompoundedWithRateCutoff { cutoff_days: 2 },
+            0.042_412_873_073_556_3,
+            1.000_824_694_754_208,
+            date!(2026 - 04 - 07),
+        ),
+    ];
+    for (start, end, compounding, rate, growth, last_fixing) in cases {
+        let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+            published_today: false,
+            curve: OvernightProjectionCurve::Forward(&forward),
+            fixings: Some(&fixings),
+            fixing_id: "USD-SOFR",
+            as_of,
+            accrual_start: start,
+            accrual_end: end,
+            end_is_termination_date: None,
+            day_count: DayCount::Act360,
+            coupon_frequency: None,
+            coupon_period: (start, end),
+            compounding: &compounding,
+            fixing_calendar: calendar,
+            compounded_spread: 0.0,
+            need_observation_exposures: false,
+        })
+        .expect("realized coupon");
+        assert_eq!(
+            projection.fixing_date, last_fixing,
+            "{start} {compounding:?}"
+        );
+        assert!(
+            (projection.rate - rate).abs() < 1e-13,
+            "{start} {compounding:?}: {} vs {rate}",
+            projection.rate
+        );
+        assert!(
+            (projection.compound_factor - growth).abs() < 1e-14,
+            "{start} {compounding:?}: {} vs {growth}",
+            projection.compound_factor
+        );
+    }
+}

@@ -10,9 +10,9 @@
 //! basis, cross-currency, futures, cap/floor, TRS, revolver) compound through
 //! `finstack_quant_valuations_core::instruments::pricing::overnight` instead,
 //! which also implements lookback, observation shift and lockout. The two
-//! differ in at least one convention: the IRS path snaps accrual endpoints to
-//! business days before compounding, while this module keeps the contractual
-//! endpoints. Mirror convention changes in both.
+//! differ in at least one convention: the IRS path rolls accrual endpoints on
+//! the leg's coupon calendar before compounding, while this module keeps the
+//! contractual endpoints. Mirror convention changes in both.
 
 use finstack_quant_core::dates::{Date, DateExt, DayCount, HolidayCalendar};
 use finstack_quant_core::market_data::context::MarketContext;

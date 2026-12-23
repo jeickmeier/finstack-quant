@@ -3,134 +3,12 @@
 use crate::{CarryDetail, PnlAttribution, SourceLine};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, Tenor, TenorUnit};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::Compounding;
-use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::{
-    YieldCompounding, df_from_yield,
-};
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::{MetricId, collect_period_cash};
-
-/// Price `instrument` at `as_of_t1` on `market` using the horizon observation
-/// state derived from `opening_market`. When `hold_opening_vol` is `true`,
-/// instruments that freeze opening volatility (equity/FX/quanto options and
-/// swaptions) hold their opening coordinates across the roll, matching theta;
-/// when `false`, volatility moves pass through unchanged.
-pub(crate) fn horizon_value(
-    instrument: &dyn Instrument,
-    market: &MarketContext,
-    opening_market: &MarketContext,
-    hold_opening_vol: bool,
-    as_of_t0: Date,
-    as_of_t1: Date,
-) -> Result<Money> {
-    if as_of_t1 > as_of_t0
-        && let Some(held) = instrument.horizon_observed_state(
-            opening_market,
-            as_of_t0,
-            as_of_t1,
-            instrument.default_model(),
-            hold_opening_vol,
-        )?
-    {
-        return held.value(market, as_of_t1);
-    }
-    instrument.value(market, as_of_t1)
-}
-
-/// Cash the window actually paid: the opening schedule's receipts in
-/// `[as_of_t0, as_of_t1)` with every benchmark fixing published by
-/// `as_of_t1` taken from the closing market's fixings, rather than projected
-/// from the opening curves.
-///
-/// A coupon that resets and pays inside the window is cash at its realized
-/// rate. The schedule is still built for `as_of_t0` (its rows, curves and
-/// instrument state are the opening ones); only the fixing vintage and its
-/// information cutoff come from `closing`. A same-day window is the opening
-/// period cash.
-///
-/// # Arguments
-///
-/// * `instrument` - Instrument whose period cash is collected.
-/// * `opening` - Opening market (curves, FX for conversion).
-/// * `closing` - Closing market whose `FIXING:` series and release markers
-///   hold every observation published by `as_of_t1`.
-/// * `as_of_t0` - Window start (inclusive).
-/// * `as_of_t1` - Window end and fixing information cutoff.
-/// * `currency` - Reporting currency of the returned cash.
-///
-/// # Errors
-///
-/// Propagates schedule and conversion errors, including a fixing published
-/// before `as_of_t1` that the closing market lacks.
-pub(crate) fn realized_period_cash(
-    instrument: &dyn Instrument,
-    opening: &MarketContext,
-    closing: &MarketContext,
-    as_of_t0: Date,
-    as_of_t1: Date,
-    currency: Currency,
-) -> Result<Money> {
-    if as_of_t1 <= as_of_t0 {
-        return Ok(collect_period_cash(instrument, opening, as_of_t0, as_of_t1, currency)?.total);
-    }
-    let mut market = opening.clone();
-    closing.get_rate_fixings().restore(&mut market);
-    let market = market.with_fixings_known_through(as_of_t1);
-    Ok(collect_period_cash(instrument, &market, as_of_t0, as_of_t1, currency)?.total)
-}
-
-/// Book the window's cash at realized fixings.
-///
-/// Carry holds the cash projected at the opening (theta's own cash, already
-/// in `total_pnl`). The cash actually paid can differ when a coupon reset
-/// inside the window at a fixing other than its projection; that difference
-/// is a rate-fixing move, so it is added to `total_pnl` and to
-/// `rates_curves_pnl`, with a note. Nothing changes when the two agree.
-///
-/// # Arguments
-///
-/// * `attribution` - Result whose total and rates buckets are adjusted.
-/// * `instrument` - Instrument whose period cash is collected.
-/// * `markets` - Opening and closing markets, see [`realized_period_cash`].
-/// * `dates` - Window start and end.
-/// * `projected_cash` - The period cash already booked in carry and total.
-///
-/// # Errors
-///
-/// Propagates [`realized_period_cash`] and currency errors.
-pub(crate) fn book_realized_period_cash(
-    attribution: &mut PnlAttribution,
-    instrument: &dyn Instrument,
-    (opening, closing): (&MarketContext, &MarketContext),
-    (as_of_t0, as_of_t1): (Date, Date),
-    projected_cash: Money,
-) -> Result<()> {
-    let realized = realized_period_cash(
-        instrument,
-        opening,
-        closing,
-        as_of_t0,
-        as_of_t1,
-        projected_cash.currency(),
-    )?;
-    let surprise = realized.checked_sub(projected_cash)?;
-    if surprise.amount() != 0.0 {
-        attribution.total_pnl = attribution.total_pnl.checked_add(surprise)?;
-        attribution.rates_curves_pnl = attribution.rates_curves_pnl.checked_add(surprise)?;
-        attribution.meta.notes.push(format!(
-            "Period cash at realized fixings is {realized}, {surprise} from the opening \
-             projection {projected_cash}; the difference is booked to rates (fixings)"
-        ));
-    }
-    Ok(())
-}
 
 /// Raw, repricing-derived inputs for the full-window carry decomposition.
 #[derive(Debug, Clone)]
@@ -141,8 +19,9 @@ pub(crate) struct TotalReturnCarryInputs {
     pub income_cash_paid: Money,
     /// `accrued(t1) - accrued(t0)` (curve-independent); `None` when the instrument has no `Accrued`.
     pub delta_accrued: Option<Money>,
-    /// `F_t1 - F_t0` on a flat-YTM(t0) curve (basis cancels); `None` when `Ytm`/flat pricing is unavailable.
-    pub flat_window_diff: Option<Money>,
+    /// Value change plus cash with the opening yield held constant; `None`
+    /// when the instrument has no yield or its carry metrics fail.
+    pub constant_yield_return: Option<Money>,
     /// Repo/funding carry over `[t0, t1)` when the instrument exposes a
     /// funding curve that is present on `market`. Overlay on the reprice
     /// path: not subtracted from `CarryDetail.total` (that total is the
@@ -206,10 +85,9 @@ pub(crate) fn frozen_market_at_horizon(
 
 /// Gather the repricing-based pieces of the carry decomposition over `[as_of_t0, as_of_t1]`,
 /// pricing on `market` (the market on which `theta` was computed: `market_t0` for the parallel
-/// path, the accumulated market for the waterfall path). Accrued and YTM are read via the
-/// instrument's metrics (Accrued and YTM share the T₀ `price_with_metrics` call);
-/// the flat-YTM window values isolate the constant-yield aging and
-/// curve-shape effects with the flat-vs-market level basis cancelled.
+/// path, the accumulated market for the waterfall path). Accrued and YTM share one T₀
+/// `price_with_metrics` call; an instrument with a yield also prices its carry metrics, whose
+/// constant-yield return separates aging from curve-shape effects.
 pub(crate) fn total_return_carry_inputs(
     instrument: &dyn Instrument,
     market: &MarketContext,
@@ -271,17 +149,27 @@ pub(crate) fn total_return_carry_inputs(
         _ => None,
     };
 
-    let flat_window_diff = match ytm {
-        Some(ytm) => flat_window_diff_from_ytm(
-            instrument,
-            (market, horizon_market),
-            as_of_t0,
-            as_of_t1,
-            currency,
-            ytm,
-            &mut num_repricings,
-        )?,
-        None => None,
+    let constant_yield = ytm.map(|_| {
+        num_repricings += 1;
+        constant_yield_return(instrument, market, as_of_t0, as_of_t1)
+    });
+    let constant_yield_return = match constant_yield {
+        Some(Ok(amount)) => Some(Money::from_model_value(amount, currency)?),
+        None => {
+            warnings.push(
+                "carry pull-to-par unavailable: the instrument reports no yield; roll_down \
+                 contains the unpartitioned price-carry residual"
+                    .into(),
+            );
+            None
+        }
+        Some(Err(error)) => {
+            warnings.push(format!(
+                "carry pull-to-par unavailable: {error}; roll_down contains the unpartitioned \
+                 price-carry residual"
+            ));
+            None
+        }
     };
     let funding_cost = reprice_funding_cost(
         instrument,
@@ -292,142 +180,63 @@ pub(crate) fn total_return_carry_inputs(
         &mut warnings,
         &mut num_repricings,
     );
-    if flat_window_diff.is_none() {
-        warnings.push("carry pull-to-par unavailable: flat-yield repricing could not be resolved; roll_down contains the unpartitioned price-carry residual".into());
-    }
-
     Ok(TotalReturnCarryInputs {
         cash_paid: cash.total,
         income_cash_paid: cash.income,
         delta_accrued,
-        flat_window_diff,
+        constant_yield_return,
         funding_cost,
         warnings,
         num_repricings,
     })
 }
 
-/// `F_t1 - F_t0` on a flat-YTM(t0) curve, or `None` if flat pricing is unavailable.
-pub(super) fn flat_window_diff_from_ytm(
+/// Clone of `instrument` whose theta and carry metrics cover the whole window.
+///
+/// # Errors
+///
+/// Returns a validation error when the window exceeds the tenor range.
+pub(crate) fn with_window_theta(
     instrument: &dyn Instrument,
-    markets: (&MarketContext, &MarketContext),
     as_of_t0: Date,
     as_of_t1: Date,
-    currency: Currency,
-    ytm: f64,
-    num_repricings: &mut usize,
-) -> Result<Option<Money>> {
-    let Ok(flat) = build_flat_ytm_market(instrument, markets.0, ytm) else {
-        return Ok(None);
-    };
-    *num_repricings += 1;
-    let Ok(f_t0) = instrument.value(&flat, as_of_t0) else {
-        return Ok(None);
-    };
-    let f_t0 = f_t0.amount();
-    *num_repricings += 1;
-    let Ok(flat_horizon) = build_flat_ytm_market(instrument, markets.1, ytm) else {
-        return Ok(None);
-    };
-    let Ok(f_t1) = instrument.value(&flat_horizon, as_of_t1) else {
-        return Ok(None);
-    };
-    let f_t1 = f_t1.amount();
-    if f_t0.is_finite() && f_t1.is_finite() {
-        Money::new(f_t1 - f_t0, currency).map(Some)
-    } else {
-        Ok(None)
+) -> Result<Box<dyn Instrument>> {
+    let mut instrument = instrument.clone_box();
+    let window_days = (as_of_t1 - as_of_t0).whole_days();
+    // A zero-day window has no carry, so the horizon is only set for a real one.
+    if window_days > 0
+        && let Some(overrides) = instrument.get_metric_pricing_overrides_mut()
+    {
+        let days = u32::try_from(window_days).map_err(|_| {
+            finstack_quant_core::Error::Validation(format!(
+                "attribution window of {window_days} days exceeds the theta horizon range"
+            ))
+        })?;
+        overrides.theta_period = Some(Tenor::new(days, TenorUnit::Days)?);
     }
+    Ok(instrument)
 }
 
-/// Compounding convention the instrument's `Ytm` metric was solved under.
-///
-/// Bonds use Street compounding at the coupon frequency (semi-annual US,
-/// annual EUR Bunds/corporates). Other instruments that expose `Ytm`
-/// (term loans via XIRR, structured credit) solve annually compounded
-/// yields — matching [`finstack_quant_valuations::metrics::sensitivities::carry_decomposition`].
-pub(super) fn ytm_discount_convention(instrument: &dyn Instrument) -> (YieldCompounding, Tenor) {
-    if let Some(bond) = instrument.as_any().downcast_ref::<Bond>() {
-        (YieldCompounding::Street, bond.cashflow_spec.frequency())
-    } else {
-        (
-            YieldCompounding::Rate(Compounding::Periodic(std::num::NonZeroU32::MIN)),
-            Tenor::annual(),
-        )
-    }
-}
-
-/// Clock the instrument's yield measures time on: a bond's coupon day count,
-/// otherwise `fallback`, the discount curve's own day count.
-///
-/// A curve clock stores no coupon or termination periods, so the period-based
-/// accrual rules map to their calendar counterparts: ACT/ACT ICMA to ACT/ACT
-/// ISDA, ACT/365L to ACT/365F (as bond model time does) and 30E/360 ISDA to
-/// 30E/360.
-fn ytm_clock(instrument: &dyn Instrument, fallback: DayCount) -> DayCount {
-    match instrument.as_any().downcast_ref::<Bond>() {
-        Some(bond) => match bond.cashflow_spec.day_count() {
-            DayCount::ActActIsma => DayCount::ActAct,
-            DayCount::Act365L => DayCount::Act365F,
-            DayCount::ThirtyE360Isda => DayCount::ThirtyE360,
-            day_count => day_count,
-        },
-        None => fallback,
-    }
-}
-
-/// Build a market whose discount curve is replaced by a flat curve at the
-/// instrument's quoted YTM.
-///
-/// Discount factors invert the same compounding convention the `Ytm` metric
-/// was solved under (Street at the bond coupon frequency; annual otherwise).
-/// A hardcoded Street-2 conversion (`y_cont = 2·ln(1 + y/2)`) misallocates
-/// pull-to-par vs roll-down for annual-compounded bonds (Tuckman & Serrat,
-/// *Fixed Income Securities*, Ch. 2–3). Times are measured on the yield's own
-/// clock (a bond's coupon day count), so a 30/360 bond's flat curve discounts
-/// a date by its 30/360 periods. Knots are half-year steps out to maturity
-/// plus one year, with a 100y sentinel so ultra-long queries stay on the flat
-/// log-linear curve.
-pub(super) fn build_flat_ytm_market(
+/// Return over the window with the opening yield held constant, before cash is
+/// taken out: `PV_0 × (1/DF_y − 1)`, less the yield that cash paid inside the
+/// window no longer earns. The carry metrics measure it on the instrument's
+/// own yield clock, so attribution and metrics split carry alike.
+fn constant_yield_return(
     instrument: &dyn Instrument,
     market: &MarketContext,
-    ytm: f64,
-) -> Result<MarketContext> {
-    let curve_id = instrument
-        .market_dependencies()?
-        .curves
-        .discount_curves
-        .first()
-        .cloned()
-        .ok_or_else(|| finstack_quant_core::InputError::NotFound {
-            id: format!("discount_curve_for:{}", instrument.id()),
+    as_of_t0: Date,
+    as_of_t1: Date,
+) -> Result<f64> {
+    let windowed = with_window_theta(instrument, as_of_t0, as_of_t1)?;
+    let parts = [MetricId::PullToPar, MetricId::CouponIncome];
+    let result =
+        windowed.price_with_metrics(market, as_of_t0, &parts, PricingOptions::default())?;
+    parts.iter().try_fold(0.0, |total, id| {
+        let part = result.measures.get(id.as_str()).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!("the pricer reported no {id}"))
         })?;
-    let original = market.get_discount(curve_id.as_str())?;
-    let (compounding, frequency) = ytm_discount_convention(instrument);
-    let horizon_years = instrument
-        .expiry()
-        .map(|maturity| {
-            let days = (maturity - original.base_date()).whole_days().max(1) as f64;
-            (days / 365.25 + 1.0).clamp(1.0, 100.0)
-        })
-        .unwrap_or(100.0);
-    let half_year_steps = (horizon_years * 2.0).ceil() as usize;
-    let mut knots = Vec::with_capacity(half_year_steps + 2);
-    for i in 0..=half_year_steps {
-        let t = i as f64 * 0.5;
-        knots.push((t, df_from_yield(ytm, t, compounding, frequency)?));
-    }
-    if knots.last().is_none_or(|(t, _)| *t < 100.0) {
-        knots.push((100.0, df_from_yield(ytm, 100.0, compounding, frequency)?));
-    }
-    let flat_curve = DiscountCurve::builder(curve_id.as_str())
-        .base_date(original.base_date())
-        .day_count(ytm_clock(instrument, original.day_count()))
-        .knots(knots)
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()?;
-    market.clone().insert(flat_curve)
+        Ok(total + part)
+    })
 }
 
 /// Repo/funding cost of carrying `PV(t0)` from `as_of_t0` to `as_of_t1`
@@ -511,10 +320,9 @@ pub(super) fn reprice_funding_cost(
 /// `carry_total = theta + cash_paid` (the isolated date-roll factor);
 /// `total_pnl += cash_paid`. The price-carry detail:
 /// `coupon_income = Δaccrued + income_cash`,
-/// `pull_to_par = (F_t1−F_t0) + principal_cash − Δaccrued`,
-/// `roll_down = theta − (F_t1−F_t0)`, which sum to `carry_total`. When accrual / flat pricing is
-/// unavailable (non-bonds), falls back to `coupon_income = income_cash`, `pull_to_par = None`, and the
-/// whole price-carry residual goes to `roll_down`.
+/// `pull_to_par = constant_yield_return − coupon_income`,
+/// `roll_down = carry_total − constant_yield_return`, which sum to `carry_total`. Without a yield
+/// (non-bonds), `pull_to_par = None` and the whole price-carry residual goes to `roll_down`.
 ///
 /// `funding_cost` is populated when the instrument exposes a funding/repo
 /// curve that is present on the carry market. It is a financing overlay and
@@ -540,27 +348,19 @@ pub(crate) fn apply_total_return_carry(
         Some(da) => da.checked_add(inputs.income_cash_paid)?,
         None => inputs.income_cash_paid,
     };
-    let principal_cash = inputs.cash_paid.checked_sub(inputs.income_cash_paid)?;
-    let (pull_to_par, roll_down) = match inputs.flat_window_diff {
-        Some(fd) => {
-            let accrued = inputs
-                .delta_accrued
-                .unwrap_or(Money::from((0_i64, theta.currency())));
-            (
-                Some(fd.checked_add(principal_cash)?.checked_sub(accrued)?),
-                Some(theta.checked_sub(fd)?),
-            )
-        }
-        // Fallback (no accrual / flat split, e.g. non-bonds): the whole price-carry residual
-        // goes to roll_down so `coupon_income + roll_down = total` still holds.
-        _ => (None, Some(attribution.carry.checked_sub(coupon_income)?)),
+    let (pull_to_par, roll_down) = match inputs.constant_yield_return {
+        Some(constant_yield) => (
+            Some(constant_yield.checked_sub(coupon_income)?),
+            attribution.carry.checked_sub(constant_yield)?,
+        ),
+        None => (None, attribution.carry.checked_sub(coupon_income)?),
     };
 
     attribution.carry_detail = Some(CarryDetail {
         total: attribution.carry,
         coupon_income: Some(SourceLine::scalar(coupon_income)),
         pull_to_par,
-        roll_down: roll_down.map(SourceLine::scalar),
+        roll_down: Some(SourceLine::scalar(roll_down)),
         funding_cost: inputs.funding_cost,
     });
     Ok(inputs.num_repricings)

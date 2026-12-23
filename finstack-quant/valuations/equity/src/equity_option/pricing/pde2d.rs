@@ -5,7 +5,7 @@
 //! grid using the Modified Craig-Sneyd (MCS) ADI splitting scheme. Heston model
 //! parameters are sourced from required market scalars.
 
-use crate::equity_option::pricing::{ModelInputs, stochastic_vol_inputs};
+use crate::equity_option::pricing::{ModelInputs, PdeGreeks, stochastic_vol_inputs};
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -16,7 +16,7 @@ use finstack_quant_valuations_core::pricer::{
 };
 use finstack_quant_valuations_core::results::ValuationResult;
 
-use finstack_quant_models::pde::{Grid1D, Grid2D, HestonPde, McsStepper, Solver2D};
+use finstack_quant_models::pde::{Grid1D, Grid2D, HestonPde, McsStepper, PdeSolution2D, Solver2D};
 use finstack_quant_models::types::{OptionContractParams, OptionType};
 use finstack_quant_models::volatility::heston::HestonParams;
 
@@ -134,6 +134,53 @@ impl Default for EquityOptionHestonPdePricer {
     }
 }
 
+/// A settled value, or the unit option and its Heston parameters.
+enum UnitProblem {
+    Settled(Money),
+    Live(OptionContractParams, HestonParams),
+}
+
+/// Unit value of the option: known without a grid, or a solved one.
+enum UnitSolution {
+    /// Zero volatility of variance: the closed form.
+    Known(f64),
+    Solved(SolvedHeston),
+}
+
+/// Solution in carry-adjusted log-spot and the node of the query state.
+struct SolvedHeston {
+    solution: PdeSolution2D,
+    /// Index of the initial log-spot on the x axis.
+    spot_node: usize,
+    /// Index of the initial variance on the y axis.
+    variance_node: usize,
+    /// `exp(-q T)`, which turns the solved function into the price.
+    carry: f64,
+}
+
+impl SolvedHeston {
+    fn unit_price(&self) -> f64 {
+        let ny = self.solution.grid.ny();
+        self.solution.values[self.spot_node * ny + self.variance_node] * self.carry
+    }
+
+    /// First and second log-spot derivative of the unit price at the query
+    /// state, with the variance held at its initial value.
+    fn log_spot_derivatives(&self) -> finstack_quant_core::Result<(f64, f64)> {
+        let axis = self.solution.grid.x();
+        let line: Vec<f64> = self
+            .solution
+            .values
+            .iter()
+            .skip(self.variance_node)
+            .step_by(self.solution.grid.ny())
+            .copied()
+            .collect();
+        let (first, second) = axis.derivatives(&line, axis.points()[self.spot_node])?;
+        Ok((first * self.carry, second * self.carry))
+    }
+}
+
 impl EquityOptionHestonPdePricer {
     /// Price the equity option via the 2D Heston PDE.
     fn price_internal(
@@ -142,9 +189,48 @@ impl EquityOptionHestonPdePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> std::result::Result<Money, PricingError> {
+        let context = PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D);
+        let (contract, params) = match Self::unit_problem(inst, market, as_of)? {
+            UnitProblem::Settled(value) => return Ok(value),
+            UnitProblem::Live(contract, params) => (contract, params),
+        };
+        let price = self
+            .price_unit(&contract, &params)
+            .map_err(|error| PricingError::from_core(error, context.clone()))?;
+        Money::from_model_value(price * inst.quantity, inst.currency)
+            .map_err(|error| PricingError::from_core(error, context))
+    }
+
+    /// Price, delta and gamma from one solved grid, or `None` when the option's
+    /// value needs no grid.
+    pub(crate) fn greeks(
+        &self,
+        inst: &EquityOption,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<PdeGreeks>> {
+        let UnitProblem::Live(contract, params) = Self::unit_problem(inst, market, as_of)? else {
+            return Ok(None);
+        };
+        let UnitSolution::Solved(solved) = self.solve_unit(&contract, &params)? else {
+            return Ok(None);
+        };
+        Ok(Some(PdeGreeks::from_log_spot(
+            checked_pde_value(solved.unit_price(), &contract)?,
+            solved.log_spot_derivatives()?,
+            contract.spot,
+            inst.quantity,
+        )))
+    }
+
+    fn unit_problem(
+        inst: &EquityOption,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<UnitProblem, PricingError> {
         let (spot, r, q, t) =
             match stochastic_vol_inputs(inst, market, as_of, ModelKey::PdeAdi2D, "Heston PDE")? {
-                ModelInputs::Settled(pv) => return Ok(pv),
+                ModelInputs::Settled(pv) => return Ok(UnitProblem::Settled(pv)),
                 ModelInputs::Live(inputs) => (inputs.spot, inputs.r, inputs.q, inputs.t_vol),
             };
         let context = PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D);
@@ -157,12 +243,8 @@ impl EquityOptionHestonPdePricer {
             option_type: inst.option_type,
         };
         let params = finstack_quant_valuations_core::instruments::pricing::heston_market::heston_params_from_market_strict(market)
-            .map_err(|error| PricingError::from_core(error, context.clone()))?;
-        let price = self
-            .price_unit(&contract, &params)
-            .map_err(|error| PricingError::from_core(error, context.clone()))?;
-        Money::from_model_value(price * inst.quantity, inst.currency)
-            .map_err(|error| PricingError::from_core(error, context))
+            .map_err(|error| PricingError::from_core(error, context))?;
+        Ok(UnitProblem::Live(contract, params))
     }
 
     fn price_unit(
@@ -170,6 +252,18 @@ impl EquityOptionHestonPdePricer {
         contract: &OptionContractParams,
         params: &HestonParams,
     ) -> finstack_quant_core::Result<f64> {
+        let value = match self.solve_unit(contract, params)? {
+            UnitSolution::Known(value) => value,
+            UnitSolution::Solved(solved) => solved.unit_price(),
+        };
+        checked_pde_value(value, contract)
+    }
+
+    fn solve_unit(
+        &self,
+        contract: &OptionContractParams,
+        params: &HestonParams,
+    ) -> finstack_quant_core::Result<UnitSolution> {
         use finstack_quant_core::Error;
         contract.validate()?;
         params.validate()?;
@@ -182,10 +276,9 @@ impl EquityOptionHestonPdePricer {
         if params.vol_of_vol == 0.0 {
             // The common Heston entry point evaluates the deterministic
             // integrated-variance Black expectation without Fourier inversion.
-            return checked_pde_value(
+            return Ok(UnitSolution::Known(
                 finstack_quant_models::closed_form::heston_price(contract, params)?,
-                contract,
-            );
+            ));
         }
 
         let HestonParams {
@@ -225,7 +318,7 @@ impl EquityOptionHestonPdePricer {
             ));
         }
         let x_intensity = 0.1 * 200.0_f64.ln() / (x_max - x_min);
-        let (gx, i) = sinh_axis_through(
+        let (gx, spot_node) = sinh_axis_through(
             (x_min, x_max),
             self.space_points_x,
             (log_spot, x_intensity),
@@ -247,7 +340,7 @@ impl EquityOptionHestonPdePricer {
                 "unrepresentable Heston PDE variance domain".into(),
             ));
         }
-        let (gv, j) = sinh_axis_through(
+        let (gv, variance_node) = sinh_axis_through(
             (0.0, v_max),
             self.space_points_v,
             (theta.min(v0), 0.025),
@@ -278,17 +371,26 @@ impl EquityOptionHestonPdePricer {
             strike,
             is_call: contract.option_type == OptionType::Call,
         };
-        let grid = Grid2D::new(gx, gv);
-        let index = i * grid.ny() + j;
-        let solver = Solver2D::new(grid, McsStepper::with_damping(2, self.time_steps));
-        let solution = solver.solve(&pde, t)?;
-        checked_pde_value(solution.values[index] * (-q * t).exp(), contract)
+        let solver = Solver2D::new(
+            Grid2D::new(gx, gv),
+            McsStepper::with_damping(2, self.time_steps),
+        );
+        Ok(UnitSolution::Solved(SolvedHeston {
+            solution: solver.solve(&pde, t)?,
+            spot_node,
+            variance_node,
+            carry: (-q * t).exp(),
+        }))
     }
 }
 
 impl Pricer for EquityOptionHestonPdePricer {
     fn key(&self) -> PricerKey {
         PricerKey::new(InstrumentType::EquityOption, ModelKey::PdeAdi2D)
+    }
+
+    fn is_canonical_kernel(&self) -> bool {
+        true
     }
 
     #[tracing::instrument(
@@ -668,6 +770,57 @@ mod tests {
             assert!(
                 (space_refined - expected).abs() < 0.10,
                 "refined v0={v0}: PDE={space_refined}, Fourier={expected}"
+            );
+        }
+    }
+
+    /// Ten years at slow mean reversion with the spot at the strike. The
+    /// references are Fourier integrals of the Heston characteristic function
+    /// evaluated offline in NumPy, per share. Doubling every grid dimension
+    /// must cut both errors by well over half, as a second-order scheme does.
+    #[test]
+    fn heston_pde_delta_and_gamma_converge_at_second_order() {
+        let contract = OptionContractParams {
+            spot: 100.0,
+            rate: 0.04,
+            dividend_yield: 0.015,
+            time_to_expiry: 10.0,
+            strike: 100.0,
+            option_type: OptionType::Call,
+        };
+        let params = HestonParams {
+            v0: 0.16,
+            kappa: 0.05,
+            theta: 0.09,
+            vol_of_vol: 0.4,
+            rho: -0.4,
+        };
+        let errors = |pricer: EquityOptionHestonPdePricer| {
+            let UnitSolution::Solved(solved) = pricer.solve_unit(&contract, &params).unwrap()
+            else {
+                panic!("positive volatility of variance needs a grid");
+            };
+            let greeks = PdeGreeks::from_log_spot(
+                solved.unit_price(),
+                solved.log_spot_derivatives().unwrap(),
+                contract.spot,
+                1.0,
+            );
+            [
+                (greeks.delta - 0.736437870376).abs(),
+                (greeks.gamma - 0.00300797526812).abs(),
+            ]
+        };
+        let production = errors(EquityOptionHestonPdePricer::default());
+        let doubled = errors(EquityOptionHestonPdePricer {
+            space_points_x: 400,
+            space_points_v: 160,
+            time_steps: 200,
+        });
+        for (production, doubled) in production.into_iter().zip(doubled) {
+            assert!(
+                3.0 * doubled < production,
+                "production {production}, doubled {doubled}"
             );
         }
     }

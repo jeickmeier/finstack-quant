@@ -1376,7 +1376,7 @@ impl CompositeInstrument {
                     None
                 };
                 if let Some(bumped) =
-                    oriented.and_then(|move_by| instrument.with_bumped_fx_quote(move_by))
+                    oriented.and_then(|move_by| instrument.with_bumped_fx_quote(move_by, as_of))
                 {
                     return bumped.value_raw_with_currency(market, as_of);
                 }
@@ -1634,6 +1634,12 @@ impl Instrument for CompositeInstrument {
             }
         }
         Ok(dependencies)
+    }
+
+    fn period_cash_components(&self) -> Vec<(&dyn Instrument, f64)> {
+        let legs = self.spec.legs.iter().zip(&self.state.resolved_legs);
+        legs.map(|(leg, resolved)| (leg.instrument.as_dyn_instrument(), resolved.quantity))
+            .collect()
     }
 
     crate::impl_focused_pricing_overrides!();

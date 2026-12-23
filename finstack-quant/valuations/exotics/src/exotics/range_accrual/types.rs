@@ -578,6 +578,62 @@ impl RangeAccrualTerms {
         Ok((lower, upper))
     }
 
+    /// Undiscounted coupon once the counts cover every observation.
+    pub(super) fn fixed_coupon(
+        &self,
+        label: &str,
+        id: &InstrumentId,
+    ) -> finstack_quant_core::Result<f64> {
+        match (
+            self.past_observations_in_range,
+            self.total_past_observations,
+        ) {
+            (Some(in_range), Some(total)) if total == self.observation_dates.len() => {
+                let accrual_fraction = in_range as f64 / total as f64;
+                Ok(self.notional.amount()
+                    * self.coupon_rate
+                    * self.accrual_year_fraction()?
+                    * accrual_fraction)
+            }
+            _ => Err(finstack_quant_core::Error::Validation(format!(
+                "{label} '{id}' is fully observed but historical fixing counts are missing or invalid"
+            ))),
+        }
+    }
+
+    /// Coupon paid in `(start, end]` as period cash, zero when none is due.
+    ///
+    /// A market that knows the payment date uses the recorded counts. Otherwise
+    /// the opening market counts the observations still to come.
+    pub(crate) fn paid_coupon(
+        &self,
+        label: &str,
+        id: &InstrumentId,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        (start, end): (Date, Date),
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<finstack_quant_valuations_core::metrics::PeriodCash> {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+        let Some(due) = self
+            .payment_date
+            .or_else(|| self.observation_dates.last().copied())
+            .filter(|due| *due > start && *due <= end)
+        else {
+            return Ok(PeriodCash::zero(base_currency));
+        };
+        let known = market
+            .get_fixings_known_through()
+            .is_some_and(|known| known >= due);
+        let rolled = if known {
+            None
+        } else {
+            self.rolled_for_theta(market, start, due, label, id)?
+        };
+        let coupon = rolled.as_ref().unwrap_or(self).fixed_coupon(label, id)?;
+        let paid = Money::from_model_value(coupon, self.notional.currency())?;
+        PeriodCash::paid_on(paid, true, market, due, base_currency)
+    }
+
     /// Advance historical observation counters across `(as_of, rolled_date]`
     /// using the held opening underlying level from `market`.
     pub(crate) fn rolled_for_theta(
@@ -691,6 +747,25 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
         let mut observed = self.clone();
         observed.terms = terms;
         Ok(Some(Box::new(observed)))
+    }
+
+    fn period_cash_override(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        self.terms
+            .paid_coupon(
+                "RangeAccrual",
+                &self.id,
+                market,
+                (start_date, end_date),
+                base_currency,
+            )
+            .map(Some)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

@@ -293,6 +293,24 @@ impl Instrument for Basket {
         Money::from_model_value(scaled, self.notional.currency())
     }
 
+    /// Held instruments with the number each position owns. A constituent
+    /// priced from market data pays no cash the basket can see.
+    fn period_cash_components(&self) -> Vec<(&dyn Instrument, f64)> {
+        self.constituents
+            .iter()
+            .filter_map(|constituent| match &constituent.reference {
+                ConstituentReference::Instrument(instrument) => {
+                    let units = constituent.units.unwrap_or(constituent.weight);
+                    Some((
+                        instrument.as_dyn_instrument(),
+                        units * self.notional.amount(),
+                    ))
+                }
+                ConstituentReference::MarketData { .. } => None,
+            })
+            .collect()
+    }
+
     crate::impl_focused_pricing_overrides!();
 }
 

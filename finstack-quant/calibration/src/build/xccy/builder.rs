@@ -68,8 +68,8 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &BuildCtx) -> Result
         Pillar::Tenor(tenor) => tenor.add_to_date(spot, None, BusinessDayConvention::Unadjusted)?,
         Pillar::Date(date) => *date,
     };
-    // Both legs pay interest on one date: one lag, counted on the joint
-    // calendar. Each index keeps its own calendar for accrual and fixings.
+    // Both legs accrue to and pay interest on one date: one lag, counted on
+    // the joint calendar. Each index keeps its own calendar for fixings only.
     let payment_lag_days = business_day_lag(conv.payment_lag_days, "payment")?;
 
     let quote_notional = ctx.notional();

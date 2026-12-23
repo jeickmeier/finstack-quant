@@ -636,7 +636,7 @@ impl XccySwap {
         } = args;
 
         let projected = if !matches!(leg.leg.compounding, FloatingLegCompounding::Simple) {
-            let calendar = self.leg_fixing_calendar(leg)?;
+            let fixing_calendar = self.leg_fixing_calendar(leg)?;
             match crate::swap_legs::project_float_leg_overnight(
                 &leg.leg,
                 period,
@@ -645,7 +645,8 @@ impl XccySwap {
                 as_of,
                 crate::swap_legs::OvernightPeriodParams {
                     published_today,
-                    fixing_calendar: calendar,
+                    accrual_calendar: self.resolve_leg_calendar(leg)?,
+                    fixing_calendar,
                     end_is_termination_date,
                     need_observation_exposures: projected_fixings.is_some(),
                 },

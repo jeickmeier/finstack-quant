@@ -9,7 +9,9 @@ use crate::quotes::RateQuote;
 use crate::quotes::XccyQuote;
 use finstack_quant_cashflows::builder::{FloatingLegCompounding, build_periods};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DayCount, DayCountContext, adjust, calendar_by_id_strict,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
@@ -29,7 +31,7 @@ use std::sync::Arc;
 /// evaluator for calibration residual and Jacobian hot loops.
 ///
 /// Exploits the exact telescoping identity `∏ DF(d_i)/DF(d_{i+1}) = DF(start)/DF(end)`
-/// when every future accrual starts strictly after `compiled_as_of` and there is
+/// when every future fixing starts strictly after `compiled_as_of` and there is
 /// no separate forward curve or fixing override.
 struct CompiledOisSwap {
     compiled_as_of: Date,
@@ -39,8 +41,19 @@ struct CompiledOisSwap {
     spread: f64,
     /// Future fixed-leg `(payment_date, unsigned_amount)` flows.
     fixed_flows: Vec<(Date, f64)>,
-    /// Future floating-leg `(accrual_start, accrual_end, payment_date, accrual_yf)` periods.
-    float_periods: Vec<(Date, Date, Date, f64)>,
+    float_coupons: Vec<CompiledCoupon>,
+}
+
+/// One future floating coupon.
+struct CompiledCoupon {
+    /// First and last fixing dates in the coupon. The fixings between them telescope.
+    fixing_start: Date,
+    fixing_end: Date,
+    /// Fixings cut by a coupon date on which the index is not published: value
+    /// start, value end and the share of the fixing's days inside the coupon.
+    cut_fixings: Vec<(Date, Date, f64)>,
+    payment_date: Date,
+    accrual_yf: f64,
 }
 
 impl CompiledOisSwap {
@@ -93,8 +106,9 @@ impl CompiledOisSwap {
             None,
             swap.adjust_float_accrual_dates,
         ))?;
+        let accrual_calendar = calendar_by_id_strict(float.calendar_or_weekends())?;
         let final_period_end = float_sched.last().map(|p| p.accrual_end);
-        let mut float_periods = Vec::with_capacity(float_sched.len());
+        let mut float_coupons = Vec::with_capacity(float_sched.len());
         for period in float_sched {
             if period.payment_date <= as_of {
                 continue;
@@ -103,14 +117,42 @@ impl CompiledOisSwap {
                 period.accrual_start,
                 period.accrual_end,
                 float.business_day_convention,
-                cal,
+                accrual_calendar,
             )?;
             if accrual_end <= accrual_start {
                 continue;
             }
-            if accrual_start <= as_of
-                || !cal.is_business_day(accrual_start)?
-                || !cal.is_business_day(accrual_end)?
+            let first_value_start = adjust(accrual_start, BusinessDayConvention::Preceding, cal)?;
+            let fixing_start = adjust(accrual_start, BusinessDayConvention::Following, cal)?;
+            let fixing_end = adjust(accrual_end, BusinessDayConvention::Preceding, cal)?;
+            let last_value_end = adjust(accrual_end, BusinessDayConvention::Following, cal)?;
+            if first_value_start <= as_of || fixing_end < fixing_start {
+                return Ok(None);
+            }
+            let share = |inside: time::Duration, whole: time::Duration| {
+                inside.whole_days() as f64 / whole.whole_days() as f64
+            };
+            let mut cut_fixings = Vec::new();
+            if first_value_start < accrual_start {
+                cut_fixings.push((
+                    first_value_start,
+                    fixing_start,
+                    share(
+                        fixing_start - accrual_start,
+                        fixing_start - first_value_start,
+                    ),
+                ));
+            }
+            if accrual_end < last_value_end {
+                cut_fixings.push((
+                    fixing_end,
+                    last_value_end,
+                    share(accrual_end - fixing_end, last_value_end - fixing_end),
+                ));
+            }
+            // Other day counts do not weigh a fixing by its calendar days alone.
+            if !cut_fixings.is_empty()
+                && !matches!(float.day_count, DayCount::Act360 | DayCount::Act365F)
             {
                 return Ok(None);
             }
@@ -132,9 +174,15 @@ impl CompiledOisSwap {
             if !accrual_yf.is_finite() || accrual_yf <= 0.0 {
                 return Ok(None);
             }
-            float_periods.push((accrual_start, accrual_end, period.payment_date, accrual_yf));
+            float_coupons.push(CompiledCoupon {
+                fixing_start,
+                fixing_end,
+                cut_fixings,
+                payment_date: period.payment_date,
+                accrual_yf,
+            });
         }
-        if float_periods.is_empty() {
+        if float_coupons.is_empty() {
             return Ok(None);
         }
         Ok(Some(Self {
@@ -144,7 +192,7 @@ impl CompiledOisSwap {
             notional,
             spread,
             fixed_flows,
-            float_periods,
+            float_coupons,
         }))
     }
 
@@ -165,30 +213,40 @@ impl CompiledOisSwap {
                 let df_pay = disc.df_on_date(pay_date)? / df_as_of;
                 fixed_pv.add(amount * df_pay)?;
             }
-            let mut float_pv = NeumaierAccumulator::new();
-            let mut prev_end: Option<(Date, f64)> = None;
-            for &(accrual_start, accrual_end, payment_date, accrual_yf) in &self.float_periods {
-                let df_start = match prev_end {
-                    Some((d, df)) if d == accrual_start => df,
-                    _ => disc.df_on_date(accrual_start)?,
-                };
-                let df_end = disc.df_on_date(accrual_end)?;
-                prev_end = Some((accrual_end, df_end));
+            // Simple growth over `start..end`, the product of its daily fixings.
+            let growth = |start: Date, end: Date, df_start: f64, df_end: f64| {
                 let rel_df = df_end / df_start;
                 if !rel_df.is_finite() || rel_df <= 0.0 {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "Overnight discount identity requires a positive DF ratio for \
-                         {accrual_start} -> {accrual_end}, got {rel_df}"
+                         {start} -> {end}, got {rel_df}"
                     )));
                 }
-                let coupon =
-                    self.notional * (1.0 / rel_df - 1.0) + self.notional * self.spread * accrual_yf;
-                let df_pay = if payment_date == accrual_end {
+                Ok(1.0 / rel_df)
+            };
+            let mut float_pv = NeumaierAccumulator::new();
+            let mut prev_end: Option<(Date, f64)> = None;
+            for coupon in &self.float_coupons {
+                let (start, end) = (coupon.fixing_start, coupon.fixing_end);
+                let df_start = match prev_end {
+                    Some((d, df)) if d == start => df,
+                    _ => disc.df_on_date(start)?,
+                };
+                let df_end = disc.df_on_date(end)?;
+                prev_end = Some((end, df_end));
+                let mut factor = growth(start, end, df_start, df_end)?;
+                for &(start, end, share) in &coupon.cut_fixings {
+                    let whole = growth(start, end, disc.df_on_date(start)?, disc.df_on_date(end)?)?;
+                    factor *= 1.0 + share * (whole - 1.0);
+                }
+                let amount = self.notional * (factor - 1.0)
+                    + self.notional * self.spread * coupon.accrual_yf;
+                let df_pay = if coupon.payment_date == end {
                     df_end / df_as_of
                 } else {
-                    disc.df_on_date(payment_date)? / df_as_of
+                    disc.df_on_date(coupon.payment_date)? / df_as_of
                 };
-                float_pv.add(coupon * df_pay)?;
+                float_pv.add(amount * df_pay)?;
             }
             let fixed = fixed_pv.get_total()?;
             let floating = float_pv.get_total()?;
@@ -621,17 +679,86 @@ mod tests {
                 .is_none()
         );
 
-        // Unadjusted weekend boundary must decline.
+        // An unadjusted weekend boundary cuts a fixing at each end.
         let mut weekend = eligible;
         weekend.adjust_float_accrual_dates = false;
         weekend.float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
         weekend.float_leg.start =
             Date::from_calendar_date(2025, Month::January, 18).expect("saturday");
         weekend.float_leg.end = Date::from_calendar_date(2026, Month::January, 18).expect("sunday");
+        let fast_pv = CompiledOisSwap::try_compile(&weekend, as_of)
+            .expect("compile ok")
+            .expect("cut fixings compile")
+            .pv_raw(&market, as_of)
+            .expect("fast path active")
+            .expect("fast pv ok");
+        let prod_pv = weekend.value_raw(&market, as_of).expect("prod pv ok");
+        assert!(
+            (fast_pv - prod_pv).abs() < 1e-6,
+            "fast_pv={fast_pv} != prod_pv={prod_pv}"
+        );
+
+        // Friday's fixing covers the Saturday start, so it is history from Friday on.
+        let friday = Date::from_calendar_date(2025, Month::January, 17).expect("friday");
+        assert!(
+            CompiledOisSwap::try_compile(&weekend, friday)
+                .expect("ok")
+                .is_none()
+        );
+        // 30/360 does not weigh a cut fixing by its calendar days.
+        weekend.float_leg.day_count = DayCount::Thirty360;
         assert!(
             CompiledOisSwap::try_compile(&weekend, as_of)
                 .expect("ok")
                 .is_none()
         );
+    }
+
+    /// SOFR is not published on Good Friday, when New York is open, so a coupon date
+    /// there cuts a fixing in two. Offline exact-decimal PVs of a pay-fixed 4.10%
+    /// swap on a flat 4% curve: one ends there, one crosses it, one starts there.
+    #[test]
+    fn a_sofr_quote_with_a_good_friday_coupon_date_keeps_the_fast_route() {
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+
+        for (as_of, tenor, expected) in [
+            (
+                time::macros::date!(2026 - 03 - 24),
+                "1Y",
+                -728.425_227_985_707,
+            ),
+            (
+                time::macros::date!(2026 - 03 - 24),
+                "2Y",
+                -1_427.947_041_535_973,
+            ),
+            (
+                time::macros::date!(2026 - 04 - 01),
+                "1Y",
+                -728.069_840_325_715,
+            ),
+        ] {
+            let mut curve_ids = FxHashMap::default();
+            curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
+            curve_ids.insert("forward".to_string(), "USD-OIS".to_string());
+            let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+            let curve =
+                DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("curve");
+            let market = MarketContext::new().insert(curve).expect("market");
+            let quote = RateQuote::Swap {
+                id: QuoteId::new("USD-SOFR-OIS-SWAP"),
+                index: finstack_quant_core::types::IndexId::new("USD-SOFR-OIS"),
+                pillar: Pillar::Tenor(tenor.parse().expect("valid tenor")),
+                rate: 0.0410,
+                spread_decimal: None,
+            };
+            let prepared =
+                prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of).expect("prepared quote");
+            assert!(prepared.compiled_ois_swap.is_some(), "{as_of} {tenor}");
+            let value = prepared
+                .calibration_value_raw(&market, as_of)
+                .expect("quote value");
+            assert!((value - expected).abs() < 1e-7, "{as_of} {tenor}: {value}");
+        }
     }
 }

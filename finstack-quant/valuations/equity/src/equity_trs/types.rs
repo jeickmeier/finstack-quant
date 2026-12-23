@@ -13,6 +13,7 @@ use finstack_quant_core::{
 };
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_valuations_core::impl_instrument_base;
+use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 use finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive, TrsScheduleSpec};
 use rust_decimal::Decimal;
 use time::macros::date;
@@ -471,30 +472,24 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalRetu
     ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
         let resets = self.schedule.reset_dates()?;
         let first_reset = resets.first().copied();
-        let mut rolled_resets: Vec<Date> = resets
-            .into_iter()
-            .filter(|date| {
-                *date >= as_of
-                    && *date < rolled_date
-                    && crate::past_fixings::fixing_on(&self.past_fixings, *date).is_none()
-                    && !(Some(*date) == first_reset && self.initial_level.is_some())
-            })
-            .collect();
-        rolled_resets.dedup();
-        if rolled_resets.is_empty() {
-            return Ok(None);
-        }
-        let spot =
+        let crossed = resets.into_iter().filter(|date| {
+            *date >= as_of
+                && *date < rolled_date
+                && !(Some(*date) == first_reset && self.initial_level.is_some())
+        });
+        let mut past_fixings = self.past_fixings.clone();
+        let changed = hold_observations(&mut past_fixings, crossed, as_of, |_| {
             finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
                 market.get_price(&self.underlying.spot_id)?,
                 self.underlying.currency,
-            )?;
-        let mut observed = self.clone();
-        observed
-            .past_fixings
-            .extend(rolled_resets.into_iter().map(|date| (date, spot)));
-        observed.past_fixings.sort_by_key(|(date, _)| *date);
-        Ok(Some(Box::new(observed)))
+            )
+        })?;
+        Ok(changed.then(|| {
+            Box::new(Self {
+                past_fixings,
+                ..self.clone()
+            }) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

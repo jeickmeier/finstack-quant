@@ -364,6 +364,7 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         execution_policy,
     )?;
     let factor_use = InstrumentFactorUse::from_deps(&dependencies, instrument.as_ref(), market_t0);
+    let window = HorizonWindow::for_request(request, instrument.as_ref(), &dependencies);
 
     // Step 2: Carry attribution (time decay + accruals + roll-down)
     //
@@ -386,14 +387,7 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
     // Realize crossed resets at their opening projections. Restoring this
     // rates family at T₁ isolates the difference from the actual closing fixings.
     let frozen = frozen_market_at_horizon(instrument_t0.as_ref(), market_t0, as_of_t0, as_of_t1)?;
-    let val_carry = crate::pnl_support::horizon_value(
-        instrument_t0.as_ref(),
-        &frozen,
-        market_t0,
-        true,
-        as_of_t0,
-        as_of_t1,
-    )?;
+    let val_carry = window.value(instrument_t0.as_ref(), &frozen, MarketRestoreFlags::all())?;
     num_repricings += 1;
 
     let theta = compute_pnl(val_t0, val_carry, ccy, market_t1, as_of_t1)?;
@@ -438,7 +432,10 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         };
         if spec.factor == AttributionFactor::ModelParameters {
             let (stage, reprice) = match instrument_at_t0(instrument, Some(&params_t0)) {
-                Ok(restored) => ("repricing", restored.value(market_t1, as_of_t1)),
+                Ok(restored) => (
+                    "repricing",
+                    window.value(restored.as_ref(), market_t1, MarketRestoreFlags::empty()),
+                ),
                 Err(e) => ("parameter modification", Err(e)),
             };
             return match reprice {
@@ -472,14 +469,7 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
             return Ok(eval(snapshot, None, None));
         }
         let market_with_t0 = MarketSnapshot::restore_market(market_t1, &snapshot, spec.flags)?;
-        let reprice = crate::pnl_support::horizon_value(
-            instrument.as_ref(),
-            &market_with_t0,
-            market_t0,
-            spec.flags.contains(MarketRestoreFlags::VOL),
-            as_of_t0,
-            as_of_t1,
-        )?;
+        let reprice = window.value(instrument.as_ref(), &market_with_t0, spec.flags)?;
         // FX-exposure (pricing-impact) P&L: both values are in the instrument's
         // native currency, so the conversions are same-currency identities.
         let pnl = if spec.factor == AttributionFactor::Fx {
@@ -565,14 +555,7 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         };
         let combined = MarketSnapshot::extract_with_dependencies(&frozen, flags, &dependencies);
         let market_combined = MarketSnapshot::restore_market(market_t1, &combined, flags)?;
-        let val_both = crate::pnl_support::horizon_value(
-            priced.as_ref(),
-            &market_combined,
-            market_t0,
-            flags.contains(MarketRestoreFlags::VOL),
-            as_of_t0,
-            as_of_t1,
-        )?;
+        let val_both = window.value(priced.as_ref(), &market_combined, flags)?;
         let pnl = cross_interaction_pnl(val_t1, *val_a, *val_b, val_both)?;
         Ok::<_, finstack_quant_core::Error>((format!("{}×{}", a.label, b.label), pnl))
     };
@@ -631,7 +614,11 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
                 Some(v) => v,
                 None => {
                     detail_repricings += 1;
-                    instrument.value(&market_t0_credit, as_of_t1)?
+                    window.value(
+                        instrument.as_ref(),
+                        &market_t0_credit,
+                        MarketRestoreFlags::HAZARD,
+                    )?
                 }
             };
 
@@ -648,7 +635,11 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
                     market_t1,
                     recalibration_provider,
                 )?;
-                instrument.value(&market_step, as_of_t1)
+                window.value(
+                    instrument.as_ref(),
+                    &market_step,
+                    MarketRestoreFlags::HAZARD,
+                )
             };
             let step_values: Vec<Money> = try_map_policy(execution_policy, &steps, reprice_step)?;
             detail_repricings += step_values.len();
@@ -656,13 +647,14 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
             // The opening quotes replayed on the closing rates, with no spread
             // move: the spread steps telescope from here, and the replay's own
             // effect joins the curve-shape step.
-            let replay_val = instrument.value(
+            let replay_val = window.value(
+                instrument.as_ref(),
                 &cascade.replay_base_market(
                     market_t0,
                     &market_t0_credit,
                     recalibration_provider,
                 )?,
-                as_of_t1,
+                MarketRestoreFlags::HAZARD,
             )?;
             detail_repricings += 1;
 
@@ -708,13 +700,13 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         &dependencies,
     );
 
-    // After every factor: the fixing surprise in the window's cash adds to rates.
-    crate::pnl_support::book_realized_period_cash(
+    // After every factor: cash the window paid beyond its opening projection.
+    book_realized_period_cash(
         &mut attribution,
         instrument_t0.as_ref(),
-        (market_t0, market_t1),
-        (as_of_t0, as_of_t1),
+        &window,
         projected_cash,
+        |_| true,
     )?;
 
     finalize_attribution(

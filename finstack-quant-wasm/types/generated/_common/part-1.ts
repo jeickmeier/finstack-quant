@@ -2846,7 +2846,7 @@ export interface FxForward {
  * Forward rate uses the explicit override or covered interest rate parity
  * with both currency curves.
  *
- * ## Post-Fixing (observed_fixing = Some)
+ * ## Post-Fixing (observed_fixing = Some, valued on or after `fixing_date`)
  * Uses the observed fixing rate for settlement calculation.
  *
  * The settlement formula depends on `quote_convention`:
@@ -12349,9 +12349,10 @@ export interface PnlAttribution {
   residual: Money;
   /**
    * True if residual computation encountered non-finite (NaN/Inf) inputs,
-   * or if any factor P&L value is non-finite. When `true`, `residual` and
-   * `meta.residual_pct` are not meaningful and downstream callers should
-   * treat the attribution as invalid.
+   * if any factor P&L value is non-finite, or if the metrics-based method
+   * could not measure the move of a market source the instrument declares.
+   * `meta.notes` says which. When `true`, the factors do not explain the
+   * total and downstream callers should treat the attribution as invalid.
    */
   result_invalid: boolean;
   /**

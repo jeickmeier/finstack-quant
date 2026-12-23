@@ -92,9 +92,12 @@ FX snapshot/quote resolution, reciprocal handling and checked scaling are shared
 Owning source: [adapters/fx.rs](../../../../finstack-quant/scenarios/src/adapters/fx.rs), [adapters/equity.rs](../../../../finstack-quant/scenarios/src/adapters/equity.rs), [effects.rs](../../../../finstack-quant/scenarios/src/engine/effects.rs). Inspected FX tests construct EUR/USD, USD/JPY and EUR/JPY and assert warnings at implied 198 after +10% and 171 after -5%; these are arithmetic/diagnostic fixtures. [Namespace regressions](../../../../finstack-quant/scenarios/tests/scenarios/senior_review_market_regressions.rs) locate colliding-ID protection. No independent market scenario calibration is established.
 
 The live adapter still previews its FX diagnostic on a separate capture
-from the applied shock and scans matrix global quotes only. The live
-equity wipeout uses a raw price insertion, bypassing the fixing-key check
-used by the ordinary price bump.
+from the applied shock. Since 2026-12-22 it follows clauses 2 and 3: it reads
+matrix and provider quotes and their in-scope pins from the shocked matrix,
+skips shadowed quotes, checks only crosses the shock can affect and uses the
+relative tolerance. It reports a cross once when both directions are off. The
+live equity wipeout passes the same fixing-key check as the ordinary price
+bump, and validation rejects a repeated equity ID.
 
 ## Relationship to the accepted generic scalar boundary
 

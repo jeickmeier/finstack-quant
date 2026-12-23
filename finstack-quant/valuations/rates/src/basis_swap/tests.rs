@@ -1018,14 +1018,23 @@ fn overnight_rfr_honors_distinct_fixing_calendar() {
         .iter()
         .find(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
         .expect("overnight coupon");
-    // Jan 20 to Apr 21 gives 91 days on weekends_only. Log-linear
+    // The coupon dates come from USNY: Jan 21 to Apr 21 is 90 days. Log-linear
     // interpolation from unit DF to the 8% continuous one-year zero
     // gives the following independently calculated ACT/360 coupon in USD.
-    let expected_amount = 204280.7662767323;
+    let expected_amount = 202013.4002675581;
     assert!(
         (first.get_amount().amount() - expected_amount).abs() < 1e-6,
         "basis overnight coupon {} != {expected_amount}",
         first.get_amount().amount()
+    );
+    // The fixings come from weekends_only, which is open on Presidents' Day.
+    assert!(
+        schedule
+            .get_meta()
+            .projected_fixings
+            .iter()
+            .any(|fixing| fixing.date == date(2025, 2, 17)),
+        "the fixing calendar must supply the observation dates"
     );
 }
 
@@ -1216,4 +1225,57 @@ fn basis_swap_single_curve_ois_discount_projection_works() {
         .value(&market, start)
         .expect("single-curve OIS basis swap PV");
     assert!(pv.amount().is_finite());
+}
+
+/// A SOFR leg and a fed funds leg ending on Good Friday 2026 accrue over the same 31
+/// New York days, although SOFR has no fixing that day and fed funds has one.
+#[test]
+fn overnight_basis_legs_accrue_over_the_same_days_on_a_sofr_holiday() {
+    use finstack_quant_cashflows::builder::FloatingLegCompounding;
+
+    let as_of = date(2026, 3, 2);
+    let leg = |index: &str, fixing_calendar: &str| FloatLegSpec {
+        discount_curve_id: CurveId::new("USD-OIS"),
+        index_id: index.into(),
+        forward_curve_id: CurveId::new(index),
+        spread_bp: Decimal::ZERO,
+        frequency: Tenor::monthly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: Some("usny".into()),
+        stub: StubKind::ShortFront,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some(fixing_calendar.into()),
+        start: date(2026, 3, 3),
+        end: date(2026, 4, 3),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+        payment_lag_days: 2,
+        end_of_month: false,
+    };
+    let swap = BasisSwap::new(
+        "SOFR-FF",
+        Money::from((10_000_000_i64, Currency::USD)),
+        leg("USD-SOFR-OIS", "sofr"),
+        leg("USD-FEDFUNDS", "usny"),
+    )
+    .expect("basis swap");
+    let mut market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("discount"))
+        .expect("insert discount");
+    for index in ["USD-SOFR-OIS", "USD-FEDFUNDS"] {
+        market = market
+            .insert(ForwardCurve::flat(index, as_of, 0.04, DayCount::Act360).expect("forward"))
+            .expect("insert forward");
+    }
+    for leg in [&swap.primary_leg, &swap.reference_leg] {
+        let schedule = swap
+            .floating_leg_schedule(leg, &market, as_of)
+            .expect("cashflows");
+        let coupon = schedule.get_flows().first().expect("coupon");
+        assert_eq!(coupon.get_date(), date(2026, 4, 7));
+        assert!((coupon.get_accrual_factor() * 360.0 - 31.0).abs() < 1e-9);
+        // Undiscounted, the annuity is the coupon's own accrual fraction.
+        let annuity = swap.annuity_for_leg(leg, &market, as_of).expect("annuity");
+        assert!((annuity * 360.0 - 31.0).abs() < 1e-9);
+    }
 }

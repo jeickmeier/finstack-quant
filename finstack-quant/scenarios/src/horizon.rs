@@ -68,10 +68,9 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::CalendarId;
-use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::PricingOptions;
+use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 
-use crate::engine::ApplicationReport;
+use crate::engine::{ApplicationReport, expand_hierarchy_operations};
 use crate::{ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec};
 
 /// Project an instrument through a scenario and attribute the resulting P&L.
@@ -138,7 +137,8 @@ pub struct HorizonBreakeven {
 /// * `as_of` - Opening valuation date.
 /// * `scenario` - The horizon without the move, usually a
 ///   [`OperationSpec::TimeRollForward`] holding period plus any other fixed
-///   moves; it must not already contain `shift`.
+///   moves. It must not already contain a parallel move of the curve `shift`
+///   names, directly or through the hierarchy, and a roll must apply shocks.
 /// * `shift` - A [`OperationSpec::CurveParallelBp`] naming the curve to move.
 ///   Its `bp` is the far end of the search: the breakeven is sought between
 ///   0 bp and `bp` (for example 200 bp for a widening up to 200 bp, or
@@ -151,7 +151,10 @@ pub struct HorizonBreakeven {
 /// # Errors
 ///
 /// Returns a validation error when `shift` is not a nonzero
-/// `CurveParallelBp`, a solver error when the horizon P&L does not change sign
+/// `CurveParallelBp`, when `scenario` already moves the same curve in parallel
+/// (the solved size would be the extra move, not the breakeven) or holds a roll
+/// with `apply_shocks = false` (the engine would skip the move); a solver
+/// error when the horizon P&L does not change sign
 /// between 0 bp and `bp` (no breakeven in the range), and propagates every
 /// error of [`compute_horizon_return`].
 pub fn horizon_breakeven(
@@ -163,7 +166,13 @@ pub fn horizon_breakeven(
     config: Option<FinstackConfig>,
     calendar_id: Option<&str>,
 ) -> crate::Result<HorizonBreakeven> {
-    let OperationSpec::CurveParallelBp { bp: far_bp, .. } = shift else {
+    let OperationSpec::CurveParallelBp {
+        curve_kind: shift_kind,
+        curve_id: shift_id,
+        bp: far_bp,
+        ..
+    } = shift
+    else {
         return Err(crate::Error::Validation(format!(
             "horizon_breakeven solves a curve_parallel_bp shift, got {}",
             shift.kind()
@@ -174,6 +183,35 @@ pub fn horizon_breakeven(
             "the shift's bp is the far end of the breakeven search and must be finite and nonzero"
                 .into(),
         ));
+    }
+    let expanded =
+        expand_hierarchy_operations(&scenario.operations, market, scenario.resolution_mode)?;
+    for operation in expanded.operations.iter() {
+        match operation {
+            OperationSpec::CurveParallelBp {
+                curve_kind,
+                curve_id,
+                bp,
+                ..
+            } if curve_kind == shift_kind && curve_id == shift_id => {
+                return Err(crate::Error::Validation(format!(
+                    "scenario '{}' already shifts {curve_kind:?} curve '{curve_id}' by {bp} bp; \
+                     remove that operation and let horizon_breakeven solve for the whole move",
+                    scenario.id
+                )));
+            }
+            OperationSpec::TimeRollForward {
+                apply_shocks: false,
+                ..
+            } => {
+                return Err(crate::Error::Validation(format!(
+                    "scenario '{}' rolls with apply_shocks = false, so the searched shift would \
+                     never be applied; set apply_shocks = true",
+                    scenario.id
+                )));
+            }
+            _ => {}
+        }
     }
     let mut analyzer =
         HorizonAnalysis::new(AttributionMethod::default(), config.unwrap_or_default());
@@ -419,29 +457,12 @@ impl HorizonAnalysis {
         as_of_t1: Date,
     ) -> crate::Result<(Money, Money, PnlAttribution)> {
         let pricing_options = self.pricing_options();
-        let prepared_endpoints = if as_of_t1 > as_of_t0 {
-            instrument
-                .horizon_observed_state(
-                    market_t0,
-                    as_of_t0,
-                    as_of_t1,
-                    instrument.default_model(),
-                    false,
-                )?
-                .map(|rolled_inst| -> crate::Result<(Money, Money)> {
-                    let val_t0 = instrument.value(market_t0, as_of_t0)?;
-                    let val_t1 = rolled_inst.value(market_t1, as_of_t1)?;
-                    Ok((val_t0, val_t1))
-                })
-                .transpose()?
-        } else {
-            None
-        };
         let request = AttributionRequest {
             execution_policy: ExecutionPolicy::Parallel,
             strict_validation: false,
             pricing_options: Some(&pricing_options),
-            prepared_endpoints,
+            // A roll publishes no closing prices: observed levels stay held.
+            simulated_closing: true,
             ..AttributionRequest::new(
                 instrument,
                 market_t0,

@@ -831,7 +831,7 @@ def test_python_matches_the_cross_host_golden() -> None:
     expected = json.loads(REFERENCES.read_text())["merton"]
     assert merton["num_paths"] == 64
     assert merton["num_simulated_paths"] == 128
-    assert merton["default_rate"] == 0.1171875
+    assert merton["default_rate"] == 0.125
     assert merton["clean_price_pct"] == pytest.approx(expected["clean_price_pct"], abs=1e-12)
     for metric in ("expected_loss", "expected_shortfall_95", "path_pv_dispersion_fraction"):
         assert merton[metric] == pytest.approx(expected[metric], abs=1e-14)

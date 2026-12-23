@@ -258,9 +258,10 @@ pub enum Penalty {
     },
 }
 
-/// What a categorical level absent from the term's training rows means: a
-/// cohort's rows under scope `per_cohort`, the rows of every fitted cohort
-/// under scope `shared`.
+/// What predicting or serving a categorical level absent from the term's
+/// training rows means: a cohort's rows under scope `per_cohort`, the rows of
+/// every fitted cohort under scope `shared`. A constraint that names such a
+/// level is skipped under either policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Unseen {

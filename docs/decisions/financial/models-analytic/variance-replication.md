@@ -8,6 +8,16 @@
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
+> **Amended 2026-12-22 (owner: option tails below the error budget count as
+> zero).** In item 18 a wing that computes to zero with a positive edge volatility
+> is not an error when it is below its numerical budget. When the probability in
+> the integrand never exceeds `1e-11`, the whole wing is at most `1e-11·σ_edge²`
+> of annual variance, the tolerance that item 17 gives it, and it counts as zero.
+> A single sample too small for a normal floating-point number counts as zero
+> too. The error would have rejected the daily expiries of every variance swap,
+> whose outer strikes lie tens of standard deviations away. A failed or nonfinite
+> sample is still an error.
+
 ## Accepted decision for checked variance replication and explicit Black wings
 
 All 26 decisions were accepted on **2026-11-10**. Implementation reconciliation
@@ -272,10 +282,8 @@ decision 13 asks.
 - **Budget.** Each wing has its own absolute tolerance of `1e-11·σ_edge²` in
   annual variance. It is a constant of the model, not a caller input.
 - **Far edges return zero.** When the probability in the integrand never
-  exceeds `1e-11`, the wing is below its budget and returns zero. Decision 18
-  would make this an error for a positive edge volatility. That would reject
-  the daily expiries of every variance swap, whose edges lie tens of standard
-  deviations away.
+  exceeds `1e-11`, the wing is below its budget and returns zero, as decision 18
+  allows since its amendment of the same day.
 
 The finite-strip mode of decision 13, its explicit selection by the caller
 and the amounts reported under decision 20 are not implemented. Both product

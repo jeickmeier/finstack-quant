@@ -17,6 +17,58 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### P&L attribution counts every payment inside the window
+
+- **Option and cap settlements** were missing from total P&L in all four
+  methods. A USD 10m 3% cap that receives 25,000 on a caplet fixed at 4%
+  reported a total of -25,027.63 with markets unchanged. It is -27.63. A
+  thousand calls struck at 100 that expire at 115 and pay two days later
+  reported -10,010.96 over that window. They earn 4,989.04.
+- **Payments fixed by a price observed inside the window** were booked at the
+  opening projection. A commodity forward delivered at 80 against a contract
+  price of 65 reported 0.55 instead of 9,992.88. A USD 5m bond index total
+  return swap reported 47,505 instead of 144,411. The difference from the
+  projected amount is now booked to the factor that was observed, and a note
+  states both amounts.
+- **Missing records are errors.** An NDF past its fixing date without a
+  recorded fixing, or an option without its settlement record, no longer
+  returns a total without the payment.
+- **Products that fix on the closing date** no longer count the move twice. A
+  commodity forward maturing that day put 9,988 of spot P&L into rates as well,
+  offset in the residual.
+- **Fixings observed inside the window** are spot P&L, not carry. For an Asian
+  option whose spot moves from 100 to 110, carry was +717 and is -58.
+- **Pull to par** discounts the bond's flows at its own opening yield. A par
+  bond with a 200 bp credit spread reported +2,899 per USD 1m over 90 days. It
+  is -115. The rest moves to roll-down, and total carry does not change.
+- **FX touch, barrier and digital options, and variance swaps** can be
+  attributed. They failed when the surface carried an expiry clock, or when the
+  window contained an observation. A variance swap paid inside the window needs
+  its payment state recorded as `Discharged`.
+- **Metrics-based attribution (breaking)** flags a result invalid when a
+  declared market source moved and no metric measures it, for example a SABR
+  cube, an FX delta surface or a total return swap's index. With strict
+  validation, the default, that is an error. The move used to sit in the
+  residual of a valid result.
+- **Taylor attribution (breaking, Rust):** `TaylorAttributionConfig::vol_bump`
+  is an `Option` in the surface's own quote unit. By default it is 0.01 for
+  Black quotes and 0.0001 for normal quotes. The old default of 0.01 failed for
+  normal volatilities below 100 bp and left about a fifth of the volatility P&L
+  unexplained just above it.
+- **Autocallable theta** counts a redemption paid on the roll date. In the test
+  case with a 100,000 redemption and a 2,000 coupon, theta was -103,140 and is
+  -1,140.
+- **A scenario time roll** that includes a cap or floor records the fixings it
+  crosses at their opening projections, as it does for swaps. The rolled market
+  used to fail for a missing fixing.
+- **NDFs, commodity forwards and total return swaps** use a recorded fixing or
+  level only from its own date. An NDF with a later fixing recorded used to
+  show no FX risk before it.
+- **New in Rust:** `AttributionRequest` gains `simulated_closing`, for a
+  scenario horizon without recorded closes, and `prepared_measures`.
+  `Instrument::horizon_observed_state` takes a `HorizonHold`, and
+  `Instrument::with_bumped_fx_quote` takes the valuation date.
+
 ### American and Bermudan option theta and gamma with dated events
 
 - **Equity and commodity options on the tree model** no longer change tree
@@ -136,6 +188,117 @@
 - **In Rust,** `RangeAccrualTerms::effective_bounds()` returns the resolved band
   and replaces `effective_lower_bound(spot)` and `effective_upper_bound(spot)`.
 
+### Sampling error of Merton Monte Carlo bonds
+
+- **Prices change:** seeded Merton Monte Carlo bond prices and the measures
+  taken from them. Paths took neighbouring random streams, whose first draws
+  are correlated, so the reported standard error was too small for bonds close
+  to maturity. For a one-month bond near its barrier with 100,000 paths, 57 of
+  100 nominal 95% intervals missed the exact price; now 3 do. The one-year
+  bond measured was close to correct before.
+
+### Constrained curve fits: weight scale, response unit and levels not held
+
+- **`curve_fit.fit` under constraints** no longer depends on the scale of the
+  weights or the unit of the response. With `raw` weights near `1e8`, such as
+  amounts outstanding in USD, constraints a curve can meet were often refused
+  as constraints that "cannot all hold". Weights near `1e-6` lost the binding
+  flags and multipliers, and spreads stated as decimals often ended as
+  `solve_failed`. The rare `solve_failed` outcomes at ordinary weights are gone
+  from the samples tested as well, except for some fits with two pins very close
+  together.
+- **Changed rule:** a constraint or ladder step that names a level its cohort
+  holds no rows of is skipped with the reason `unseen_level` under
+  `unseen: "zero"` too. The level was compared at an effect of zero, so a
+  ladder over notches set every notch effect of a rating to zero when the
+  rating held no bond in the first or last notch, an error of 5 to 20 bp in the
+  cases measured. `unseen` still governs prediction and serving. A rating that
+  lacks an end notch is not ordered against its neighbor on that side; the
+  diagnostics list the skipped step.
+- **Two sides that are the same observation**, such as a cohort's average and
+  the mix of its own level shares, ask nothing at a gap of zero and are refused
+  by name at a positive gap.
+- **An answer the solver could not improve**, just short of its own target, is
+  accepted when every row holds within `feasibility_tolerance`. It was reported
+  as `solve_failed`.
+- When constraints cannot all hold, the error may name another of the rows that
+  conflict than before. Where rows depend on one another, as on a grid with more
+  points than the curve has coefficients, the multipliers may be another valid
+  set.
+- Constrained fits otherwise move in their last digits. Fits without
+  constraints, and fits whose constraints do not bind, are unchanged.
+
+### Exact node shocks apply a repeated pillar once
+
+- **Curve, commodity and volatility-index node shocks in `exact` mode** now
+  treat two tenors on one pillar, such as `12M` and `1Y`, the way
+  `interpolate` mode does and the field's documentation states. Equal sizes
+  are one shock. Before, they added up: +10 bp named twice moved the pillar
+  20 bp, and a commodity +10% named twice moved it 21%.
+- **Different sizes on one pillar are an error** (`ValueError` in Python) that
+  names both tenors. Before, they added up without a warning.
+- **Par-CDS shocks** accept a repeated tenor of equal size. Before, the
+  recalibration rejected it as a duplicate target.
+
+### Prepay-default correlation removed
+
+- **Breaking:** a structured-credit correlation structure holds asset
+  correlations only. `prepay_default_correlation` (flat) and `prepay_default`
+  (sectored) are gone, and a deal or note that still has either field is
+  rejected on load: delete the field. **No price changes**, because no pricer
+  read it. Prepayments and defaults move with one shared factor.
+- **Breaking:** the `prepay_default_correlation_pts` scenario operation is gone
+  from Rust, Python and WASM. It reported a shock as applied while every value
+  stayed the same.
+- **In Rust,** `CorrelationStructure::flat(asset_correlation)` and
+  `CorrelationStructure::sectored(intra_sector, inter_sector)` lose their last
+  argument, and `prepay_default_correlation()` and `bump_prepay_default()` are
+  removed.
+
+### Gamma and higher Greeks from the PDE option models
+
+- **Equity options priced with `pde_crank_nicolson_1d` or `pde_adi_2d`** now
+  read delta and gamma from the solved grid. They were differences of
+  reprices, and every reprice built a different grid. For a call struck at 100
+  with 20% volatility, the worst gamma error over spots from 90 to 110 falls
+  from 10% to 0.02% at one year and from 65% to 0.04% at five years. The Heston
+  model was up to 23% wrong for ten-year options with the spot at the strike;
+  it is now within 0.2% in the four cases measured.
+- **Speed, charm and color** use those deltas and gammas. On the
+  one-dimensional model, vanna, volga and the spot-volatility cross gamma keep
+  one grid for all three volatilities. At 20% and 40% volatility, volga was
+  off by 7% to 99% of its largest value and is now within 0.4%.
+- **Prices, vega, theta and rho do not change**, and no default model is
+  affected. The spot bump setting no longer changes delta or gamma of these two
+  models.
+- **`Grid1D::derivatives` and `PdeSolution::derivatives`** (Rust) return the
+  first two derivatives of a solution at any point of its domain.
+
+### Scenario checks and failures from the December 22 review
+
+- **An FX shock warns about every cross it leaves out of line with its pivot
+  legs.** Before, the check read only quotes set on the matrix. It missed
+  crosses quoted by the provider and pairs with no quote of their own, which a
+  shock fixes at the shocked level. It also no longer reports a cross the shock
+  cannot affect. An exposure simulation stops on any scenario warning. With a
+  pivot currency set, one that simulates an unquoted cross, or a leg of a cross
+  only the provider quotes, therefore now stops, as it already did when the
+  matrix quotes the cross.
+- **`horizon_breakeven` refuses two scenarios it cannot solve**: one that
+  already moves the same curve in parallel, directly or through the hierarchy
+  (it returned only the extra move), and
+  one whose roll has `apply_shocks=False` (it failed with a solver error).
+- **Validation rejects** node and volatility-bucket tenors that do not parse, an
+  empty `instrument_types` list, and an equity id listed twice. A repeated id
+  used to compound: -20% named twice gave -36%.
+- **An equity shock of exactly -100% can no longer overwrite a historical
+  fixing.** Smaller shocks were already refused.
+- **A composite leg that cannot be rebuilt fails the instrument shock** and is
+  named in the error. Before, it was skipped and the other legs were shocked.
+- **A failed scenario leaves the caller's instruments unchanged** (Rust; Python
+  and WASM work on copies). A forecast shock that fails in one period leaves the
+  whole node unchanged; before, the earlier periods kept their shocked values.
+
 ### Labelled tables for transition, generator and covariance matrices
 
 - **New error:** `TransitionMatrix(...)`, `TransitionMatrix.from_labeled`,
@@ -222,6 +385,39 @@ was derived outside the engine, unless it is marked as measured.
 - A valuation or paydown before a shifted coupon's first observation counts
   earns no index interest. It used to be an error. A complete coupon with no
   observation window, such as Saturday to Monday, is still an error.
+- **Both legs of a swap accrue over the same days.** Overnight legs rolled their
+  accrual dates on the index's fixing calendar, so a SOFR leg ran up to three days
+  past the fixed leg whenever SOFR was closed and New York was open: every Good
+  Friday, and Fridays such as June 18, 2027. Swap, basis, cross-currency and cap
+  coupons now accrue between the leg's own coupon dates. A fixing that runs past a
+  coupon end counts only for the coupon's days. A USD 100m one-year SOFR swap
+  ending on Good Friday 2027, on a flat 4% curve, pays floating interest of
+  4,081,079.29 (was 4,115,301.48) and has a par rate of 4.0252% (was 4.0589%).
+  The curve bootstrapped from one such 4% quote moves its payment-date discount
+  factor 0.959771 to 0.959447. Only curves with a quoted swap that has a coupon
+  date on such a day move. The December 16, 2026 vendor curve is one: its 1Y into
+  5Y forward moves 4.4101234761% to 4.4101233959%.
+  A swap built with `adjust_fixed_accrual_dates` off still accrues its fixed leg
+  between unadjusted dates.
+- **An overnight swap leg that names no calendar rolls on weekends only**, as its
+  payments and the fixed leg already did. Its accrual used the fixing calendar, or
+  the currency's default. A leg that starts on New Year's Day now accrues from that
+  day, and needs the fixing before it if that fixing is already published. Name the
+  payment calendar (`usny` for USD) to roll to the next business day. The example
+  European swaption, which names none, moves 153,514.61 to 153,569.82 at 20%
+  volatility on a flat 3% curve.
+- **Revolvers earn the overnight index on every day of a balance.** A draw,
+  repayment or margin change on a day the index does not fix moved the averaging
+  window to the next fixing day. A balance held only over the closure earned the
+  margin and a zero index rate. USD 20m drawn on Good Friday 2027 and repaid on
+  Monday, on top of USD 10m at a flat 4%, moves the first-quarter coupon 95,754.82
+  to 105,605.25. The same draw over an ordinary weekend moves 96,680.46 to
+  103,248.99. A period boundary on such a day splits the fixing the same way, so
+  a coupon with no such draw can move a little: 107,788.10 to 107,787.86 when the
+  draw is on the Thursday and the period ends on a Sunday. A period or balance that
+  starts on such a day needs the fixing before it if that fixing is already
+  published. With an observation shift, a balance held only over the closure has no
+  fixing of its own and is now an error.
 - **A rate that names no fixing calendar uses its index's own**, in the schedule
   builder and in `RateSpec`; an unregistered index uses weekdays. The builder
   used the coupon's calendar and `RateSpec` used weekdays, so one rate could fix

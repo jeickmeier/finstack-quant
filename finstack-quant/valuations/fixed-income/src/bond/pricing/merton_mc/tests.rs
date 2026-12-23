@@ -281,14 +281,16 @@ fn toggle_requires_explicit_no_default_elections_for_loss_diagnostics() {
         result.path_pv_dispersion_fraction,
         with_reference.path_pv_dispersion_fraction
     );
-    // Offline PCG64 simulation of the 21 seed-42 paths gives no
-    // defaults and two cash coupons on every path, 120 per 100 face
-    // against the all-PIK benchmark of 121.
-    assert_eq!(with_reference.path_statistics.default_rate, 0.0);
-    assert!((with_reference.dirty_price_pct - 120.0).abs() < 1e-12);
-    assert!(
-        (with_reference.expected_loss.expect("loss") - 0.008_264_462_809_917_356).abs() < 1e-14
+    // An offline NumPy PCG64 replay of the 21 seed-42 paths gives three
+    // defaults, in months 14, 16 and 18. Each has paid one cash coupon and
+    // recovers 40, 50 per 100 face, and the other 18 paths pay 120. The mean
+    // is 110 against the all-PIK benchmark of 121.
+    assert_eq!(
+        with_reference.path_statistics.default_rate,
+        0.142_857_142_857_142_85
     );
+    assert!((with_reference.dirty_price_pct - 110.0).abs() < 1e-12);
+    assert!((with_reference.expected_loss.expect("loss") - 0.090_909_090_909_090_91).abs() < 1e-14);
     assert!(with_reference.expected_shortfall_95.is_some());
     assert!(
         config
@@ -880,20 +882,35 @@ fn active_toggle_requires_a_rule_and_its_selected_inputs() {
     .expect("inner grid fits independently");
     let error = price(&config.clone().toggle_model(oversized)).unwrap_err();
     assert!(error.to_string().contains("storage limit"));
-    let overlapping = ToggleExerciseModel::equity_comparison(
-        finstack_quant_models::credit::EquityComparisonParams {
-            seed: run.seed,
-            stream: 0,
-            paths: 2,
-            steps: 1,
-            work_budget: 2,
-            horizon: 1.0,
-            asset_vol: 0.2,
-            risk_free_rate: 0.04,
-        },
-    )
-    .expect("comparison");
-    assert!(price(&config.toggle_model(overlapping)).is_err());
+    let same_seed = |stream| {
+        let rule = ToggleExerciseModel::equity_comparison(
+            finstack_quant_models::credit::EquityComparisonParams {
+                seed: run.seed,
+                stream,
+                paths: 2,
+                steps: 1,
+                work_budget: 2,
+                horizon: 1.0,
+                asset_vol: 0.2,
+                risk_free_rate: 0.04,
+            },
+        )
+        .expect("comparison");
+        price(&config.clone().toggle_model(rule))
+    };
+    // The first published SplitMix64 output for seed 0 is the stream of outer
+    // path 0. The one coupon and two legs of this bond use two decision
+    // streams per path, so the stream just below it also reaches it.
+    const OUTER_PATH_0: u64 = 16_294_208_416_658_607_535;
+    for stream in [OUTER_PATH_0, OUTER_PATH_0 - 1] {
+        let error = same_seed(stream).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("overlaps an outer Merton stream")
+        );
+    }
+    assert!(same_seed(0).is_ok());
 }
 
 fn solvent_toggle_config(rule: ToggleExerciseModel) -> MertonMcConfig {
@@ -1239,14 +1256,14 @@ fn antithetic_se_uses_pair_averages() {
     let result =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
 
-    // Independent PCG64 / Box-Muller replay with reflected normals
-    // and GBM bridge defaults. The price and its sampling error are
+    // Independent NumPy PCG64 / Box-Muller replay on SplitMix64-mixed
+    // streams with reflected normals and GBM bridge defaults. The price and its sampling error are
     // percentage points of par for 5,000 independent pair averages.
     assert_eq!(result.num_paths, 5_000);
     assert_eq!(result.num_simulated_paths, 10_000);
-    assert!((result.path_statistics.default_rate - 0.1867).abs() < 1e-14);
-    assert!((result.dirty_price_pct - 106.166_438_096_529_32).abs() < 1e-10);
-    assert!((result.standard_error - 0.214_288_555_478_949_1).abs() < 1e-12);
+    assert!((result.path_statistics.default_rate - 0.195).abs() < 1e-14);
+    assert!((result.dirty_price_pct - 105.651_031_417_091_59).abs() < 1e-10);
+    assert!((result.standard_error - 0.216_340_454_919_640_43).abs() < 1e-12);
 }
 
 // Semiannual discount factors for continuously compounded zero rates
@@ -1376,12 +1393,13 @@ fn antithetic_bridge_uses_complementary_uniform() {
     let result =
         MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04).expect("ok");
 
-    // An independent PCG64/reflected Box–Muller calculation evolves
-    // log(V/B), counts the first default month, then discounts each month's
-    // recovery and surviving coupons. Using 1-u on the mirror leg gives
-    // 1,925 defaults. Reusing u gives 1,914 and a price of 105.86241187685.
-    let expected_default_rate = 0.1925;
-    let expected_price = 105.798_557_343_964_09;
+    // An independent NumPy PCG64/reflected Box–Muller calculation on
+    // SplitMix64-mixed streams evolves log(V/B), counts the first default
+    // month, then discounts each month's recovery and surviving coupons.
+    // Using 1-u on the mirror leg gives 1,940 defaults. Reusing u gives 1,946
+    // and a price of 105.73372644902.
+    let expected_default_rate = 0.194;
+    let expected_price = 105.778_194_148_088_22;
     assert_eq!(result.path_statistics.default_rate, expected_default_rate);
     assert!(
         (result.clean_price_pct - expected_price).abs() < 5e-10,

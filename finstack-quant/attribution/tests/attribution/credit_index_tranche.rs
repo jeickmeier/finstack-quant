@@ -243,6 +243,36 @@ fn taylor_buckets_correlation_move_into_correlations_pnl() {
     check_usd(pnl.residual, 0.0, 1e-6);
 }
 
+/// No supplied metric measures base correlation. The metrics-based method
+/// keeps the whole move in residual, says so and does not call it explained.
+#[test]
+fn metrics_based_flags_a_correlation_move() {
+    let instrument: Arc<dyn Instrument> = Arc::new(tranche());
+    let opening = market(OPEN, index_hazard(OPEN, 60.0), 0.30);
+    let closing = market(OPEN, index_hazard(OPEN, 60.0), 0.31);
+    let config = FinstackConfig::default();
+    let strict = AttributionRequest::new(&instrument, &opening, &closing, OPEN, OPEN, &config);
+    assert!(attribute_pnl(&AttributionMethod::MetricsBased, &strict).is_err());
+    let pnl = attribute_pnl(
+        &AttributionMethod::MetricsBased,
+        &AttributionRequest {
+            strict_validation: false,
+            ..strict
+        },
+    )
+    .expect("a diagnostic run completes");
+    assert!(pnl.result_invalid);
+    assert!(
+        pnl.meta.notes.iter().any(|note| note.starts_with(&format!(
+            "Base correlation of credit index '{INDEX_ID}' moved"
+        ))),
+        "{:?}",
+        pnl.meta.notes
+    );
+    check_endpoints(&pnl, -1_006_668.975_509, 55_725.641_006);
+    check_usd(pnl.residual, 55_725.641_006, 0.10);
+}
+
 /// A credit index first quoted at T₁ references a hazard curve the opening
 /// market lacks. Restoring the opening hazard family used to remove that
 /// curve and fail on the index's dangling reference; the member exists only at

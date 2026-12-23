@@ -218,9 +218,10 @@ pub struct PnlAttribution {
     pub meta: AttributionMeta,
 
     /// True if residual computation encountered non-finite (NaN/Inf) inputs,
-    /// or if any factor P&L value is non-finite. When `true`, `residual` and
-    /// `meta.residual_pct` are not meaningful and downstream callers should
-    /// treat the attribution as invalid.
+    /// if any factor P&L value is non-finite, or if the metrics-based method
+    /// could not measure the move of a market source the instrument declares.
+    /// `meta.notes` says which. When `true`, the factors do not explain the
+    /// total and downstream callers should treat the attribution as invalid.
     pub result_invalid: bool,
 }
 

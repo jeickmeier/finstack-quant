@@ -1,15 +1,17 @@
 //! Metrics-based P&L attribution orchestrator.
 
 use super::context::MetricsContext;
+use crate::factors::MarketRestoreFlags;
 use crate::pnl_support::*;
-use crate::{AttributionMethod, MoveUnit, PnlAttribution};
+use crate::{AttributionFactor, AttributionMethod, MoveUnit, PnlAttribution};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::{Instrument, MarketDependencies, PricingOptions};
 use finstack_quant_valuations::metrics::{MetricId, collect_period_cash};
 use finstack_quant_valuations::results::ValuationResult;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// Perform metrics-based P&L attribution for an instrument.
@@ -95,6 +97,24 @@ pub fn attribute_pnl_metrics_based(
     as_of_t0: Date,
     as_of_t1: Date,
 ) -> Result<PnlAttribution> {
+    attribute_measures(
+        &recorded_instrument(instrument, as_of_t0),
+        (market_t0, market_t1),
+        (val_t0, val_t1),
+        (as_of_t0, as_of_t1),
+        false,
+    )
+}
+
+/// [`attribute_pnl_metrics_based`] for an instrument stated at the opening
+/// date, on a recorded or a `simulated` closing market.
+fn attribute_measures(
+    instrument: &Arc<dyn Instrument>,
+    (market_t0, market_t1): (&MarketContext, &MarketContext),
+    (val_t0, val_t1): (&ValuationResult, &ValuationResult),
+    (as_of_t0, as_of_t1): (Date, Date),
+    simulated: bool,
+) -> Result<PnlAttribution> {
     validate_attribution_period(as_of_t0, as_of_t1)?;
 
     let total_pnl = compute_pnl_with_fx(
@@ -174,19 +194,28 @@ pub fn attribute_pnl_metrics_based(
     super::equity::apply_spot(&inputs, &mut attribution, &mut non_finite_detected);
     super::cross_factor::apply(&inputs, &mut attribution, &mut non_finite_detected);
     super::inflation::apply(&inputs, &mut attribution, &mut non_finite_detected);
+    super::unmeasured::apply(&inputs, &mut attribution, &mut non_finite_detected)?;
 
     if non_finite_detected {
         attribution.result_invalid = true;
     }
 
-    // After every factor: a coupon reset inside the window pays at its
-    // realized fixing, and the difference from the projection adds to rates.
-    crate::pnl_support::book_realized_period_cash(
-        &mut attribution,
+    // After every factor: cash the window paid beyond its opening projection. A
+    // rate fixing has no sensitivity, so it adds to rates. Any other observed
+    // level moved with a quote that delta or inflation risk already measures.
+    let window = HorizonWindow::new(
         instrument.as_ref(),
+        &inputs.market_deps,
         (market_t0, market_t1),
         (as_of_t0, as_of_t1),
+        simulated,
+    );
+    book_realized_period_cash(
+        &mut attribution,
+        instrument.as_ref(),
+        &window,
         projected_period_cash,
+        |factor| *factor == AttributionFactor::RatesCurves,
     )?;
 
     finalize_attribution(
@@ -208,13 +237,17 @@ pub fn attribute_pnl_metrics_based(
 /// with [`attribute_pnl_metrics_based`]. `None` requests the default menu
 /// narrowed to what the instrument type supports: that menu is a superset, not
 /// a request. Prepared endpoints on the request are not used, because the
-/// method needs priced measures.
+/// method needs priced measures; prepared measures replace both pricings.
 ///
 /// Quote-space credit metrics ([`QUOTE_SPACE_CREDIT_METRICS`]) replay a hazard
 /// curve's calibration recipe. When one of the instrument's hazard curves has
 /// no recipe (it was built directly from hazard rates), the default menu is
 /// priced without those metrics and a note names the curves; credit-curve P&L
-/// then flows to the residual. An explicit `metrics` list is never narrowed.
+/// then flows to the residual. Volatility metrics are left out of the default
+/// menu when a declared volatility is a SABR cube, an FX delta surface or a
+/// volatility-index curve, which have no parallel move to pair them with; if
+/// that source moved, the result is flagged invalid and a note names it. An
+/// explicit `metrics` list is never narrowed.
 pub(crate) fn attribute_request(request: &crate::AttributionRequest<'_>) -> Result<PnlAttribution> {
     let crate::AttributionRequest {
         instrument,
@@ -222,29 +255,78 @@ pub(crate) fn attribute_request(request: &crate::AttributionRequest<'_>) -> Resu
         market_t1,
         as_of_t0,
         as_of_t1,
-        config,
         model_params_t0,
         ..
     } = *request;
     let instrument_t0 = instrument_at_t0(instrument, model_params_t0)?;
-    let mut metrics_instrument = instrument_t0.clone_box();
-    // A zero-day window has no carry (the metrics-based carry step zeroes it),
-    // so the theta horizon is only set for a real window.
-    let window_days = (as_of_t1 - as_of_t0).whole_days();
-    if window_days > 0
-        && let Some(overrides) = metrics_instrument.get_metric_pricing_overrides_mut()
-    {
-        let days = u32::try_from(window_days).map_err(|_| {
-            finstack_quant_core::Error::Validation(format!(
-                "attribution window of {window_days} days exceeds the theta horizon range"
-            ))
-        })?;
-        overrides.theta_period = Some(finstack_quant_core::dates::Tenor::new(
-            days,
-            finstack_quant_core::dates::TenorUnit::Days,
-        )?);
+    let deps = crate::pnl_support::attribution_dependencies(instrument.as_ref(), market_t0)?;
+    let window = HorizonWindow::for_request(request, instrument.as_ref(), &deps);
+    let (val_t0, val_t1, menu_note, repricings) = match request.prepared_measures {
+        Some((val_t0, val_t1)) => (Cow::Borrowed(val_t0), Cow::Borrowed(val_t1), None, 0),
+        None => {
+            let (val_t0, menu_note) = price_measures(request, instrument_t0.as_ref(), &deps)?;
+            let closing = window.closing_state(instrument.as_ref(), MarketRestoreFlags::empty())?;
+            let val_t1 = closing
+                .as_deref()
+                .unwrap_or(instrument.as_ref())
+                .price_with_metrics(market_t1, as_of_t1, &[], pricing_options(request))?;
+            (Cow::Owned(val_t0), Cow::Owned(val_t1), menu_note, 2)
+        }
+    };
+
+    let mut attribution = attribute_measures(
+        &instrument_t0,
+        (market_t0, market_t1),
+        (&val_t0, &val_t1),
+        (as_of_t0, as_of_t1),
+        request.simulated_closing,
+    )?;
+    attribution.meta.num_repricings = repricings;
+    if let Some(note) = menu_note {
+        note_warning(&mut attribution, note, instrument.id(), "credit_curves");
     }
-    let metrics_instrument: Arc<dyn Instrument> = Arc::from(metrics_instrument);
+    if model_params_t0.is_some() {
+        let closing_value_opening_params = window.value(
+            instrument_t0.as_ref(),
+            market_t1,
+            MarketRestoreFlags::empty(),
+        )?;
+        attribution.model_params_pnl = val_t1.value.checked_sub(closing_value_opening_params)?;
+        let step = sensitivity_step(
+            "ModelParameters",
+            FactorWorking::Repriced {
+                pv: closing_value_opening_params,
+            },
+            attribution.model_params_pnl,
+            None,
+            &mut attribution.meta.notes,
+        );
+        attribution.sensitivity_steps.push(step);
+        attribution.meta.num_repricings += 1;
+    }
+    Ok(attribution)
+}
+
+/// The request's pricing options with its configuration attached, so that
+/// sensitivity bump sizes (e.g. `rate_bump_bp`) reach the producers.
+fn pricing_options(request: &crate::AttributionRequest<'_>) -> PricingOptions {
+    request
+        .pricing_options
+        .cloned()
+        .unwrap_or_else(finstack_quant_calibration::recalibration::pricing_options)
+        .with_config(request.config)
+}
+
+/// Price the T₀ instrument with the request's metrics, or with the default
+/// menu narrowed as [`attribute_request`] describes. Returns the note naming
+/// credit metrics that menu had to drop.
+fn price_measures(
+    request: &crate::AttributionRequest<'_>,
+    instrument_t0: &dyn Instrument,
+    deps: &MarketDependencies,
+) -> Result<(ValuationResult, Option<String>)> {
+    let market_t0 = request.market_t0;
+    let metrics_instrument = with_window_theta(instrument_t0, request.as_of_t0, request.as_of_t1)?;
     let mut metrics = match request.metrics {
         Some(metrics) => metrics.to_vec(),
         None => finstack_quant_valuations::pricer::STANDARD
@@ -255,13 +337,7 @@ pub(crate) fn attribute_request(request: &crate::AttributionRequest<'_>) -> Resu
             ),
     };
 
-    // Attach FinstackConfig so sensitivity bump knobs (e.g. rate_bump_bp)
-    // reach the producer instead of silently falling back to defaults.
-    let pricing_options = request
-        .pricing_options
-        .cloned()
-        .unwrap_or_else(finstack_quant_calibration::recalibration::pricing_options)
-        .with_config(config);
+    let pricing_options = pricing_options(request);
     use finstack_quant_valuations::pricer::{InstrumentType, ModelKey};
     let model = pricing_options
         .model
@@ -273,6 +349,14 @@ pub(crate) fn attribute_request(request: &crate::AttributionRequest<'_>) -> Resu
         // A rates-only bond has a parallel Z-spread metric. Only a
         // credit-consuming model exposes hazard-quote buckets.
         metrics.retain(|metric| *metric != MetricId::BucketedCs01);
+    }
+    if request.metrics.is_none()
+        && deps
+            .unique_vol_surface_ids()
+            .iter()
+            .any(|id| !super::unmeasured::has_vol_quotes(market_t0, id))
+    {
+        metrics.retain(|metric| !VOLATILITY_METRICS.contains(metric));
     }
     let mut menu_note = None;
     let curves = if request.metrics.is_none() {
@@ -305,41 +389,11 @@ pub(crate) fn attribute_request(request: &crate::AttributionRequest<'_>) -> Resu
     }
     let val_t0 = metrics_instrument.price_with_metrics(
         market_t0,
-        as_of_t0,
+        request.as_of_t0,
         &metrics,
-        pricing_options.clone(),
+        pricing_options,
     )?;
-    let val_t1 = instrument.price_with_metrics(market_t1, as_of_t1, &[], pricing_options)?;
-
-    let mut attribution = attribute_pnl_metrics_based(
-        &metrics_instrument,
-        market_t0,
-        market_t1,
-        &val_t0,
-        &val_t1,
-        as_of_t0,
-        as_of_t1,
-    )?;
-    attribution.meta.num_repricings = 2;
-    if let Some(note) = menu_note {
-        note_warning(&mut attribution, note, instrument.id(), "credit_curves");
-    }
-    if model_params_t0.is_some() {
-        let closing_value_opening_params = instrument_t0.value(market_t1, as_of_t1)?;
-        attribution.model_params_pnl = val_t1.value.checked_sub(closing_value_opening_params)?;
-        let step = sensitivity_step(
-            "ModelParameters",
-            FactorWorking::Repriced {
-                pv: closing_value_opening_params,
-            },
-            attribution.model_params_pnl,
-            None,
-            &mut attribution.meta.notes,
-        );
-        attribution.sensitivity_steps.push(step);
-        attribution.meta.num_repricings += 1;
-    }
-    Ok(attribution)
+    Ok((val_t0, menu_note))
 }
 
 /// Default-menu metrics that replay a hazard curve's calibration recipe
@@ -350,6 +404,15 @@ const QUOTE_SPACE_CREDIT_METRICS: [MetricId; 6] = [
     MetricId::SpreadGamma,
     MetricId::CrossGammaRatesCredit,
     MetricId::CrossGammaSpotCredit,
+    MetricId::CrossGammaCreditVol,
+];
+
+/// Default-menu metrics that need a parallel volatility move.
+const VOLATILITY_METRICS: [MetricId; 5] = [
+    MetricId::Vega,
+    MetricId::Volga,
+    MetricId::CrossGammaSpotVol,
+    MetricId::CrossGammaFxVol,
     MetricId::CrossGammaCreditVol,
 ];
 

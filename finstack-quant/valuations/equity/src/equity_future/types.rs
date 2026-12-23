@@ -435,6 +435,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityFuture {
         Some(self.terms.settlement_date)
     }
 
+    fn has_settlement_record(&self) -> bool {
+        self.terms.settlement_price.is_some()
+    }
+
     fn theta_observed_state(
         &self,
         market: &MarketContext,
@@ -444,8 +448,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityFuture {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if self.terms.settlement_price.is_some()
-            || as_of > self.terms.last_trading_date
+        if as_of > self.terms.last_trading_date
             || rolled_date <= self.terms.last_trading_date
             || rolled_date > self.terms.settlement_date
         {

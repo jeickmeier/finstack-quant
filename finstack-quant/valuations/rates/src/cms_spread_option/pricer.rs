@@ -396,7 +396,12 @@ impl Pricer for CmsSpreadOptionPricer {
     }
 }
 
-fn cms_spread_payoff(long_rate: f64, short_rate: f64, strike: f64, option_type: OptionType) -> f64 {
+pub(super) fn cms_spread_payoff(
+    long_rate: f64,
+    short_rate: f64,
+    strike: f64,
+    option_type: OptionType,
+) -> f64 {
     let spread = long_rate - short_rate;
     match option_type {
         OptionType::Call => (spread - strike).max(0.0),

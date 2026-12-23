@@ -70,15 +70,6 @@ pub(super) fn apply_spot(
                 attribution,
                 non_finite_detected,
             );
-            if market_scalar_ids.len() > 1 {
-                attribution.meta.notes.push(format!(
-                    "Spot Delta/Gamma attribution pairs aggregate sensitivity with the primary \
-                     scalar '{}' only; the instrument declares {} scalars, so differential \
-                     moves across scalars are approximated",
-                    market_scalar_ids[0].as_str(),
-                    market_scalar_ids.len()
-                ));
-            }
         } else if market_scalar_ids.is_empty() {
             apply_fx_spot_delta(inputs, attribution, delta, non_finite_detected);
         } else {
@@ -113,10 +104,17 @@ fn apply_fx_spot_delta(
         return;
     }
     let Some(spot_shift) = inputs.shifts.fx_spot_diff else {
+        let deps = &inputs.market_deps;
+        let rate_forwards = crate::pnl_support::rate_forwards(deps, inputs.market_t0).count();
         attribution.meta.notes.push(
-            "Delta not applied: no declared spot or FX pair; its forward-rate move is \
-             attributed through DV01 in the rates factor"
-                .into(),
+            if deps.curves.forward_curves.len() > rate_forwards {
+                "Delta not applied: it is measured on a price curve, and no spot is declared to \
+                 pair it with"
+            } else {
+                "Delta not applied: no declared spot or FX pair; its forward-rate move is \
+                 attributed through DV01 in the rates factor"
+            }
+            .into(),
         );
         return;
     };

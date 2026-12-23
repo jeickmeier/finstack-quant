@@ -96,6 +96,9 @@ fn test_bucketed_vs_parallel_dv01_sanity() {
     // Use lookback=0 to avoid requiring historical fixings at as_of for the first coupon.
     swap.float_leg.compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     swap.float_leg.forward_curve_id = "USD_OIS".into();
+    // New Year's Day start: roll both legs to the first US business day.
+    swap.fixed_leg.calendar_id = Some("usny".into());
+    swap.float_leg.calendar_id = Some("usny".into());
 
     let disc_curve = build_flat_discount_curve(0.05, as_of);
     let market = MarketContext::new()

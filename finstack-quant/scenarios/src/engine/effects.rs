@@ -11,7 +11,7 @@ use crate::error::Result;
 use crate::spec::{CurveKind, OperationSpec};
 use crate::warning::Warning;
 use finstack_quant_core::FxHashSet;
-use finstack_quant_core::market_data::bumps::{BumpSpec, BumpType, Bumpable, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, BumpType, MarketBump};
 use finstack_quant_core::market_data::context::CurveStorage;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::types::{CurveId, PriceId};
@@ -141,7 +141,6 @@ fn generate_effects(
         | OperationSpec::InstrumentSpreadBpByType { .. }
         | OperationSpec::InstrumentSpreadBpByAttr { .. }
         | OperationSpec::AssetCorrelationPts { .. }
-        | OperationSpec::PrepayDefaultCorrelationPts { .. }
         | OperationSpec::StructuredCreditAssumptions { .. }
         | OperationSpec::TimeRollForward { .. }
         | OperationSpec::HierarchyCurveParallelBp { .. }
@@ -197,7 +196,6 @@ fn market_target_for_id(op: &OperationSpec, id: &CurveId) -> Option<ScenarioMark
         | OperationSpec::InstrumentSpreadBpByType { .. }
         | OperationSpec::InstrumentSpreadBpByAttr { .. }
         | OperationSpec::AssetCorrelationPts { .. }
-        | OperationSpec::PrepayDefaultCorrelationPts { .. }
         | OperationSpec::StructuredCreditAssumptions { .. }
         | OperationSpec::HierarchyCurveParallelBp { .. }
         | OperationSpec::HierarchyCommodityCurveParallelPct { .. }
@@ -286,8 +284,7 @@ fn requested_shock(op: &OperationSpec) -> Option<ShockMagnitude> {
         OperationSpec::CurveParallelBp { bp, .. }
         | OperationSpec::InstrumentSpreadBpByType { bp, .. }
         | OperationSpec::InstrumentSpreadBpByAttr { bp, .. } => uniform(*bp, ShockUnit::Bp),
-        OperationSpec::AssetCorrelationPts { delta_pts }
-        | OperationSpec::PrepayDefaultCorrelationPts { delta_pts } => {
+        OperationSpec::AssetCorrelationPts { delta_pts } => {
             uniform(*delta_pts, ShockUnit::Absolute)
         }
         OperationSpec::StmtForecastPercent { .. }
@@ -487,9 +484,21 @@ pub(super) fn apply_generated_effects(
                 flush_pending_bumps(sink.pending_bumps, ctx.market)?;
                 let before = ctx.market.get_price(id.as_str()).ok().map(scalar_level);
                 if (pct + 100.0).abs() <= f64::EPSILON {
-                    let current = ctx.market.get_price(id.as_str())?.clone();
-                    let wiped = current.apply_bump(BumpSpec::multiplier(0.0))?;
-                    ctx.market.insert_price_mut(id.as_str(), wiped);
+                    // The in-place bump needs a positive multiplier; the typed
+                    // scalar bump takes zero and guards fixings the same way.
+                    let spec = BumpSpec::multiplier(0.0);
+                    let wipeout = if ctx.market.get_price(id.as_str())?.is_unitless() {
+                        MarketBump::UnitlessScalar {
+                            id: id.clone(),
+                            spec,
+                        }
+                    } else {
+                        MarketBump::PriceScalar {
+                            id: id.clone(),
+                            spec,
+                        }
+                    };
+                    *ctx.market = ctx.market.bump([wipeout])?;
                 } else {
                     ctx.market
                         .apply_price_bump_fraction_in_place(id.as_str(), pct / 100.0)?;

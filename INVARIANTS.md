@@ -282,8 +282,9 @@ dynamics, period aggregation, eligibility and recovery stay product-owned.
 Pool prepayment uses explicit annual CPR shocks, checked monthly conversion
 and bounded SMM expectations. Refinance burnout uses a named baseline,
 and each regime transition advances with its applied month. Correlation
-structures preserve authored dependence. Scalar routes and factor coupling
-require explicit choices, and shocks revalidate the full resulting structure.
+structures preserve authored dependence. Prepayments and defaults share one
+factor. Scalar routes require an explicit choice, and shocks revalidate the
+full resulting structure.
 [Accepted prepayment and pool correlation contract](docs/decisions/financial/models-and-valuations-credit/08-prepayment-and-pool-correlation.md#accepted-decision-for-checked-prepayment-and-pool-correlation).
 
 Credit copulas preserve literal PD endpoints, explicit conditional factor
@@ -422,7 +423,8 @@ volatility uses an explicit gross premium basis and checked cash residuals.
 Equity PDEs require explicit model selection and a checked dated payoff basis.
 Use the qualified exercise set, actual prepared grid and query coordinates.
 Verify the unit premium on the admitted settlement basis before applying
-signed quantity. Qualify grid convergence and repriced risk separately.
+signed quantity. Read delta and gamma from the solved grid. Qualify grid
+convergence and repriced risk separately.
 [Accepted equity Black–Scholes and Heston PDE pricing](docs/decisions/financial/valuations-equity-and-composition/09-equity-pde.md#accepted-decision-for-checked-equity-blackscholes-and-heston-pde-pricing).
 
 Equity Heston Fourier and QE-M bind the qualified risk-neutral parameter block,
@@ -3878,7 +3880,8 @@ refinement acceptance in annual-variance units.
 
 Choose finite-strip coverage or full flat-Black wings. Compute modeled
 wings through the positive finite-domain identity with bounded quadrature.
-Preserve exact zero, checked errors, native contributions and actual work.
+A wing below its numerical budget counts as zero. Preserve exact zero, checked
+errors, native contributions and actual work.
 
 Reconcile equity and FX product callers and preserve their dated,
 observation and settlement ownership. Independent numerical and product

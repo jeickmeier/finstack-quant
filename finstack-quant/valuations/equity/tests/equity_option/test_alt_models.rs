@@ -104,17 +104,16 @@ fn pde_cn1d_matches_black_scholes() {
     );
 }
 
-/// Bump-and-revalue gamma through the European CN1D PDE must track analytic
-/// Black-Scholes gamma for a SHORT-DATED ATM call.
+/// Gamma of the European CN1D PDE must track analytic Black-Scholes gamma for a
+/// SHORT-DATED ATM call.
 ///
-/// A central second difference of PVs is exactly what the equity-option
-/// metrics layer computes when it bumps the spot scalar and re-prices, and it
-/// samples the PDE solution right at the payoff kink where discretization
-/// error concentrates. This guards the end-to-end gamma quality of the
-/// production PDE configuration (Rannacher-damped CN per Rannacher 1984;
-/// Giles & Carter 2006) against grid/scheme regressions.
+/// The spot sits right at the payoff kink, where discretization error
+/// concentrates. This guards the end-to-end gamma quality of the production PDE
+/// configuration (Rannacher-damped CN per Rannacher 1984; Giles & Carter 2006)
+/// against grid/scheme regressions. Longer maturities and the other Greeks are
+/// covered in `test_pde_greeks.rs`.
 #[test]
-fn pde_cn1d_bump_gamma_matches_analytic_for_short_dated_atm() {
+fn pde_cn1d_gamma_matches_analytic_for_short_dated_atm() {
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2024 - 01 - 19); // ~2.6 weeks
     let (spot, strike, vol, rate) = (100.0, 100.0, 0.20, 0.03);
@@ -132,14 +131,14 @@ fn pde_cn1d_bump_gamma_matches_analytic_for_short_dated_atm() {
             PricingOptions::default(),
         )
         .expect("PDE gamma");
-    let gamma_fd = result.measures[&finstack_quant_valuations_core::metrics::MetricId::Gamma];
+    let gamma_pde = result.measures[&finstack_quant_valuations_core::metrics::MetricId::Gamma];
     // QuantLib 1.43 BlackCalculator, USD per squared spot unit, 100 shares, ACT/365F.
     let gamma_bs = 8.96852370534855;
 
-    let rel = (gamma_fd - gamma_bs).abs() / gamma_bs;
+    let rel = (gamma_pde - gamma_bs).abs() / gamma_bs;
     assert!(
         rel < 2e-2,
-        "CN1D bump gamma ({gamma_fd}) must track analytic BS gamma ({gamma_bs}) \
+        "CN1D gamma ({gamma_pde}) must track analytic BS gamma ({gamma_bs}) \
          within 2% for a short-dated ATM call; rel err {rel}"
     );
 }

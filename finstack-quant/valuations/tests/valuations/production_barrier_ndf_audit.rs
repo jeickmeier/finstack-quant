@@ -51,7 +51,8 @@ fn market(as_of: Date) -> MarketContext {
 
 #[test]
 fn production_barrier_ndf_reciprocal_quotes_keep_long_base_payoff() {
-    let as_of = date!(2024 - 01 - 02);
+    // The fixing date: the recorded fixing is known from here on.
+    let as_of = date!(2024 - 06 - 28);
     let market = market(as_of);
     let mut inverse = Ndf::example().expect("example");
     inverse.base_currency = Currency::CNY;

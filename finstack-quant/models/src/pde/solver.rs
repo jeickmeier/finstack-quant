@@ -427,8 +427,8 @@ pub(super) fn boundary_value(
 
 /// Solution of a 1D PDE at `t = 0`.
 ///
-/// Contains the full solution vector (including boundaries), the spatial grid,
-/// and linear interpolation.
+/// Contains the full solution vector (including boundaries) and the spatial
+/// grid, with the value and its derivatives at any point of the domain.
 #[derive(Debug, Clone)]
 pub struct PdeSolution {
     /// Spatial grid used for the solve.
@@ -443,5 +443,21 @@ impl PdeSolution {
     /// Uses linear interpolation between grid nodes.
     pub fn interpolate(&self, x: f64) -> f64 {
         self.grid.interpolate(&self.values, x)
+    }
+
+    /// First and second derivative of the solution at `x`; see
+    /// [`Grid1D::derivatives`].
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Query coordinate inside the solved domain, in the problem's
+    ///   coordinate (log-spot for [`super::BlackScholesPde`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `x` is outside the domain or a derivative
+    /// is not finite.
+    pub fn derivatives(&self, x: f64) -> Result<(f64, f64)> {
+        self.grid.derivatives(&self.values, x)
     }
 }

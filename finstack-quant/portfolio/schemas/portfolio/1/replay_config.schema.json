@@ -232,10 +232,13 @@
           "type": "number"
         },
         "vol_bump": {
-          "default": 0.01,
-          "description": "Vol bump size for vega computation (absolute vol points, e.g. 0.01 = 1%).",
+          "default": null,
+          "description": "Vol bump size for vega, in the unit the surface is quoted in: `0.01` is\none Black vol point and `0.0001` is one normal basis point. It must be\nbelow the lowest quote on the surface. When absent, a Black surface is\nbumped by one vol point and a normal surface by one basis point, or by\nhalf the lowest quote if that is smaller.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "type": "object"

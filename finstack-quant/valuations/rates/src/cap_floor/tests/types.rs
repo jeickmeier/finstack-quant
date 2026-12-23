@@ -321,3 +321,66 @@ fn act365l_overnight_cap_uses_each_adjusted_full_coupon() {
         assert!((value.amount() - expected).abs() < 1e-7, "{start} -> {end}");
     }
 }
+
+/// Caplets on compounded SOFR that meet on Good Friday 2026 accrue on the New York
+/// schedule dates and read their last fixing on the SOFR day before.
+#[test]
+fn overnight_caplets_accrue_on_the_schedule_calendar_across_a_sofr_holiday() {
+    let caplet = |start_date, maturity| {
+        let mut caplet = CapFloor::new(crate::cap_floor::CapFloorParams {
+            id: "SOFR-CAPLET".into(),
+            rate_option_type: RateOptionType::Caplet,
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            strike: 0.04,
+            start_date,
+            maturity,
+            frequency: None,
+            day_count: DayCount::Act360,
+            discount_curve_id: "TEST-DISC".into(),
+            index_id: None,
+            forward_curve_id: "USD-SOFR-OIS".into(),
+            vol_surface_id: "TEST-VOL".into(),
+        })
+        .expect("valid caplet");
+        caplet.calendar_id = Some("usny".into());
+        caplet.overnight_coupon = Some(OvernightCouponConvention {
+            compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+            payment_lag_days: 2,
+            fixing_calendar_id: Some("sofr".into()),
+            payment_calendar_id: Some("usny".into()),
+            spread_compounding: OvernightSpreadCompounding::Exclude,
+        });
+        caplet
+    };
+    let good_friday = date(2026, 4, 3);
+    // (start, end, accrual days, payment date, last fixing)
+    for (start, end, days, payment, last_fixing) in [
+        (
+            date(2026, 3, 3),
+            good_friday,
+            31.0,
+            date(2026, 4, 7),
+            date(2026, 4, 2),
+        ),
+        (
+            good_friday,
+            date(2026, 5, 4),
+            31.0,
+            date(2026, 5, 6),
+            date(2026, 5, 1),
+        ),
+    ] {
+        let caplet = caplet(start, end);
+        let periods = caplet.pricing_periods().expect("periods");
+        let [period] = periods.as_slice() else {
+            panic!("one period expected, got {}", periods.len());
+        };
+        assert_eq!((period.accrual_start, period.accrual_end), (start, end));
+        assert!((period.accrual_year_fraction * 360.0 - days).abs() < 1e-9);
+        assert_eq!(period.payment_date, payment);
+        assert_eq!(
+            caplet.final_fixing_date().expect("last fixing"),
+            last_fixing
+        );
+    }
+}

@@ -94,16 +94,18 @@ fn coupon_payment_inside_window_keeps_total_return_identity() {
         .expect("carry_detail must be present");
     // US settlement calendar, Jan 21 coupon USD 25,000. Eleven days
     // earned on 30/360 between Jan 16 and Jan 27 settlements. Flat Street yield at Jan 16 settlement is
-    // 3.9987397% continuous. One cent covers solver precision.
+    // 4.0389822496% semiannual (3.9987397% continuous). Held from Jan 15 to
+    // Jan 25, less the yield the coupon no longer earns after Jan 21, it
+    // returns 1,170.945646175. One cent covers solver precision.
     assert!(
         (cd.coupon_income.as_ref().unwrap().total.amount() - 1_527.77777778).abs() < 1e-6,
         "{cd:?}"
     );
     assert!(
-        (cd.pull_to_par.unwrap().amount() + 356.84525346).abs() < 0.01,
+        (cd.pull_to_par.unwrap().amount() + 356.83213160).abs() < 0.01,
         "{cd:?}"
     );
-    assert!((cd.roll_down.as_ref().unwrap().total.amount() + 15.67187323).abs() < 0.01);
+    assert!((cd.roll_down.as_ref().unwrap().total.amount() + 15.68499509).abs() < 0.01);
     assert!((cd.total.amount() - 1_155.26065109).abs() < 1e-6);
     assert!((attribution.carry.amount() - 1_155.26065109).abs() < 1e-6);
     assert!((attribution.total_pnl.amount() - 1_155.26065109).abs() < 1e-6);

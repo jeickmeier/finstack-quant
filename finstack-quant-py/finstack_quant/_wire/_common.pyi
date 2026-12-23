@@ -2001,7 +2001,6 @@ class CorrelationStructureFlat(TypedDict):
     """
 
     asset_correlation: float
-    prepay_default_correlation: float
     structure: Literal["flat"]
 
 class CorrelationStructureSectored(TypedDict):
@@ -2014,7 +2013,6 @@ class CorrelationStructureSectored(TypedDict):
 
     inter_sector: float
     intra_sector: float
-    prepay_default: float
     structure: Literal["sectored"]
 
 class CorrelationStructureMatrix(TypedDict):
@@ -9908,9 +9906,13 @@ class TaylorAttributionConfig(TypedDict):
     """
     Rate bump size for DV01 computation (basis points).
     """
-    vol_bump: NotRequired[float]
+    vol_bump: NotRequired[float | None]
     """
-    Vol bump size for vega computation (absolute vol points, e.g. 0.01 = 1%).
+    Vol bump size for vega, in the unit the surface is quoted in: `0.01` is
+    one Black vol point and `0.0001` is one normal basis point. It must be
+    below the lowest quote on the surface. When absent, a Black surface is
+    bumped by one vol point and a normal surface by one basis point, or by
+    half the lowest quote if that is smaller.
     """
 
 TbaTerm: TypeAlias = Literal["fifteen_year", "twenty_year", "thirty_year"]
@@ -17003,8 +17005,8 @@ class ShockMagnitudeVolBucket(TypedDict):
 
     expiries_years: NotRequired[list[float] | None]
     """
-    Surface grid expiries the shock was restricted to, in years, after
-    snapping the requested tenors to the grid. Absent when every
+    Surface grid expiries the shock was restricted to, in years. Each
+    requested tenor matched a grid expiry exactly. Absent when every
     expiry is shocked.
     """
     kind: Literal["vol_bucket"]
@@ -19423,7 +19425,7 @@ class NdfDict(TypedDict):
     Forward rate uses the explicit override or covered interest rate parity
     with both currency curves.
 
-    ## Post-Fixing (observed_fixing = Some)
+    ## Post-Fixing (observed_fixing = Some, valued on or after `fixing_date`)
     Uses the observed fixing rate for settlement calculation.
 
     The settlement formula depends on `quote_convention`:
@@ -19713,9 +19715,10 @@ class PnlAttributionDict(TypedDict):
     result_invalid: bool
     """
     True if residual computation encountered non-finite (NaN/Inf) inputs,
-    or if any factor P&L value is non-finite. When `true`, `residual` and
-    `meta.residual_pct` are not meaningful and downstream callers should
-    treat the attribution as invalid.
+    if any factor P&L value is non-finite, or if the metrics-based method
+    could not measure the move of a market source the instrument declares.
+    `meta.notes` says which. When `true`, the factors do not explain the
+    total and downstream callers should treat the attribution as invalid.
     """
     sensitivity_steps: NotRequired[list[SensitivityStep]]
     """
@@ -22410,8 +22413,8 @@ class ApplicationReportDict(TypedDict):
     expanded_operations: int
     """
     Number of direct (non-hierarchy) operations produced after hierarchy
-    expansion and resolution-mode deduplication. No-match expansion and
-    deduplication can make this smaller than `user_operations`. Because
+    expansion and resolution-mode deduplication. Deduplication can make
+    this smaller than `user_operations`. Because
     `operations_applied` counts effects rather than operations, the two
     counters are not directly comparable.
     """

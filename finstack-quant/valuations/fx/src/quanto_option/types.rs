@@ -454,11 +454,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
         as_of: Date,
         rolled_date: Date,
         model: finstack_quant_valuations_core::pricer::ModelKey,
-        hold_opening_vol: bool,
+        hold: finstack_quant_valuations_core::instruments::HorizonHold,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if !hold_opening_vol {
+        if !hold.volatility {
             return Ok(None);
         }
         self.theta_observed_state(market, as_of, rolled_date, model)
@@ -495,7 +495,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
                 ),
             );
         }
-        deps.add_fx_pair(self.base_currency, self.quote_currency);
+        // The spot scalar replaces the FX matrix when it is named.
+        if self.fx_spot_id.is_none() {
+            deps.add_fx_pair(self.base_currency, self.quote_currency);
+        }
         Ok(deps)
     }
 
@@ -599,6 +602,13 @@ mod tests {
                 .map(|id| id.as_str()),
             option.fx_spot_id.as_deref()
         );
+        assert!(
+            deps.fx_pairs.is_empty(),
+            "the named FX spot scalar replaces the FX matrix"
+        );
+        let mut on_matrix = option.clone();
+        on_matrix.fx_spot_id = None;
+        let deps = on_matrix.market_dependencies().expect("dependencies");
         assert_eq!(deps.fx_pairs[0].base, option.base_currency);
         assert_eq!(deps.fx_pairs[0].quote, option.quote_currency);
     }

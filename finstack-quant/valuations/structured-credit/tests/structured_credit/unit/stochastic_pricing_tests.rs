@@ -593,7 +593,7 @@ fn mc_variance_no_catastrophic_cancellation_on_large_pv_deal() {
         sc.credit_model.prepayment_spec.clone(),
     ));
     sc.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.3, 0.0).expect("valid correlation"));
+        Some(CorrelationStructure::flat(0.3).expect("valid correlation"));
 
     let market = MarketContext::new()
         .insert(
@@ -705,7 +705,7 @@ fn philox_rng_discipline_determinism_and_stream_sanity() {
         sc.credit_model.prepayment_spec.clone(),
     ));
     sc.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.3, 0.0).expect("valid correlation"));
+        Some(CorrelationStructure::flat(0.3).expect("valid correlation"));
 
     let market = MarketContext::new()
         .insert(
@@ -963,7 +963,7 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
             sc.credit_model.stochastic_default_spec =
                 Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
             sc.credit_model.correlation_structure =
-                Some(CorrelationStructure::sectored(0.30, 0.10, -0.20).expect("valid correlation"));
+                Some(CorrelationStructure::sectored(0.30, 0.10).expect("valid correlation"));
         } else if case.label == "factor_correlated_mc" {
             use finstack_quant_cashflows::builder::DefaultModelSpec;
             sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
@@ -977,7 +977,7 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
                 sc.credit_model.prepayment_spec.clone(),
             ));
             sc.credit_model.correlation_structure =
-                Some(CorrelationStructure::flat(0.3, 0.0).expect("valid correlation"));
+                Some(CorrelationStructure::flat(0.3).expect("valid correlation"));
         }
 
         let market = MarketContext::new()
@@ -1176,7 +1176,7 @@ fn stochastic_estimator_count_deal() -> StructuredCredit {
     sc.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
     sc.credit_model.correlation_structure =
-        Some(CorrelationStructure::sectored(0.30, 0.10, -0.20).expect("correlation"));
+        Some(CorrelationStructure::sectored(0.30, 0.10).expect("correlation"));
     sc
 }
 

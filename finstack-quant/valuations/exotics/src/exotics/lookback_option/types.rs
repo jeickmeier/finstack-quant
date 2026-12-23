@@ -362,19 +362,23 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
         )?;
         let mut observed = self.clone();
         if super::pricer::tracks_max(self) {
-            let next = self.observed_max.map_or(spot, |prev| prev.max(spot));
-            if self.observed_max == Some(next) {
-                return Ok(None);
-            }
-            observed.observed_max = Some(next);
+            observed.observed_max = Some(self.observed_max.map_or(spot, |prev| prev.max(spot)));
         } else {
-            let next = self.observed_min.map_or(spot, |prev| prev.min(spot));
-            if self.observed_min == Some(next) {
-                return Ok(None);
-            }
-            observed.observed_min = Some(next);
+            observed.observed_min = Some(self.observed_min.map_or(spot, |prev| prev.min(spot)));
         }
-        Ok(Some(Box::new(observed)))
+        if rolled_date >= self.expiry {
+            observed.expiry_fixing = Some(spot);
+        }
+        let changed = observed.observed_max != self.observed_max
+            || observed.observed_min != self.observed_min
+            || observed.expiry_fixing != self.expiry_fixing;
+        Ok(changed.then(|| {
+            Box::new(observed) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
+    }
+
+    fn has_settlement_record(&self) -> bool {
+        self.expiry_fixing.is_some()
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

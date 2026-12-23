@@ -2,7 +2,7 @@
 
 use super::engine::*;
 use crate::AttributionRequest;
-use crate::factors::{MarketRestoreFlags, MarketSnapshot};
+use crate::factors::{MarketRestoreFlags, MarketSnapshot, price_fixing_ids, restore_rate_fixings};
 use crate::metrics_based::shifts::{
     CreditKeyRateBucket, CreditMoveBasis, measure_credit_curve_shift_bp,
 };
@@ -45,11 +45,9 @@ pub(super) struct KeyRateBucket {
 /// the opening market and value unchanged.
 pub(super) struct Horizon<'a> {
     instrument: &'a Arc<dyn Instrument>,
-    /// The opening market rolled to `as_of_t1`.
+    /// The opening market rolled to the closing date.
     pub(super) market: MarketContext,
-    opening: &'a MarketContext,
-    as_of_t0: Date,
-    as_of_t1: Date,
+    pub(super) window: HorizonWindow<'a>,
     /// The instrument's value on `market` at `as_of_t1`.
     pub(super) pv: Money,
 }
@@ -68,14 +66,15 @@ pub(super) fn requoted_credit_market(
     curve_ids: &[CurveId],
     provider: &dyn RecalibrationProvider,
 ) -> Result<MarketContext> {
-    if horizon.as_of_t1 <= horizon.as_of_t0 {
-        return Ok(horizon.opening.clone());
+    let window = &horizon.window;
+    if window.as_of_t1 <= window.as_of_t0 {
+        return Ok(window.opening.clone());
     }
-    let source = Arc::new(horizon.opening.clone());
+    let source = Arc::new(window.opening.clone());
     let target = Arc::new(horizon.market.clone());
     let mut market = horizon.market.clone();
     for curve_id in curve_ids {
-        let Ok(hazard) = horizon.opening.get_hazard(curve_id.as_str()) else {
+        let Ok(hazard) = window.opening.get_hazard(curve_id.as_str()) else {
             continue;
         };
         if hazard.hazard_calibration().is_none() {
@@ -98,28 +97,22 @@ pub(super) fn requoted_credit_market(
 }
 
 impl<'a> Horizon<'a> {
-    /// Roll `opening` to `as_of_t1` and value `instrument` there.
+    /// Roll the opening market to the closing date and value `instrument` there.
     pub(super) fn build(
         instrument: &'a Arc<dyn Instrument>,
-        opening: &'a MarketContext,
-        as_of_t0: Date,
-        as_of_t1: Date,
+        window: HorizonWindow<'a>,
     ) -> Result<Self> {
-        let market = frozen_market_at_horizon(instrument.as_ref(), opening, as_of_t0, as_of_t1)?;
-        let pv = horizon_value(
+        let market = frozen_market_at_horizon(
             instrument.as_ref(),
-            &market,
-            opening,
-            true,
-            as_of_t0,
-            as_of_t1,
+            window.opening,
+            window.as_of_t0,
+            window.as_of_t1,
         )?;
+        let pv = window.value(instrument.as_ref(), &market, MarketRestoreFlags::all())?;
         Ok(Self {
             instrument,
             market,
-            opening,
-            as_of_t0,
-            as_of_t1,
+            window,
             pv,
         })
     }
@@ -127,7 +120,7 @@ impl<'a> Horizon<'a> {
     /// Value a bumped horizon market the way `pv` was valued: at `as_of_t1`,
     /// with an equity option or swaption holding its opening vol state.
     pub(super) fn value(&self, market: &MarketContext) -> Result<Money> {
-        self.value_with_opening(market, self.opening)
+        self.value_with_opening(market, self.window.opening)
     }
 
     /// As [`Self::value`], with the opening vol state read from `opening`
@@ -137,13 +130,10 @@ impl<'a> Horizon<'a> {
         market: &MarketContext,
         opening: &MarketContext,
     ) -> Result<Money> {
-        horizon_value(
+        self.window.with_opening(opening).value(
             self.instrument.as_ref(),
             market,
-            opening,
-            true,
-            self.as_of_t0,
-            self.as_of_t1,
+            MarketRestoreFlags::all(),
         )
     }
 }
@@ -583,7 +573,6 @@ pub(super) struct VolFactorInputs<'a> {
     pub(super) strike: f64,
     pub(super) market_t0: &'a MarketContext,
     pub(super) market_t1: &'a MarketContext,
-    pub(super) as_of_t0: Date,
     /// Expansion point of the vega.
     pub(super) horizon: &'a Horizon<'a>,
     pub(super) config: &'a TaylorAttributionConfig,
@@ -604,7 +593,6 @@ pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFa
         strike,
         market_t0,
         market_t1,
-        as_of_t0,
         horizon,
         config,
         repricings,
@@ -613,7 +601,8 @@ pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFa
     let closing = market_t1.get_surface(vol_surface_id)?;
     // An option that expires inside the window has no vega at the horizon
     // and no closing quote at its expiry: its vol move is zero.
-    let native_move = if expiry <= horizon.as_of_t1 && horizon.as_of_t1 > as_of_t0 {
+    let (as_of_t0, as_of_t1) = (horizon.window.as_of_t0, horizon.window.as_of_t1);
+    let native_move = if expiry <= as_of_t1 && as_of_t1 > as_of_t0 {
         0.0
     } else {
         let (t0, t1) = volatility_expiry_times(&opening, &closing, expiry, as_of_t0)?;
@@ -625,13 +614,14 @@ pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFa
         let opening = bump_surface_vol_absolute(market_t0, vol_surface_id.as_str(), bump)?;
         horizon.value_with_opening(&rolled, &opening)
     };
+    let vol_bump = config.vol_bump_for(&opening)?;
     *repricings += 1;
-    let pv_up = value_bumped(config.vol_bump)?;
+    let pv_up = value_bumped(vol_bump)?;
     *repricings += 1;
-    let pv_down = value_bumped(-config.vol_bump)?;
+    let pv_down = value_bumped(-vol_bump)?;
 
     // The ledger reports Vega per 0.01 native sigma and Volga per (0.01 sigma)².
-    let vol_bump_points = config.vol_bump * 100.0;
+    let vol_bump_points = vol_bump * 100.0;
     let vega_per_point = (pv_up.amount() - pv_down.amount()) / (2.0 * vol_bump_points);
     let explained = vega_per_point * vol_move;
 
@@ -665,25 +655,18 @@ pub(super) fn compute_vol_factor(inputs: VolFactorInputs<'_>) -> Result<TaylorFa
 /// produces exactly zero.
 pub(super) fn restored_family_factor(
     request: &AttributionRequest<'_>,
+    window: &HorizonWindow<'_>,
     snapshot: &MarketSnapshot,
     pv_t1: Money,
-    factor: AttributionFactor,
-    flags: MarketRestoreFlags,
+    (factor, flags): (AttributionFactor, MarketRestoreFlags),
     factor_name: &str,
     repricings: &mut usize,
 ) -> Result<TaylorFactorResult> {
     let market_with_t0 = MarketSnapshot::restore_market(request.market_t1, snapshot, flags)?;
     *repricings += 1;
-    // A restored vol family holds the opening quote at its opening
-    // coordinates (swaption cubes, equity effective quotes), as Parallel does.
-    let pv_with_t0 = crate::pnl_support::horizon_value(
-        request.instrument.as_ref(),
-        &market_with_t0,
-        request.market_t0,
-        flags.contains(MarketRestoreFlags::VOL),
-        request.as_of_t0,
-        request.as_of_t1,
-    )?;
+    // A restored family holds what it implies for the instrument, as Parallel
+    // does: a vol quote at its opening coordinates, an observed level.
+    let pv_with_t0 = window.value(request.instrument.as_ref(), &market_with_t0, flags)?;
     Ok(TaylorFactorResult {
         factor,
         factor_name: factor_name.to_string(),
@@ -697,11 +680,11 @@ pub(super) fn restored_family_factor(
 pub(super) fn record_restored_family_factor(
     acc: &mut TaylorAttributionResult,
     request: &AttributionRequest<'_>,
+    window: &HorizonWindow<'_>,
     dependencies: &finstack_quant_valuations::instruments::MarketDependencies,
     pv_t1: Money,
     (factor, flags): (AttributionFactor, MarketRestoreFlags),
-    factor_kind: &str,
-    factor_name: &str,
+    (factor_kind, factor_name): (&str, &str),
 ) {
     let t0_snap = MarketSnapshot::extract_with_dependencies(request.market_t0, flags, dependencies);
     let t1_snap = MarketSnapshot::extract_with_dependencies(request.market_t1, flags, dependencies);
@@ -711,10 +694,10 @@ pub(super) fn record_restored_family_factor(
     let mut repricings = 0;
     let result = restored_family_factor(
         request,
+        window,
         &t0_snap,
         pv_t1,
-        factor,
-        flags,
+        (factor, flags),
         factor_name,
         &mut repricings,
     );
@@ -724,16 +707,19 @@ pub(super) fn record_restored_family_factor(
 /// Isolate T₀ vs T₁ model-parameter P&L by repricing the T₁ market with the
 /// opening snapshot restored onto the instrument.
 pub(super) fn compute_model_params_factor(
-    instrument: &Arc<dyn Instrument>,
-    market_t1: &MarketContext,
-    as_of_t1: Date,
+    request: &AttributionRequest<'_>,
+    window: &HorizonWindow<'_>,
     pv_t1: Money,
     params_t0: &ModelParamsSnapshot,
     repricings: &mut usize,
 ) -> Result<TaylorFactorResult> {
-    let instrument_t0 = instrument_at_t0(instrument, Some(params_t0))?;
+    let instrument_t0 = instrument_at_t0(request.instrument, Some(params_t0))?;
     *repricings += 1;
-    let pv_with_t0 = instrument_t0.value(market_t1, as_of_t1)?;
+    let pv_with_t0 = window.value(
+        instrument_t0.as_ref(),
+        request.market_t1,
+        MarketRestoreFlags::empty(),
+    )?;
     let explained = pv_t1.amount() - pv_with_t0.amount();
     Ok(TaylorFactorResult {
         factor: AttributionFactor::ModelParameters,
@@ -757,22 +743,33 @@ pub(super) struct ThetaFactorOutcome {
 }
 
 /// Measure the discrete fixing surprise with all closing curves and other factors held fixed.
+///
+/// A rate recorded on the instrument, such as a future's settlement price, is
+/// held with the projected fixings.
 pub(super) fn record_fixing_factor(
     acc: &mut TaylorAttributionResult,
     request: &AttributionRequest<'_>,
-    frozen: &MarketContext,
+    horizon: &Horizon<'_>,
+    dependencies: &finstack_quant_valuations::instruments::MarketDependencies,
     pv_t1: Money,
 ) {
-    let expected = frozen.get_rate_fixings();
-    if expected == request.market_t1.get_rate_fixings() {
+    let mut market = request.market_t1.clone();
+    restore_rate_fixings(
+        &mut market,
+        &horizon.market.get_rate_fixings(),
+        &price_fixing_ids(dependencies),
+    );
+    let instrument = request.instrument.as_ref();
+    let observed = horizon.window.observed_rates();
+    let holds_rate = observed != MarketRestoreFlags::empty()
+        && !matches!(horizon.window.held(instrument, observed), Ok(None));
+    if !holds_rate && market.get_rate_fixings() == request.market_t1.get_rate_fixings() {
         return;
     }
-    let mut market = request.market_t1.clone();
-    expected.restore(&mut market);
     let name = "Rate fixings";
-    let result = request
-        .instrument
-        .value(&market, request.as_of_t1)
+    let result = horizon
+        .window
+        .value(instrument, &market, observed)
         .and_then(|pv| {
             Ok(TaylorFactorResult {
                 factor: AttributionFactor::RatesCurves,
@@ -795,7 +792,7 @@ pub(super) fn compute_theta_factor(
 ) -> Result<ThetaFactorOutcome> {
     use finstack_quant_valuations::metrics::collect_period_cash;
 
-    let (as_of_t0, as_of_t1) = (horizon.as_of_t0, horizon.as_of_t1);
+    let (as_of_t0, as_of_t1) = (horizon.window.as_of_t0, horizon.window.as_of_t1);
     let pv_t0_at_t1 = horizon.pv;
     let pv_diff = pv_t0_at_t1.amount() - pv_t0.amount();
 

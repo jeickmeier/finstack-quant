@@ -1149,8 +1149,7 @@
         "correlation_structure": {
           "structure": "sectored",
           "intra_sector": 0.28,
-          "inter_sector": 0.12,
-          "prepay_default": -0.18
+          "inter_sector": 0.12
         },
         "hedge_swaps": [],
         "calendar_id": "nyse",

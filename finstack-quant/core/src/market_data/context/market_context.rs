@@ -327,6 +327,20 @@ impl MarketContext {
         self.fixings_known_through
     }
 
+    /// Latest date whose observations this market reveals to a valuation at
+    /// `as_of`: the later of `as_of` and [`Self::get_fixings_known_through`].
+    ///
+    /// Cash built for an opening date on a market holding the closing vintage
+    /// reads recorded fixings, resets and exercises through this date.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Valuation date of the schedule or price being built.
+    pub fn get_information_date(&self, as_of: Date) -> Date {
+        self.fixings_known_through
+            .map_or(as_of, |known| known.max(as_of))
+    }
+
     /// Capture the exact benchmark observations and their same-day release cutoffs.
     pub fn get_rate_fixings(&self) -> RateFixingSnapshot {
         RateFixingSnapshot {

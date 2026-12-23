@@ -42,7 +42,7 @@ clo.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_corr
 clo.credit_model.stochastic_default_spec =
     Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
 clo.credit_model.correlation_structure =
-    Some(CorrelationStructure::sectored(0.30, 0.10, -0.20).expect("valid correlation"));
+    Some(CorrelationStructure::sectored(0.30, 0.10).expect("valid correlation"));
 ```
 
 `StochasticPrepaySpec`, `StochasticDefaultSpec`, `CorrelationStructure`, and
