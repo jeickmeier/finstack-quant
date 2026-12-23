@@ -27,6 +27,18 @@ impl<T: Instrument> AsInstrument for T {
     }
 }
 
+/// Parts of the opening state an instrument keeps when it is priced at a later
+/// date, see [`Instrument::horizon_observed_state`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HorizonHold {
+    /// Observations dated inside the window (fixings, resets, exercise spots)
+    /// take the level the opening market implies, even where the instrument
+    /// records the observed one.
+    pub observations: bool,
+    /// Implied volatility stays at its opening quote.
+    pub volatility: bool,
+}
+
 /// Unified instrument trait: identity, attributes, and pricing.
 ///
 /// [`value`](Instrument::value) is the rounded NPV. [`value_raw`](Instrument::value_raw)
@@ -845,14 +857,18 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         Ok(None)
     }
 
-    /// Observation state of the instrument after rolling from `as_of` to
-    /// `rolled_date` under a horizon or attribution market.
+    /// Opening state the instrument keeps when it is priced at `rolled_date`
+    /// on a horizon or attribution market.
     ///
-    /// Instruments that freeze opening volatility in
-    /// [`Self::theta_observed_state`] override this method to skip volatility
-    /// freezing when `hold_opening_vol` is `false` so factor repricings do not
-    /// mask volatility moves. All other instruments inherit
-    /// [`Self::theta_observed_state`].
+    /// Attribution reprices one market family at a time, so it holds only the
+    /// opening state that belongs to the family still at its opening level:
+    /// the opening spot is observed only while spot itself is held, and the
+    /// opening volatility only while volatility is held.
+    ///
+    /// The default suits an instrument whose [`Self::theta_observed_state`]
+    /// holds observations alone. An instrument that also freezes opening
+    /// volatility there overrides this method and applies each flag to its own
+    /// part.
     ///
     /// # Arguments
     /// * `market` - Market at `as_of`; supplies opening spot, quotes and levels
@@ -860,13 +876,12 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     /// * `as_of` - Opening valuation date the roll starts from.
     /// * `rolled_date` - Target horizon date, later than `as_of`.
     /// * `model` - Pricing model used for the roll.
-    /// * `hold_opening_vol` - Whether to freeze opening implied volatility on
-    ///   instruments that hold volatility coordinates across a carry roll.
+    /// * `hold` - Which parts of the opening state to keep.
     ///
     /// # Returns
     ///
-    /// `Some(copy)` with the rolled observation state, or `None` to reprice
-    /// `self` unchanged.
+    /// `Some(copy)` with the held state, or `None` to reprice `self`
+    /// unchanged, with the observations it records.
     ///
     /// # Errors
     ///
@@ -877,18 +892,52 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         as_of: Date,
         rolled_date: Date,
         model: ModelKey,
-        hold_opening_vol: bool,
+        hold: HorizonHold,
     ) -> finstack_quant_core::Result<Option<Box<dyn Instrument>>> {
-        let _ = hold_opening_vol;
+        if !hold.observations {
+            return Ok(None);
+        }
         self.theta_observed_state(market, as_of, rolled_date, model)
+    }
+
+    /// The same contract with its record of events stated at `as_of`.
+    ///
+    /// Some contracts carry a dated record: which observations were published,
+    /// or whether the claim was discharged. One record cannot value both ends
+    /// of a period, so total return and attribution restate it at each end.
+    /// The levels themselves still come from the market of that date.
+    ///
+    /// # Arguments
+    /// * `as_of` - Valuation date the record is stated at.
+    ///
+    /// # Returns
+    ///
+    /// `Some(copy)` with the restated record, or `None` when the contract
+    /// carries no dated record or it is already stated at `as_of`.
+    fn recorded_at(&self, as_of: Date) -> Option<Box<dyn Instrument>> {
+        let _ = as_of;
+        None
+    }
+
+    /// Whether the instrument records the observation that fixes the cash paid
+    /// on its last payment date.
+    ///
+    /// Total return over a window that crosses the settlement needs that cash.
+    /// When this is `true`, valuing the instrument on the payment date gives
+    /// the cash from the instrument's own record (an exercise spot, an expiry
+    /// fixing, a final settlement price) and needs no market observation. When
+    /// it is `false` the settled amount is unknown, and collecting the realized
+    /// cash of such a window fails instead of reporting zero.
+    fn has_settlement_record(&self) -> bool {
+        false
     }
 
     /// Raw projected benchmark fixings needed to hold crossed resets across a
     /// forward valuation roll starting at `as_of`.
     ///
-    /// The default implementation reads `projected_fixings` from every
-    /// [`Self::period_cash_components`] schedule when present, otherwise from
-    /// [`CashflowProvider::cashflow_schedule`](finstack_quant_cashflows::CashflowProvider::cashflow_schedule). Scheduleless instruments whose valuation
+    /// The default implementation collects the observations of every
+    /// [`Self::period_cash_components`] entry when present, otherwise it reads
+    /// `projected_fixings` from [`CashflowProvider::cashflow_schedule`](finstack_quant_cashflows::CashflowProvider::cashflow_schedule). Scheduleless instruments whose valuation
     /// depends on an underlying fixing schedule (or carries no fixings)
     /// override this method so theta, attribution and scenario rolls share one
     /// contract.
@@ -909,8 +958,7 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         if !components.is_empty() {
             let mut observations = Vec::new();
             for (leg, _) in components {
-                let schedule = leg.cashflow_schedule(market, as_of)?;
-                observations.extend_from_slice(&schedule.get_meta().projected_fixings);
+                observations.extend(leg.projected_fixing_observations(market, as_of)?);
             }
             return Ok(observations);
         }
@@ -923,7 +971,11 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     /// Physically settled forwards such as bond futures and agency TBAs cannot
     /// expose a standalone cashflow schedule, yet have zero interim contractual
     /// cash while the horizon ends strictly before physical delivery or
-    /// settlement. Returning `Ok(None)` falls back to
+    /// settlement. Coupon options (caps, CMS options, range accruals) pay
+    /// before their last payment date and list no schedule, so they return the
+    /// coupons settled in the window here. A single terminal payment needs no
+    /// override: period cash values it on [`Self::last_payment_date`].
+    /// Returning `Ok(None)` falls back to
     /// [`Self::period_cash_components`] and [`CashflowProvider::cashflow_schedule`](finstack_quant_cashflows::CashflowProvider::cashflow_schedule).
     ///
     /// # Arguments
@@ -1046,8 +1098,10 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     ///
     /// * `relative` - Signed relative move of the quoted level as a decimal
     ///   (`0.01` for +1%).
-    fn with_bumped_fx_quote(&self, relative: f64) -> Option<Box<dyn Instrument>> {
-        let _ = relative;
+    /// * `as_of` - Valuation date of the reprice. A fixing recorded on the
+    ///   contract replaces the quote only from its own date.
+    fn with_bumped_fx_quote(&self, relative: f64, as_of: Date) -> Option<Box<dyn Instrument>> {
+        let _ = (relative, as_of);
         None
     }
 

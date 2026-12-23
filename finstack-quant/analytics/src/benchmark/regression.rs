@@ -505,25 +505,28 @@ pub(crate) fn pair_summary_metrics(
 /// Floating-point estimates are [`f64::NAN`] when fewer than two paired observations are
 /// available or the benchmark is constant; uncertainty additionally needs three pairs.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "BetaWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct BetaResult {
     /// Estimated beta coefficient, or [`f64::NAN`] when fewer than two pairs or a constant benchmark makes it unidentified.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
+    #[schemars(with = "finstack_quant_core::wire::FiniteOrNanWire")]
     pub beta: f64,
     /// Standard error of the beta estimate, or [`f64::NAN`] when undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
+    #[schemars(
+        with = "finstack_quant_core::wire::FiniteOrNanWire<finstack_quant_core::wire::NonNegativeF64Wire>"
+    )]
     pub std_err: f64,
     /// Lower bound of the 95% confidence interval, or [`f64::NAN`] when
     /// undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
+    #[schemars(with = "finstack_quant_core::wire::FiniteOrNanWire")]
     pub ci_lower: f64,
     /// Upper bound of the 95% confidence interval, or [`f64::NAN`] when
     /// undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
+    #[schemars(with = "finstack_quant_core::wire::FiniteOrNanWire")]
     pub ci_upper: f64,
     /// Number of paired observations the regression used: the exact equal-length position-paired sample. Reported even when the
     /// estimates are [`f64::NAN`]. Required in the serialized result.
@@ -532,6 +535,58 @@ pub struct BetaResult {
     /// probability (`0.95` = 95%). The interval is
     /// `beta ± t_{n_obs − 2, (1 + confidence_level) / 2} × std_err`.
     pub confidence_level: f64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BetaWire {
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    beta: f64,
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    std_err: f64,
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    ci_lower: f64,
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    ci_upper: f64,
+    n_obs: usize,
+    confidence_level: f64,
+}
+
+impl TryFrom<BetaWire> for BetaResult {
+    type Error = Error;
+
+    /// Admit only states the estimator can produce for the stated sample size.
+    fn try_from(wire: BetaWire) -> Result<Self> {
+        let bounds = [wire.std_err, wire.ci_lower, wire.ci_upper];
+        let identified = wire.beta.is_finite() && wire.n_obs >= 2;
+        let consistent = if identified && wire.n_obs >= 3 {
+            bounds.iter().all(|v| v.is_finite())
+                && wire.std_err >= 0.0
+                && wire.ci_lower <= wire.beta
+                && wire.beta <= wire.ci_upper
+        } else {
+            (identified || wire.beta.is_nan()) && bounds.iter().all(|v| v.is_nan())
+        };
+        if !consistent {
+            return Err(Error::Validation(
+                "beta result needs a nonnegative standard error, a confidence interval that contains beta, and undefined fields only where its observation count or benchmark leaves them undefined".into(),
+            ));
+        }
+        if wire.confidence_level != BETA_CONFIDENCE_LEVEL {
+            return Err(Error::Validation(format!(
+                "beta confidence_level must be {BETA_CONFIDENCE_LEVEL}, got {}",
+                wire.confidence_level
+            )));
+        }
+        Ok(Self {
+            beta: wire.beta,
+            std_err: wire.std_err,
+            ci_lower: wire.ci_lower,
+            ci_upper: wire.ci_upper,
+            n_obs: wire.n_obs,
+            confidence_level: wire.confidence_level,
+        })
+    }
 }
 
 /// Two-sided confidence level of the [`BetaResult`] interval (95%).
@@ -597,28 +652,74 @@ pub(super) fn jensen_alpha(
 /// zero-variance portfolio, and adjusted R-squared is `NaN` with fewer than
 /// three observations.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "GreeksWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct GreeksResult {
     /// Annualized Jensen alpha, or [`f64::NAN`] when the regression slope is
     /// undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
+    #[schemars(with = "finstack_quant_core::wire::FiniteOrNanWire")]
     pub alpha: f64,
     /// Beta (slope) of portfolio vs benchmark, or [`f64::NAN`] when undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
+    #[schemars(with = "finstack_quant_core::wire::FiniteOrNanWire")]
     pub beta: f64,
     /// R-squared of the regression, or [`f64::NAN`] when undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
+    #[schemars(
+        with = "finstack_quant_core::wire::FiniteOrNanWire<finstack_quant_core::wire::ClosedUnitIntervalF64Wire>"
+    )]
     pub r_squared: f64,
     /// Adjusted R-squared of the regression, or [`f64::NAN`] when undefined.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
+    #[schemars(with = "finstack_quant_core::wire::FiniteOrNanWire")]
     pub adjusted_r_squared: f64,
     /// Number of paired observations the regression used: the exact equal-length position-paired sample. Reported even when the
     /// estimates are [`f64::NAN`]. Required in the serialized result.
     pub n_obs: usize,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GreeksWire {
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    alpha: f64,
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    beta: f64,
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    r_squared: f64,
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+    adjusted_r_squared: f64,
+    n_obs: usize,
+}
+
+impl TryFrom<GreeksWire> for GreeksResult {
+    type Error = Error;
+
+    /// Admit only states the estimator can produce for the stated sample size.
+    fn try_from(wire: GreeksWire) -> Result<Self> {
+        let identified = wire.alpha.is_finite() && wire.beta.is_finite() && wire.n_obs >= 2;
+        let fitted = identified && (0.0..=1.0).contains(&wire.r_squared);
+        let consistent = (identified || wire.alpha.is_nan() && wire.beta.is_nan())
+            && (fitted || wire.r_squared.is_nan())
+            && if fitted && wire.n_obs >= 3 {
+                wire.adjusted_r_squared.is_finite() && wire.adjusted_r_squared <= 1.0
+            } else {
+                wire.adjusted_r_squared.is_nan()
+            };
+        if !consistent {
+            return Err(Error::Validation(
+                "greeks result needs R-squared in [0, 1], adjusted R-squared at most 1, and undefined fields only where its observation count, benchmark or response leaves them undefined".into(),
+            ));
+        }
+        Ok(Self {
+            alpha: wire.alpha,
+            beta: wire.beta,
+            r_squared: wire.r_squared,
+            adjusted_r_squared: wire.adjusted_r_squared,
+            n_obs: wire.n_obs,
+        })
+    }
 }
 
 impl NonFiniteFields for GreeksResult {

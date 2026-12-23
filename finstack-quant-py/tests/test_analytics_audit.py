@@ -5,6 +5,7 @@ import json
 import math
 import pickle
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -13,6 +14,7 @@ from finstack_quant.analytics import (
     MultiFactorResult,
     Performance,
     max_drawdown,
+    multi_factor_greeks,
     sharpe,
     sortino,
     volatility,
@@ -347,3 +349,76 @@ def test_summary_reports_compounded_total_return() -> None:
     summary = panel([0.10, -0.20]).to_pandas(risk_free_rate=0.0, mar=0.0, omega_threshold=0.0, confidence=0.95)
     assert summary.loc["A", "total_return"] == pytest.approx(-0.12, abs=1e-15)
     assert list(summary.columns)[-1] == "total_return"
+
+
+def test_price_recovery_ends_a_drawdown_and_survives_a_round_trip() -> None:
+    prices = [100.0, 96.0, 100.0, 90.0, 100.0, 86.0, 100.0, 105.0]
+    perf = Performance(pd.DataFrame({"A": prices}, index=dates(8)), frequency="daily")
+    restored = Performance.from_json(perf.to_json())
+    for source in (perf, restored, pickle.loads(pickle.dumps(perf))):  # noqa: S301 - trusted in-process round trip
+        assert source.get_drawdown_series() == [[-0.04, 0.0, -0.1, 0.0, -0.14, 0.0, 0.0]]
+        assert [e.duration_days for e in source.drawdown_details("A", n=9)] == [2, 2, 2]
+        assert source.max_drawdown_duration()["A"] == 2
+    state = json.loads(perf.to_json())
+    assert state["prices"] == [prices]
+    state["prices"][0][1] = 97.0
+    with pytest.raises(ValueError, match="do not reproduce the stored returns"):
+        Performance.from_json(json.dumps(state))
+
+
+def test_equal_returns_have_period_statistics() -> None:
+    for count in (3, 6, 12, 24):
+        stats = panel([0.006] * count).period_stats("A", "daily")
+        assert (stats.best, stats.worst, stats.avg_return, stats.avg_win) == (0.006,) * 4
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.int32, np.uint8])
+def test_ticker_index_accepts_numpy_integers(dtype: type[np.integer]) -> None:
+    perf = panel([0.01, -0.02, 0.03, 0.01])
+    assert perf.get_returns_for_ticker(dtype(0)) == perf.get_returns_for_ticker(0)
+    assert perf.period_stats(dtype(0), "daily").n_obs == 4
+    with pytest.raises(AnalyticsError, match="ticker_idx 7 is out of range"):
+        perf.get_returns_for_ticker(dtype(7))
+    for invalid in (np.bool_(False), np.float64(0.0)):
+        with pytest.raises(TypeError, match="ticker_idx"):
+            perf.get_returns_for_ticker(invalid)
+
+
+def test_near_collinear_factors_match_the_exact_solution() -> None:
+    # Exact rational least squares (Python fractions), rounded once. The two
+    # factors differ by about one part in a million.
+    first = [0.0009, 0.0125, -0.0093, 0.0099, -0.0026, -0.0026, 0.019, 0.0016, -0.0004, 0.0073, 0.0113, -0.0003]
+    second = [
+        0.0009000058999999999,
+        0.012499990300000001,
+        -0.0093000037,
+        0.009899995600000001,
+        -0.0026000133,
+        -0.0026000151,
+        0.0189999837,
+        0.0015999976000000001,
+        -0.0004000017,
+        0.0072999968,
+        0.0113000007,
+        -0.0003000134,
+    ]
+    response = [0.0001, 0.0072, -0.0016, 0.0016, -0.0029, -0.0094, 0.0075, -0.008, -0.0059, 0.0081, -0.0032, 0.003]
+    fit = multi_factor_greeks(response, [first, second], 1.0, "excess")
+    assert fit.alpha == pytest.approx(-0.0025160193975761404, rel=1e-8)
+    assert fit.betas == pytest.approx([75696.85671539832, -75696.414984164], rel=1e-8)
+    assert fit.r_squared == pytest.approx(0.3750105234109469, rel=1e-8)
+
+
+def test_regression_json_rejects_impossible_statistics() -> None:
+    perf = panel([0.01, -0.02, 0.03, 0.01])
+    for result, changes in [
+        (perf.beta()[0], {"std_err": -1.0}),
+        (perf.beta()[0], {"ci_lower": 5.0, "ci_upper": -5.0}),
+        (perf.beta()[0], {"confidence_level": 7.0}),
+        (perf.greeks(0.02)[0], {"r_squared": 3.0}),
+        (perf.rolling_volatility("A", 3), {"values": [-0.5, 0.1]}),
+    ]:
+        kind = type(result)
+        assert kind.from_json(result.to_json()).to_json() == result.to_json()
+        with pytest.raises(ValueError, match=kind.__name__):
+            kind.from_json(json.dumps({**json.loads(result.to_json()), **changes}))

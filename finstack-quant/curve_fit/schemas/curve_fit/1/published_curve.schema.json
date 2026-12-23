@@ -1151,7 +1151,7 @@
         },
         {
           "const": "unseen_level",
-          "description": "It names a level that the term did not see in the rows it was fitted\non, and the term's `unseen` policy is `error`: the level cannot be\nserved for that cohort, so there is no value to compare. Under\n`unseen: zero` the level is compared at an effect of zero, as it is\nserved.",
+          "description": "It names a level that the term did not see in the rows it was fitted\non, so there is no estimate of the level's effect to compare. The\nterm's `unseen` policy governs prediction and serving and does not\nchange this.",
           "type": "string"
         },
         {
@@ -1386,7 +1386,7 @@
       "type": "string"
     },
     "Unseen": {
-      "description": "What a categorical level absent from the term's training rows means: a\ncohort's rows under scope `per_cohort`, the rows of every fitted cohort\nunder scope `shared`.",
+      "description": "What predicting or serving a categorical level absent from the term's\ntraining rows means: a cohort's rows under scope `per_cohort`, the rows of\nevery fitted cohort under scope `shared`. A constraint that names such a\nlevel is skipped under either policy.",
       "oneOf": [
         {
           "const": "error",

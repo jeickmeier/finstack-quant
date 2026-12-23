@@ -379,14 +379,14 @@ fn fx_opening_and_shared_curve_bumps_use_one_official_close_and_one_live_level()
             0.2,
         ));
     // Independent Black strip on the forward-split refinement of the eight
-    // quotes, 64 trapezoids per wing, ACT/365F year. Zero carry under common
+    // quotes, truncated-moment flat wings, ACT/365F year. Zero carry under common
     // funding on both legs.
     swap.publication.phase = VariancePhase::BeforeClose;
     let before = swap
         .remaining_forward_variance(&market, today)
         .unwrap()
         .unwrap();
-    assert!((before - 0.040502956908527746).abs() < 1e-12);
+    assert!((before - 0.040502866307608236).abs() < 1e-12);
     swap.publication.phase = VariancePhase::Unpublished;
     assert!(swap.value(&market, today).is_err());
     swap.publication.phase = VariancePhase::Released;
@@ -417,15 +417,15 @@ fn fx_opening_and_shared_curve_bumps_use_one_official_close_and_one_live_level()
     // Live 1.11 against authorized 1.10. Volatility shifts to 19% and
     // 21% affect the entire smile. The common rate shift affects only PV.
     assert!(
-        (result.measures[MetricId::ExpectedVariance.as_str()] - 0.040221949559651075).abs() < 1e-12
+        (result.measures[MetricId::ExpectedVariance.as_str()] - 0.0402218597625383).abs() < 1e-12
     );
-    assert!((result.value.amount() - 219.7300640545638).abs() < 1e-6);
-    assert!((result.measures[MetricId::Vega.as_str()] - 4017.181145415051).abs() < 1e-6);
+    assert!((result.value.amount() - 219.64116491291819).abs() < 1e-6);
+    assert!((result.measures[MetricId::Vega.as_str()] - 4017.143439288615).abs() < 1e-6);
     assert!((result.measures[MetricId::VarianceVega.as_str()] - 990000.).abs() < 1e-8);
     for key in ["dv01", "bucketed_dv01", "bucketed_dv01::USD-OIS::1y"] {
         let actual = result.measures[key];
         assert!(
-            (actual + 0.021973006442078058).abs() < 1e-7,
+            (actual + 0.02196411652789868).abs() < 1e-7,
             "{key} got {actual}"
         );
     }

@@ -315,12 +315,12 @@ pub fn compute_horizon_return(
 /// @param instrumentJson - Canonical `finstack_quant.instrument/1` envelope.
 /// @param marketJson - JSON-serialized `MarketContext`.
 /// @param asOf - Opening valuation date (ISO 8601).
-/// @param scenarioJson - The horizon without the move, usually a `time_roll_forward` holding period, as a `ScenarioSpec` object or JSON.
+/// @param scenarioJson - The horizon without the move, usually a `time_roll_forward` holding period, as a `ScenarioSpec` object or JSON. It must not already contain a `curve_parallel_bp` of the curve `shiftJson` names, directly or through the hierarchy, and its roll must apply shocks.
 /// @param shiftJson - A `curve_parallel_bp` operation naming the curve to move; its `bp` is the far end of the search (the breakeven is sought between 0 bp and `bp`).
 /// @param configJson - Optional FinstackConfig JSON; omit to use defaults.
 /// @param calendarId - Optional built-in holiday calendar for business-day roll adjustment; omit for weekends only.
 /// @returns `shift_bp`, the breakeven size in basis points, and `result`, the horizon result there.
-/// @throws For malformed inputs, a shift that is not a nonzero `curve_parallel_bp`, no sign change of the horizon P&L between 0 bp and `bp`, an unknown calendar, missing market data, or pricing failures.
+/// @throws For malformed inputs, a shift that is not a nonzero `curve_parallel_bp`, a scenario that already moves the same curve in parallel or rolls with `apply_shocks` false, no sign change of the horizon P&L between 0 bp and `bp`, an unknown calendar, missing market data, or pricing failures.
 #[wasm_bindgen(
     js_name = horizonBreakeven,
     unchecked_return_type = "generated.scenarios.HorizonBreakeven"

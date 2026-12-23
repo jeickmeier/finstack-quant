@@ -5,6 +5,7 @@
 //! engine helpers to ensure consistency between PV and greeks.
 
 mod dividend_risk;
+mod pde_grid;
 mod register;
 pub(crate) mod selected_model;
 mod spot_greek_decay;

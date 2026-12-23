@@ -339,6 +339,48 @@ impl VarianceSwap {
         Ok(Some(observed))
     }
 
+    /// This contract with its publication and payment evidence at `as_of`.
+    ///
+    /// The copy keeps the record it came from, so that restating it again at
+    /// another date gives the same contract as restating the original.
+    fn restated(&self, as_of: Date) -> Self {
+        let mut restated = self.clone();
+        let (publication, payment) = restated
+            .theta_observations
+            .record
+            .get_or_insert_with(|| (self.publication.clone(), self.payment));
+        restated.publication = publication.recorded_at(as_of);
+        restated.payment = payment.recorded_at(as_of);
+        restated
+    }
+
+    /// Payoff fixed by the official closes, when `market` knows them through
+    /// the payment date and that date falls in `[start_date, end_date)`.
+    fn recorded_payment(
+        &self,
+        market: &MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>> {
+        let due = self.settlement_date;
+        let known = market
+            .get_fixings_known_through()
+            .is_some_and(|known| known > start_date && known >= due);
+        if !known
+            || due < start_date
+            || due >= end_date
+            || matches!(self.payment, VariancePayment::Residual { .. })
+        {
+            return Ok(None);
+        }
+        let mut settled = self.restated(due);
+        settled.payment = VariancePayment::Unpaid;
+        settled.theta_observations = Default::default();
+        let amount = pricer::compute_pv(&settled, market, due)?;
+        variance_period_cash(amount, market, due, base_currency).map(Some)
+    }
+
     /// Create a canonical example equity variance swap (SPX, 1Y).
     pub fn example() -> finstack_quant_core::Result<Self> {
         use finstack_quant_core::currency::Currency;
@@ -448,6 +490,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for VarianceSwap {
         end_date: Date,
         base_currency: finstack_quant_core::currency::Currency,
     ) -> Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>> {
+        if let Some(paid) = self.recorded_payment(curves, start_date, end_date, base_currency)? {
+            return Ok(Some(paid));
+        }
         let opening = pricer::prepare_schedule(self, start_date)?;
         let Some((due, residual)) = self.payment.resolve(start_date, self.settlement_date)? else {
             return Ok(None);
@@ -517,6 +562,39 @@ impl finstack_quant_valuations_core::instruments::Instrument for VarianceSwap {
         Ok(self.rolled(market, as_of, rolled_date)?.map(|swap| {
             Box::new(swap) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
         }))
+    }
+
+    fn recorded_at(
+        &self,
+        as_of: Date,
+    ) -> Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>> {
+        let restated = self.restated(as_of);
+        (restated.publication != self.publication || restated.payment != self.payment)
+            .then(|| Box::new(restated) as _)
+    }
+
+    fn horizon_observed_state(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+        hold: finstack_quant_valuations_core::instruments::HorizonHold,
+    ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
+        let rolled = if hold.observations {
+            self.rolled(market, as_of, rolled_date)?
+        } else {
+            None
+        };
+        let mut held = match rolled {
+            Some(rolled) => rolled,
+            None if hold.volatility => self.restated(rolled_date),
+            None => return Ok(None),
+        };
+        // The opening surface keeps its own quote clock. A closing surface
+        // is already dated at the horizon.
+        held.theta_observations.opening = hold.volatility.then_some(as_of);
+        Ok(Some(Box::new(held)))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

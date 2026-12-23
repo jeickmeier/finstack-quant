@@ -8,6 +8,15 @@
 
 **Audit provenance:** The original source audit was performed on 2026-11-05 at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. Its historical discrepancies are superseded by the accepted contracts and this implementation. The [source ledger](coverage.json) retains source ownership and dated inspection fingerprints.
 
+> **Amended 2026-12-22 (owner: "Fix everything", after the analytics review).**
+> A mean always lies between the smallest and largest value it averages, but
+> rounding the sum and then the quotient can leave it one unit in the last place
+> outside. `avg_return`, `avg_win` and `avg_loss` are set to the nearer of those
+> two observed values when that happens. Without this, equal returns such as six
+> times 0.6% failed the result's own check that `worst <= avg_return <= best`.
+> This corrects rounding only. The rule against automatic clipping stands for
+> every other field and for any larger difference in the data.
+
 ## Accepted decision: calendar grouping, lookbacks and win-loss statistics
 
 **Accepted:** 2026-11-07.

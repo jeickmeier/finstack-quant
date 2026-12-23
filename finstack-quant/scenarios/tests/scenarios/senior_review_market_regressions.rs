@@ -379,3 +379,117 @@ fn vol_index_interpolated_shocks_move_every_pillar_by_the_shock_curve() {
         assert_eq!(shocked.prices(), &[21.0, 21.0, 21.5, 22.0], "{interp:?}");
     }
 }
+
+/// A recorded fixing is history: no equity shock may move it, a full wipeout
+/// included.
+#[test]
+fn equity_shocks_leave_historical_fixings_unchanged() {
+    for pct in [-50.0, -100.0] {
+        let mut market = MarketContext::new()
+            .insert_price("FIXING:SOFR", MarketScalar::unitless(0.05).expect("scalar"));
+        let mut ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of: date!(2025 - 01 - 01),
+        };
+        let error = ScenarioEngine::default()
+            .apply(
+                &scenario(vec![OperationSpec::EquityPricePct {
+                    ids: vec!["FIXING:SOFR".into()],
+                    pct,
+                }]),
+                &mut ctx,
+            )
+            .expect_err("a fixing cannot be shocked");
+        assert!(
+            error.to_string().contains("historical fixing"),
+            "{pct}%: {error}"
+        );
+        assert_eq!(
+            market
+                .get_price("FIXING:SOFR")
+                .expect("fixing")
+                .get_unitless()
+                .expect("unitless"),
+            0.05
+        );
+    }
+}
+
+/// A leg that fails its own pricing validation cannot be rebuilt with the
+/// shock, so the operation fails and names it instead of shocking the other leg
+/// alone.
+#[test]
+fn descendant_shock_fails_when_a_composite_leg_cannot_be_rebuilt() {
+    let mut composite = CompositeInstrument::example().expect("composite");
+    let InstrumentJson::Equity(long) = composite.spec.legs[0].instrument.as_mut() else {
+        panic!("the example's first leg is an equity");
+    };
+    long.scenario_pricing_overrides.scenario_price_shock_decimal = Some(f64::INFINITY);
+
+    let mut market = MarketContext::new();
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(composite)];
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut instruments),
+        calendar: None,
+        as_of: date!(2025 - 01 - 01),
+    };
+    let error = ScenarioEngine::default()
+        .apply(
+            &scenario(vec![OperationSpec::InstrumentPricePctByType {
+                instrument_types: vec![InstrumentType::Equity],
+                pct: 10.0,
+            }]),
+            &mut ctx,
+        )
+        .expect_err("an unbuildable leg fails the shock")
+        .to_string();
+    assert!(
+        error.contains("COMPOSITE-EXAMPLE") && error.contains("COMPOSITE-LONG"),
+        "{error}"
+    );
+}
+
+/// The caller's instruments are published with the market: when a later shock
+/// fails, neither has changed.
+#[test]
+fn a_failed_application_leaves_the_instruments_unchanged() {
+    let shock = OperationSpec::InstrumentPricePctByType {
+        instrument_types: vec![InstrumentType::Composite],
+        pct: -10.0,
+    };
+    let missing_curve = OperationSpec::CurveParallelBp {
+        curve_kind: finstack_quant_scenarios::CurveKind::Discount,
+        curve_id: "MISSING".into(),
+        discount_curve_id: None,
+        bp: 1.0,
+    };
+    for (operations, expected) in [
+        (vec![shock.clone(), missing_curve], None),
+        (vec![shock], Some(-0.1)),
+    ] {
+        let mut market = MarketContext::new();
+        let mut instruments: Vec<Box<dyn Instrument>> =
+            vec![Box::new(CompositeInstrument::example().expect("composite"))];
+        let mut ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: Some(&mut instruments),
+            calendar: None,
+            as_of: date!(2025 - 01 - 01),
+        };
+        let outcome = ScenarioEngine::default().apply(&scenario(operations), &mut ctx);
+        assert_eq!(outcome.is_ok(), expected.is_some());
+        assert_eq!(
+            instruments[0]
+                .get_scenario_pricing_overrides()
+                .expect("overrides")
+                .scenario_price_shock_decimal,
+            expected
+        );
+    }
+}

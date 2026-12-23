@@ -28,8 +28,9 @@ pub enum BoundsType {
     /// [`CallableRangeAccrual`](crate::exotics::callable_range_accrual)).
     #[default]
     Absolute,
-    /// Bounds are relative to initial spot (e.g., 0.95 = 95% of initial).
-    /// Common for equity-linked range accruals.
+    /// Bounds are multiples of the underlying level fixed at trade inception
+    /// (e.g., 0.95 = 95% of [`RangeAccrualTerms::initial_level`], which is
+    /// required). Common for equity-linked range accruals.
     RelativeToInitialSpot,
 }
 
@@ -43,7 +44,8 @@ pub enum BoundsType {
 ///
 /// The `bounds_type` field controls how `lower_bound` and `upper_bound` are interpreted:
 /// - `Absolute`: Bounds are absolute price levels (e.g., 4500.0 for SPX at 4700)
-/// - `RelativeToInitialSpot`: Bounds are multipliers of the initial spot (e.g., 0.95 = 95%)
+/// - `RelativeToInitialSpot`: Bounds are multipliers of `initial_level`, the underlying
+///   level fixed at inception (e.g., 0.95 = 95%). The band stays fixed as spot moves.
 ///
 /// # Historical Fixings
 ///
@@ -138,6 +140,14 @@ pub struct RangeAccrualTerms {
     #[builder(default)]
     #[serde(default)]
     pub bounds_type: BoundsType,
+    /// Underlying level fixed at trade inception that scales relative bounds.
+    ///
+    /// Positive price in the units of `spot_id`, or a decimal rate for a
+    /// rate-linked note. Required when `bounds_type` is
+    /// `relative_to_initial_spot`, and rejected when it is `absolute`. It never
+    /// defaults to the current spot, which would move the contractual band.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_level: Option<f64>,
     /// Coupon rate earned when in range (must be >= 0)
     pub coupon_rate: f64,
     /// Notional amount
@@ -224,6 +234,7 @@ impl RangeAccrual {
                     .lower_bound(0.95) // 95% of initial spot
                     .upper_bound(1.05) // 105% of initial spot
                     .bounds_type(BoundsType::RelativeToInitialSpot)
+                    .initial_level_opt(Some(100.0))
                     .coupon_rate(0.08) // 8% annual if inside range
                     .notional(Money::from((100_000_i64, Currency::USD)))
                     .day_count(DayCount::Act365F)
@@ -378,6 +389,7 @@ impl RangeAccrualTerms {
     /// - At least one observation date exists
     /// - Observation dates are sorted in ascending order
     /// - Lower bound is strictly less than upper bound
+    /// - `initial_level` is positive with relative bounds and absent with absolute ones
     /// - Coupon rate is non-negative
     /// - Quanto fields are consistent (if correlation is set, fx_vol_surface must be set)
     /// - Past fixing fields are consistent
@@ -407,6 +419,8 @@ impl RangeAccrualTerms {
                 self.lower_bound, self.upper_bound
             )
         })?;
+
+        self.effective_bounds()?;
 
         validation::require_with(self.coupon_rate >= 0.0, || {
             format!(
@@ -483,8 +497,8 @@ impl RangeAccrualTerms {
     ///
     /// # Errors
     ///
-    /// Currently infallible; returns `Result` to match
-    /// [`Instrument::market_dependencies`](finstack_quant_valuations_core::instruments::Instrument::market_dependencies).
+    /// Returns a validation error when [`Self::effective_bounds`] cannot
+    /// resolve the range.
     pub fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -495,7 +509,8 @@ impl RangeAccrualTerms {
             deps.add_forward_curve(projection_curve.clone());
         }
         deps.add_market_scalar_id(self.spot_id.as_str());
-        for strike in [self.lower_bound, self.upper_bound] {
+        let (lower, upper) = self.effective_bounds()?;
+        for strike in [lower, upper] {
             deps.add_volatility_dependency(
                 finstack_quant_valuations_core::instruments::VolatilityDependency::new(
                     self.vol_surface_id.clone(),
@@ -521,36 +536,102 @@ impl RangeAccrualTerms {
         Ok(deps)
     }
 
-    /// Get the effective lower bound for a given initial spot.
+    /// Resolve the contractual range as `(lower, upper)` underlying levels.
     ///
-    /// For `Absolute` bounds, returns the bound as-is.
-    /// For `RelativeToInitialSpot`, returns `initial_spot * lower_bound`.
+    /// `Absolute` bounds are returned as booked. `RelativeToInitialSpot` bounds
+    /// are multiplied by `initial_level`, so the range does not depend on the
+    /// current spot.
     ///
-    /// # Arguments
+    /// # Errors
     ///
-    /// * `initial_spot` - Underlying level at trade inception (price units, or
-    ///   a decimal rate for rate-linked notes) that scales relative bounds.
-    pub fn effective_lower_bound(&self, initial_spot: f64) -> f64 {
-        match self.bounds_type {
-            BoundsType::Absolute => self.lower_bound,
-            BoundsType::RelativeToInitialSpot => initial_spot * self.lower_bound,
+    /// Returns a validation error when relative bounds lack a finite positive
+    /// `initial_level`, when absolute bounds carry one, or when the resolved
+    /// levels are not finite and strictly increasing.
+    pub fn effective_bounds(&self) -> finstack_quant_core::Result<(f64, f64)> {
+        let (lower, upper) = match (self.bounds_type, self.initial_level) {
+            (BoundsType::Absolute, None) => (self.lower_bound, self.upper_bound),
+            (BoundsType::Absolute, Some(level)) => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RangeAccrual initial_level ({level}) applies only to relative_to_initial_spot bounds"
+                )));
+            }
+            (BoundsType::RelativeToInitialSpot, None) => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "RangeAccrual with relative_to_initial_spot bounds requires initial_level, \
+                     the underlying level fixed at trade inception"
+                        .to_string(),
+                ));
+            }
+            (BoundsType::RelativeToInitialSpot, Some(level)) => {
+                validation::validate_f64_positive(level, "RangeAccrual initial_level")?;
+                (level * self.lower_bound, level * self.upper_bound)
+            }
+        };
+        validation::require_with(
+            lower.is_finite() && upper.is_finite() && lower < upper,
+            || {
+                format!(
+                    "RangeAccrual effective bounds must be finite and strictly increasing, got [{lower}, {upper}]"
+                )
+            },
+        )?;
+        Ok((lower, upper))
+    }
+
+    /// Undiscounted coupon once the counts cover every observation.
+    pub(super) fn fixed_coupon(
+        &self,
+        label: &str,
+        id: &InstrumentId,
+    ) -> finstack_quant_core::Result<f64> {
+        match (
+            self.past_observations_in_range,
+            self.total_past_observations,
+        ) {
+            (Some(in_range), Some(total)) if total == self.observation_dates.len() => {
+                let accrual_fraction = in_range as f64 / total as f64;
+                Ok(self.notional.amount()
+                    * self.coupon_rate
+                    * self.accrual_year_fraction()?
+                    * accrual_fraction)
+            }
+            _ => Err(finstack_quant_core::Error::Validation(format!(
+                "{label} '{id}' is fully observed but historical fixing counts are missing or invalid"
+            ))),
         }
     }
 
-    /// Get the effective upper bound for a given initial spot.
+    /// Coupon paid in `(start, end]` as period cash, zero when none is due.
     ///
-    /// For `Absolute` bounds, returns the bound as-is.
-    /// For `RelativeToInitialSpot`, returns `initial_spot * upper_bound`.
-    ///
-    /// # Arguments
-    ///
-    /// * `initial_spot` - Underlying level at trade inception (price units, or
-    ///   a decimal rate for rate-linked notes) that scales relative bounds.
-    pub fn effective_upper_bound(&self, initial_spot: f64) -> f64 {
-        match self.bounds_type {
-            BoundsType::Absolute => self.upper_bound,
-            BoundsType::RelativeToInitialSpot => initial_spot * self.upper_bound,
-        }
+    /// A market that knows the payment date uses the recorded counts. Otherwise
+    /// the opening market counts the observations still to come.
+    pub(crate) fn paid_coupon(
+        &self,
+        label: &str,
+        id: &InstrumentId,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        (start, end): (Date, Date),
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<finstack_quant_valuations_core::metrics::PeriodCash> {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+        let Some(due) = self
+            .payment_date
+            .or_else(|| self.observation_dates.last().copied())
+            .filter(|due| *due > start && *due <= end)
+        else {
+            return Ok(PeriodCash::zero(base_currency));
+        };
+        let known = market
+            .get_fixings_known_through()
+            .is_some_and(|known| known >= due);
+        let rolled = if known {
+            None
+        } else {
+            self.rolled_for_theta(market, start, due, label, id)?
+        };
+        let coupon = rolled.as_ref().unwrap_or(self).fixed_coupon(label, id)?;
+        let paid = Money::from_model_value(coupon, self.notional.currency())?;
+        PeriodCash::paid_on(paid, true, market, due, base_currency)
     }
 
     /// Advance historical observation counters across `(as_of, rolled_date]`
@@ -592,8 +673,7 @@ impl RangeAccrualTerms {
                 label,
             )?
         };
-        let lower = self.effective_lower_bound(level);
-        let upper = self.effective_upper_bound(level);
+        let (lower, upper) = self.effective_bounds()?;
         let in_range = (lower..=upper).contains(&level);
         let mut rolled = self.clone();
         rolled.total_past_observations = Some(existing_total + delta);
@@ -669,6 +749,25 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
         Ok(Some(Box::new(observed)))
     }
 
+    fn period_cash_override(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        self.terms
+            .paid_coupon(
+                "RangeAccrual",
+                &self.id,
+                market,
+                (start_date, end_date),
+                base_currency,
+            )
+            .map(Some)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
@@ -703,6 +802,47 @@ mod audit_regression_tests {
     }
 
     #[test]
+    fn relative_bounds_require_a_positive_initial_level() {
+        let range = RangeAccrual::example().expect("example");
+        assert_eq!(
+            range.terms.effective_bounds().expect("bounds"),
+            (95.0, 105.0)
+        );
+
+        let mut missing = range.terms.clone();
+        missing.initial_level = None;
+        let err = missing.validate().expect_err("no inception level");
+        assert!(err.to_string().contains("requires initial_level"), "{err}");
+        for level in [0.0, -100.0, f64::NAN, f64::INFINITY] {
+            let mut invalid = range.terms.clone();
+            invalid.initial_level = Some(level);
+            assert!(invalid.validate().is_err(), "{level}");
+        }
+
+        let mut json = serde_json::to_value(&range).expect("serialize");
+        json.as_object_mut()
+            .expect("object")
+            .remove("initial_level");
+        let err = serde_json::from_value::<RangeAccrual>(json).expect_err("no inception level");
+        assert!(err.to_string().contains("requires initial_level"), "{err}");
+    }
+
+    #[test]
+    fn absolute_bounds_reject_an_initial_level() {
+        let mut range = RangeAccrual::example_absolute_bounds()
+            .expect("example")
+            .terms;
+        assert_eq!(range.effective_bounds().expect("bounds"), (0.04, 0.06));
+        range.initial_level = Some(0.05);
+        let err = range.validate().expect_err("unused inception level");
+        assert!(
+            err.to_string()
+                .contains("only to relative_to_initial_spot bounds"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn payment_cannot_precede_final_observation() {
         let mut range = RangeAccrual::example().expect("example").terms;
         range.payment_date = Some(date!(2024 - 06 - 01));
@@ -723,7 +863,7 @@ mod audit_regression_tests {
                 .iter()
                 .map(|dependency| dependency.reference_strike)
                 .collect::<Vec<_>>(),
-            vec![Some(range.terms.lower_bound), Some(range.terms.upper_bound)]
+            vec![Some(95.0), Some(105.0)]
         );
         assert_eq!(
             deps.unique_vol_surface_ids(),

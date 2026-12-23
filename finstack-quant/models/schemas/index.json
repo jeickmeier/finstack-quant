@@ -164,7 +164,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/correlation_structure.schema.json",
-      "bytes": 2075,
+      "bytes": 1765,
       "kind": "component",
       "path": "schemas/models/1/correlation_structure.schema.json",
       "summary": "Correlation structure specification.",

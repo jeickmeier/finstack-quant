@@ -31,7 +31,7 @@
 //! | `local_vol` | log-Euler, volatility frozen at the step start | `log_euler`, `euler` |
 //! | `lmm` | predictor-corrector under the terminal measure | none |
 //! | `rough_bergomi` | left-point log-Euler on injected fractional noise | none |
-//! | `rough_heston` | hybrid Volterra kernel scheme | none |
+//! | `rough_heston` | hybrid quadratic-exponential Volterra scheme | none |
 //! | `cheyette_rough` | left-point Euler on injected fractional noise | none |
 //!
 //! Any other pairing is a validation error naming the process and the scheme.

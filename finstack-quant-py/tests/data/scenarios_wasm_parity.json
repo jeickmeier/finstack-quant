@@ -514,18 +514,6 @@
    "mutates_instruments": true
   },
   {
-   "py": "prepay_default_correlation_pts",
-   "args": [
-    -0.1
-   ],
-   "expected": {
-    "kind": "prepay_default_correlation_pts",
-    "delta_pts": -0.1
-   },
-   "requires_instruments": true,
-   "mutates_instruments": true
-  },
-  {
    "py": "structured_credit_assumptions",
    "args": [],
    "kwargs": {

@@ -281,7 +281,7 @@ fn bench_rough_heston_step(c: &mut Criterion) {
             assert!(checked.iter().all(|value| value.is_finite()));
             assert!(checked[0] > 0.0 && checked[1] >= 0.0);
             assert!(work.iter().all(|value| value.is_finite()));
-            assert_eq!(work[2 * n], n as f64);
+            assert_eq!(work[n], n as f64);
             assert_eq!(checked.map(f64::to_bits), path(&mut work).map(f64::to_bits));
             b.iter(|| black_box(path(&mut work)));
         });

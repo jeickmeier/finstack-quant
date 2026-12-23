@@ -29,7 +29,7 @@ pub(crate) use inputs::{
     ModelInputs, collect_inputs, has_future_discrete_dividends, model_error, model_inputs,
     stochastic_vol_inputs,
 };
-pub(crate) use pde::EquityOptionPdePricer;
+pub(crate) use pde::{EquityOptionPdePricer, PdeGreeks};
 pub(crate) use pde2d::EquityOptionHestonPdePricer;
 pub(crate) use rough_bergomi_mc::EquityOptionRoughBergomiMcPricer;
 pub(crate) use rough_heston_fourier::EquityOptionRoughHestonFourierPricer;

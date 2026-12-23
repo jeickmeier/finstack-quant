@@ -245,6 +245,30 @@ pub(crate) fn period_boundaries(start_date: Date, payment_dates: &[Date]) -> Vec
         .collect()
 }
 
+/// Zero period cash while no coupon is paid in `(start, end]`.
+///
+/// Such a note records no coupon fixings, so the amount of a coupon paid
+/// inside the window is unknown. Collecting it fails instead of reporting zero.
+pub(crate) fn no_coupon_cash(
+    id: &InstrumentId,
+    payment_dates: &[Date],
+    (start, end): (Date, Date),
+    base_currency: Currency,
+) -> Result<finstack_quant_valuations_core::metrics::PeriodCash> {
+    match payment_dates
+        .iter()
+        .find(|&&date| date > start && date <= end)
+    {
+        None => Ok(finstack_quant_valuations_core::metrics::PeriodCash::zero(
+            base_currency,
+        )),
+        Some(paid) => Err(finstack_quant_core::Error::Validation(format!(
+            "'{id}' pays a coupon on {paid}, inside the window {start} to {end}, but records no \
+             coupon fixings, so the amount paid is unknown"
+        ))),
+    }
+}
+
 /// Project the contractual `index_tenor` forward rate starting at `proj_start`.
 pub(crate) fn projected_index_forward(
     forward_curve: &ForwardCurve,

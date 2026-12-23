@@ -162,13 +162,13 @@ The flat equity override instead uses deterministic 28% volatility directly.
 Fixed cash uses the published squared log returns. The one-year signed DV01
 controls use central ±1 bp zero-rate shocks to the payment discount factor.
 
-The two SPX forward boundaries require at most 526 option calls and the
-six-month case at most 32,875 (each expiry prices at most its quoted strikes
-plus 258). Both families test exactly one million calls and
+The two SPX forward boundaries require at most 270 option calls and the
+six-month case at most 16,875 (each expiry prices at most its quoted strikes
+plus 130). Both families test exactly one million calls and
 reject 101 expiries of 9,901 calls before pricing. One-sided grids enter the
 first integral and fail before the first option price. The Models
-`variance_replication` tests also cover a Black premium failure inside the
-upper wing and isolation across nested and concurrent requests.
+`variance_replication` tests also cover a Black premium failure at the
+last quoted strike and isolation across nested and concurrent requests.
 
 ## Output and execution
 

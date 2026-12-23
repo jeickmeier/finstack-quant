@@ -160,6 +160,19 @@
     [Black–Scholes price and Greeks](../models-analytic/spot-vanilla-and-greeks.md#accepted-decision-checked-spot-prices-native-derivatives-and-explicit-composite-results),
     [Heston Fourier pricing](../models-analytic/heston-fourier-integration.md#accepted-decision-for-bounded-heston-fourier-pricing)
 
+## Implementation update on 2026-12-22
+
+`Grid1D::derivatives` and `PdeSolution::derivatives` implement clauses 8 to 10
+in one dimension: quadratic nodal estimates with inward end triples, a linear
+blend at the query, and an error for a query outside the closed domain, a wrong
+number of values or a nonfinite result. The two equity option pricers elect the
+extraction of clause 11 for delta and gamma. Record
+[09 of the equity package](../valuations-equity-and-composition/09-equity-pde.md#implementation-update-on-2026-12-22)
+states what they measure. The barrier pricer still reprices. Value queries keep
+their previous clamping, so clause 7 remains open there.
+
+The original observations below refer to the 2026-11-05 audit baseline.
+
 ## Observed choice and algorithm
 
 [grid.rs](../../../../finstack-quant/models/src/pde/grid.rs) requires at least three finite strictly increasing points. Uniform grids fix endpoints exactly. Concentrated grids set d=intensity·(xmax−xmin), a_min=asinh((xmin−center)/d), a_max likewise, then x_i=center+d sinh(a_min+i(a_max−a_min)/(N−1)). Smaller positive intensity concentrates more strongly. Center must be finite but need not lie in the domain. Degenerate sinh range (<1e−15 or nonfinite) and nonmonotone floating-point output fail; no uniform fallback is made.

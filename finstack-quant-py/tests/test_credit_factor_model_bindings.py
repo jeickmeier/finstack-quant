@@ -725,6 +725,16 @@ def test_factor_covariance_dataframe_validates_labels_and_matrix_values() -> Non
         FactorCovarianceMatrix.from_dataframe(indefinite)
 
 
+def test_factor_covariance_constructor_checks_the_labels_of_a_frame() -> None:
+    ids = ["rates", "credit"]
+    values = [[0.04, -0.005], [-0.005, 0.01]]
+    frame = pd.DataFrame(values, index=ids, columns=ids)
+    assert FactorCovarianceMatrix(ids, frame) == FactorCovarianceMatrix(ids, values)
+    assert FactorCovarianceMatrix(ids, pd.DataFrame(values)) == FactorCovarianceMatrix(ids, values)
+    with pytest.raises(ValueError, match="data rows are labelled"):
+        FactorCovarianceMatrix(ids, frame.sort_index().sort_index(axis=1))
+
+
 def test_mixed_unit_covariance_enforces_correlation_bounds() -> None:
     ids = ["index", "rate"]
     matrix = FactorCovarianceMatrix(ids, [[10_000.0, 0.005], [0.005, 1e-8]])

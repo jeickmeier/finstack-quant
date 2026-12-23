@@ -104,9 +104,10 @@ fn option(expiry: Date) -> EquityOption {
     }
 }
 
-/// The option expires on day 10 of a 30-day window. Theta caps its roll at
-/// expiry, so `ThetaPeriodDays` is 10, not 30. Before the fix metrics-based
-/// carry demanded an exact 30-day horizon and the whole call failed.
+/// The option expires on day 10 of a 30-day window and settles on day 12.
+/// Theta caps its roll at settlement, so `ThetaPeriodDays` is 12, not 30.
+/// Before the fix metrics-based carry demanded an exact 30-day horizon and
+/// the whole call failed.
 #[test]
 fn metrics_based_accepts_theta_capped_at_expiry_inside_the_window() {
     let as_of_t0 = date!(2025 - 01 - 02);
@@ -127,9 +128,15 @@ fn metrics_based_accepts_theta_capped_at_expiry_inside_the_window() {
     let pnl = attribute_pnl(&AttributionMethod::MetricsBased, &request)
         .unwrap_or_else(|e| panic!("metrics-based over an expiring window: {e}"));
     // BSM cash call on 100, strike 90, 1,000 units, 4% and 20%:
-    // USD 10,099.124356843 at 10 days, settlement receivable of USD 10,500
-    // discounted two days at 4% to the expiry date, USD 10,497.698882323.
-    let hand_carry: f64 = 398.574525480;
+    // USD 10,099.124356843 at 10 days. Carry holds the opening spot of 100,
+    // which settles at USD 10,000. The recorded exercise spot of 100.5 pays
+    // USD 10,500, so the holder made USD 400.875643157 in all.
+    let hand_carry: f64 = -99.124356843;
+    let hand_total: f64 = 400.875643157;
+    assert!(
+        (pnl.total_pnl.amount() - hand_total).abs() < 1e-6,
+        "{pnl:?}"
+    );
     assert!((pnl.pv_t0.unwrap().amount() - 10_099.124356843).abs() < 1e-6);
     assert!(
         (pnl.carry.amount() - hand_carry).abs() <= 1e-6 * hand_carry.abs().max(1.0),

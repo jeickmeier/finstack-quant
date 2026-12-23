@@ -454,9 +454,9 @@ fn variance_history(swap: &VarianceSwap) -> ScalarTimeSeries {
 
 // Static USD references computed separately by normal-CDF (erfc) evaluation
 // of Black OTM prices on the forward-split strip refined around the forward,
-// including both 64-panel wings
-// (.plans/notebook-analyst-remediation/varswap-references/benches.py). ACT/365F log-linear discount, 1.5% yield,
-// USNY business days, 252 observations/year. Precision is USD 0.00001.
+// with both flat wings from truncated lognormal moments. ACT/365F log-linear
+// discount, 1.5% yield, USNY business days, 252 observations/year. Precision
+// is USD 0.00001.
 fn bench_variance_swap_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("variance_swap_pv");
     let jan2 = date!(2025 - 01 - 02);
@@ -466,41 +466,41 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
     let dates: Vec<_> = include_str!("../../benches/support/usny-2025-h1.txt")
         .split_whitespace()
         .collect();
-    // 2 × 263 = 526, 125 × 263 = 32,875, 125 × 8,000 = 1,000,000 options.
+    // 2 × 135 = 270, 125 × 135 = 16,875, 125 × 8,000 = 1,000,000 options.
     // Both positive-time boundaries of the forward start are replicated.
     for (id, start, end, expected, expiries, per_expiry, calls) in [
         (
             "short_forward",
             jan2,
             jan3,
-            -14_268.024_914_129_32,
+            -14_268.024_360_204_4,
             &dates[..2],
-            263,
-            526,
+            135,
+            270,
         ),
         (
             "long_forward",
             jul1,
             date!(2025 - 07 - 02),
-            -13_959.756_693_159_548,
+            -13_992.090_940_745_753,
             &["2025-07-01", "2025-07-02"][..],
-            263,
-            526,
+            135,
+            270,
         ),
         (
             "6M",
             jan2,
             jul1,
-            -38_313.439_254_115_06,
+            -38_256.107_817_724_49,
             &dates[..],
-            263,
-            32_875,
+            135,
+            16_875,
         ),
         (
             "cap_1000000",
             jan2,
             jul1,
-            -38_197.150_822_360_236,
+            -38_196.904_473_951_85,
             &dates[..],
             8000,
             1_000_000,
@@ -509,7 +509,7 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
             "near_cap_999875",
             jan2,
             jul1,
-            -38_197.151_614_245_9,
+            -38_196.904_473_939_714,
             &dates[..],
             7999,
             999_875,
@@ -545,8 +545,8 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
         });
         group.bench_function(id, |b| {
             let market = match id {
-                "cap_1000000" => variance_strip_market(8807),
-                "near_cap_999875" => variance_strip_market(8806),
+                "cap_1000000" => variance_strip_market(8935),
+                "near_cap_999875" => variance_strip_market(8934),
                 _ => create_equity_market(),
             };
             assert!(
@@ -617,8 +617,8 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
     });
     // 101 expiries × 9,901 calls is exactly one over the global limit.
     for (id, end, strike, expiries, steps) in [
-        ("reject_1000125", jul1, 8808, 125, 8001),
-        ("reject_1000001", date!(2025 - 05 - 27), 10708, 101, 9901),
+        ("reject_1000125", jul1, 8936, 125, 8001),
+        ("reject_1000001", date!(2025 - 05 - 27), 10836, 101, 9901),
     ] {
         group.bench_function(id, |b| {
             let market = variance_strip_market(strike);
@@ -693,7 +693,7 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
             },
         );
     });
-    group.bench_function("seasoned_two_lookups_263_options", |b| {
+    group.bench_function("seasoned_two_lookups_135_options", |b| {
         let swap = variance_swap(jan2, jan6, jan3);
         let market = create_equity_market_at(jan3).insert_series(variance_history(&swap));
         assert_eq!(
@@ -701,11 +701,11 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
                 .expect("official history"),
             [4900.0, 4950.0]
         );
-        partial.strips(&dates[2..], 263, 263).run(
+        partial.strips(&dates[2..], 135, 135).run(
             b,
-            "variance_swap_pv/seasoned_two_lookups_263_options",
+            "variance_swap_pv/seasoned_two_lookups_135_options",
             || swap.value(black_box(&market), jan3).expect("seasoned PV"),
-            |pv| variance::usd(pv, -66_400.529_229_432_02, 1e-5),
+            |pv| variance::usd(pv, -66_400.509_049_608_94, 1e-5),
         );
     });
     let fixed = Case::new(dates, dates).history("SPX", dates);

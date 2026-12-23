@@ -38,6 +38,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_valuations_core::impl_instrument_base;
+use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 use time::macros::date;
 
 pub(crate) use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
@@ -375,6 +376,39 @@ impl Autocallable {
             .attributes(Attributes::new())
             .build()
     }
+
+    /// Copy that observes the opening spot on every date a roll passes.
+    pub(crate) fn held_over(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+    ) -> finstack_quant_core::Result<Option<Self>> {
+        let crossed = self
+            .observation_dates
+            .iter()
+            .copied()
+            .filter(|date| *date > as_of && *date <= rolled_date);
+        let spot = || {
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                market.get_price(&self.spot_id)?,
+                self.notional.currency(),
+            )
+        };
+        let mut observed = self.clone();
+        let mut changed =
+            hold_observations(&mut observed.past_fixings, crossed, as_of, |_| spot())?;
+        if self.initial_level.is_none()
+            && self
+                .observation_dates
+                .iter()
+                .any(|date| *date <= rolled_date)
+        {
+            observed.initial_level = Some(spot()?);
+            changed = true;
+        }
+        Ok(changed.then_some(observed))
+    }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for Autocallable {
@@ -442,38 +476,20 @@ impl finstack_quant_valuations_core::instruments::Instrument for Autocallable {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        let rolled_fixings: Vec<Date> = self
-            .observation_dates
-            .iter()
-            .copied()
-            .filter(|date| {
-                *date > as_of
-                    && *date <= rolled_date
-                    && crate::past_fixings::fixing_on(&self.past_fixings, *date).is_none()
-            })
-            .collect();
-        let needs_initial_level = self.initial_level.is_none()
-            && self
-                .observation_dates
-                .iter()
-                .any(|date| *date <= rolled_date);
-        if rolled_fixings.is_empty() && !needs_initial_level {
-            return Ok(None);
-        }
-        let spot =
-            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                market.get_price(&self.spot_id)?,
-                self.notional.currency(),
-            )?;
-        let mut observed = self.clone();
-        if needs_initial_level {
-            observed.initial_level = Some(spot);
-        }
-        observed
-            .past_fixings
-            .extend(rolled_fixings.into_iter().map(|date| (date, spot)));
-        observed.past_fixings.sort_by_key(|(date, _)| *date);
-        Ok(Some(Box::new(observed)))
+        Ok(self.held_over(market, as_of, rolled_date)?.map(|held| {
+            Box::new(held) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
+    }
+
+    fn period_cash_override(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        super::pricer::paid_cash(self, market, (start_date, end_date), base_currency).map(Some)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

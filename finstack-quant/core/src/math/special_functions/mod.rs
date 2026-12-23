@@ -67,7 +67,7 @@ mod normal;
 mod student_t;
 mod survival;
 
-pub use beta::beta_quantile;
+pub use beta::{beta_quantile, log_beta_quantile};
 pub use logistic::{log_logistic, logistic, logistic_derivative, logistic_tails, softplus};
 pub use normal::{
     erf, erf_inv, erfc_inv, ln_gamma, log_norm_cdf, norm_cdf, norm_cdf_with_params, norm_pdf,

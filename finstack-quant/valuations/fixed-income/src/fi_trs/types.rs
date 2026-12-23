@@ -13,6 +13,7 @@ use finstack_quant_core::{
 };
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_valuations_core::impl_instrument_base;
+use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 use finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive, TrsScheduleSpec};
 use finstack_quant_valuations_core::metrics::{MetricId, MetricRegistry, ShockBasis};
 use rust_decimal::Decimal;
@@ -408,27 +409,22 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
             .and_then(|id| market.get_series(id).ok());
         let resets = self.schedule.reset_dates()?;
         let first_reset = resets.first().copied();
-        let mut missing: Vec<Date> = resets
-            .into_iter()
-            .filter(|&date| {
-                date >= as_of
-                    && date <= rolled_date
-                    && !(Some(date) == first_reset && self.initial_level.is_some())
-                    && !self.theta_fixings.iter().any(|&(d, _)| d == date)
-                    && series.is_none_or(|s| s.get_value_exact(date).is_err())
-            })
-            .collect();
-        missing.dedup();
-        if missing.is_empty() {
-            return Ok(None);
-        }
-        let level = crate::fi_trs::pricer::extract_index_level(self, market)?;
-        let mut observed = self.clone();
-        observed
-            .theta_fixings
-            .extend(missing.into_iter().map(|date| (date, level)));
-        observed.theta_fixings.sort_by_key(|(date, _)| *date);
-        Ok(Some(Box::new(observed)))
+        let crossed = resets.into_iter().filter(|&date| {
+            date >= as_of
+                && date <= rolled_date
+                && !(Some(date) == first_reset && self.initial_level.is_some())
+                && (date > as_of || series.is_none_or(|s| s.get_value_exact(date).is_err()))
+        });
+        let mut theta_fixings = self.theta_fixings.clone();
+        let changed = hold_observations(&mut theta_fixings, crossed, as_of, |_| {
+            crate::fi_trs::pricer::extract_index_level(self, market)
+        })?;
+        Ok(changed.then(|| {
+            Box::new(Self {
+                theta_fixings,
+                ..self.clone()
+            }) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

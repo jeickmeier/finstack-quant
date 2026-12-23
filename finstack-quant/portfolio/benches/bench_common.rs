@@ -83,29 +83,21 @@ mod rates_support {
 
 /// USD NAV of the 250-position trace. Independently assembled from the
 /// 17 class subtotals documented in support/trace.rs. The two daily variance
-/// swaps now contribute USD 127.356673218035 under the forward-split
-/// replication strip (was 256.050178451014 under the K0 strip). Every other
-/// position is unchanged, so the pin is the former 222,609,738.72650814 less
-/// the former pair plus the new pair, both from varswap-references/
-/// portfolio_benches.py. The tranche quadrature and spread solves allow one
-/// cent on the aggregate.
-pub const TRACE_NAV_USD: f64 = 222_609_610.033_002_9;
+/// swaps contribute USD 127.322364435796. The tranche quadrature and spread
+/// solves allow one cent on the aggregate.
+pub const TRACE_NAV_USD: f64 = 222_609_609.998_694_1;
 
 /// Independent 250-position DV01 rollup in USD per bp. Central ±1 bp
 /// continuous zero shifts, EUR 1.10 and GBP 1.25. Each variance swap's
-/// central DV01 is .019463821673110 under the forward-split strip (was
-/// .140689666136765 under the K0 strip): the former -79,699.53094266953
-/// less two former plus two new swap sensitivities. The independent
-/// 501-return strip PVs are documented in support/trace.rs.
-pub const TRACE_DV01_USD: f64 = -79_699.773_394_358_48;
+/// central DV01 is .019402652661206. The independent 501-return strip PVs are
+/// documented in support/trace.rs.
+pub const TRACE_DV01_USD: f64 = -79_699.773_516_696_5;
 
 /// Same 250-position reference by entity. FUND_1 and FUND_2 each hold one
-/// swap, so each moves by the per-swap change in central DV01 above
-/// (former -3,665.299438583016 and -35,387.90160824742). Other entity
-/// totals are unchanged.
+/// variance swap.
 pub const TRACE_ENTITY_DV01_USD: &[(&str, f64)] = &[
-    ("FUND_1", -3_665.420_664_427_484),
-    ("FUND_2", -35_388.022_834_091_89),
+    ("FUND_1", -3_665.420_725_596_496),
+    ("FUND_2", -35_388.022_895_260_9),
     ("FUND_3", -19_848.353_254_902_3),
     ("FUND_4", 1_530.868_574_305_8),
     ("FUND_5", -22_328.845_215_242_6),
@@ -116,9 +108,8 @@ pub const TRACE_ENTITY_DV01_USD: &[(&str, f64)] = &[
 /// Independent large-book subtotals are USD 12,754,282,383.88889 deposits,
 /// 12,182,299,958.21918 bonds, -10,352,736.85003 swaps, 169,875,000 equities,
 /// 26,455,731.00777 options and matching long/short CDS pairs. The variance
-/// pair moves the former 25,158,007,539.397964 by the same 128.693505
-/// as the trace NAV (USD 256.050178451014 to 127.356673218035).
-pub const LARGE_NAV_USD: f64 = 25_158_007_410.704_46;
+/// pair is the one in the trace NAV.
+pub const LARGE_NAV_USD: f64 = 25_158_007_410.670_15;
 
 // Date helpers
 

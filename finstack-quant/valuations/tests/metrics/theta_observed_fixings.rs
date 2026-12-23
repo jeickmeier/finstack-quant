@@ -60,10 +60,12 @@ fn market(as_of: Date) -> MarketContext {
         )
 }
 
+/// `cash` is what the contract pays on `rolled` at the held level.
 fn check_one_day_roll(
     instrument: &dyn Instrument,
     as_of: Date,
     rolled: Date,
+    cash: f64,
 ) -> (Box<dyn Instrument>, f64, f64) {
     let opening = market(as_of);
     let result = instrument
@@ -79,10 +81,10 @@ fn check_one_day_roll(
         )
         .expect("theta prices");
     assert_eq!(result.measures[&MetricId::ThetaPeriodDays], 1.0);
-    assert_eq!(result.measures[&MetricId::ThetaCarry], 0.0);
+    assert_eq!(result.measures[&MetricId::ThetaCarry], cash);
     assert_eq!(
         result.measures[&MetricId::Theta],
-        result.measures[&MetricId::ThetaRollDown]
+        result.measures[&MetricId::ThetaRollDown] + cash
     );
 
     let observed = instrument
@@ -109,7 +111,7 @@ fn asian_theta_records_the_held_spot_for_a_fixing_inside_the_roll() {
     let as_of = date!(2024 - 01 - 30);
     let mut option = AsianOption::example().expect("example asian option");
     option.strike = SPOT;
-    let (observed, theta, pv) = check_one_day_roll(&option, as_of, date!(2024 - 01 - 31));
+    let (observed, theta, pv) = check_one_day_roll(&option, as_of, date!(2024 - 01 - 31), 0.0);
     // Offline Turnbull–Wakeman: use the pairwise GBM covariance of the
     // remaining fixings, Hagan–West discount factors and the observed
     // Jan 31 level. USD tolerances allow numerical moment matching error.
@@ -144,13 +146,14 @@ fn autocallable_theta_records_strike_level_and_fixing_inside_the_roll() {
     let as_of = date!(2024 - 03 - 28);
     let mut note = Autocallable::example().expect("example autocallable");
     note.initial_level = None;
-    let (observed, theta, pv) = check_one_day_roll(&note, as_of, date!(2024 - 03 - 29));
-    // The held spot meets the first call barrier exactly. Redemption
-    // settles on March 29, leaving no note value after the roll.
+    let (observed, theta, pv) = check_one_day_roll(&note, as_of, date!(2024 - 03 - 29), 102_000.0);
+    // The held spot meets the first call barrier exactly. USD 100,000 par and
+    // the 2% coupon settle on March 29, leaving no note value after the roll.
     assert_eq!(pv, 0.0);
     // Converged 2M-path GBM regression pin
-    // (100k-path production MC SE ~ 2.49 USD; 6-SE tolerance = 15 USD).
-    let expected = -103_140.095_400_504_01_f64;
+    // (100k-path production MC SE ~ 2.49 USD; 6-SE tolerance = 15 USD) of the
+    // opening value 103,140.0954: the holder receives 102,000 for it.
+    let expected = -1_140.095_400_504_01_f64;
     assert!((theta - expected).abs() <= 15.0, "{theta}");
     let rolled = observed
         .as_any()
@@ -166,7 +169,7 @@ fn cliquet_theta_records_the_held_spot_for_a_reset_on_the_valuation_date() {
     let mut option = CliquetOption::example().expect("example cliquet");
     option.initial_level = Some(95.0);
     option.past_fixings.clear();
-    let (observed, theta, pv) = check_one_day_roll(&option, as_of, date!(2024 - 03 - 30));
+    let (observed, theta, pv) = check_one_day_roll(&option, as_of, date!(2024 - 03 - 30), 0.0);
     // Closed-form Black-Scholes call-spread target
     // (100k-path production MC SE ~ 5.73 USD).
     let expected_pv = 10_816.498_849_073_478_f64;
@@ -186,7 +189,8 @@ fn cliquet_theta_after_the_first_reset_locks_the_global_cap() {
     let mut option = CliquetOption::example().expect("example cliquet");
     option.initial_level = Some(95.0);
     option.global_cap = 0.025;
-    let (_, theta, pv) = check_one_day_roll(&option, date!(2024 - 03 - 29), date!(2024 - 03 - 30));
+    let (_, theta, pv) =
+        check_one_day_roll(&option, date!(2024 - 03 - 29), date!(2024 - 03 - 30), 0.0);
     // The first 5% locked gain exceeds the 2.5% global cap. The 0% local
     // floor guarantees USD 2,500 on Dec 31 on every remaining path.
     // Offline Hagan–West discounting at 277 and 276 ACT/365F days.

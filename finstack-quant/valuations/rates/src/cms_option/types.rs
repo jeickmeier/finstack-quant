@@ -288,6 +288,48 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsOption {
             .price_internal_with_convexity_raw(self, market, as_of, 1.0)
     }
 
+    /// Coupons the option pays in `(start_date, end_date]`.
+    ///
+    /// A coupon pays its intrinsic value on the fixed CMS rate, or on the
+    /// opening forward swap rate while the fixing is still to come.
+    fn period_cash_override(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+        let strike = self.strike_f64()?;
+        let mut cash = PeriodCash::zero(base_currency);
+        let coupons = self.payment_dates.iter().zip(&self.fixing_dates);
+        for ((&payment_date, &fixing_date), accrual) in coupons.zip(&self.accrual_fractions) {
+            if payment_date <= start_date || payment_date > end_date {
+                continue;
+            }
+            let rate = self.reference_swap().settled_rate(
+                market,
+                start_date,
+                fixing_date,
+                self.cms_tenor,
+                self.cms_fixing_index_id.as_ref(),
+            )?;
+            let paid = finstack_quant_core::money::Money::from_model_value(
+                self.option_type.intrinsic(rate, strike) * accrual * self.notional.amount(),
+                self.notional.currency(),
+            )?;
+            cash = cash.checked_add(PeriodCash::paid_on(
+                paid,
+                false,
+                market,
+                payment_date,
+                base_currency,
+            )?)?;
+        }
+        Ok(Some(cash))
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

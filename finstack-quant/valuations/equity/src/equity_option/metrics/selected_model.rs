@@ -2,10 +2,12 @@
 //!
 //! The native provider prices its Black-Scholes model only. When the metric
 //! context selected another registered model, these helpers differentiate
-//! that model's valuation function through the context's repricing dispatch,
-//! holding the model's explicit parameters fixed: a surface bump is not a
-//! Heston parameter bump or an implicit recalibration.
+//! that model's valuation function, holding the model's explicit parameters
+//! fixed: a surface bump is not a Heston parameter bump or an implicit
+//! recalibration. The PDE models read their second-order Greeks from solved
+//! grids (`pde_grid`); every other sensitivity reprices through the context.
 
+use super::pde_grid::{spot_greeks, volatility_greeks};
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::instruments::OptionGreekKind;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -41,11 +43,24 @@ pub(crate) fn selected_equity_greek(
         });
     }
     match kind {
-        OptionGreekKind::Delta => GenericFdDelta.calculate(context),
-        OptionGreekKind::Gamma => GenericFdGamma.calculate(context),
+        OptionGreekKind::Delta | OptionGreekKind::Gamma => {
+            let greeks = spot_greeks(context, option, &context.curves, context.as_of)?;
+            match (kind, greeks) {
+                (OptionGreekKind::Delta, Some(greeks)) => Ok(greeks.delta),
+                (_, Some(greeks)) => Ok(greeks.gamma),
+                (OptionGreekKind::Delta, None) => GenericFdDelta.calculate(context),
+                (_, None) => GenericFdGamma.calculate(context),
+            }
+        }
         OptionGreekKind::Vega => GenericFdVega.calculate(context),
-        OptionGreekKind::Vanna => GenericFdVanna.calculate(context),
-        OptionGreekKind::Volga => GenericFdVolga.calculate(context),
+        OptionGreekKind::Vanna => match volatility_greeks(context)? {
+            Some(greeks) => Ok(greeks.vanna),
+            None => GenericFdVanna.calculate(context),
+        },
+        OptionGreekKind::Volga => match volatility_greeks(context)? {
+            Some(greeks) => Ok(greeks.volga),
+            None => GenericFdVolga.calculate(context),
+        },
         OptionGreekKind::Theta => selected_equity_theta(context),
         OptionGreekKind::Rho => finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(
             finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only(),
@@ -286,9 +301,9 @@ mod tests {
             ),
             (
                 ModelKey::MonteCarloRoughHeston,
-                7.46213122727415,
-                0.583820664606868,
-                0.02214178596473637,
+                6.810424395753132,
+                0.5733233843397114,
+                0.02867666871730634,
                 1e-9,
                 1e-9,
             ),

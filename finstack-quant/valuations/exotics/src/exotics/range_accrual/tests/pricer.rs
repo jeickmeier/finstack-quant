@@ -785,6 +785,7 @@ fn static_replication_is_scale_invariant_across_spx_and_jpy_usd() {
         inst.terms.lower_bound = spot * 0.90;
         inst.terms.upper_bound = spot * 1.10;
         inst.terms.bounds_type = crate::exotics::range_accrual::BoundsType::Absolute;
+        inst.terms.initial_level = None;
         inst.terms.day_count = finstack_quant_core::dates::DayCount::Act365F;
 
         // One-year lognormal probability over 90%-110%, USD 8,000 coupon.
@@ -841,4 +842,113 @@ fn validates_positive_bounds_phantom_history_and_thirty_e360_observation() {
         "pv={}, expected={expected_jan30_obs_plus_jun30}",
         pv.amount()
     );
+}
+
+/// Seasoned note on a band of 87.5%-112.5% of an inception level of 100, with
+/// one of two past observations in range and two observations left, at exactly
+/// one and two years.
+fn seasoned_relative_range() -> RangeAccrual {
+    let mut inst = RangeAccrual::example().expect("example");
+    inst.terms.start_date = date(2024, 1, 1);
+    inst.terms.observation_dates = vec![
+        date(2024, 7, 1),
+        date(2024, 10, 1),
+        date(2026, 1, 1),
+        date(2027, 1, 1),
+    ];
+    inst.terms.initial_level = Some(100.0);
+    inst.terms.lower_bound = 0.875;
+    inst.terms.upper_bound = 1.125;
+    inst.terms.past_observations_in_range = Some(1);
+    inst.terms.total_past_observations = Some(2);
+    inst
+}
+
+fn seasoned_market(as_of: Date, spot: f64) -> MarketContext {
+    market(as_of).insert_price("SPX-SPOT", MarketScalar::unitless(spot).expect("spot"))
+}
+
+#[test]
+fn relative_band_stays_at_the_inception_level_when_spot_moves() {
+    let as_of = date(2025, 1, 1);
+    let mut inst = seasoned_relative_range();
+    inst.instrument_pricing_overrides = inst
+        .instrument_pricing_overrides
+        .clone()
+        .with_mc_paths(40_000);
+    // Offline 50-digit lognormal probabilities of [87.5, 112.5] at one and two
+    // years: 20% volatility, 2% dividend yield, discount factors .97 and .94.
+    // USD 100,000 at 8% over 1,096/365 years, history one of two, paid at two
+    // years. The documented 1 bp call spreads differ from these digitals by
+    // less than 0.00001.
+    // One path has a standard deviation of at most 4,153, so the 40,000-path
+    // tolerance is four standard errors. A band rescaled to spot would give
+    // 10,235.27 in both cases.
+    for (spot, expected) in [(85.0, 9_247.581_006_902_25), (130.0, 8_239.933_105_864_386)] {
+        let curves = seasoned_market(as_of, spot);
+        let analytic = compute_pv(&inst, &curves, as_of)
+            .expect("static replication")
+            .amount();
+        assert!(
+            (analytic - expected).abs() < 1e-3,
+            "spot {spot}: static {analytic} vs {expected}"
+        );
+        let simulated = RangeAccrualMcPricer::new()
+            .price_internal(&inst, &curves, as_of)
+            .expect("Monte Carlo")
+            .amount();
+        assert!(
+            (simulated - expected).abs() < 84.0,
+            "spot {spot}: Monte Carlo {simulated} vs {expected}"
+        );
+    }
+}
+
+#[test]
+fn relative_band_has_the_value_and_greeks_of_the_same_absolute_band() {
+    let as_of = date(2025, 1, 1);
+    let curves = seasoned_market(as_of, 85.0);
+    let relative = seasoned_relative_range();
+    let mut absolute = relative.clone();
+    absolute.terms.bounds_type = crate::exotics::range_accrual::BoundsType::Absolute;
+    absolute.terms.initial_level = None;
+    absolute.terms.lower_bound = 87.5;
+    absolute.terms.upper_bound = 112.5;
+
+    let [relative, absolute] = [relative, absolute].map(|inst| {
+        inst.price_with_metrics(&curves, as_of, &RANGE_GREEKS, PricingOptions::default())
+            .expect("range greeks")
+    });
+    assert_eq!(relative.value, absolute.value);
+    for id in RANGE_GREEKS {
+        let greek = relative.metric(id.clone()).expect("relative greek");
+        assert_ne!(greek, 0.0, "{id:?}");
+        assert_eq!(Some(greek), absolute.metric(id.clone()), "{id:?}");
+    }
+}
+
+#[test]
+fn theta_tests_a_crossed_observation_against_the_inception_band() {
+    let inst = seasoned_relative_range();
+    let as_of = date(2025, 12, 31);
+    // Spot is held over the roll: 85 is below 87.5, 100 is inside the band.
+    for (spot, in_range) in [(85.0, 1), (100.0, 2)] {
+        let rolled = inst
+            .terms
+            .rolled_for_theta(
+                &seasoned_market(as_of, spot),
+                as_of,
+                date(2026, 1, 2),
+                "RangeAccrual",
+                &inst.id,
+            )
+            .expect("roll")
+            .expect("one observation crossed");
+        assert_eq!(rolled.total_past_observations, Some(3));
+        assert_eq!(
+            rolled.past_observations_in_range,
+            Some(in_range),
+            "spot {spot}"
+        );
+    }
 }

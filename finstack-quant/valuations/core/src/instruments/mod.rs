@@ -98,7 +98,7 @@ pub use dependencies::{
 pub use pricing::trs::engine::{
     FinancingLegFlows, PeriodReturnInputs, TotalReturnLegParams, TrsEngine, TrsReturnModel,
 };
-pub use traits::instrument::Instrument;
+pub use traits::instrument::{HorizonHold, Instrument};
 pub use traits::option_greeks::{
     GreekBumps, OptionGreekKind, OptionGreeks, OptionGreeksProvider, OptionGreeksRequest,
 };

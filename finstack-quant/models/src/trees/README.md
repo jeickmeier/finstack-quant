@@ -26,7 +26,7 @@ event tables. See [the capture module](../capture/tree.rs) for field units.
 | Path | Contents |
 |------|----------|
 | [`tree_framework.rs`](tree_framework.rs) | `TreeValuator`, `NodeState`, `tree_oas_rate`, evolution parameters, exercise-boundary resolution |
-| [`binomial_tree.rs`](binomial_tree.rs) | `BinomialTree` (Leisen-Reimer) with `price_american` and the node-level `price_at_nodes` |
+| [`binomial_tree.rs`](binomial_tree.rs) | `BinomialTree` (Leisen-Reimer by default, or CRR) with `price_american` and the node-level `price_at_nodes` |
 | [`short_rate_tree/`](short_rate_tree/) | `ShortRateTree`: Ho-Lee, Black-Derman-Toy, Black-Karasinski |
 | [`hull_white_tree.rs`](hull_white_tree.rs) | `HullWhiteTree`: 1-factor trinomial in auxiliary x-space |
 | [`two_factor_rates_credit/`](two_factor_rates_credit/) | `RatesCreditTree`: correlated rate + hazard 2D lattice (`calibration.rs`, `sampling.rs`, `pricing.rs`) |
@@ -73,8 +73,11 @@ lattice is O(N³) in time and O(N²) in memory.
 
 ## Binomial trees
 
-`BinomialTree` is a Leisen-Reimer lattice (Peizer-Pratt inversion, O(1/N²)
-convergence, odd step counts) with a built-in vanilla payoff.
+`BinomialTree` is a Leisen-Reimer lattice with a built-in vanilla payoff. Odd
+step counts use Peizer-Pratt inversion (O(1/N²) convergence). Even counts
+invert the binomial tail exactly, so a European price equals Black-Scholes.
+Event dates decide the parity: a dividend halfway to expiry needs an even
+count. `BinomialTree::crr` builds a Cox-Ross-Rubinstein lattice instead.
 
 ```rust
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
@@ -90,7 +93,7 @@ let params = OptionMarketParams {
     option_type: OptionType::Put,
 };
 
-// Leisen–Reimer takes the specified positive odd count.
+// Leisen–Reimer takes the specified positive count, odd or even.
 let tree = BinomialTree::new(201);
 assert_eq!(tree.steps, 201);
 
@@ -136,7 +139,7 @@ negative prices. Fixed-date cash settlement uses an analytic price and
 produces no lattice.
 
 `BinomialTree::new(steps)` records the literal count. Pricing checks that the
-count is positive and odd and that the events land on exact lattice nodes.
+count is positive and that the events land on exact lattice nodes.
 The ordinary rollback uses two rows. When a terminal wing exceeds the
 direct recurrence's numerical range, the lattice centers each row in log
 spot and combines the weighted continuation values in log space.

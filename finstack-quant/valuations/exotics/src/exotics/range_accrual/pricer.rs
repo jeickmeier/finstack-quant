@@ -10,7 +10,7 @@
 //!    complex cases.
 //!
 //! Both methods support:
-//! - Absolute or relative bounds (via `BoundsType`)
+//! - Absolute bounds, or bounds relative to the level fixed at inception (via `BoundsType`)
 //! - Quanto asset financing and drift adjustment from the nested `QuantoSpec`
 //! - Historical fixings for mid-life valuations (via `past_observations_in_range`)
 
@@ -35,7 +35,7 @@ use finstack_quant_valuations_core::pricer::{
 use finstack_quant_valuations_core::results::ValuationResult;
 
 /// Resolve the asset spot in its financing currency.
-pub(super) fn asset_spot(inst: &RangeAccrual, curves: &MarketContext) -> Result<f64> {
+fn asset_spot(inst: &RangeAccrual, curves: &MarketContext) -> Result<f64> {
     let scalar = curves.get_price(&inst.terms.spot_id)?;
     let expected = inst
         .terms
@@ -179,9 +179,7 @@ impl RangeAccrualMcPricer {
 
         let initial_spot = asset_spot(inst, curves)?;
 
-        // Compute effective bounds based on BoundsType
-        let effective_lower = inst.terms.effective_lower_bound(initial_spot);
-        let effective_upper = inst.terms.effective_upper_bound(initial_spot);
+        let (effective_lower, effective_upper) = inst.terms.effective_bounds()?;
 
         let t =
             inst.terms
@@ -296,29 +294,11 @@ fn compute_known_value(
     as_of: Date,
     payment_date: Date,
 ) -> Result<Money> {
-    match (
-        inst.terms.past_observations_in_range,
-        inst.terms.total_past_observations,
-    ) {
-        (Some(in_range), Some(total)) if total > 0 => {
-            let accrual_fraction = in_range as f64 / total as f64;
-            let fv = inst.terms.notional.amount()
-                * inst.terms.coupon_rate
-                * inst.terms.accrual_year_fraction()?
-                * accrual_fraction;
-            let discount_factor = curves
-                .get_discount(inst.terms.discount_curve_id.as_str())?
-                .df_between_dates(as_of, payment_date)?;
-            Ok(Money::from_model_value(
-                fv * discount_factor,
-                inst.terms.notional.currency(),
-            )?)
-        }
-        _ => Err(finstack_quant_core::Error::Validation(format!(
-            "RangeAccrual '{}' is fully observed but historical fixing counts are missing or invalid",
-            inst.id
-        ))),
-    }
+    let coupon = inst.terms.fixed_coupon("RangeAccrual", &inst.id)?;
+    let discount_factor = curves
+        .get_discount(inst.terms.discount_curve_id.as_str())?
+        .df_between_dates(as_of, payment_date)?;
+    Money::from_model_value(coupon * discount_factor, inst.terms.notional.currency())
 }
 
 impl Default for RangeAccrualMcPricer {
@@ -388,7 +368,7 @@ impl Pricer for RangeAccrualStaticReplicationPricer {
 /// Captures volatility skew/smile and term structure naturally from the surface.
 ///
 /// This method:
-/// - Uses effective bounds based on `BoundsType` (absolute or relative to initial spot)
+/// - Uses the contractual range from `RangeAccrualTerms::effective_bounds`
 /// - Projects in asset currency with quanto drift and discounts in payoff currency
 /// - Includes historical fixings in the accrual calculation for mid-life valuations
 pub(crate) fn compute_pv(
@@ -427,9 +407,7 @@ pub(crate) fn compute_pv(
 
     let initial_spot = asset_spot(inst, market)?;
 
-    // Compute effective bounds based on BoundsType
-    let effective_lower = inst.terms.effective_lower_bound(initial_spot);
-    let effective_upper = inst.terms.effective_upper_bound(initial_spot);
+    let (effective_lower, effective_upper) = inst.terms.effective_bounds()?;
 
     let disc_curve = market.get_discount(inst.terms.discount_curve_id.as_str())?;
     let discount_factor = disc_curve.df_between_dates(as_of, final_date)?;

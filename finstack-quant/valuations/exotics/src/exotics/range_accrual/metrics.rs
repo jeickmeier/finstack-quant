@@ -1,14 +1,13 @@
 //! Range accrual metrics module.
 //!
-//! Spot and volatility bumps preserve the base contract's range. Parallel
-//! and bucketed rate bumps continue to include any payment lag.
+//! Spot and volatility exposure ends at the last observation. Parallel and
+//! bucketed rate bumps continue to include any payment lag.
 
-use super::{BoundsType, RangeAccrual, pricer::asset_spot};
+use super::RangeAccrual;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricRegistry};
-use std::sync::Arc;
 
-/// Run the generic spot/volatility stencil against one fixed corridor.
+/// Run the generic spot/volatility stencil while observations remain.
 struct RangeGreek<C>(C);
 
 impl<C: MetricCalculator> MetricCalculator for RangeGreek<C> {
@@ -17,18 +16,7 @@ impl<C: MetricCalculator> MetricCalculator for RangeGreek<C> {
         if range.expiry().is_some_and(|date| context.as_of >= date) {
             return Ok(0.0);
         }
-        if range.terms.bounds_type == BoundsType::Absolute {
-            return self.0.calculate(context);
-        }
-
-        // Re-resolving the bounds at each bumped spot would move both strikes
-        // with the underlying and suppress delta, gamma and vanna.
-        let spot = asset_spot(range, &context.curves)?;
-        let mut pinned = range.clone();
-        pinned.terms.lower_bound = range.terms.effective_lower_bound(spot);
-        pinned.terms.upper_bound = range.terms.effective_upper_bound(spot);
-        pinned.terms.bounds_type = BoundsType::Absolute;
-        context.with_instrument(Arc::new(pinned), |ctx| self.0.calculate(ctx))
+        self.0.calculate(context)
     }
 }
 

@@ -2,8 +2,9 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::diff::{
-    FxQuoteDiffParams, HazardDiffQuery, HazardDiffScale, ProportionalDiffScale,
-    measure_fx_quote_diff, measure_hazard_intensity_diff, measure_scalar_proportional_diff,
+    FxQuoteDiffMeasurement, FxQuoteDiffParams, HazardDiffQuery, HazardDiffScale,
+    ProportionalDiffScale, measure_fx_quote_diff, measure_hazard_intensity_diff,
+    measure_scalar_proportional_diff,
 };
 use finstack_quant_core::money::fx::FxConversionPolicy;
 use finstack_quant_core::types::CurveId;
@@ -86,6 +87,20 @@ impl<'a> MetricsContext<'a> {
             label,
             &mut attribution.meta.notes,
             invalid,
+        )
+    }
+
+    /// Percentage move of the `quote` per `base` rate, `None` when a market
+    /// has no such rate.
+    pub(super) fn fx_quote_move(
+        &self,
+        base: Currency,
+        quote: Currency,
+    ) -> Result<Option<FxQuoteDiffMeasurement>> {
+        fx_quote_move(
+            (base, quote),
+            (self.market_t0, self.market_t1),
+            (self.as_of_t0, self.as_of_t1),
         )
     }
 
@@ -236,21 +251,7 @@ impl<'a> MetricsContext<'a> {
                 .map(|pair| (pair.base, pair.quote))
         });
         let fx_measurement = match primary_pair {
-            Some((base_currency, quote_currency)) => {
-                crate::pnl_support::measured_unless_missing(measure_fx_quote_diff(
-                    &FxQuoteDiffParams {
-                        base: base_currency,
-                        quote: quote_currency,
-                        date_t0: as_of_t0,
-                        policy_t0: FxConversionPolicy::CashflowDate,
-                        date_t1: as_of_t1,
-                        policy_t1: FxConversionPolicy::CashflowDate,
-                        scale: ProportionalDiffScale::Percent,
-                    },
-                    market_t0,
-                    market_t1,
-                ))?
-            }
+            Some(pair) => fx_quote_move(pair, (market_t0, market_t1), (as_of_t0, as_of_t1))?,
             None => None,
         };
         let fx_shift_pct = fx_measurement.as_ref().map(|m| m.diff);
@@ -285,6 +286,26 @@ impl<'a> MetricsContext<'a> {
             },
         })
     }
+}
+
+fn fx_quote_move(
+    (base, quote): (Currency, Currency),
+    (market_t0, market_t1): (&MarketContext, &MarketContext),
+    (as_of_t0, as_of_t1): (Date, Date),
+) -> Result<Option<FxQuoteDiffMeasurement>> {
+    crate::pnl_support::measured_unless_missing(measure_fx_quote_diff(
+        &FxQuoteDiffParams {
+            base,
+            quote,
+            date_t0: as_of_t0,
+            policy_t0: FxConversionPolicy::CashflowDate,
+            date_t1: as_of_t1,
+            policy_t1: FxConversionPolicy::CashflowDate,
+            scale: ProportionalDiffScale::Percent,
+        },
+        market_t0,
+        market_t1,
+    ))
 }
 
 fn average_credit(

@@ -7,6 +7,7 @@ use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::impl_instrument_base;
+use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 
 /// Asian option instrument.
 ///
@@ -305,31 +306,32 @@ impl finstack_quant_valuations_core::instruments::Instrument for AsianOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        let rolled_fixings: Vec<_> = self
+        let crossed = self
             .fixing_dates
             .iter()
             .copied()
-            .filter(|date| {
-                *date > as_of
-                    && *date <= rolled_date
-                    && !self.past_fixings.iter().any(|(fixed, _)| fixed == date)
-            })
-            .collect();
-        if rolled_fixings.is_empty() {
-            return Ok(None);
-        }
-        let spot = crate::exotics::bs_gbm::resolve_positive_spot(
-            market,
-            &self.spot_id,
-            self.currency,
-            "AsianOption",
-        )?;
-        let mut observed = self.clone();
-        observed
-            .past_fixings
-            .extend(rolled_fixings.into_iter().map(|date| (date, spot)));
-        observed.past_fixings.sort_by_key(|(date, _)| *date);
-        Ok(Some(Box::new(observed)))
+            .filter(|date| *date > as_of && *date <= rolled_date);
+        let mut past_fixings = self.past_fixings.clone();
+        let changed = hold_observations(&mut past_fixings, crossed, as_of, |_| {
+            crate::exotics::bs_gbm::resolve_positive_spot(
+                market,
+                &self.spot_id,
+                self.currency,
+                "AsianOption",
+            )
+        })?;
+        Ok(changed.then(|| {
+            Box::new(Self {
+                past_fixings,
+                ..self.clone()
+            }) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
+    }
+
+    fn has_settlement_record(&self) -> bool {
+        self.fixing_dates
+            .iter()
+            .all(|date| self.past_fixings.iter().any(|(fixed, _)| fixed == date))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

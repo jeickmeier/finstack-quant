@@ -621,7 +621,8 @@ class OperationSpecEquityPricePct(TypedDict):
 
     ids: list[str]
     """
-    Equity identifiers to shock.
+    Equity identifiers to shock, each listed once. Historical fixings
+    (`FIXING:` identifiers) cannot be shocked.
     """
     kind: Literal["equity_price_pct"]
     pct: float
@@ -798,7 +799,8 @@ class OperationSpecVolSurfaceBucketPct(TypedDict):
     """
     tenors: NotRequired[list[str] | None]
     """
-    Optional tenor strings (e.g., "1M", "3M").
+    Optional tenor strings (e.g., "1M", "3M"). Each must fall exactly on
+    a stored expiry on the surface's clock; there is no snapping.
     """
     vol_surface_id: Id
     """
@@ -874,7 +876,7 @@ class OperationSpecInstrumentPricePctByType(TypedDict):
 
     instrument_types: list[InstrumentType]
     """
-    Instrument types to shock.
+    Instrument types to shock; at least one.
     """
     kind: Literal["instrument_price_pct_by_type"]
     pct: float
@@ -898,7 +900,7 @@ class OperationSpecInstrumentSpreadBpByType(TypedDict):
     """
     instrument_types: list[InstrumentType]
     """
-    Instrument types to shock.
+    Instrument types to shock; at least one.
     """
     kind: Literal["instrument_spread_bp_by_type"]
 
@@ -923,27 +925,6 @@ class OperationSpecAssetCorrelationPts(TypedDict):
     Additive shock in decimal correlation (`0.02` = +0.02).
     """
     kind: Literal["asset_correlation_pts"]
-
-class OperationSpecPrepayDefaultCorrelationPts(TypedDict):
-    """
-    Shock prepay-default correlation for structured credit instruments.
-
-    Applies a parallel shift to the correlation between prepayment and
-    default rates. This is typically negative (higher prepayment = lower
-    defaults due to selection effects).
-
-    # Arguments
-    - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)
-
-    # Clamping
-    Prepay-default correlation is clamped to [-0.99, 0.99].
-    """
-
-    delta_pts: float
-    """
-    Additive shock in decimal correlation (`0.02` = +0.02).
-    """
-    kind: Literal["prepay_default_correlation_pts"]
 
 class OperationSpecStructuredCreditAssumptions(TypedDict):
     """
@@ -1506,7 +1487,6 @@ OperationSpec: TypeAlias = (
     | OperationSpecInstrumentPricePctByType
     | OperationSpecInstrumentSpreadBpByType
     | OperationSpecAssetCorrelationPts
-    | OperationSpecPrepayDefaultCorrelationPts
     | OperationSpecStructuredCreditAssumptions
     | OperationSpecHierarchyCurveParallelBp
     | OperationSpecHierarchyCommodityCurveParallelPct

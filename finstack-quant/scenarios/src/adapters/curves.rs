@@ -167,6 +167,9 @@ impl NodeClock<'_> {
 /// tenors, flat before the first and after the last — and moves every
 /// eligible pillar by the shock curve's value at that pillar's time
 /// (ADR SCENARIOS-006, amended 2026-12-20).
+///
+/// In both modes, tenors that resolve to the same time are one request when
+/// their sizes agree and an error when they differ.
 fn resolve_bump_targets(
     curve_id: &str,
     nodes: &[(String, f64)],
@@ -178,8 +181,9 @@ fn resolve_bump_targets(
     let mut targets = Vec::new();
     let mut indexed_targets = Vec::new();
     let mut warnings = Vec::new();
-    // Interpolate: (time, size, tenor) points of the shock curve.
-    let mut shock_curve: Vec<(f64, f64, &str)> = Vec::new();
+    // (time, size, tenor) of each distinct request. In `Interpolate` mode
+    // these are the points of the shock curve.
+    let mut requests: Vec<(f64, f64, &str)> = Vec::new();
 
     let eligible: Vec<usize> = (0..knots.len())
         .filter(|&i| pillars == PillarSet::All || knots[i] > 0.0)
@@ -195,7 +199,7 @@ fn resolve_bump_targets(
             clock.years(&tenor)?
         };
 
-        match match_mode {
+        let (t, pillar) = match match_mode {
             TenorMatchMode::Exact => {
                 let match_ctx = knots
                     .iter()
@@ -213,8 +217,7 @@ fn resolve_bump_targets(
                     });
                 };
 
-                targets.push((knots[idx], *bp));
-                indexed_targets.push((idx, *bp));
+                (knots[idx], Some(idx))
             }
             TenorMatchMode::Interpolate => {
                 let has_exact_ctx = knots.iter().any(|&t| (t - tenor_years_ctx).abs() < 1e-6);
@@ -224,31 +227,38 @@ fn resolve_bump_targets(
                 } else {
                     tenor_years_ctx
                 };
-                if let Some(&(_, size, first)) = shock_curve
-                    .iter()
-                    .find(|(seen, _, _)| (seen - t).abs() < 1e-12)
-                {
-                    if (size - *bp).abs() > 0.0 {
-                        return Err(Error::Validation(format!(
-                            "Node shocks on '{curve_id}' at tenors '{first}' ({size}) and \
-                             '{tenor_str}' ({bp}) resolve to the same time {t:.6}Y with \
-                             different sizes"
-                        )));
-                    }
-                    continue;
-                }
-                shock_curve.push((t, *bp, tenor_str));
+                (t, None)
             }
+        };
+
+        if let Some(&(_, size, first)) = requests
+            .iter()
+            .find(|(seen, _, _)| (seen - t).abs() < 1e-12)
+        {
+            if (size - *bp).abs() > 0.0 {
+                return Err(Error::Validation(format!(
+                    "Node shocks on '{curve_id}' at tenors '{first}' ({size}) and \
+                     '{tenor_str}' ({bp}) resolve to the same time {t:.6}Y with \
+                     different sizes"
+                )));
+            }
+            continue;
+        }
+        requests.push((t, *bp, tenor_str));
+        if let Some(idx) = pillar {
+            targets.push((t, *bp));
+            indexed_targets.push((idx, *bp));
         }
     }
 
-    if shock_curve.is_empty() {
+    if match_mode == TenorMatchMode::Exact || requests.is_empty() {
         return Ok(BumpTargetResult {
             targets,
             indexed_targets,
             warnings,
         });
     }
+    let mut shock_curve = requests;
     shock_curve.sort_by(|a, b| a.0.total_cmp(&b.0));
 
     if let (Some(&lo), Some(&hi)) = (eligible.first(), eligible.last()) {

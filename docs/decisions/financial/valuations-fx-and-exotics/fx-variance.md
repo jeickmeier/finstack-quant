@@ -101,6 +101,15 @@
    [Volatility risk](../valuations-framework/option-sensitivities.md),
    [dated DV01](../valuations-framework/finite-difference-rates.md).
 
+## Implementation update on 2026-12-22
+
+Total return and attribution value the swap at two dates. `Instrument::recorded_at`
+states the publication cutoff and the payment evidence at each of them: a claim
+discharged later was still unpaid at the opening, and an overdue claim is never
+inferred as paid. When the market knows the closes through the payment date,
+period cash is the contractual payoff on those closes. A period that contains
+the payment therefore needs `Discharged` with its date, or it fails.
+
 ## Independent calculations
 
 - With `A=12`, three returns, one official log return `0.03`, the

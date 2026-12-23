@@ -73,7 +73,7 @@ test('only the computing OperationSpec members have WASM functions', () => {
     'operationSpecValidate',
   ]);
   const covered = new Set(GOLDEN.constructors.map(({ py }) => py));
-  assert.equal(covered.size, 29);
+  assert.equal(covered.size, 28);
 });
 
 test('computing constructors reject wrong types and unknown labels', () => {

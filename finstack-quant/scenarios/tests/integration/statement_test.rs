@@ -668,3 +668,69 @@ fn rate_binding_assigns_spec_driven_forecast_periods() {
         );
     }
 }
+
+/// A forecast shock changes every forecast period or none: 6e28 USD plus 50%
+/// is beyond the largest amount `Money` holds, so the 200 USD period before it
+/// keeps its value too.
+#[test]
+fn failed_forecast_shock_leaves_every_period_unchanged() {
+    let periods = build_periods("2025Q1..Q3", Some("2025Q1"))
+        .expect("periods")
+        .into_periods();
+    let values = IndexMap::from([
+        (
+            periods[1].id,
+            AmountOrScalar::amount(200.0, Currency::USD).expect("amount"),
+        ),
+        (
+            periods[2].id,
+            AmountOrScalar::amount(6.0e28, Currency::USD).expect("amount"),
+        ),
+    ]);
+    let mut model = FinancialModelSpec::new(
+        "revenue",
+        finstack_quant_core::dates::PeriodPlan::new(
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            periods,
+        )
+        .expect("valid period plan"),
+    );
+    model.nodes.insert(
+        "Revenue".into(),
+        NodeSpec::new("Revenue", NodeType::Value).with_values(values.clone()),
+    );
+    let mut market = MarketContext::new();
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: Some(&mut model),
+        instruments: None,
+        calendar: None,
+        as_of: Date::from_calendar_date(2025, Month::January, 1).expect("date"),
+    };
+    let report = ScenarioEngine::default()
+        .apply(
+            &ScenarioSpec {
+                id: "overflow".into(),
+                operations: vec![OperationSpec::StmtForecastPercent {
+                    node_id: "Revenue".into(),
+                    pct: 50.0,
+                }],
+                ..Default::default()
+            },
+            &mut ctx,
+        )
+        .expect("a failed forecast shock is a warning");
+    assert_eq!(report.operations_applied, 0);
+    assert!(
+        matches!(
+            report.warnings.as_slice(),
+            [Warning::StatementOpFailed { .. }]
+        ),
+        "{:?}",
+        report.warnings
+    );
+    assert_eq!(
+        model.get_node("Revenue").expect("node").values.as_ref(),
+        Some(&values)
+    );
+}

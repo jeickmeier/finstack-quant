@@ -805,3 +805,63 @@ fn exact_uncertainty_preserves_tiny_nonzero_residuals() {
     assert!(result.std_err > 0.0);
     assert!(result.std_err < 1e-299);
 }
+
+#[test]
+fn regression_json_rejects_states_the_estimator_cannot_produce() {
+    use serde_json::{Value, from_value, json, to_value};
+    let port = [0.020, 0.042, 0.058, 0.081, 0.099];
+    let bench = [0.010, 0.020, 0.030, 0.040, 0.050];
+    let with = |state: &Value, changes: &[(&str, Value)]| {
+        let mut state = state.clone();
+        for (key, value) in changes {
+            state[*key] = value.clone();
+        }
+        state
+    };
+    let nan = json!("nan");
+    let fitted = to_value(beta(&port, &bench).unwrap()).unwrap();
+    for changes in [
+        &[("std_err", json!(-1.0))][..],
+        &[("ci_lower", json!(5.0)), ("ci_upper", json!(-5.0))],
+        &[("ci_lower", json!(1.99))],
+        &[("ci_upper", json!("inf"))],
+        &[("std_err", nan.clone())],
+        &[("beta", nan.clone())],
+        &[("n_obs", json!(2))],
+        &[("confidence_level", json!(0.9))],
+        &[("confidence_level", json!(7.0))],
+    ] {
+        assert!(from_value::<BetaResult>(with(&fitted, changes)).is_err());
+    }
+    let fitted = to_value(greeks(&port, &bench, 252.0, 0.0).unwrap()).unwrap();
+    for changes in [
+        &[("r_squared", json!(3.0))][..],
+        &[("r_squared", json!(-0.1))],
+        &[("adjusted_r_squared", json!(1.5))],
+        &[("adjusted_r_squared", nan.clone())],
+        &[("alpha", nan)],
+        &[("beta", json!("inf"))],
+        &[("n_obs", json!(1))],
+    ] {
+        assert!(from_value::<GreeksResult>(with(&fitted, changes)).is_err());
+    }
+    // Every availability state the estimators report restores unchanged:
+    // empty, one pair, two pairs, constant benchmark and constant response.
+    let flat = [0.01; 5];
+    for (p, b) in [
+        (&port[..0], &bench[..0]),
+        (&port[..1], &bench[..1]),
+        (&port[..2], &bench[..2]),
+        (&port[..], &bench[..]),
+        (&port[..], &flat[..]),
+        (&flat[..], &bench[..]),
+        (&bench[..], &bench[..]),
+    ] {
+        let state = to_value(beta(p, b).unwrap()).unwrap();
+        let restored: BetaResult = from_value(state.clone()).unwrap();
+        assert_eq!(to_value(restored).unwrap(), state);
+        let state = to_value(greeks(p, b, 252.0, 0.02).unwrap()).unwrap();
+        let restored: GreeksResult = from_value(state.clone()).unwrap();
+        assert_eq!(to_value(restored).unwrap(), state);
+    }
+}

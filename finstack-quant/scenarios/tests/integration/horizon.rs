@@ -4,7 +4,9 @@ use finstack_quant_attribution::{AttributionFactor, AttributionMethod, PnlAttrib
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::market_data::bumps::MarketDataTarget;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::TableColumnData;
@@ -20,6 +22,8 @@ use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
 use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
 use std::sync::Arc;
 use time::macros::date;
+
+use super::super::hierarchy_json::HierarchyJson;
 
 /// Build a simple 2-year fixed-rate bond for testing.
 fn test_bond(base_date: Date) -> Result<Arc<dyn Instrument>> {
@@ -1137,5 +1141,72 @@ fn breakeven_rate_move_zeroes_the_horizon_pnl() -> Result<()> {
     assert!(
         horizon_breakeven(&instrument, &market, as_of, &hold, &shift(0.0), None, None).is_err()
     );
+    Ok(())
+}
+
+/// The breakeven is the size of one move on an otherwise fixed horizon, so a
+/// scenario that already moves the searched curve in parallel, by name or
+/// through the hierarchy, or stops at the roll, is refused with the reason.
+#[test]
+fn horizon_breakeven_refuses_a_scenario_that_fixes_or_skips_the_move() -> Result<()> {
+    let as_of = date!(2025 - 01 - 15);
+    let instrument = test_bond(as_of)?;
+    let mut market = test_market(as_of)?;
+    market.set_hierarchy(
+        HierarchyJson::default()
+            .add_node("Rates/USD")
+            .targets([MarketDataTarget::DiscountCurve("USD-OIS".into())])
+            .build()?,
+    );
+    let roll = |apply_shocks: bool| OperationSpec::TimeRollForward {
+        period: "1M".into(),
+        apply_shocks,
+        roll_mode: TimeRollMode::BusinessDays,
+    };
+    let shift = |bp: f64| OperationSpec::CurveParallelBp {
+        curve_kind: CurveKind::Discount,
+        curve_id: "USD-OIS".into(),
+        discount_curve_id: None,
+        bp,
+    };
+    let message = |operations: Vec<OperationSpec>| {
+        let scenario = ScenarioSpec {
+            id: "hold".into(),
+            operations,
+            ..Default::default()
+        };
+        horizon_breakeven(
+            &instrument,
+            &market,
+            as_of,
+            &scenario,
+            &shift(50.0),
+            None,
+            None,
+        )
+        .expect_err("the scenario cannot be solved for this shift")
+        .to_string()
+    };
+
+    let already_shifted = message(vec![roll(true), shift(20.0)]);
+    assert!(
+        already_shifted.contains("already shifts") && already_shifted.contains("USD-OIS"),
+        "{already_shifted}"
+    );
+    let shifted_by_hierarchy = message(vec![OperationSpec::HierarchyCurveParallelBp {
+        curve_kind: CurveKind::Discount,
+        target: HierarchyTarget {
+            path: vec!["Rates".into()],
+            tag_filter: None,
+        },
+        bp: 20.0,
+        discount_curve_id: None,
+    }]);
+    assert!(
+        shifted_by_hierarchy.contains("already shifts") && shifted_by_hierarchy.contains("USD-OIS"),
+        "{shifted_by_hierarchy}"
+    );
+    let roll_only = message(vec![roll(false)]);
+    assert!(roll_only.contains("apply_shocks"), "{roll_only}");
     Ok(())
 }

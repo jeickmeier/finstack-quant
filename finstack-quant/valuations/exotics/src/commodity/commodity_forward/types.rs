@@ -350,8 +350,9 @@ impl CommodityForward {
     ///
     /// * `market` - Market context supplying the price curve, or the spot
     ///   scalar and discount curve for the cost-of-carry fallback.
-    /// * `as_of` - Valuation date; decides whether the contract has delivered
-    ///   and anchors the carry discount factor.
+    /// * `as_of` - Valuation date; decides, with
+    ///   [`MarketContext::get_information_date`], whether the contract has
+    ///   delivered, and anchors the carry discount factor.
     ///
     /// # Errors
     ///
@@ -364,7 +365,10 @@ impl CommodityForward {
         if let Some(price) = self.quoted_forward {
             return Ok(price);
         }
-        let delivered = self.maturity <= as_of;
+        // Realized cash is built for an opening date on a market that knows
+        // later fixings, so the fixing decides, not the valuation date.
+        let fixed = market.get_information_date(as_of) > self.maturity;
+        let delivered = fixed || self.maturity <= as_of;
         if !delivered {
             match market.get_price_curve(self.forward_curve_id.as_str()) {
                 Ok(curve) => return curve.price_on_date(self.maturity),
@@ -375,7 +379,7 @@ impl CommodityForward {
             }
         }
         if let Some(spot_id) = self.spot_id.as_deref() {
-            if as_of > self.maturity {
+            if fixed {
                 let series =
                     finstack_quant_core::market_data::fixings::get_fixing_series(market, spot_id)?;
                 return series.get_value_exact(self.maturity);
@@ -573,6 +577,45 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityForwar
         let mut observed = self.clone();
         observed.quoted_forward = Some(self.forward_price(market, as_of)?);
         Ok(Some(Box::new(observed)))
+    }
+
+    /// Net value a physical delivery settles.
+    ///
+    /// The schedule lists the invoice alone, because the delivered commodity is
+    /// not cash. Total return needs both sides: the holder pays the contract
+    /// price for goods worth the delivery price.
+    fn period_cash_override(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        let payment_date = self.payment_date()?;
+        if self.settlement == SettlementType::Cash {
+            return Ok(None);
+        }
+        // The value includes a delivery due on its own date.
+        if payment_date < start_date || payment_date >= end_date {
+            return Ok(Some(
+                finstack_quant_valuations_core::metrics::PeriodCash::zero(base_currency),
+            ));
+        }
+        let forward = self.forward_price(market, start_date)?;
+        let contract = self.contract_price.unwrap_or(forward);
+        let settled = Money::from_model_value(
+            self.position.sign() * (forward - contract) * self.quantity * self.multiplier,
+            self.underlying.currency,
+        )?;
+        finstack_quant_valuations_core::metrics::PeriodCash::paid_on(
+            settled,
+            false,
+            market,
+            payment_date,
+            base_currency,
+        )
+        .map(Some)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

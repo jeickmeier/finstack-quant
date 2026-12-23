@@ -142,7 +142,7 @@ fn taylor_vol_factor_matches_full_revaluation() {
     // Taylor attribution.
     let config = TaylorAttributionConfig {
         include_gamma: false,
-        vol_bump: 0.01, // 1% absolute bump
+        vol_bump: Some(0.01), // one Black vol point
         ..TaylorAttributionConfig::default()
     };
     let result = attribute_pnl(
@@ -185,7 +185,7 @@ fn taylor_vol_factor_gamma_matches_full_revaluation() {
     // Taylor attribution with include_gamma = true.
     let config = TaylorAttributionConfig {
         include_gamma: true,
-        vol_bump: 0.01,
+        vol_bump: Some(0.01),
         ..TaylorAttributionConfig::default()
     };
     let result = attribute_pnl(

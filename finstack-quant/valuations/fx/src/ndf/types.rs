@@ -185,7 +185,7 @@ impl std::str::FromStr for NdfFixingSource {
 /// Forward rate uses the explicit override or covered interest rate parity
 /// with both currency curves.
 ///
-/// ## Post-Fixing (observed_fixing = Some)
+/// ## Post-Fixing (observed_fixing = Some, valued on or after `fixing_date`)
 /// Uses the observed fixing rate for settlement calculation.
 ///
 /// The settlement formula depends on `quote_convention`:
@@ -657,9 +657,13 @@ impl Ndf {
         as_of: Date,
         df_settlement_cached: Option<f64>,
     ) -> Result<f64> {
-        let observed_fixing = if let Some(fixed_rate) = self.observed_fixing {
+        // Realized cash is built for an opening date on a market that knows
+        // later fixings. A fixing recorded for a later date is not known yet.
+        let known = market.get_information_date(as_of);
+        let recorded = self.observed_fixing.filter(|_| self.fixing_date <= known);
+        let observed_fixing = if let Some(fixed_rate) = recorded {
             fixed_rate
-        } else if crate::market_inputs::event_has_occurred(self.fixing_date, as_of) {
+        } else if crate::market_inputs::event_has_occurred(self.fixing_date, known) {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "NDF {} is past fixing date ({}) but no observed_fixing is set. \
                  Use with_observed_fixing() to set the observed rate.",
@@ -694,10 +698,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for Ndf {
     fn with_bumped_fx_quote(
         &self,
         relative: f64,
+        as_of: Date,
     ) -> Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>> {
         let mut bumped = self.clone();
-        // An observed fixing settles the contract; the quote no longer prices it.
-        if bumped.observed_fixing.is_none() {
+        // From the fixing date an observed fixing settles the contract and the
+        // quote no longer prices it.
+        if bumped.observed_fixing.is_none() || as_of < bumped.fixing_date {
             let quote = if bumped.quoted_forward.is_some() {
                 bumped.quoted_forward.as_mut()?
             } else {
@@ -799,7 +805,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for Ndf {
     /// Record the fixing a theta roll passes.
     ///
     /// Theta holds the market fixed, so a fixing date in `(as_of, rolled_date]`
-    /// with no observed rate fixes at the held level: `quoted_forward` when the
+    /// fixes at the held level, also when the trade records the later observed
+    /// rate: `quoted_forward` when the
     /// trade carries one, else the `as_of` spot (`quoted_spot` or `FxMatrix`).
     /// Either is the level the pre-fixing forward converges to at maturity
     /// under the held market.
@@ -818,10 +825,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Ndf {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if self.observed_fixing.is_some()
-            || self.fixing_date <= as_of
-            || self.fixing_date > rolled_date
-        {
+        if self.fixing_date <= as_of || self.fixing_date > rolled_date {
             return Ok(None);
         }
         let held = match self.quoted_forward {
@@ -849,7 +853,9 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Ndf {
         }
         let settlement_amount = self.settlement_amount(market, as_of)?;
         let ccy = self.settlement_currency;
-        let representation = if self.observed_fixing.is_some() {
+        let representation = if self.observed_fixing.is_some()
+            && self.fixing_date <= market.get_information_date(as_of)
+        {
             finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
         } else {
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected

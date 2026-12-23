@@ -9,6 +9,10 @@ pub(super) struct PerformanceState {
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     price_dates: Vec<Date>,
     returns: Vec<Vec<f64>>,
+    /// Observed levels per ticker for a price panel, from the opening of its
+    /// span; omitted for a return panel. They must derive `returns` exactly.
+    #[serde(default)]
+    prices: Option<Vec<Vec<f64>>>,
     return_spans: Vec<TickerSpan>,
     ticker_names: Vec<String>,
     benchmark_idx: Option<usize>,
@@ -41,6 +45,7 @@ impl TryFrom<PerformanceState> for Performance {
         let mut perf = Self::assemble(
             state.price_dates,
             state.returns,
+            state.prices,
             state.return_spans,
             state.ticker_names,
             benchmark.as_deref(),

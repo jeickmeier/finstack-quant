@@ -1193,9 +1193,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
         as_of: Date,
         rolled_date: Date,
         model: finstack_quant_valuations_core::pricer::ModelKey,
-        hold_opening_vol: bool,
+        hold: finstack_quant_valuations_core::instruments::HorizonHold,
     ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
-        if !hold_opening_vol {
+        if !hold.volatility {
             return Ok(None);
         }
         self.theta_observed_state(market, as_of, rolled_date, model)

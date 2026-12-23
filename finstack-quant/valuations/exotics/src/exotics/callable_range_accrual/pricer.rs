@@ -344,12 +344,7 @@ impl Hw1fNote for CallableRangeAccrual {
             return Ok(zero_estimate(inst.range_accrual.notional.currency()));
         }
 
-        // The observed spot reference rate (e.g. today's SOFR fixing) scales
-        // `RelativeToInitialSpot` accrual bounds — a *contractual* spot, distinct
-        // from the HW1F simulation's initial short rate `r0` below.
-        let initial_rate = initial_short_rate(inst, market)?;
-        let lower_bound = inst.range_accrual.effective_lower_bound(initial_rate);
-        let upper_bound = inst.range_accrual.effective_upper_bound(initial_rate);
+        let (lower_bound, upper_bound) = inst.range_accrual.effective_bounds()?;
         let model = FittedHullWhite::new(hw_params.try_into()?, discount_curve, as_of)?;
         let rate_center = model.get_initial_rate()?;
         let config = pricer.effective_config(inst);
@@ -508,23 +503,6 @@ fn build_schedule(
         final_call_fraction,
         future_observations,
     })
-}
-
-fn initial_short_rate(inst: &CallableRangeAccrual, market: &MarketContext) -> Result<f64> {
-    let scalar = market.get_price(inst.range_accrual.spot_id.as_ref())?;
-    let rate = scalar
-        .get_unitless()
-        .or_else(|| scalar.get_price().map(|m| m.amount()))
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation("Unsupported MarketScalar variant".to_string())
-        })?;
-    if !rate.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "CallableRangeAccrual {} initial rate is not finite",
-            inst.id.as_str()
-        )));
-    }
-    Ok(rate)
 }
 
 #[cfg(test)]

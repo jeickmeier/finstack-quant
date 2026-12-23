@@ -34,7 +34,7 @@
 //!
 //! ## American Options: Tree or LSM
 //!
-//! - **Binomial/Trinomial trees**: Cox-Ross-Rubinstein (1979)
+//! - **Binomial tree**: Leisen-Reimer (1996)
 //! - **Longstaff-Schwartz**: Least-squares Monte Carlo for early exercise
 //!
 //! # Dividend Treatment

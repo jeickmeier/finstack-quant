@@ -247,8 +247,11 @@ fn test_parallel_bond_attribution_isolates_funding_when_repo_curve_present() {
 
     let detail = attribution.carry_detail.expect("carry detail");
     // Independent US settlement ladder of USD 25k coupons discounted at
-    // 5% ACT/365F, repo at 3%. Flat Street yield from T+1 is 5.002619234%
-    // continuous. Separate gross carry and overlay, rounded to a microdollar.
+    // 5% ACT/365F, repo at 3%. Flat Street yield from T+1 is 5.0657096626%
+    // semiannual (5.002619234% continuous). Held for one 30/360 day it returns
+    // 138.572643681 on the 997,131.369427869 opening value. Pull-to-par is
+    // that return less the coupon earned. Separate gross carry and overlay,
+    // rounded to a microdollar.
     assert!(
         (detail.total.amount() - 136.602694413).abs() < 1e-6,
         "{detail:?}"
@@ -262,10 +265,10 @@ fn test_parallel_bond_attribution_isolates_funding_when_repo_curve_present() {
         "{detail:?}"
     );
     assert!(
-        (detail.pull_to_par.unwrap().amount() + 0.319356239).abs() < 1e-6,
+        (detail.pull_to_par.unwrap().amount() + 0.316245208).abs() < 1e-6,
         "{detail:?}"
     );
-    assert!((detail.roll_down.as_ref().unwrap().total.amount() + 1.966838237).abs() < 1e-6);
+    assert!((detail.roll_down.as_ref().unwrap().total.amount() + 1.969949268).abs() < 1e-6);
 }
 
 #[test]

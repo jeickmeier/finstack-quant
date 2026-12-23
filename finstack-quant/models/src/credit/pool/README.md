@@ -37,7 +37,7 @@ let default = StochasticDefaultSpec::factor_correlated(
     0.5,
     0.3,
 );
-let correlation = CorrelationStructure::flat(0.20, -0.15)?;
+let correlation = CorrelationStructure::flat(0.20)?;
 if let Some(model) = prepay.build()? {
     assert!(model.conditional_smm(1, &[0.0], 0.05, 1.0)? > 0.0);
 }

@@ -1250,7 +1250,7 @@ mod per_name_copula_tests {
         };
         let baseline = run(None);
         let high = run(Some(
-            CorrelationStructure::flat(0.45, 0.0).expect("flat correlation"),
+            CorrelationStructure::flat(0.45).expect("flat correlation"),
         ));
         assert!(
             high > baseline * 1.10,

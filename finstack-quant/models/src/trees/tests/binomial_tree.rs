@@ -766,7 +766,7 @@ fn test_golden_lr_odd_converges_faster() {
 }
 
 #[test]
-fn pricing_rejects_even_counts_zero_time_and_negative_volatility() {
+fn pricing_rejects_zero_steps_zero_time_and_negative_volatility() {
     let mut market = OptionMarketParams {
         spot: 100.0,
         strike: 100.0,
@@ -776,9 +776,7 @@ fn pricing_rejects_even_counts_zero_time_and_negative_volatility() {
         dividend_yield: 0.0,
         option_type: OptionType::Call,
     };
-    for steps in [0, 100] {
-        assert!(european(&BinomialTree::new(steps), &market).is_err());
-    }
+    assert!(european(&BinomialTree::new(0), &market).is_err());
     let tree = BinomialTree::new(101);
     market.time_to_expiry = 0.0;
     for volatility in [0.0, 0.20] {
@@ -791,9 +789,140 @@ fn pricing_rejects_even_counts_zero_time_and_negative_volatility() {
     assert!(err.to_string().contains("volatility"), "{err}");
 }
 
+/// An even grid inverts the binomial tail exactly, so a European price equals
+/// Black-Scholes at any size. References: 50-digit Black-Scholes values.
+#[test]
+fn even_step_european_prices_equal_black_scholes() {
+    for (spot, strike, rate, yield_, vol, expiry, call, put) in [
+        (
+            100.0,
+            100.0,
+            0.05,
+            0.02,
+            0.2,
+            1.0,
+            9.227_005_508_154_048,
+            6.330_080_627_549_918,
+        ),
+        (
+            80.0,
+            100.0,
+            0.03,
+            0.0,
+            0.35,
+            0.5,
+            2.444_109_669_677_734,
+            20.955_303_629_984,
+        ),
+        (
+            130.0,
+            100.0,
+            0.01,
+            0.04,
+            0.15,
+            2.0,
+            24.068_843_445_126_466,
+            2.083_585_745_539_344_6,
+        ),
+    ] {
+        for steps in [2, 4, 50, 202, 1000] {
+            for (option_type, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
+                let market = OptionMarketParams {
+                    spot,
+                    strike,
+                    rate,
+                    dividend_yield: yield_,
+                    volatility: vol,
+                    time_to_expiry: expiry,
+                    option_type,
+                };
+                let actual = european(&BinomialTree::new(steps), &market).expect("even grid");
+                assert!(
+                    (actual / expected - 1.0).abs() < 1e-11,
+                    "{market:?} steps={steps}: {actual} vs {expected}"
+                );
+            }
+        }
+    }
+}
+
+/// Far wings, where the tail probability is of order 1e-42 and 1e-180.
+#[test]
+fn even_step_european_prices_resolve_deep_wings() {
+    for (spot, strike, rate, vol, expiry, expected) in [
+        (60.0, 100.0, 0.02, 0.12, 0.1, 5.820_697_172_740_986e-42),
+        (100.0, 115.0, -0.01, 0.01, 0.25, 4.284_482_474_963_11e-180),
+    ] {
+        let market = OptionMarketParams {
+            spot,
+            strike,
+            rate,
+            dividend_yield: 0.0,
+            volatility: vol,
+            time_to_expiry: expiry,
+            option_type: OptionType::Call,
+        };
+        for steps in [2, 202] {
+            let actual = european(&BinomialTree::new(steps), &market).expect("deep wing");
+            assert!(
+                (actual / expected - 1.0).abs() < 1e-9,
+                "steps={steps}: {actual:e} vs {expected:e}"
+            );
+        }
+    }
+}
+
+/// Volatility so small that the option is its intrinsic value, one basis point
+/// from the strike. The two log weights then agree to all but their last digits.
+#[test]
+fn even_steps_resolve_branches_at_negligible_volatility() {
+    for steps in [201, 202] {
+        for volatility in [1e-11, 1e-10, 1e-9, 1e-8, 1e-7, 1e-6] {
+            let market = OptionMarketParams {
+                spot: 99.99,
+                strike: 100.0,
+                rate: 0.0,
+                dividend_yield: 0.0,
+                volatility,
+                time_to_expiry: 4.0 / 365.0,
+                option_type: OptionType::Put,
+            };
+            let price = european(&BinomialTree::new(steps), &market).expect("intrinsic limit");
+            assert!(
+                (price - 0.01).abs() < 1e-10,
+                "{steps}/{volatility}: {price}"
+            );
+        }
+    }
+}
+
+/// QuantLib 1.44.1 `FdBlackScholesVanillaEngine` (3200 time by 6400 space
+/// steps): exercise after 91, 182 and 273 of 364 days, then at expiry.
+#[test]
+fn even_step_bermudan_put_matches_finite_differences() {
+    let market = OptionMarketParams {
+        spot: 95.0,
+        strike: 100.0,
+        rate: 0.05,
+        dividend_yield: 0.02,
+        volatility: 0.3,
+        time_to_expiry: 364.0 / 365.0,
+        option_type: OptionType::Put,
+    };
+    let price = BinomialTree::new(204)
+        .price_at_nodes(&market, LatticeExercise::Bermudan(&[51, 102, 153]), &[])
+        .expect("Bermudan put");
+    assert!((price - 12.582_696).abs() < 0.002, "{price}");
+}
+
 #[test]
 fn leisen_reimer_distinguishes_zero_intrinsic_from_tail_underflow() {
-    let tree = BinomialTree::new(201);
+    for steps in [201, 202] {
+        check_tail_underflow(&BinomialTree::new(steps));
+    }
+}
+
+fn check_tail_underflow(tree: &BinomialTree) {
     let market = |spot, volatility| OptionMarketParams {
         spot,
         strike: 100.0,
@@ -813,7 +942,7 @@ fn leisen_reimer_distinguishes_zero_intrinsic_from_tail_underflow() {
         (200.0, 1e-8, 100.91679221127966),
         (200.0, 1e-4, 100.91679221127966),
     ] {
-        let actual = european(&tree, &market(spot, volatility)).expect("finite price");
+        let actual = european(tree, &market(spot, volatility)).expect("finite price");
         assert!(
             (actual - expected).abs() < 1e-8,
             "{spot}/{volatility}: {actual} vs {expected}"
@@ -821,7 +950,7 @@ fn leisen_reimer_distinguishes_zero_intrinsic_from_tail_underflow() {
     }
     // The all-up node pays but its premium is below the smallest subnormal.
     for volatility in [1e-8, 1e-4] {
-        let err = european(&tree, &market(50.0, volatility)).expect_err("out-of-range tail");
+        let err = european(tree, &market(50.0, volatility)).expect_err("out-of-range tail");
         assert!(err.to_string().contains("outside the representable range"));
     }
 }

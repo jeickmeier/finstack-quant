@@ -80,8 +80,8 @@ and bounded European call estimation by parity.
 [Accepted record 14](14-rough-bergomi.md#accepted-decision-for-checked-rough-bergomi-spot-and-pricing).
 
 The fifteenth package was accepted on 2026-11-11 for checked rough Heston
-on the actual grid, full Gamma-normalized history, explicit variance
-projection and direct European estimation on a qualified finite grid.
+on the actual grid, full Gamma-normalized history and direct European
+estimation on a qualified finite grid. Amended 2026-12-22: a moment-matched variance step replaces variance projection.
 [Accepted record 15](15-rough-heston.md#accepted-decision-for-checked-rough-heston-paths-and-pricing).
 
 The sixteenth package was accepted on 2026-11-11 for checked rough
@@ -174,7 +174,7 @@ checked replay.
 | Fractional Brownian increments | Full covariance Cholesky or finite-window conditional recursion | Raw model alternatives with automatic window sizing | [Accepted 13](13-fractional-noise.md) | Source and independent window covariance checked | Accepted checked standalone Cholesky and retirement of finite-window fBM |
 | Rough-model RL driver | Exact newest-cell covariance and averaged older cells | Default nominal uniform Volterra with Brownian leverage | [Accepted 13](13-fractional-noise.md) | Source, primary references, independent cell, variance and grid examples checked | Accepted actual-grid RL, sampled node variance and explicit draws |
 | Rough Bergomi spot | Left-point variance, log-Euler spot and accumulated history | Dedicated injected-noise scheme | [Accepted 14](14-rough-bergomi.md) | Source, primary references, independent limit, moment and option checks | Accepted checked left-point dynamics and bounded European call estimator |
-| Rough Heston spot/variance | Full Volterra history, newest-cell Gaussian residual and positive-part variance | Dedicated hybrid | [Accepted 15](15-rough-heston.md) | Source, primary references, independent kernel, projection and option checks | Accepted exact grid binding, explicit boundary and direct fixed-grid estimation |
+| Rough Heston spot/variance | Full Volterra history and two moment-matched non-negative variance draws | Dedicated hybrid | [Accepted 15](15-rough-heston.md) | Source, primary references, independent paths, moments and option prices | Accepted exact grid binding, exact spot mean and direct fixed-grid estimation |
 | Rough Cheyette short rate | Compensated volatility, Euler x/y and signed short-rate shift | Dedicated injected-noise scheme | [Accepted 16](16-rough-cheyette.md) | Source, primary references and independent frozen step, covariance and projection checks | Accepted checked raw paths and explicit grid approximation, with pricing separately qualified |
 | European/digital/forward cashflows | Maturity-step intrinsic, strict digital indicator and signed forward | Explicit payoff types and external scalar discount | [Accepted 17](17-vanilla-and-asian.md) | Source, fixed-path tests and independent settlement and range examples | Accepted immutable terms and complete-only settlement |
 | Asian averaging | Kahan arithmetic or log-geometric average, historical aggregates and repeated fixing multipliers | Convenience routes infer arithmetic and the fixing schedule | [Accepted 17](17-vanilla-and-asian.md) | Source, selected tests and independent tied-grid payoff and control examples | Accepted explicit fixing rows and history, count normalization and separate diagnostics |

@@ -75,7 +75,7 @@ selects the model. Absent, the seed derives from the instrument id and the
 scenario label `"base"`.
 
 Both paths discount the payment-date cashflow back to `as_of`, apply
-`BoundsType` to get effective bounds, and fold in historical fixings for
+`RangeAccrualTerms::effective_bounds()`, and fold in historical fixings for
 mid-life valuations. When every observation is in the past, both fall through to
 the known-value computation.
 
@@ -88,7 +88,11 @@ rather than treating a rate as an equity spot.
 | `BoundsType` | Interpretation | Example |
 |--------------|----------------|---------|
 | `Absolute` (default) | Absolute price or rate levels | `lower = 0.04`, `upper = 0.06` for a SOFR range |
-| `RelativeToInitialSpot` | Multipliers of the initial spot | `lower = 0.95`, `upper = 1.05` for a ±5% equity range |
+| `RelativeToInitialSpot` | Multipliers of `initial_level` | `lower = 0.95`, `upper = 1.05` for a ±5% equity range |
+
+`initial_level` is the underlying level fixed at trade inception. Relative
+bounds require it, and absolute bounds reject it. It never defaults to the
+current spot: the band is contractual and stays put as spot moves.
 
 ## Construction
 
@@ -128,6 +132,7 @@ let terms = RangeAccrualTerms::builder()
     .lower_bound(0.95)
     .upper_bound(1.05)
     .bounds_type(BoundsType::RelativeToInitialSpot)
+    .initial_level_opt(Some(4_769.83))
     .coupon_rate(0.08)
     .notional(Money::new(100_000.0, Currency::USD)?)
     .day_count(DayCount::Act365F)
@@ -185,6 +190,8 @@ pricing; normal or displaced surface quotes produce a validation error.
 - at least one observation date, sorted strictly ascending;
 - `lower_bound`, `upper_bound`, `coupon_rate` and `notional` are finite, with
   `notional > 0`, `lower_bound < upper_bound`, `coupon_rate >= 0`;
+- `initial_level` is finite and positive with relative bounds and unset with
+  absolute ones, and the resolved band is finite and strictly increasing;
 - `past_observations_in_range` and `total_past_observations` are both set or both
   unset, with `in_range <= total`;
 - `payment_date` (when set) is on or after the final observation date;
@@ -205,9 +212,8 @@ finite-difference:
 | `Rho` | `UnifiedDv01Calculator` with `parallel_discount_only()` (central bump, selected model) |
 | `Dv01`, `BucketedDv01` | Parallel and triangular key-rate curve risk |
 
-For relative bounds, each Greek fixes both strikes at the unshocked spot
-before repricing. Supply absolute levels to retain the original strikes across
-separate market snapshots. Vanna measures PV change per spot unit and one
+Every Greek reprices against the contractual band, which does not move with
+spot. Vanna measures PV change per spot unit and one
 volatility point (0.01 in decimal volatility). Volga measures PV curvature per
 volatility point squared. Both require a positive active volatility for central
 differences. A quanto keeps the FX volatility surface fixed when bumping the
@@ -222,7 +228,7 @@ remains subject to discounting until settlement.
 
 Declared by `Instrument::market_dependencies`: the discount curve, the
 projection curve when `forward_curve_id` is set, the `spot_id` scalar, the
-volatility surface at both `lower_bound` and `upper_bound` strikes, and the
+volatility surface at both effective bounds, and the
 dividend-yield scalar when `div_yield_id` is set.
 
 ## Bindings

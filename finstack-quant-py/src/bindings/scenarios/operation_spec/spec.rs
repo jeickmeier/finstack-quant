@@ -342,13 +342,6 @@ impl PyOperationSpec {
         })
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.prepay_default_correlation_pts")]
-    #[classmethod]
-    #[pyo3(signature = (delta_pts))]
-    fn prepay_default_correlation_pts(_cls: &Bound<'_, PyType>, delta_pts: f64) -> Self {
-        Self::from_inner(OperationSpec::PrepayDefaultCorrelationPts { delta_pts })
-    }
-
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.hierarchy_curve_parallel_bp")]
     #[classmethod]
     #[pyo3(signature = (curve_kind, target, bp, discount_curve_id=None))]

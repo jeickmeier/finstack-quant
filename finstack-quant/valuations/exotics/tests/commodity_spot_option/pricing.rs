@@ -222,6 +222,62 @@ fn test_spot_bermudan_prices_between_european_and_american() {
     );
 }
 
+/// QuantLib 1.44.1 `FdBlackScholesVanillaEngine` (3200 time by 6400 space
+/// steps): spot 95, 5% rate, 2% convenience yield, 30% volatility, exercise
+/// after 91, 182 and 273 of 364 days. The quarter points need an even grid.
+#[test]
+fn bermudan_put_prices_on_an_even_event_grid() {
+    let as_of = date(2025, 1, 2);
+    let expiry = date(2026, 1, 1);
+    let market = MarketContext::new()
+        .insert_price(
+            "CL-SPOT",
+            MarketScalar::unitless(95.0).expect("valid scalar"),
+        )
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.05, 1.0))
+        .expect("insert market curve")
+        .insert(flat_price_curve("CL-FWD", as_of, 97.885135041379, 1.0))
+        .expect("insert market curve")
+        .insert_surface(flat_vol_surface(
+            "CL-VOL",
+            &[1.0],
+            &[80.0, 100.0, 120.0],
+            0.30,
+        ));
+    let option = CommoditySpotOption::builder()
+        .id(InstrumentId::new("CL-PUT-BERM"))
+        .underlying(CommodityUnderlyingParams::new(
+            "Energy",
+            "CL",
+            "BBL",
+            Currency::USD,
+        ))
+        .strike(100.0)
+        .option_type(OptionType::Put)
+        .exercise_style(ExerciseStyle::Bermudan)
+        .exercise_dates_opt(Some(vec![
+            date(2025, 4, 3),
+            date(2025, 7, 3),
+            date(2025, 10, 2),
+            expiry,
+        ]))
+        .expiry(expiry)
+        .spot_id("CL-SPOT".into())
+        .quantity(1.0)
+        .multiplier(1.0)
+        .settlement(SettlementType::Cash)
+        .forward_curve_id(CurveId::new("CL-FWD"))
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .vol_surface_id(CurveId::new("CL-VOL"))
+        .day_count(DayCount::Act365F)
+        .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+        .attributes(Attributes::new())
+        .build()
+        .expect("should build");
+    let pv = option.value(&market, as_of).expect("Bermudan put").amount();
+    assert!((pv - 12.582_696).abs() < 0.003, "{pv}");
+}
+
 #[test]
 fn test_spot_based_american_put_above_european() {
     let as_of = date(2025, 1, 1);

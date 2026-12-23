@@ -11,7 +11,6 @@ use super::emission::{
     project_coupon_period_rates,
 };
 use super::orchestrator::{AmortizationSetup, BuildState, PreparedAmortization, coupon_periods};
-use super::rate_helpers::fixing_cutoff;
 use super::schedule::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
 use super::specs::{LevelPaymentResetPolicy, PrepaymentApplicationOrder, PrincipalEventSpec};
 use crate::builder::{AmortizationSpec, Notional, PrincipalExchange};
@@ -125,7 +124,7 @@ impl FloatInputs<'_> {
         };
         // Keep curve-base projection when the caller omitted an explicit valuation date.
         let observation_date = observation_date
-            .map(|as_of| snapshot.map_or(as_of, |market| fixing_cutoff(market, as_of)));
+            .map(|as_of| snapshot.map_or(as_of, |market| market.get_information_date(as_of)));
         ResolvedFloatMarket {
             snapshot,
             observation_date,

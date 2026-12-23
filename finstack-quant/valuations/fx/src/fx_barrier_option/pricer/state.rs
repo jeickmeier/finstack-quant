@@ -118,7 +118,7 @@ pub(crate) fn resolve_fx_spot(
     )
 }
 
-fn input_request<'a>(
+pub(crate) fn input_request<'a>(
     inst: &'a FxBarrierOption,
     curves: &'a MarketContext,
     as_of: Date,

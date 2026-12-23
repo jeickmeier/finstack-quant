@@ -17,6 +17,306 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### P&L attribution counts every payment inside the window
+
+- **Option and cap settlements** were missing from total P&L in all four
+  methods. A USD 10m 3% cap that receives 25,000 on a caplet fixed at 4%
+  reported a total of -25,027.63 with markets unchanged. It is -27.63. A
+  thousand calls struck at 100 that expire at 115 and pay two days later
+  reported -10,010.96 over that window. They earn 4,989.04.
+- **Payments fixed by a price observed inside the window** were booked at the
+  opening projection. A commodity forward delivered at 80 against a contract
+  price of 65 reported 0.55 instead of 9,992.88. A USD 5m bond index total
+  return swap reported 47,505 instead of 144,411. The difference from the
+  projected amount is now booked to the factor that was observed, and a note
+  states both amounts.
+- **Missing records are errors.** An NDF past its fixing date without a
+  recorded fixing, or an option without its settlement record, no longer
+  returns a total without the payment.
+- **Products that fix on the closing date** no longer count the move twice. A
+  commodity forward maturing that day put 9,988 of spot P&L into rates as well,
+  offset in the residual.
+- **Fixings observed inside the window** are spot P&L, not carry. For an Asian
+  option whose spot moves from 100 to 110, carry was +717 and is -58.
+- **Pull to par** discounts the bond's flows at its own opening yield. A par
+  bond with a 200 bp credit spread reported +2,899 per USD 1m over 90 days. It
+  is -115. The rest moves to roll-down, and total carry does not change.
+- **FX touch, barrier and digital options, and variance swaps** can be
+  attributed. They failed when the surface carried an expiry clock, or when the
+  window contained an observation. A variance swap paid inside the window needs
+  its payment state recorded as `Discharged`.
+- **Metrics-based attribution (breaking)** flags a result invalid when a
+  declared market source moved and no metric measures it, for example a SABR
+  cube, an FX delta surface or a total return swap's index. With strict
+  validation, the default, that is an error. The move used to sit in the
+  residual of a valid result.
+- **Taylor attribution (breaking, Rust):** `TaylorAttributionConfig::vol_bump`
+  is an `Option` in the surface's own quote unit. By default it is 0.01 for
+  Black quotes and 0.0001 for normal quotes. The old default of 0.01 failed for
+  normal volatilities below 100 bp and left about a fifth of the volatility P&L
+  unexplained just above it.
+- **Autocallable theta** counts a redemption paid on the roll date. In the test
+  case with a 100,000 redemption and a 2,000 coupon, theta was -103,140 and is
+  -1,140.
+- **A scenario time roll** that includes a cap or floor records the fixings it
+  crosses at their opening projections, as it does for swaps. The rolled market
+  used to fail for a missing fixing.
+- **NDFs, commodity forwards and total return swaps** use a recorded fixing or
+  level only from its own date. An NDF with a later fixing recorded used to
+  show no FX risk before it.
+- **New in Rust:** `AttributionRequest` gains `simulated_closing`, for a
+  scenario horizon without recorded closes, and `prepared_measures`.
+  `Instrument::horizon_observed_state` takes a `HorizonHold`, and
+  `Instrument::with_bumped_fx_quote` takes the valuation date.
+
+### American and Bermudan option theta and gamma with dated events
+
+- **Equity and commodity options on the tree model** no longer change tree
+  method from one valuation date to the next when a cash dividend or an
+  exercise date must fall on a tree node.
+  The pricer used a Leisen-Reimer tree when the days to expiry (reduced by the
+  event dates) needed an odd step count and a Cox-Ross-Rubinstein tree when
+  they needed an even one, so one-day theta compared two methods. Against
+  QuantLib finite differences, for American options with four quarterly
+  dividends (120 cases), the worst theta error falls from 90% to 2%. With one
+  dividend halfway to expiry (36 cases), the worst gamma error falls from 29%
+  to 0.3%.
+- **What remains is grid error** at the default 201 steps. It shows where
+  theta is small: up to 25% (0.001 a share) with a dividend halfway to expiry,
+  and more in relative terms at 8% to 12% volatility, where this change has no
+  effect. `tree_steps=1001` cuts the halfway case to 2%.
+- **Prices move** on the dates that used Cox-Ross-Rubinstein, by up to about
+  0.02 on a 100 stock. Other dates, and American options without cash
+  dividends, do not change.
+- **`BinomialTree::new`** (Rust) takes even step counts and no longer rejects
+  them. Even counts invert the binomial distribution exactly, so a European
+  price equals Black-Scholes. `AlignedLattice` loses its `method` field.
+- **New in Rust:** `core::math::special_functions::log_beta_quantile` returns
+  the log of a Beta quantile for a log probability, including tails too small
+  for `beta_quantile`.
+
+### Performance analytics: drawdowns, period statistics and regressions
+
+- **Drawdowns of a price panel now end when the price is back at its peak.**
+  `Performance` compounded rounded returns, so a full recovery could stop about
+  1e-17 short and the drawdown stayed open. Prices of 100, 96, 100, 90, 100, 86,
+  100 and 105 were one seven-day drawdown; they are now three two-day ones.
+  Episode lists, longest duration, and the Burke and Sterling ratios change where
+  this happened. Drawdown depths move only by rounding.
+- **A return panel cannot see prices,** so it still compounds. Build the panel
+  from prices when you have them.
+- **`Performance` JSON** of a price panel has a new `prices` field, which must
+  reproduce `returns` exactly. JSON saved by an earlier version restores as a
+  return panel.
+- **`period_stats` no longer fails on equal returns.** Three or more periods
+  of, for example, 0.6% gave "extrema, mean or win rate are inconsistent",
+  because the rounded mean fell just outside the range of the returns. Such a
+  mean is now the nearest return it averages, so `avg_win`, `avg_loss` and the
+  payoff ratio can also move in the last digit.
+- **Regressions on nearly collinear factors return a result.**
+  `multi_factor_greeks` and `constrained_least_squares` rejected valid fits of
+  factors that differ by about one part in 100,000 or less. Those fits are now
+  refined in higher precision. Against exact solutions the loadings are right to
+  at least nine digits down to one part in ten billion, and to seven at one part
+  in a trillion. An error that remains gives the condition number of the factors.
+  Other regressions move only by rounding: at most 3e-16 in absolute terms in
+  2,460 values checked.
+- **Faster:** `skewness`, `kurtosis`, `parametric_var`, `cornish_fisher_var`,
+  `treynor` and `summary` run at least 100 times faster, and `beta` and `greeks`
+  at least 50 times. They do the same exact arithmetic on integers, so results
+  are unchanged to the last bit. A summary of four series with 2,500 returns
+  takes 4 ms instead of 450 ms.
+- **Restored results are checked.** `BetaResult`, `GreeksResult` and rolling
+  `DatedSeries` JSON with impossible values, such as a negative standard error,
+  an R-squared of 3 or a negative volatility, is rejected.
+- **Python:** `ticker_idx` accepts NumPy integers.
+
+### Range accruals with bounds relative to the initial spot
+
+- **Breaking.** `bounds_type: "relative_to_initial_spot"` requires the new
+  `initial_level` field on `RangeAccrual` and on
+  `CallableRangeAccrual.range_accrual`: the underlying level fixed at inception.
+  Absolute bounds reject it. The band used to be rescaled to today's spot or
+  fixing on every valuation, so a note whose underlying had moved was priced on
+  the wrong band. With an inception level of 100, a 90% to 110% band, spot at 85
+  and one of two past fixings in range, USD 1m of an 8% note is worth 42,470. It
+  was valued at 55,249.
+- **Theta** tests a crossed observation against the booked band. It used to
+  test the held spot against a band scaled to that same spot, so a band around
+  100% counted every crossed observation as in range.
+- **Volatility dependencies** report the band in underlying levels, for example
+  95 and 105. They used to report the multiples 0.95 and 1.05, and metrics-based
+  attribution read the volatility move at those strikes.
+- **In Rust,** `RangeAccrualTerms::effective_bounds()` returns the resolved band
+  and replaces `effective_lower_bound(spot)` and `effective_upper_bound(spot)`.
+
+### Sampling error of Merton Monte Carlo bonds
+
+- **Prices change:** seeded Merton Monte Carlo bond prices and the measures
+  taken from them. Paths took neighbouring random streams, whose first draws
+  are correlated, so the reported standard error was too small for bonds close
+  to maturity. For a one-month bond near its barrier with 100,000 paths, 57 of
+  100 nominal 95% intervals missed the exact price; now 3 do. The one-year
+  bond measured was close to correct before.
+
+### Constrained curve fits: weight scale, response unit and levels not held
+
+- **`curve_fit.fit` under constraints** no longer depends on the scale of the
+  weights or the unit of the response. With `raw` weights near `1e8`, such as
+  amounts outstanding in USD, constraints a curve can meet were often refused
+  as constraints that "cannot all hold". Weights near `1e-6` lost the binding
+  flags and multipliers, and spreads stated as decimals often ended as
+  `solve_failed`. The rare `solve_failed` outcomes at ordinary weights are gone
+  from the samples tested as well, except for some fits with two pins very close
+  together.
+- **Changed rule:** a constraint or ladder step that names a level its cohort
+  holds no rows of is skipped with the reason `unseen_level` under
+  `unseen: "zero"` too. The level was compared at an effect of zero, so a
+  ladder over notches set every notch effect of a rating to zero when the
+  rating held no bond in the first or last notch, an error of 5 to 20 bp in the
+  cases measured. `unseen` still governs prediction and serving. A rating that
+  lacks an end notch is not ordered against its neighbor on that side; the
+  diagnostics list the skipped step.
+- **Two sides that are the same observation**, such as a cohort's average and
+  the mix of its own level shares, ask nothing at a gap of zero and are refused
+  by name at a positive gap.
+- **An answer the solver could not improve**, just short of its own target, is
+  accepted when every row holds within `feasibility_tolerance`. It was reported
+  as `solve_failed`.
+- When constraints cannot all hold, the error may name another of the rows that
+  conflict than before. Where rows depend on one another, as on a grid with more
+  points than the curve has coefficients, the multipliers may be another valid
+  set.
+- Constrained fits otherwise move in their last digits. Fits without
+  constraints, and fits whose constraints do not bind, are unchanged.
+
+### Exact node shocks apply a repeated pillar once
+
+- **Curve, commodity and volatility-index node shocks in `exact` mode** now
+  treat two tenors on one pillar, such as `12M` and `1Y`, the way
+  `interpolate` mode does and the field's documentation states. Equal sizes
+  are one shock. Before, they added up: +10 bp named twice moved the pillar
+  20 bp, and a commodity +10% named twice moved it 21%.
+- **Different sizes on one pillar are an error** (`ValueError` in Python) that
+  names both tenors. Before, they added up without a warning.
+- **Par-CDS shocks** accept a repeated tenor of equal size. Before, the
+  recalibration rejected it as a duplicate target.
+
+### Prepay-default correlation removed
+
+- **Breaking:** a structured-credit correlation structure holds asset
+  correlations only. `prepay_default_correlation` (flat) and `prepay_default`
+  (sectored) are gone, and a deal or note that still has either field is
+  rejected on load: delete the field. **No price changes**, because no pricer
+  read it. Prepayments and defaults move with one shared factor.
+- **Breaking:** the `prepay_default_correlation_pts` scenario operation is gone
+  from Rust, Python and WASM. It reported a shock as applied while every value
+  stayed the same.
+- **In Rust,** `CorrelationStructure::flat(asset_correlation)` and
+  `CorrelationStructure::sectored(intra_sector, inter_sector)` lose their last
+  argument, and `prepay_default_correlation()` and `bump_prepay_default()` are
+  removed.
+
+### Gamma and higher Greeks from the PDE option models
+
+- **Equity options priced with `pde_crank_nicolson_1d` or `pde_adi_2d`** now
+  read delta and gamma from the solved grid. They were differences of
+  reprices, and every reprice built a different grid. For a call struck at 100
+  with 20% volatility, the worst gamma error over spots from 90 to 110 falls
+  from 10% to 0.02% at one year and from 65% to 0.04% at five years. The Heston
+  model was up to 23% wrong for ten-year options with the spot at the strike;
+  it is now within 0.2% in the four cases measured.
+- **Speed, charm and color** use those deltas and gammas. On the
+  one-dimensional model, vanna, volga and the spot-volatility cross gamma keep
+  one grid for all three volatilities. At 20% and 40% volatility, volga was
+  off by 7% to 99% of its largest value and is now within 0.4%.
+- **Prices, vega, theta and rho do not change**, and no default model is
+  affected. The spot bump setting no longer changes delta or gamma of these two
+  models.
+- **`Grid1D::derivatives` and `PdeSolution::derivatives`** (Rust) return the
+  first two derivatives of a solution at any point of its domain.
+
+### Scenario checks and failures from the December 22 review
+
+- **An FX shock warns about every cross it leaves out of line with its pivot
+  legs.** Before, the check read only quotes set on the matrix. It missed
+  crosses quoted by the provider and pairs with no quote of their own, which a
+  shock fixes at the shocked level. It also no longer reports a cross the shock
+  cannot affect. An exposure simulation stops on any scenario warning. With a
+  pivot currency set, one that simulates an unquoted cross, or a leg of a cross
+  only the provider quotes, therefore now stops, as it already did when the
+  matrix quotes the cross.
+- **`horizon_breakeven` refuses two scenarios it cannot solve**: one that
+  already moves the same curve in parallel, directly or through the hierarchy
+  (it returned only the extra move), and
+  one whose roll has `apply_shocks=False` (it failed with a solver error).
+- **Validation rejects** node and volatility-bucket tenors that do not parse, an
+  empty `instrument_types` list, and an equity id listed twice. A repeated id
+  used to compound: -20% named twice gave -36%.
+- **An equity shock of exactly -100% can no longer overwrite a historical
+  fixing.** Smaller shocks were already refused.
+- **A composite leg that cannot be rebuilt fails the instrument shock** and is
+  named in the error. Before, it was skipped and the other legs were shocked.
+- **A failed scenario leaves the caller's instruments unchanged** (Rust; Python
+  and WASM work on copies). A forecast shock that fails in one period leaves the
+  whole node unchanged; before, the earlier periods kept their shocked values.
+
+### Labelled tables for transition, generator and covariance matrices
+
+- **New error:** `TransitionMatrix(...)`, `TransitionMatrix.from_labeled`,
+  `GeneratorMatrix(...)` and `FactorCovarianceMatrix(...)` in Python refuse a
+  DataFrame or Arrow table whose rows or columns are labelled in another order
+  than the rating scale or the factor identifiers. They used to read it by
+  position and ignore the labels. A pivoted table is alphabetical, so a B
+  rating could take the default probability of BBB (0.18% instead of 4%).
+  Reorder the table first, for example `frame.loc[labels, labels]`.
+- A table without labels, such as `pd.DataFrame(array)`, is still read by
+  position.
+
+### Variance swaps on a narrow range of strikes
+
+- **Equity and FX variance swaps no longer miss the options beyond three times
+  the outer quoted strikes.** The replication stopped at a third of the lowest
+  strike and three times the highest, so long-dated or high-volatility swaps
+  on a narrow grid were valued too low, with no error. For a flat 50%
+  volatility, five years and strikes from 80% to 120% of the spot, the fair
+  volatility was 47.2%. It is now 50.1%.
+- **The two wings are now complete.** Volatility is held flat at each outer
+  strike, as before, but down to a strike of zero and up to infinity. Values
+  also move slightly on coarse grids, because the old wing sum was itself
+  approximate: a one-year swap on five SPX strikes moves by about 0.00001 to
+  0.00004 in variance.
+- **In Rust,** `carr_madan_option_evaluations` returns `strike_count + 130`:
+  the wings price no options, so they no longer count towards the work limit.
+  The narrow-grid warning is gone.
+
+### Rough Heston Monte Carlo
+
+- **Prices were too high.** The simulation floored a Gaussian variance at zero,
+  which raises the average variance: 0.0453 after one year instead of 0.04 in
+  one test. The step now draws a non-negative variance with the right mean and
+  spread, after Gatheral's HQE scheme. For one-year at-the-money calls at the
+  default 100 steps, against prices from the characteristic function:
+
+  | Hurst | Vol of vol | Error before | Error now |
+  | --- | --- | --- | --- |
+  | 0.05 | 0.40 | +43% | -0.9% |
+  | 0.10 | 0.30 | +8.2% | -0.3% |
+  | 0.12 | 0.33 | +8.3% | -0.3% |
+  | 0.20 | 0.30 | +1.1% | -0.2% |
+
+- **Every rough Heston Monte Carlo price, Greek and simulated path changes**,
+  for the equity option model `monte_carlo_rough_heston` and for simulations
+  of the `rough_heston` process. The Fourier model does not change.
+- **The simulated forward is exact on every grid**, apart from sampling error.
+- **What remains is time-step error.** It is largest at small Hurst exponents
+  and for out-of-the-money calls. With a Hurst exponent of 0.05 and 100 steps,
+  a 110 call on a 100 stock is 1.9% too high (0.016) and a 120 call 8.6% too
+  high (0.019). Doubling the steps only cuts the 120 call to 5.5%. With a Hurst
+  exponent of 0.1 or 0.2, strikes from 80 to 120 are within 0.6%.
+- **New error:** with positive correlation, a grid too coarse for the spot to
+  have a finite mean is rejected and the message asks for more time steps.
+
 ### Cashflow corrections from the December 21 quant review
 
 Values below are the pinned test values that moved, old to new. Each new value
@@ -439,8 +739,7 @@ was derived outside the engine, unless it is marked as measured.
   short-expiry variance by multiples (a one-day 20% strip on seven strikes
   annualized to 0.088 instead of 0.028). Values on coarse grids move; on a
   0.25-spaced grid they moved by about 1e-7 in variance.
-  `carr_madan_option_evaluations` bounds the larger strip
-  (`strike_count + 258`).
+  `carr_madan_option_evaluations` bounds the larger strip.
 - **`Money.round(mode)`** rounds to the currency's minor units (two decimals
   for USD, none for JPY). Rounding to another scale is
   `round_to_scale(scale, mode)` (WASM `roundToScale`). Rust callers of

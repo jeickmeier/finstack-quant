@@ -100,6 +100,14 @@
    consumers through one Rust quote operation. [Brent](https://maths-people.anu.edu.au/~brent/pd/rpb005a.pdf),
    [accepted original-cash premium gates](../valuations-rates/06-cap-floor-risk.md#accepted-decision-for-checked-cap-and-floor-risk-and-implied-volatility).
 
+## Implementation update on 2026-12-22
+
+The two PDE models now supply delta and gamma as derivatives of the prepared
+valuation, which section 1 prefers to reprices, and build the higher Greeks
+from them. See
+[record 09](09-equity-pde.md#implementation-update-on-2026-12-22). Other
+selected models still reprice as described below.
+
 ## Observed behavior
 
 ### Choice and rationale

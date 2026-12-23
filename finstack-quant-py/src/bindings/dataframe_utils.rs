@@ -199,6 +199,32 @@ pub(crate) fn table_column_names(obj: &Bound<'_, PyAny>) -> PyResult<Vec<String>
     pandas_column_names(obj, "DataFrame")
 }
 
+/// Return the row and column names of a pandas, Polars, or already materialized
+/// Arrow table as text, or `None` when `obj` is not a table.
+///
+/// Only pandas names its rows. The rows of the others get their positions,
+/// which is also how pandas names an axis by default.
+pub(crate) fn table_axis_labels(
+    obj: &Bound<'_, PyAny>,
+) -> PyResult<Option<(Vec<String>, Vec<String>)>> {
+    if is_pandas_dataframe(obj)? {
+        let names = |axis: &str| -> PyResult<Vec<String>> {
+            obj.getattr(axis)?
+                .call_method0("tolist")?
+                .try_iter()?
+                .map(|name| name?.str()?.extract())
+                .collect()
+        };
+        return Ok(Some((names("index")?, names("columns")?)));
+    }
+    if !is_dataframe_like(obj)? {
+        return Ok(None);
+    }
+    let columns = table_column_names(obj)?;
+    let rows = (0..columns.len()).map(|i| i.to_string()).collect();
+    Ok(Some((rows, columns)))
+}
+
 /// Return one named column of a pandas, Polars, or already materialized PyArrow table.
 /// Returns `None` when the column is absent.
 pub(crate) fn table_column_to_pylist<'py>(

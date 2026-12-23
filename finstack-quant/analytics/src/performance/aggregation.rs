@@ -6,7 +6,7 @@ use crate::aggregation::{
     LookbackSample, PeriodStats, PeriodicReturn, group_period_bucket_values_prevalidated,
     group_period_buckets, period_stats_slice,
 };
-use crate::drawdown::{DrawdownEpisode, drawdown_details_endpoints_validated, to_drawdown_series};
+use crate::drawdown::{DrawdownEpisode, drawdown_details_endpoints_validated};
 use crate::returns::{
     comp_sum, comp_total_prevalidated, excess_returns, finite_result, validate_cash,
 };
@@ -46,6 +46,10 @@ impl Performance {
     /// Drawdown series for each ticker.
     ///
     /// Values are non-positive fractions such as `-0.25` for a 25% drawdown.
+    ///
+    /// A price panel measures each drawdown from its observed prices, so a price
+    /// back at its earlier peak gives exactly zero. A return panel compounds its
+    /// returns, which can leave a rounding-sized drawdown at such a recovery.
     pub fn get_drawdown_series(&self) -> Vec<Vec<f64>> {
         self.map_tickers(|i| self.active_drawdown_values(i).to_vec())
     }
@@ -141,9 +145,11 @@ impl Performance {
     /// Returns a validation error when no benchmark is selected, or a calculation
     /// error when a requested drawdown cannot be represented.
     pub fn drawdown_difference(&self) -> finstack_quant_core::Result<Vec<Vec<f64>>> {
-        self.map_pair_returns(|port, bench| {
-            let port_dd = to_drawdown_series(port)?;
-            let bench_dd = to_drawdown_series(bench)?;
+        let benchmark = self.benchmark()?;
+        self.try_map_tickers(|i| {
+            let span = self.active_two_ticker_span(i, benchmark);
+            let port_dd = self.drawdown_for_span(i, span)?;
+            let bench_dd = self.drawdown_for_span(benchmark, span)?;
             Ok(port_dd
                 .iter()
                 .zip(bench_dd.iter())
