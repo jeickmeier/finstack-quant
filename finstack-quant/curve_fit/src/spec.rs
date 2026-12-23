@@ -469,10 +469,19 @@ impl ModelSpec {
 
     /// The column each term reads, in term order.
     fn term_columns(&self) -> impl Iterator<Item = &str> {
-        self.terms.iter().map(|term| match term {
-            Term::Spline { x, .. } => x.as_str(),
-            Term::Categorical { column, .. } => column.as_str(),
-        })
+        self.terms.iter().map(Term::column)
+    }
+
+    /// The `x` column of the spline term, and where its knots come from.
+    /// Fails only for a spec that has not passed [`Self::validate`].
+    pub(crate) fn spline(&self) -> Result<(&str, &Knots)> {
+        self.terms
+            .iter()
+            .find_map(|term| match term {
+                Term::Spline { x, knots, .. } => Some((x.as_str(), knots)),
+                Term::Categorical { .. } => None,
+            })
+            .ok_or_else(no_spline)
     }
 
     /// Value of the hyperparameter `key` for the cohort `cohort`.
@@ -656,6 +665,14 @@ impl Term {
         }
     }
 
+    /// The table column the term reads.
+    pub(crate) fn column(&self) -> &str {
+        match self {
+            Self::Spline { x, .. } => x,
+            Self::Categorical { column, .. } => column,
+        }
+    }
+
     /// Whether the term has one coefficient block per cohort or one for
     /// all.
     pub(crate) fn scope(&self) -> Scope {
@@ -708,17 +725,7 @@ impl Knots {
                 values.len()
             )));
         }
-        if let Some(value) = values.iter().find(|value| !value.is_finite()) {
-            return Err(invalid(format!(
-                "term '{term}': knot {value} is not finite"
-            )));
-        }
-        if values.windows(2).any(|pair| pair[0] >= pair[1]) {
-            return Err(invalid(format!(
-                "term '{term}': {what} must be strictly increasing"
-            )));
-        }
-        Ok(())
+        require_increasing(&format!("term '{term}'"), "knot", what, values)
     }
 }
 
@@ -817,8 +824,27 @@ fn without_repeats(mut names: Vec<&str>) -> Vec<&str> {
     names
 }
 
-fn invalid(message: String) -> Error {
+pub(crate) fn invalid(message: String) -> Error {
     Error::Validation(format!("curve-fit spec: {message}"))
+}
+
+/// The error for a spec without the spline term a validated one has.
+pub(crate) fn no_spline() -> Error {
+    invalid("a spec needs exactly one spline term to carry the level".to_string())
+}
+
+/// Check that `values` are finite and strictly increasing. A message opens
+/// with `place`, and calls one of the values `one` and the list `all`.
+pub(crate) fn require_increasing(place: &str, one: &str, all: &str, values: &[f64]) -> Result<()> {
+    if let Some(value) = values.iter().find(|value| !value.is_finite()) {
+        return Err(invalid(format!("{place}: {one} {value} is not finite")));
+    }
+    if values.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err(invalid(format!(
+            "{place}: {all} must be strictly increasing"
+        )));
+    }
+    Ok(())
 }
 
 fn nonempty(what: &str, value: &str) -> Result<()> {

@@ -43,9 +43,9 @@ impl CoefficientIndex {
             .collect();
         let mut owners = Vec::new();
         for (cohort, design) in designs.iter().enumerate() {
-            for ((state, offset), term) in design.terms().zip(&spec.terms) {
+            for (position, term) in spec.terms.iter().enumerate() {
                 if term.scope() == Scope::PerCohort {
-                    for column in &mut columns[cohort][offset..offset + state.width()] {
+                    for column in &mut columns[cohort][design.columns(position)] {
                         *column = owners.len();
                         owners.push(cohort);
                     }
@@ -59,14 +59,10 @@ impl CoefficientIndex {
             let first = owners.len();
             let mut width = 0;
             for (cohort, design) in designs.iter().enumerate() {
-                if let Some((state, offset)) = design.terms().nth(position) {
-                    width = state.width();
-                    for (step, column) in columns[cohort][offset..offset + width]
-                        .iter_mut()
-                        .enumerate()
-                    {
-                        *column = first + step;
-                    }
+                let block = design.columns(position);
+                width = block.len();
+                for (step, column) in columns[cohort][block].iter_mut().enumerate() {
+                    *column = first + step;
                 }
             }
             owners.resize(first + width, designs.len());

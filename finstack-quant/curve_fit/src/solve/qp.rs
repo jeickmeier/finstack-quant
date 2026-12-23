@@ -429,7 +429,8 @@ fn slack(row: &Row, coefficients: &[f64]) -> f64 {
     dot(&row.coefficients, coefficients) - row.bound
 }
 
-fn dot(left: &[f64], right: &[f64]) -> f64 {
+/// The dot product, summed from the first entry on.
+pub(crate) fn dot(left: &[f64], right: &[f64]) -> f64 {
     left.iter().zip(right).map(|(a, b)| a * b).sum()
 }
 
