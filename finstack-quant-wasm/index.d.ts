@@ -220,12 +220,6 @@ declare module './pkg/finstack_quant_wasm.js' {
     /**
      * Store credit-index market data (Rust `MarketContext::insert_credit_index_mut`).
      *
-     * # Arguments
-     *
-     * * `id` - Identifier of the index, such as `"CDX-IG-43"`.
-     * * `data` - Constituent count, recovery, index hazard curve and
-     *   base-correlation curve of the index.
-     *
      * @returns This context, updated in place, so calls can be chained.
      * @throws `TypeError` if `id` is not a string; `FinstackError` (kind
      * `validation`) if the constituent count, recovery or issuer coverage is
@@ -242,18 +236,8 @@ declare module './pkg/finstack_quant_wasm.js' {
      * new curve carries no calibration recipe; this method chooses the
      * projection explicitly, including removing it.
      *
-     * # Arguments
-     *
-     * * `curve` - Discount curve stored under its own id, replacing any
-     *   discount curve with that id.
-     * * `projection` - `{ index_id, projection_curve_id }`: the exact overnight
-     *   fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:`
-     *   prefix) and the forward-curve id under which the projection derived
-     *   from `curve` is published; `null` removes the curve's
-     *   projection and its derived forward curve. Unknown keys are rejected.
-     *
      * @param curve - Discount curve stored under its own id, replacing any discount curve with that id.
-     * @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` removes the projection and its derived forward curve. Unknown keys are rejected.
+     * @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` removes the curve's projection and its derived forward curve. Unknown keys are rejected.
      * @returns This context, updated in place, so calls can be chained.
      * @throws `TypeError` (kind `invalid_type`) if projection is omitted or is neither null, a plain object nor a JSON string; `FinstackError` (kind `validation`) if `projection` is malformed, its `index_id` is empty or carries the `FIXING:` prefix, its `projection_curve_id` names another existing curve, it disagrees with the overnight role in `curve`'s calibration recipe, or the insert invalidates a bound credit index. The context is unchanged on error.
      * @example
@@ -282,11 +266,6 @@ declare module './pkg/finstack_quant_wasm.js' {
     /**
      * Attach the FX matrix used for currency conversion (Rust `MarketContext::insert_fx_mut`).
      *
-     * # Arguments
-     *
-     * * `fx` - FX matrix to attach; it replaces any matrix already attached
-     *   and is shared, so later `setQuotes` calls on it are visible here.
-     *
      * @returns This context, updated in place, so calls can be chained.
      * @param fx - FX matrix to attach; it replaces any matrix already attached and is shared, so later `setQuotes` calls on it are visible here.
      */
@@ -295,20 +274,12 @@ declare module './pkg/finstack_quant_wasm.js' {
      * Store an inflation index under its own id (Rust
      * `MarketContext::insert_inflation_index_mut`).
      *
-     * # Arguments
-     *
-     * * `index` - Inflation index to store; one with the same id is replaced.
-     *
      * @returns This context, updated in place, so calls can be chained.
      * @param index - Inflation index to store; one with the same id is replaced.
      */
     insertInflationIndex(index: InflationIndex): this;
     /**
      * Store a scalar time series under its own id (Rust `MarketContext::insert_series_mut`).
-     *
-     * # Arguments
-     *
-     * * `series` - Series to store; one with the same id is replaced.
      *
      * @returns This context, updated in place, so calls can be chained.
      * @param series - Series to store; one with the same id is replaced.
@@ -320,13 +291,6 @@ declare module './pkg/finstack_quant_wasm.js' {
     /**
      * Adjust payment dates with a business-day convention and calendar.
      *
-     * # Arguments
-     *
-     * * `convention` - Business-day convention name such as
-     *   `"modified_following"`.
-     * * `calendar` - Registered holiday-calendar id (for example `"nyse"`);
-     *   it is resolved strictly when the schedule is built.
-     *
      * @returns This builder, updated in place.
      * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
      * `validation`) if the convention is unknown.
@@ -337,12 +301,6 @@ declare module './pkg/finstack_quant_wasm.js' {
     /**
      * Set the fixing lag in business days before each period's adjusted reset date.
      *
-     * # Arguments
-     *
-     * * `lag` - Number of business days the fixing precedes the adjusted period
-     *   start (contractual reset date); a positive lag or non-`Unadjusted`
-     *   convention needs a calendar (`adjustWith`), or `build` fails.
-     *
      * @returns This builder, updated in place.
      * @throws `TypeError` if `lag` is not an integer.
      * @param lag - Number of business days the fixing precedes the adjusted period start (contractual reset date); a positive lag or non-`Unadjusted` convention needs a calendar (`adjustWith`), or `build` fails.
@@ -350,11 +308,6 @@ declare module './pkg/finstack_quant_wasm.js' {
     fixingLagBusinessDays(lag: number): this;
     /**
      * Set the period frequency.
-     *
-     * # Arguments
-     *
-     * * `frequency` - Tenor text such as `"3M"`, `"6M"` or `"1Y"` (use
-     *   `tenor.toString()` for a `Tenor`).
      *
      * @returns This builder, updated in place.
      * @throws `TypeError` if `frequency` is not a string; `FinstackError`
@@ -365,12 +318,6 @@ declare module './pkg/finstack_quant_wasm.js' {
     /**
      * Select the regular grid.
      *
-     * # Arguments
-     *
-     * * `grid` - Grid name: `"natural"`, `"end_of_month"` (month/year
-     *   frequency, month-end regular anchor) or `"quarterly_imm"` (whole
-     *   quarters, IMM-date regular anchor), in any ASCII case.
-     *
      * @returns This builder, updated in place.
      * @throws `TypeError` if `grid` is not a string; `FinstackError` (kind
      * `validation`) if no grid matches.
@@ -380,11 +327,6 @@ declare module './pkg/finstack_quant_wasm.js' {
     /**
      * Set the payment lag in business days after each adjusted period end.
      *
-     * # Arguments
-     *
-     * * `lag` - Signed number of business days; `0` pays on the period end.
-     *   A non-zero lag needs a calendar (`adjustWith`), or `build` fails.
-     *
      * @returns This builder, updated in place.
      * @throws `TypeError` if `lag` is not an integer.
      * @param lag - Signed number of business days; `0` pays on the period end. A non-zero lag needs a calendar (`adjustWith`), or `build` fails.
@@ -392,11 +334,6 @@ declare module './pkg/finstack_quant_wasm.js' {
     paymentLagDays(lag: number): this;
     /**
      * Set the stub rule.
-     *
-     * # Arguments
-     *
-     * * `stub` - Stub name: `"none"`, `"short_front"`, `"short_back"`,
-     *   `"long_front"` or `"long_back"`, in any ASCII case.
      *
      * @returns This builder, updated in place.
      * @throws `TypeError` if `stub` is not a string; `FinstackError` (kind
@@ -477,11 +414,6 @@ export interface CoreNamespace {
   /**
    * Construct validated absolute comparison tolerances using Rust defaults.
    *
-   * # Arguments
-   *
-   * * `generic_epsilon` - Optional finite, strictly positive absolute tolerance;
-   *   `null` or omission uses `ToleranceConfig::default()` (currently `1e-10`).
-   *
    * @returns A `ToleranceConfig` plain object with `generic_epsilon`.
    * @throws `TypeError` (kind `invalid_type`) for a supplied non-number;
    * `FinstackError` (kind `validation`) for zero, negative or non-finite values.
@@ -497,14 +429,6 @@ export interface CoreNamespace {
   readonly toleranceConfigNew: typeof wasm.toleranceConfigNew;
   /**
    * Construct a validated scorecard band on the 0–100 scale.
-   *
-   * # Arguments
-   *
-   * * `name` - Band label (for example `"AAA"`); outer whitespace is trimmed and
-   *   the label must be nonblank and not an unrated status (`NR`, `NOTRATED`,
-   *   `NOT RATED`, `UNRATED`).
-   * * `score` - Finite representative score in `[0, 100]`, not below `min_score`.
-   * * `min_score` - Finite inclusive lower bound of the band in `[0, 100]`.
    *
    * @returns A `RatingLevel` plain object with `name`, `score` and `min_score`.
    * @throws `TypeError` (kind `invalid_type`) for a non-string name or non-number
@@ -524,15 +448,6 @@ export interface CoreNamespace {
   readonly ratingLevelTryNew: typeof wasm.ratingLevelTryNew;
   /**
    * Construct a validated best-to-worst scorecard scale covering `[0, 100]`.
-   *
-   * # Arguments
-   *
-   * * `scale_name` - Scale name, outer whitespace trimmed; must be nonblank.
-   * * `ratings` - Nonempty array (or its JSON text) of `RatingLevel` objects
-   *   ordered best to worst: labels unique after trim and ASCII case folding,
-   *   score and minimum strictly descending, the worst minimum `0`, and each
-   *   representative score below the preceding band's minimum.
-   * * `description` - Optional description; pass `null` or `undefined` for none.
    *
    * @returns A `ScorecardScale` plain object preserving the supplied band order.
    * @throws `TypeError` (kind `invalid_type`) for mistyped string arguments;
@@ -557,12 +472,6 @@ export interface CoreNamespace {
   /**
    * Classify a score into its band on a scorecard scale (Rust `ScorecardScale::classify`).
    *
-   * # Arguments
-   *
-   * * `scale` - `ScorecardScale` plain object (or JSON text); validated again.
-   * * `score` - Score on the inclusive 0–100 scale; each boundary belongs to
-   *   the better band.
-   *
    * @returns The `RatingLevel` the score falls in.
    * @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
    * `FinstackError` (kind `validation`) for an invalid scale or a score that
@@ -584,11 +493,6 @@ export interface CoreNamespace {
   /**
    * Best-to-worst position (`0` is best) of a band label (Rust `ScorecardScale::level_position`).
    *
-   * # Arguments
-   *
-   * * `scale` - `ScorecardScale` plain object (or JSON text); validated again.
-   * * `label` - Band label, matched after outer trim and ASCII case folding.
-   *
    * @returns The zero-based position of the band.
    * @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
    * `FinstackError` (kind `validation`) for an invalid scale or an unknown label.
@@ -598,13 +502,6 @@ export interface CoreNamespace {
   readonly scorecardScaleLevelPosition: typeof wasm.scorecardScaleLevelPosition;
   /**
    * Construct a validated registry entry (Rust `RatingScaleEntry::new`).
-   *
-   * # Arguments
-   *
-   * * `id` - Scale id; normalized by outer trim and ASCII lowercasing, nonblank.
-   * * `source` - Provenance of the scale's numbers (policy, owner, vintage);
-   *   trimmed and nonblank.
-   * * `scale` - `ScorecardScale` plain object (or JSON text).
    *
    * @returns A `{ id, source, scale }` plain object with the normalized id.
    * @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
@@ -616,15 +513,6 @@ export interface CoreNamespace {
   readonly ratingScaleEntryTryNew: typeof wasm.ratingScaleEntryTryNew;
   /**
    * Construct validated SABR parameter data for a volatility-cube node.
-   *
-   * # Arguments
-   *
-   * * `alpha` - Finite, strictly positive initial volatility scale.
-   * * `beta` - Finite CEV elasticity in the inclusive range `[0, 1]`.
-   * * `nu` - Finite, nonnegative volatility of volatility; zero is deterministic.
-   * * `rho` - Finite forward-volatility correlation strictly between `-1` and `1`.
-   * * `shift` - Optional finite displacement in forward/strike units; `null` or
-   *   omission records an unshifted node, and finite negative shifts are allowed.
    *
    * @returns A `SabrParameterData` plain object; an absent shift is omitted.
    * @throws `TypeError` (kind `invalid_type`) for a non-number argument;
@@ -655,11 +543,6 @@ export interface CoreNamespace {
   /**
    * Rating-scale registry held in a configuration (Rust `registry_from_config`).
    *
-   * # Arguments
-   *
-   * * `config` - Configuration whose extensions hold the
-   *   `ratingScalesExtensionKey()` section; there is no embedded fallback.
-   *
    * @returns The validated `RatingScaleRegistry`.
    * @throws `FinstackError` (kind `validation`) if the extension section is
    * absent, malformed or fails registry validation.
@@ -680,11 +563,6 @@ export interface CoreNamespace {
   readonly TenorUnit: typeof wasm.TenorUnit;
   /**
    * Create a date and return it as epoch days (days since 1970-01-01).
-   * # Arguments
-   *
-   * * `year` - Integral calendar year supported by the Rust date type.
-   * * `month` - Integral calendar month number from 1 through 12.
-   * * `day` - Integral calendar day number within the selected month, from 1 through 31.
    *
    * # Errors
    *
@@ -698,9 +576,6 @@ export interface CoreNamespace {
   readonly createDate: typeof wasm.createDate;
   /**
    * Convert epoch days back to `[year, month, day]` as a JS array-compatible triple.
-   * # Arguments
-   *
-   * * `days` - Integral number of days since 1970-01-01 to decompose into year, month, and day.
    *
    * # Errors
    *
@@ -715,10 +590,6 @@ export interface CoreNamespace {
    * This is the bridge from the ISO strings used by curves and series to the
    * epoch-day numbers used by the `core` date utilities.
    *
-   * # Arguments
-   *
-   * * `date` - Calendar date as strict ISO-8601 text (`"YYYY-MM-DD"`).
-   *
    * @returns Days since 1970-01-01 (negative before the epoch).
    * @throws `TypeError` (kind `invalid_type`) if `date` is not a string;
    * `FinstackError` (kind `validation`) if it is not a valid ISO date.
@@ -730,12 +601,6 @@ export interface CoreNamespace {
    * Adjust a date (epoch days) according to a business-day convention and calendar.
    *
    * Returns the adjusted date as epoch days.
-   *
-   * # Arguments
-   *
-   * * `epoch_days` - Integral unadjusted date as days since 1970-01-01.
-   * * `convention` - Canonical business-day convention name, such as following or modified_following.
-   * * `calendar_code` - Registered holiday-calendar identifier used to select business days; unknown identifiers are rejected.
    *
    * # Errors
    *
@@ -756,14 +621,6 @@ export interface CoreNamespace {
   /**
    * Add business days on a holiday calendar (Rust `DateExt::add_business_days`).
    *
-   * # Arguments
-   *
-   * * `date` - Start date as days since 1970-01-01.
-   * * `n` - Signed number of business days to move; negative moves backward
-   *   and `0` returns `date` unchanged, even on a holiday.
-   * * `calendar` - Registered holiday-calendar id (for example `"nyse"`, or a
-   *   `+`-joined union).
-   *
    * @returns The shifted date as epoch days.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `not_found`) for an unknown calendar, or kind `validation` if no business
@@ -776,11 +633,6 @@ export interface CoreNamespace {
   /**
    * Add weekdays, skipping Saturdays and Sundays only (Rust `DateExt::add_weekdays`).
    *
-   * # Arguments
-   *
-   * * `date` - Start date as days since 1970-01-01.
-   * * `n` - Signed number of weekdays to move; holidays are not considered.
-   *
    * @returns The shifted date as epoch days.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `validation`) if `date` is outside the supported range.
@@ -792,12 +644,6 @@ export interface CoreNamespace {
    * Add calendar months, clamping to the last day of the target month (Rust
    * `DateExt::add_months`).
    *
-   * # Arguments
-   *
-   * * `date` - Start date as days since 1970-01-01.
-   * * `months` - Signed number of months to move (`Jan 31 + 1` gives the last
-   *   day of February).
-   *
    * @returns The shifted date as epoch days.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `validation`) if `date` is outside the supported range.
@@ -808,10 +654,6 @@ export interface CoreNamespace {
   /**
    * Last calendar day of the date's month (Rust `DateExt::end_of_month`).
    *
-   * # Arguments
-   *
-   * * `date` - Any date in the month, as days since 1970-01-01.
-   *
    * @returns The month-end date as epoch days.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
    * `validation`) if it is outside the supported range.
@@ -820,10 +662,6 @@ export interface CoreNamespace {
   readonly endOfMonth: typeof wasm.endOfMonth;
   /**
    * Whether a date falls on a Saturday or Sunday (Rust `DateExt::is_weekend`).
-   *
-   * # Arguments
-   *
-   * * `date` - Date as days since 1970-01-01.
    *
    * @returns `true` on Saturday or Sunday.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -834,10 +672,6 @@ export interface CoreNamespace {
   /**
    * Calendar quarter of a date (Rust `DateExt::quarter`).
    *
-   * # Arguments
-   *
-   * * `date` - Date as days since 1970-01-01.
-   *
    * @returns The quarter number, `1` through `4`.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
    * `validation`) if it is outside the supported range.
@@ -846,12 +680,6 @@ export interface CoreNamespace {
   readonly quarter: typeof wasm.quarter;
   /**
    * Fiscal year containing a date (Rust `DateExt::fiscal_year`).
-   *
-   * # Arguments
-   *
-   * * `date` - Date as days since 1970-01-01.
-   * * `config` - Fiscal-year start month and day that decide which fiscal
-   *   year the date belongs to (for example `new FiscalConfig(10, 1)` for a 1 October opening).
    *
    * @returns The fiscal year the date falls in.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -862,11 +690,6 @@ export interface CoreNamespace {
   readonly fiscalYear: typeof wasm.fiscalYear;
   /**
    * Whole months from `date` to `other` (Rust `DateExt::months_until`).
-   *
-   * # Arguments
-   *
-   * * `date` - Start date as days since 1970-01-01.
-   * * `other` - End date as days since 1970-01-01.
    *
    * @returns Completed months: the greatest `k >= 0` with `addMonths(date, k) <= other`,
    * each candidate taken from the original `date` with last-valid-day clamping.
@@ -883,13 +706,6 @@ export interface CoreNamespace {
   /**
    * Build a plan of calendar periods from a range expression (Rust `build_periods`).
    *
-   * # Arguments
-   *
-   * * `spec` - Period range such as `"2025Q1..Q4"` or `"2025M01..2025M12"`;
-   *   both ends must use the same frequency.
-   * * `actuals_cutoff` - Inclusive period code up to which periods are marked
-   *   actual (`is_actual: true`); omitted marks every period as forecast.
-   *
    * @returns A plain `PeriodPlan` object: `periods` in ascending order, each
    * with `id`, ISO `start`/`end` dates (end exclusive) and `is_actual`.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -902,14 +718,6 @@ export interface CoreNamespace {
   /**
    * Build a plan of fiscal periods mapped onto calendar dates (Rust
    * `build_fiscal_periods`).
-   *
-   * # Arguments
-   *
-   * * `spec` - Fiscal period range such as `"FY2025Q1..Q4"`.
-   * * `fiscal_config` - Fiscal-year start that maps fiscal periods to
-   *   calendar dates.
-   * * `actuals_cutoff` - Inclusive fiscal period code up to which periods are
-   *   marked actual; omitted marks every period as forecast.
    *
    * @returns A plain `PeriodPlan` object with fiscal identifiers and calendar
    * `start`/`end` dates.
@@ -926,11 +734,6 @@ export interface CoreNamespace {
   /**
    * Third Wednesday of a month, the standard IMM date (Rust `third_wednesday`).
    *
-   * # Arguments
-   *
-   * * `month` - Calendar month number, `1` through `12`.
-   * * `year` - Four-digit calendar year.
-   *
    * @returns The third Wednesday of that month as epoch days.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `validation`) if `month` is outside `1..=12` or `year` is outside the
@@ -941,11 +744,6 @@ export interface CoreNamespace {
   readonly thirdWednesday: typeof wasm.thirdWednesday;
   /**
    * Third Friday of a month, the standard equity-option expiry (Rust `third_friday`).
-   *
-   * # Arguments
-   *
-   * * `month` - Calendar month number, `1` through `12`.
-   * * `year` - Four-digit calendar year.
    *
    * @returns The third Friday of that month as epoch days.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -958,10 +756,6 @@ export interface CoreNamespace {
   /**
    * Next quarterly IMM date strictly after a date (Rust `next_imm`).
    *
-   * # Arguments
-   *
-   * * `date` - Reference date as days since 1970-01-01.
-   *
    * @returns The next third Wednesday of March, June, September or December,
    * as epoch days.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -972,10 +766,6 @@ export interface CoreNamespace {
   /**
    * Whether a date is a quarterly IMM date (Rust `is_imm_date`).
    *
-   * # Arguments
-   *
-   * * `date` - Date as days since 1970-01-01.
-   *
    * @returns `true` on the third Wednesday of March, June, September or December.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
    * `validation`) if it is outside the supported date range.
@@ -984,10 +774,6 @@ export interface CoreNamespace {
   readonly isImmDate: typeof wasm.isImmDate;
   /**
    * Whether a date is a quarterly CDS roll date (Rust `is_cds_date`).
-   *
-   * # Arguments
-   *
-   * * `date` - Date as days since 1970-01-01.
    *
    * @returns `true` on the 20th of March, June, September or December.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -998,10 +784,6 @@ export interface CoreNamespace {
   /**
    * Next quarterly CDS date strictly after a date (Rust `next_cds_date`).
    *
-   * # Arguments
-   *
-   * * `date` - Reference date as days since 1970-01-01.
-   *
    * @returns The next 20th of March, June, September or December, as epoch days.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
    * `validation`) if it is outside the supported date range.
@@ -1010,10 +792,6 @@ export interface CoreNamespace {
   readonly nextCdsDate: typeof wasm.nextCdsDate;
   /**
    * Previous quarterly CDS date strictly before a date (Rust `prev_cds_date`).
-   *
-   * # Arguments
-   *
-   * * `date` - Reference date as days since 1970-01-01.
    *
    * @returns The latest 20th of March, June, September or December before
    * `date`, as epoch days; a roll date returns the preceding roll.
@@ -1026,10 +804,6 @@ export interface CoreNamespace {
    * Most recent semi-annual CDS roll on or before a date (Rust
    * `prev_cds_semiannual_roll`).
    *
-   * # Arguments
-   *
-   * * `date` - Reference date as days since 1970-01-01.
-   *
    * @returns The latest 20 March or 20 September that is not after `date`, as
    * epoch days.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -1040,10 +814,6 @@ export interface CoreNamespace {
   /**
    * The 20 June or 20 December on or after a date (Rust
    * `next_semiannual_cds_maturity`).
-   *
-   * # Arguments
-   *
-   * * `date` - Unadjusted reference date as days since 1970-01-01.
    *
    * @returns The first 20 June or 20 December on or after `date`, as epoch
    * days; a date already on that grid is returned unchanged. This is one
@@ -1058,10 +828,6 @@ export interface CoreNamespace {
    * Next third Friday of a month strictly after a date, the monthly
    * equity-option expiry (Rust `next_third_friday`).
    *
-   * # Arguments
-   *
-   * * `date` - Reference date as days since 1970-01-01.
-   *
    * @returns The next third Friday of a month, as epoch days.
    * @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
    * `validation`) if it is outside the supported date range.
@@ -1074,12 +840,6 @@ export interface CoreNamespace {
    * `sifma_settlement_date`).
    *
    * The class is required: there is no default class.
-   *
-   * # Arguments
-   *
-   * * `month` - Settlement month number, `1` through `12`.
-   * * `year` - Settlement year.
-   * * `settlement_class` - Agency-MBS settlement class whose date is requested.
    *
    * @param month - Settlement month number, `1` through `12`.
    * @param year - Settlement year.
@@ -1094,13 +854,6 @@ export interface CoreNamespace {
   /**
    * Next published SIFMA settlement for one class strictly after a date (Rust
    * `next_sifma_settlement`).
-   *
-   * # Arguments
-   *
-   * * `date` - Reference date as days since 1970-01-01; a settlement on this
-   *   date is not returned.
-   * * `settlement_class` - Agency-MBS settlement class whose published dates
-   *   are searched.
    *
    * @param date - Reference date as days since 1970-01-01; a settlement on this date is not returned.
    * @param settlementClass - Agency-MBS settlement class whose published dates are searched.
@@ -1152,12 +905,6 @@ export interface CoreNamespace {
    * `L z ~ N(0, A)`. Accepts L as `n * n` row-major entries; only the lower
    * triangle is read and the upper triangle is assumed zero.
    *
-   * # Arguments
-   *
-   * * `l` - Lower-triangular factor stored as `n * n` row-major entries; the upper triangle is ignored.
-   * * `n` - Positive integral dimension in `1..=4294967295`, shared by the factor and vector.
-   * * `z` - Vector of exactly `n` observations to transform, typically independent standard normals.
-   *
    * # Errors
    *
    * Throws a `TypeError` if `n` is non-finite, fractional, or negative. Throws
@@ -1189,11 +936,6 @@ export interface CoreNamespace {
    * root of the largest input diagonal magnitude. Uniformly scaling the matrix
    * by a positive constant scales the factor by its square root.
    *
-   * # Arguments
-   *
-   * * `matrix` - Flat row-major finite entries of a symmetric positive-definite matrix.
-   * * `n` - Positive integral dimension in `1..=4294967295`; the input must have exactly `n * n` entries.
-   *
    * # Returns
    *
    * Lower-triangular factor L as a flat row-major `Float64Array`.
@@ -1218,14 +960,6 @@ export interface CoreNamespace {
    * its magnitude is below `1e-10` times the largest factor diagonal magnitude.
    * Uniformly scaling the matrix and right-hand side preserves the solution.
    *
-   * # Arguments
-   *
-   * * `chol` - Cholesky factor as a flat row-major array of
-   *   `b.length * b.length` entries; consumed lower-triangular entries must be
-   *   finite, and the upper triangle is ignored.
-   * * `b` - Finite right-hand-side vector of the linear system; its length is
-   *   the system dimension.
-   *
    * # Returns
    *
    * Solution vector `x` of `L Lᵀ x = b`, with the same length as `b`.
@@ -1245,13 +979,6 @@ export interface CoreNamespace {
   /**
    * Symmetric eigendecomposition of a flat row-major matrix (Rust `symmetric_eigen`).
    *
-   * # Arguments
-   *
-   * * `matrix` - Flat row-major `n * n` entries of a symmetric matrix; it need
-   *   not be positive definite.
-   * * `n` - Positive matrix dimension; `matrix` must contain exactly `n * n`
-   *   entries.
-   *
    * @returns A two-element array `[eigenvalues, eigenvectors]`: `n` eigenvalues
    * (in the solver's order, not sorted) and a flat `n * n` `Float64Array` in
    * which `eigenvectors[i * n + k]` is component `i` of eigenvector `k`.
@@ -1267,13 +994,6 @@ export interface CoreNamespace {
   /**
    * Ledoit-Wolf (2004) shrinkage of a sample covariance matrix toward a scaled
    * identity (Rust `ledoit_wolf_shrinkage`).
-   *
-   * # Arguments
-   *
-   * * `observations` - Flat row-major `t * n` observation matrix; each row is
-   *   one date and each column one variable.
-   * * `t` - Number of observations (rows); at least `2`.
-   * * `n` - Number of variables (columns); at least `1`.
    *
    * @returns A two-element array `[covariance, shrinkage]`: the shrunk
    * covariance as a flat row-major `n * n` `Float64Array`, and the estimated
@@ -1315,10 +1035,6 @@ export interface CoreNamespace {
    * fewer than two observations, and `0` when `data.length >= 2` and all
    * observations are identical.
    *
-   * # Arguments
-   *
-   * * `data` - Sample observations.
-   *
    * @returns The unbiased sample standard deviation, or `undefined` for fewer than two observations.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `validation`) if any observation is `NaN` or infinite; `FinstackError`
@@ -1330,10 +1046,6 @@ export interface CoreNamespace {
   /**
    * Mean and sample variance in one pass (Rust `stats::mean_var`).
    *
-   * # Arguments
-   *
-   * * `data` - Finite sample observations in input order.
-   *
    * @returns A two-element tuple `[mean, variance]`; `[undefined, undefined]` when empty, `[mean, undefined]` for one observation.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for non-finite observations; `FinstackError` (kind `computation`) on overflow or underflow.
    * @param data - Finite sample observations in input order.
@@ -1344,10 +1056,6 @@ export interface CoreNamespace {
    *
    * Validates all observations upfront without modifying the input array.
    * Returns `undefined` for empty input.
-   *
-   * # Arguments
-   *
-   * * `data` - Observations whose median is required; the input is not modified.
    *
    * @returns The median, or `undefined` for an empty series.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -1361,10 +1069,6 @@ export interface CoreNamespace {
    * Ignores `NaN` and infinite entries. Returns `undefined` when `data`
    * contains no finite values.
    *
-   * # Arguments
-   *
-   * * `data` - Observations to inspect; NaN and infinite entries are ignored.
-   *
    * @returns The minimum finite value, or `undefined` when none is finite.
    * @throws `TypeError` if `data` is not an array of numbers.
    * @param data - Observations to inspect; NaN and infinite entries are ignored.
@@ -1376,10 +1080,6 @@ export interface CoreNamespace {
    * Ignores `NaN` and infinite entries. Returns `undefined` when `data`
    * contains no finite values.
    *
-   * # Arguments
-   *
-   * * `data` - Observations to inspect; NaN and infinite entries are ignored.
-   *
    * @returns The maximum finite value, or `undefined` when none is finite.
    * @throws `TypeError` if `data` is not an array of numbers.
    * @param data - Observations to inspect; NaN and infinite entries are ignored.
@@ -1388,10 +1088,6 @@ export interface CoreNamespace {
   /**
    * Number of finite observations (Rust `stats::finite_count`).
    *
-   * # Arguments
-   *
-   * * `data` - Observations to inspect; NaN and infinite entries are not counted.
-   *
    * @returns The count of finite values.
    * @throws `TypeError` if `data` is not an array of numbers.
    * @param data - Observations to inspect; NaN and infinite entries are not counted.
@@ -1399,10 +1095,6 @@ export interface CoreNamespace {
   readonly finiteCount: typeof wasm.finiteCount;
   /**
    * Log returns of a price series (Rust `stats::log_returns`).
-   *
-   * # Arguments
-   *
-   * * `prices` - Chronologically ordered price levels.
    *
    * @returns Adjacent log returns, or an empty array for fewer than two valid prices.
    * @throws `TypeError` for a mistyped series or `FinstackError` for nonpositive or nonfinite prices.
@@ -1455,12 +1147,6 @@ export interface CoreNamespace {
    * `stats::realized_variance`): the mean of squared log returns times the
    * annualization factor, with no mean subtraction.
    *
-   * # Arguments
-   *
-   * * `prices` - Close prices in time order; each must be finite and positive.
-   * * `annualization_factor` - Observations per year (for example `252` for
-   *   daily closes); omitted selects the Rust daily default (252).
-   *
    * @returns Annualized decimal variance, or `undefined` for fewer than two valid prices.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `validation`) for a non-positive or non-finite price or a non-positive
@@ -1477,21 +1163,7 @@ export interface CoreNamespace {
   /**
    * Annualized realized variance from OHLC bars (Rust `stats::realized_variance_ohlc`).
    *
-   * # Arguments
-   *
-   * * `open` - Opening prices, one per bar.
-   * * `high` - High prices, one per bar.
-   * * `low` - Low prices, one per bar.
-   * * `close` - Closing prices, one per bar.
-   * * `method` - Estimator name: `"close_to_close"`, `"parkinson"`,
-   *   `"garman_klass"`, `"rogers_satchell"` or `"yang_zhang"`. Omitted selects
-   *   the Rust OHLC default (`"yang_zhang"`).
-   * * `annualization_factor` - Bars per year (for example `252` for daily
-   *   bars); omitted selects the Rust daily default (252).
-   *
-   * * `previous_close` - Positive finite close immediately preceding the first bar for Yang-Zhang and close-to-close. Range estimators require omission.
-   *
-   * @param previousClose - Closing price immediately before the first target bar, required for close-to-close and Yang-Zhang and omitted otherwise.
+   * @param previousClose - Positive finite close immediately before the first target bar, required for close-to-close and Yang-Zhang; range estimators require it omitted.
    * @returns Annualized variance in decimal units, or `undefined` for a valid empty window or fewer than two Yang-Zhang bars.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `validation`) for an unknown method, series of different lengths, an
@@ -1531,13 +1203,6 @@ export interface CoreNamespace {
    * Normal cumulative distribution function `Φ((x - mean) / stdDev)` (Rust
    * `norm_cdf_with_params`).
    *
-   * # Arguments
-   *
-   * * `x` - Point at which to evaluate the CDF.
-   * * `mean` - Mean of the distribution, in the units of `x`.
-   * * `std_dev` - Strictly positive standard deviation (not the variance), in
-   *   the units of `x`.
-   *
    * @returns The probability that a `N(mean, stdDev²)` variable is at most `x`.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `validation`) if `stdDev` is non-finite or not strictly positive, `mean` is
@@ -1550,13 +1215,6 @@ export interface CoreNamespace {
   /**
    * Normal probability density `φ((x - mean) / stdDev) / stdDev` (Rust
    * `norm_pdf_with_params`).
-   *
-   * # Arguments
-   *
-   * * `x` - Point at which to evaluate the density.
-   * * `mean` - Mean of the distribution, in the units of `x`.
-   * * `std_dev` - Strictly positive standard deviation (not the variance), in
-   *   the units of `x`.
    *
    * @returns The density of `N(mean, stdDev²)` at `x`.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -1577,11 +1235,6 @@ export interface CoreNamespace {
   /**
    * Student-t cumulative distribution function (Rust `student_t_cdf`).
    *
-   * # Arguments
-   *
-   * * `x` - Point at which to evaluate the CDF; infinities are accepted.
-   * * `df` - Degrees of freedom, strictly positive.
-   *
    * @returns The probability that a Student-t variable with `df` degrees of
    * freedom is at most `x`.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -1593,11 +1246,6 @@ export interface CoreNamespace {
   readonly studentTCdf: typeof wasm.studentTCdf;
   /**
    * Student-t inverse cumulative distribution function (Rust `student_t_inv_cdf`).
-   *
-   * # Arguments
-   *
-   * * `p` - Probability in `[0, 1]` (`0` returns `-Infinity`, `1` returns `Infinity`).
-   * * `df` - Degrees of freedom, finite and strictly positive.
    *
    * @returns Student-t quantile at probability `p`, including infinite endpoint limits.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -1663,10 +1311,6 @@ export interface CoreNamespace {
    * Twin of Python `Compounding.periodic` (Rust `Compounding::Periodic`).
    * Validates that `periodsPerYear` is a strictly positive 32-bit integer before
    * returning the canonical `Compounding` wire object.
-   *
-   * # Arguments
-   *
-   * * `periods_per_year` - Number of compounding periods per year (strictly positive integer, e.g. `1`, `2`, `4`, `12`).
    *
    * # Errors
    *

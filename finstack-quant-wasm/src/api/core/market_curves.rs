@@ -151,22 +151,13 @@ impl JsInflationCurve {
 
     /// Construct an inflation curve from named options.
     ///
-    /// # Arguments
-    ///
-    /// * `options` - InflationCurveOptions object (or its JSON text) with:
-    ///   `id` (curve identifier, the `MarketContext` lookup key); `baseDate`
-    ///   (ISO-8601; knot times are year fractions from it under `dayCount`);
-    ///   `knots` (flat `[0, I0, t1, I1, …]` array, years and positive index levels);
-    ///   required `dayCount`, `interp` and `extrapolation`; optional `calendarId`
-    ///   (required for Bus/252). Unknown keys are rejected.
-    ///
     /// @returns The constructed `InflationCurve`.
     /// @throws `TypeError` (kind `invalid_type`) if `options` is not a JSON
     /// string or plain object; `FinstackError` (kind `validation`) for an
     /// unknown, missing or mistyped key, an odd-length `knots`, a malformed
     /// date, an unknown day-count/interpolation/extrapolation name, or CPI
     /// levels the curve builder rejects.
-    /// @param options - Explicit curve identifier, ISO base date, day count, interpolation and extrapolation, and flat knots beginning `[0, I0]` with at least one positive-time pillar. `calendarId` is required for Bus/252; no contractual lag is applied.
+    /// @param options - InflationCurveOptions object (or its JSON text) with `id`, `baseDate`, `knots` (flat pairs beginning `[0, I0]` with at least one positive-time pillar), `dayCount`, `interp`, `extrapolation`, and `calendarId` for Bus/252. Unknown keys are rejected; no contractual lag is applied.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "InflationCurveOptions | string")] options: JsValue,
@@ -176,11 +167,6 @@ impl JsInflationCurve {
 
     /// Projected CPI level at year fraction `t` or on an ISO-8601 date, without
     /// indexation lag (Rust `InflationCurve::cpi` / `InflationCurve::cpi_on_date`).
-    ///
-    /// # Arguments
-    ///
-    /// * `t` - Time from the curve base date in years (`number`) or an ISO-8601
-    ///   target date (`"YYYY-MM-DD"`, converted with the curve day count).
     ///
     /// @returns The interpolated index level.
     /// @throws `TypeError` if `t` is neither a number nor a string;
@@ -201,11 +187,6 @@ impl JsInflationCurve {
 
     /// Annualised inflation rate between two times, by the CAGR formula
     /// `(I(t2) / I(t1))^(1 / (t2 - t1)) - 1` (Rust `InflationCurve::inflation_rate`).
-    ///
-    /// # Arguments
-    ///
-    /// * `t1` - Start time in years from the curve base date.
-    /// * `t2` - End time in years, strictly greater than `t1`.
     ///
     /// @returns The annualised inflation rate as a decimal.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -430,12 +411,6 @@ impl JsPriceCurve {
 
     /// Construct a price curve from named options.
     ///
-    /// # Arguments
-    ///
-    /// * `options` - Source identifier, level family, ISO base date, ordered
-    ///   numeric time/level pairs, day-count clock, interpolation and tail policy.
-    ///   Bus/252 also requires a registered calendar identifier.
-    ///
     /// @returns The constructed `PriceCurve`.
     /// @throws `TypeError` (kind `invalid_type`) if `options` is not a JSON
     /// string or plain object; `FinstackError` (kind `validation`) for an
@@ -453,11 +428,6 @@ impl JsPriceCurve {
 
     /// Forward price at year fraction `t` or on an ISO-8601 date (Rust
     /// `PriceCurve::price` / `PriceCurve::price_on_date`).
-    ///
-    /// # Arguments
-    ///
-    /// * `t` - Finite nonnegative years from the curve base date, or an ISO-8601
-    ///   date on or after it, converted with the source clock.
     ///
     /// @returns The interpolated forward price (or index level).
     /// @throws `TypeError` if `t` is neither a number nor a string;
@@ -516,13 +486,6 @@ wasm_getters!(JsBaseCorrelationCurve, BaseCorrelationCurve |s| {
 impl JsBaseCorrelationCurve {
     /// Construct a base-correlation curve (Rust `BaseCorrelationCurve::builder`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Curve identifier, the `MarketContext` lookup key.
-    /// * `knots` - Flat `[d0, rho0, d1, rho1, …]` array: detachment points in
-    ///   percent (`3.0` is 3%), strictly increasing, and base correlations as
-    ///   decimals in `[0, 1]`.
-    ///
     /// @returns The validated `BaseCorrelationCurve`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) for an odd-length or too-short `knots`, unsorted
@@ -544,10 +507,6 @@ impl JsBaseCorrelationCurve {
     }
 
     /// Base correlation at a detachment point (Rust `BaseCorrelationCurve::get_correlation`).
-    ///
-    /// # Arguments
-    ///
-    /// * `detachment_pct` - Tranche detachment point in percent (`7.0` is 7%).
     ///
     /// @returns The interpolated correlation as a decimal; flat beyond the
     /// first and last pillar.
@@ -618,14 +577,6 @@ wasm_getters!(JsCreditIndexData, CreditIndexData |s| {
 impl JsCreditIndexData {
     /// Assemble credit-index market data (Rust `CreditIndexData::builder`).
     ///
-    /// # Arguments
-    ///
-    /// * `num_constituents` - Number of names in the index (for example `125`
-    ///   for CDX IG), an integer in `1..=65535`.
-    /// * `recovery_rate` - Index-level recovery on default as a decimal in `[0, 1]`.
-    /// * `index_credit_curve` - Hazard curve of the index as a whole.
-    /// * `base_correlation_curve` - Base-correlation curve used for tranches.
-    ///
     /// @returns The validated `CreditIndexData`; the curves are shared, not copied.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) for a zero constituent count or a recovery outside `[0, 1]`.
@@ -654,11 +605,6 @@ impl JsCreditIndexData {
     }
 
     /// Hazard curve of one issuer (Rust `CreditIndexData::get_issuer_curve`).
-    ///
-    /// # Arguments
-    ///
-    /// * `issuer_id` - Issuer identifier as stored in the index data (ticker,
-    ///   CUSIP, ...).
     ///
     /// @returns The hazard curve of the named pool member.
     /// @throws `TypeError` if `issuerId` is not a string. A lookup error is thrown when the named roster does not contain the issuer.
@@ -692,10 +638,6 @@ impl JsCreditIndexData {
 
     /// Recovery rate of one issuer (Rust `CreditIndexData::get_issuer_recovery`).
     ///
-    /// # Arguments
-    ///
-    /// * `issuer_id` - Issuer identifier as stored in the index data.
-    ///
     /// @returns The issuer's recovery as a decimal, or `recoveryRate` when
     /// none was supplied for `issuerId`.
     /// @throws `TypeError` if `issuerId` is not a string. A lookup error is thrown when the named roster does not contain the issuer.
@@ -712,10 +654,6 @@ impl JsCreditIndexData {
     }
 
     /// Notional weight of one issuer (Rust `CreditIndexData::get_issuer_weight`).
-    ///
-    /// # Arguments
-    ///
-    /// * `issuer_id` - Issuer identifier as stored in the index data.
     ///
     /// @returns The issuer's weight as a decimal fraction, or
     /// `1 / numConstituents` when none was supplied for `issuerId`.

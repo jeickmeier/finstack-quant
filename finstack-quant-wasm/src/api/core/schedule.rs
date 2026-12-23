@@ -65,12 +65,6 @@ impl JsSchedule {
     /// The builder has no financial defaults: choose the frequency, stub
     /// rule, grid and payment convention before `build()`.
     ///
-    /// # Arguments
-    ///
-    /// * `start` - First unadjusted accrual date, as days since 1970-01-01.
-    /// * `end` - Last unadjusted accrual date, as days since 1970-01-01; must
-    ///   be after `start`.
-    ///
     /// @returns An empty `ScheduleBuilder` for the range.
     /// @throws `TypeError` if a date is not an integer; `FinstackError` (kind
     /// `validation`) if a date is out of range or `start` is not before `end`.
@@ -87,15 +81,6 @@ impl JsSchedule {
     }
 
     /// Build a schedule from a persisted specification (Rust `Schedule::from_spec`).
-    ///
-    /// # Arguments
-    ///
-    /// * `spec` - `ScheduleSpec` JSON text or plain object, such as
-    ///   `ScheduleBuilder.toSpec()` output: ISO `start`/`end`, `frequency`
-    ///   (a `{ count, unit }` tenor), `stub`, `grid`,
-    ///   `business_day_convention`, `calendar_id`, and the optional
-    ///   `payment_lag_days` and `fixing_lag_business_days`. Unknown fields are
-    ///   rejected.
     ///
     /// @returns The generated `Schedule`.
     /// @throws `TypeError` if `spec` is not a JSON string or plain object;
@@ -176,11 +161,6 @@ pub struct JsScheduleBuilder {
 impl JsScheduleBuilder {
     /// Set the period frequency.
     ///
-    /// # Arguments
-    ///
-    /// * `frequency` - Tenor text such as `"3M"`, `"6M"` or `"1Y"` (use
-    ///   `tenor.toString()` for a `Tenor`).
-    ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `frequency` is not a string; `FinstackError`
     /// (kind `validation`) if it is not a tenor.
@@ -197,11 +177,6 @@ impl JsScheduleBuilder {
 
     /// Set the stub rule.
     ///
-    /// # Arguments
-    ///
-    /// * `stub` - Stub name: `"none"`, `"short_front"`, `"short_back"`,
-    ///   `"long_front"` or `"long_back"`, in any ASCII case.
-    ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `stub` is not a string; `FinstackError` (kind
     /// `validation`) if no stub rule matches.
@@ -217,12 +192,6 @@ impl JsScheduleBuilder {
     }
 
     /// Select the regular grid.
-    ///
-    /// # Arguments
-    ///
-    /// * `grid` - Grid name: `"natural"`, `"end_of_month"` (month/year
-    ///   frequency, month-end regular anchor) or `"quarterly_imm"` (whole
-    ///   quarters, IMM-date regular anchor), in any ASCII case.
     ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `grid` is not a string; `FinstackError` (kind
@@ -251,13 +220,6 @@ impl JsScheduleBuilder {
 
     /// Adjust payment dates with a business-day convention and calendar.
     ///
-    /// # Arguments
-    ///
-    /// * `convention` - Business-day convention name such as
-    ///   `"modified_following"`.
-    /// * `calendar` - Registered holiday-calendar id (for example `"nyse"`);
-    ///   it is resolved strictly when the schedule is built.
-    ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) if the convention is unknown.
@@ -277,11 +239,6 @@ impl JsScheduleBuilder {
 
     /// Set the payment lag in business days after each adjusted period end.
     ///
-    /// # Arguments
-    ///
-    /// * `lag` - Signed number of business days; `0` pays on the period end.
-    ///   A non-zero lag needs a calendar (`adjustWith`), or `build` fails.
-    ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `lag` is not an integer.
     /// @param lag - Signed number of business days; `0` pays on the period end. A non-zero lag needs a calendar (`adjustWith`), or `build` fails.
@@ -295,12 +252,6 @@ impl JsScheduleBuilder {
     }
 
     /// Set the fixing lag in business days before each period's adjusted reset date.
-    ///
-    /// # Arguments
-    ///
-    /// * `lag` - Number of business days the fixing precedes the adjusted period
-    ///   start (contractual reset date); a positive lag or non-`Unadjusted`
-    ///   convention needs a calendar (`adjustWith`), or `build` fails.
     ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `lag` is not an integer.

@@ -76,19 +76,6 @@ wasm_getters!(JsScalarTimeSeries, ScalarTimeSeries |s| {
 impl JsScalarTimeSeries {
     /// Construct a series from dated observations (Rust `ScalarTimeSeries::new`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Series identifier, the `MarketContext` lookup key.
-    /// * `observations` - Array of `[isoDate, value]` pairs (or its JSON
-    ///   text); dates must be strictly ascending and unique (empty accepted),
-    ///   and values must be finite.
-    /// * `interpolation` - Required in-range fill policy: `"step"` or `"linear"`.
-    /// * `extrapolation` - Required right-tail policy after the last observation:
-    ///   `"flat"` or `"error"`.
-    /// * `currency` - ISO-4217 code of the series' unit; omitted for a
-    ///   unitless series such as a rate or an index level.
-    /// * `authority` - Official source, version and price basis, absent for unqualified observations.
-    ///
     /// @returns The validated `ScalarTimeSeries`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
     /// `FinstackError` (kind `validation`) for a malformed date or pair, a
@@ -133,10 +120,6 @@ impl JsScalarTimeSeries {
     /// Value on a date under the series interpolation and right-tail
     /// extrapolation policies (Rust `ScalarTimeSeries::get_value`).
     ///
-    /// # Arguments
-    ///
-    /// * `date` - ISO-8601 lookup date.
-    ///
     /// @returns The observed or interpolated value.
     /// @throws `TypeError` if `date` is not a string; `FinstackError` for a
     /// malformed date or a date the series cannot serve (for example empty
@@ -155,10 +138,6 @@ impl JsScalarTimeSeries {
 
     /// Value observed exactly on a date, with no interpolation (Rust
     /// `ScalarTimeSeries::get_value_exact`).
-    ///
-    /// # Arguments
-    ///
-    /// * `date` - ISO-8601 observation date.
     ///
     /// @returns The value recorded on `date`.
     /// @throws `TypeError` if `date` is not a string; `FinstackError` for a
@@ -227,21 +206,13 @@ wasm_getters!(JsInflationIndex, InflationIndex |s| {
 impl JsInflationIndex {
     /// Construct an index from monthly CPI fixing records.
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Index identifier, the `MarketContext` lookup key.
-    /// * `observations` - Canonical first-of-month records, strictly ascending and
-    ///   unique, with finite positive levels and availability on or before the cutoff.
-    /// * `currency` - ISO-4217 code of the index's currency.
-    /// * `knowledge_date` - Inclusive ISO-8601 snapshot cutoff date.
-    ///
     /// @returns The validated `InflationIndex`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
     /// `FinstackError` (kind `validation`) for malformed dates, invalid values,
     /// unsorted or duplicate months, availability outside the reference-month/cutoff
     /// interval, or an unknown currency. Empty histories are valid.
     /// @param id - Index identifier, the `MarketContext` lookup key.
-    /// @param observations - Ordered monthly records (or JSON text), with snake_case fields and ISO-8601 dates; no lag or interpolation is applied.
+    /// @param observations - Monthly records (or their JSON text) with snake_case fields and ISO-8601 dates: strictly ascending, unique first-of-month `reference_month`, finite positive `value`, and `available_on` on or before `knowledgeDate`. No lag or interpolation is applied.
     /// @param currency - ISO-4217 code of the index's currency.
     /// @param knowledgeDate - Inclusive ISO-8601 snapshot cutoff date.
     #[wasm_bindgen(constructor)]
@@ -268,14 +239,10 @@ impl JsInflationIndex {
 
     /// Look up the exact stored observation for a canonical reference month.
     ///
-    /// # Arguments
-    ///
-    /// * `reference_month` - ISO-8601 first calendar day of the reference month.
-    ///
     /// @returns The stored record, with snake_case fields and ISO dates.
     /// @throws `FinstackError` for an invalid month key or a missing observation;
     /// `TypeError` for a non-string argument.
-    /// @param referenceMonth - ISO-8601 first calendar day; no carry or interpolation.
+    /// @param referenceMonth - ISO-8601 first calendar day of the reference month; no carry or interpolation.
     #[wasm_bindgen(js_name = getObservation, unchecked_return_type = "InflationObservation")]
     pub fn get_observation(
         &self,
@@ -291,12 +258,6 @@ impl JsInflationIndex {
     }
 
     /// Resolve a monthly fixing eligible at an explicit query knowledge date.
-    ///
-    /// # Arguments
-    ///
-    /// * `year` - Calendar year of the reference month.
-    /// * `month` - Calendar month number, 1 through 12.
-    /// * `knowledge_date` - Inclusive ISO cutoff, no later than the snapshot cutoff.
     ///
     /// @returns The published positive CPI level.
     /// @throws `TypeError` for mistyped arguments; `FinstackError` for an invalid
@@ -338,15 +299,10 @@ impl JsInflationIndex {
 
     /// Copy the snapshot with a replacement expected-release schedule.
     ///
-    /// # Arguments
-    ///
-    /// * `expected_releases` - Strictly ascending first-of-month records with
-    ///   `expected_release >= reference_month` and `known_on <= knowledge_date`.
-    ///
     /// @returns A new snapshot retaining observations and knowledge cutoff.
     /// @throws `FinstackError` for invalid records, dates or ordering; `TypeError`
     /// for unsupported argument types.
-    /// @param expectedReleases - Ordered monthly schedule facts (or JSON text), snake_case fields and ISO dates. These do not assert observation availability.
+    /// @param expectedReleases - Monthly schedule records (or their JSON text) with snake_case fields and ISO-8601 dates: strictly ascending first-of-month `reference_month`, `expected_release` on or after it, and `known_on` on or before the knowledge date. They do not assert observation availability.
     #[wasm_bindgen(js_name = withExpectedReleases)]
     pub fn with_expected_releases(
         &self,
@@ -368,13 +324,9 @@ impl JsInflationIndex {
 
     /// Look up the expected-release assumption for an exact reference month.
     ///
-    /// # Arguments
-    ///
-    /// * `reference_month` - ISO first calendar day of the reference month.
-    ///
     /// @returns The stored schedule fact, or `null` when unspecified.
     /// @throws `TypeError` for non-string inputs; `FinstackError` for invalid month keys.
-    /// @param referenceMonth - ISO first calendar day; other days are rejected.
+    /// @param referenceMonth - ISO-8601 first calendar day of the reference month; other days are rejected.
     #[wasm_bindgen(js_name = getExpectedRelease, unchecked_return_type = "InflationExpectedRelease | null")]
     pub fn get_expected_release(
         &self,

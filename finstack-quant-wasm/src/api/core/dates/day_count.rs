@@ -111,11 +111,6 @@ impl JsDayCount {
     /// Look up a convention by its canonical name (Rust `DayCount::from_str`,
     /// the twin of Python `DayCount.from_name`).
     ///
-    /// # Arguments
-    ///
-    /// * `name` - Canonical snake_case convention name, for example
-    ///   `"act_360"`, `"30_360"` or `"act_act"` (see the class list).
-    ///
     /// @returns The matching `DayCount`.
     /// @throws `TypeError` if `name` is not a string; `FinstackError` (kind
     /// `validation`) if no convention matches. Canonical names ignore surrounding

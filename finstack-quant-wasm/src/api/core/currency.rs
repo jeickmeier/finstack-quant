@@ -67,10 +67,6 @@ impl JsCurrency {
     /// (Rust `Currency::try_from`). Numeric codes are metadata that distinct
     /// currencies may share; a shared code is ambiguous.
     ///
-    /// # Arguments
-    ///
-    /// * `code` - ISO-4217 numeric code, such as `840` for USD or `978` for EUR.
-    ///
     /// @returns The matching `Currency`.
     /// @throws `TypeError` (kind `invalid_type`) if `code` is not an integer in
     /// `0..=65535`; `FinstackError` (kind `validation`) if no supported

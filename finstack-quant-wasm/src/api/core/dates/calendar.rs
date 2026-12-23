@@ -32,11 +32,6 @@ pub(super) fn roll_rule(
 }
 
 /// Create a date and return it as epoch days (days since 1970-01-01).
-/// # Arguments
-///
-/// * `year` - Integral calendar year supported by the Rust date type.
-/// * `month` - Integral calendar month number from 1 through 12.
-/// * `day` - Integral calendar day number within the selected month, from 1 through 31.
 ///
 /// # Errors
 ///
@@ -61,9 +56,6 @@ pub fn create_date(
 }
 
 /// Convert epoch days back to `[year, month, day]` as a JS array-compatible triple.
-/// # Arguments
-///
-/// * `days` - Integral number of days since 1970-01-01 to decompose into year, month, and day.
 ///
 /// # Errors
 ///
@@ -81,12 +73,6 @@ pub fn date_from_epoch_days(
 /// Adjust a date (epoch days) according to a business-day convention and calendar.
 ///
 /// Returns the adjusted date as epoch days.
-///
-/// # Arguments
-///
-/// * `epoch_days` - Integral unadjusted date as days since 1970-01-01.
-/// * `convention` - Canonical business-day convention name, such as following or modified_following.
-/// * `calendar_code` - Registered holiday-calendar identifier used to select business days; unknown identifiers are rejected.
 ///
 /// # Errors
 ///

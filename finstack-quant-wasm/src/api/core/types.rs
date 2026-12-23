@@ -130,11 +130,6 @@ impl JsRate {
 
     /// Parse a rate quote through Rust `Rate::from_str` (the twin of Python `Rate(text)`).
     ///
-    /// # Arguments
-    ///
-    /// * `text` - Quote text: a decimal (`"0.05"`), a percent (`"5%"`) or
-    ///   basis points (`"25bp"`, fractional bp allowed).
-    ///
     /// @returns The parsed `Rate`.
     /// @throws `TypeError` if `text` is not a string; `FinstackError` (kind
     /// `validation`) if it is not a recognised rate quote.
@@ -417,12 +412,6 @@ enum_factories!(JsCreditRating, CreditRating, CreditRating {
 impl JsCreditRating {
     /// Parse a rating (Rust `CreditRating::from_name`).
     ///
-    /// # Arguments
-    ///
-    /// * `name` - Rating text in S&P/Fitch (`"BBB-"`) or Moody's (`"Baa3"`)
-    ///   spelling; case and spaces are ignored, and `"NR"`, `"Not Rated"` and
-    ///   `"Unrated"` all mean not rated.
-    ///
     /// @returns The parsed `CreditRating`.
     /// @throws `TypeError` (kind `invalid_type`) if `name` is not a string;
     /// `FinstackError` (kind `validation`) if it is not a rating.
@@ -475,11 +464,6 @@ impl JsCreditRating {
     }
 
     /// Signed notch distance to another rating (Rust `CreditRating::notches_to`).
-    ///
-    /// # Arguments
-    ///
-    /// * `other` - Rating text to measure against (S&P/Fitch or Moody's
-    ///   spelling; use `rating.toString()` for a `CreditRating`).
     ///
     /// @returns Ladder steps from this rating to `other`: positive when `other`
     /// is weaker, negative when stronger (`C` to `D` is one step).
@@ -543,10 +527,6 @@ impl JsAttributes {
 
     /// Add a tag; adding an existing tag has no effect.
     ///
-    /// # Arguments
-    ///
-    /// * `tag` - Tag text, stored exactly as given.
-    ///
     /// @throws `TypeError` if `tag` is not a string.
     /// @param tag - Tag text, stored exactly as given.
     #[wasm_bindgen(js_name = addTag)]
@@ -560,10 +540,6 @@ impl JsAttributes {
 
     /// Whether a tag is present (Rust `Attributes::has_tag`).
     ///
-    /// # Arguments
-    ///
-    /// * `tag` - Tag text to look for (exact match).
-    ///
     /// @returns `true` when the tag is present.
     /// @throws `TypeError` if `tag` is not a string.
     /// @param tag - Tag text to look for (exact match).
@@ -576,11 +552,6 @@ impl JsAttributes {
     }
 
     /// Whether the attributes match a selector (Rust `Attributes::matches_selector`).
-    ///
-    /// # Arguments
-    ///
-    /// * `selector` - `"tag:<name>"` matches a tag, `"meta:<key>=<value>"`
-    ///   matches a metadata entry, and `"*"` matches everything.
     ///
     /// @returns `true` when the selector matches; `false` for an unrecognised
     /// selector.
@@ -597,10 +568,6 @@ impl JsAttributes {
     }
 
     /// Read a metadata value (Rust `Attributes::get_meta`).
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - Metadata key (exact match).
     ///
     /// @returns The stored text, or `undefined` when the key is absent.
     /// @throws `TypeError` if `key` is not a string.
@@ -619,11 +586,6 @@ impl JsAttributes {
     /// Store a metadata value (Rust `Attributes::set_meta`), replacing any
     /// existing value for the key.
     ///
-    /// # Arguments
-    ///
-    /// * `key` - Metadata key to set; an existing entry under it is replaced.
-    /// * `value` - Metadata text; convert numbers with `String(value)`.
-    ///
     /// @throws `TypeError` if `key` or `value` is not a string.
     /// @param key - Metadata key to set; an existing entry under it is replaced.
     /// @param value - Metadata text; convert numbers with `String(value)`.
@@ -639,10 +601,6 @@ impl JsAttributes {
     }
 
     /// Whether a metadata key is present (Rust `Attributes::contains_meta_key`).
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - Metadata key (exact match).
     ///
     /// @returns `true` when the key is present.
     /// @throws `TypeError` if `key` is not a string.

@@ -58,24 +58,6 @@ impl JsDayCountContext {
     /// context `DayCount.yearFraction` / `signedYearFraction` use when none is
     /// passed.
     ///
-    /// # Arguments
-    ///
-    /// * `calendar_id` - Registered holiday-calendar identifier (for example
-    ///   `"nyse"`) used by Bus/252; resolved when the context is used.
-    /// * `frequency` - Coupon frequency as tenor text (for example `"6M"`; use
-    ///   `tenor.toString()` for a `Tenor`), required by Act/Act ICMA.
-    /// * `bus_basis` - Business-day denominator for Bus/252 (an integer in
-    ///   `1..=65535`, normally `252`).
-    /// * `coupon_period` - `[startEpochDays, endEpochDays]` (days since
-    ///   1970-01-01): the unadjusted regular reference period for Act/Act ICMA,
-    ///   or the full enclosing contractual coupon for Act/365L; the start must
-    ///   precede the end. ICMA endpoints must share the contractual nominal
-    ///   month grid, rather than adjusted payment dates.
-    /// * `end_is_termination_date` - Whether the chronologically later accrual
-    ///   endpoint is the contractual termination date (30E/360 ISDA
-    ///   February-end handling); omitted or `null` means unspecified, which
-    ///   30E/360 ISDA rejects.
-    ///
     /// @returns A new `DayCountContext`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument or a
     /// `couponPeriod` that is not a two-element array of epoch days;
@@ -295,17 +277,11 @@ impl JsVolatilityClock {
     /// Construct a validated volatility clock from a reference date, day-count
     /// convention, and optional day-count context (Rust `VolatilityClock::new`).
     ///
-    /// # Arguments
-    ///
-    /// * `reference_epoch_days` - Valuation reference date as days since 1970-01-01.
-    /// * `day_count` - Day-count convention as a `DayCount` handle or canonical snake_case name.
-    /// * `context` - Optional `DayCountContext` handle or plain object supplying metadata for context-dependent conventions (`bus_252`, `act_act_isma`, `act_365l`); omitted or `null` uses the empty default context.
-    ///
     /// @returns A validated `VolatilityClock` handle.
     /// @throws `TypeError` (kind `invalid_type`) if an input has the wrong JavaScript type; `FinstackError` (kind `validation` or `not_found`) if the date is invalid, the convention name is unknown, or the convention requires context metadata that was not supplied.
     /// @param referenceEpochDays - Valuation reference date as days since 1970-01-01.
     /// @param dayCount - Day-count convention as a `DayCount` handle or canonical snake_case name.
-    /// @param context - Optional `DayCountContext` handle or plain object; omitted or `null` uses the empty default context.
+    /// @param context - Optional `DayCountContext` handle or plain object supplying metadata for context-dependent conventions (`bus_252`, `act_act_isma`, `act_365l`); omitted or `null` uses the empty default context.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "referenceEpochDays", unchecked_param_type = "number")]
@@ -327,10 +303,6 @@ impl JsVolatilityClock {
 
     /// Compute the non-negative year fraction from the clock's reference date to
     /// an option expiry date (Rust `VolatilityClock::expiry_time`).
-    ///
-    /// # Arguments
-    ///
-    /// * `expiry_epoch_days` - Option expiry date as days since 1970-01-01; must be strictly after `referenceDate`.
     ///
     /// @returns Positive year fraction in years under the clock's day count and context.
     /// @throws `TypeError` (kind `invalid_type`) if `expiryEpochDays` is not an integer epoch-day number; `FinstackError` (kind `validation` or `not_found`) if the date is out of range or not strictly after `referenceDate`.

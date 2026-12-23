@@ -32,11 +32,6 @@ fn map_date(
 
 /// Third Wednesday of a month, the standard IMM date (Rust `third_wednesday`).
 ///
-/// # Arguments
-///
-/// * `month` - Calendar month number, `1` through `12`.
-/// * `year` - Four-digit calendar year.
-///
 /// @returns The third Wednesday of that month as epoch days.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) if `month` is outside `1..=12` or `year` is outside the
@@ -55,11 +50,6 @@ pub fn third_wednesday(
 }
 
 /// Third Friday of a month, the standard equity-option expiry (Rust `third_friday`).
-///
-/// # Arguments
-///
-/// * `month` - Calendar month number, `1` through `12`.
-/// * `year` - Four-digit calendar year.
 ///
 /// @returns The third Friday of that month as epoch days.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -80,10 +70,6 @@ pub fn third_friday(
 
 /// Next quarterly IMM date strictly after a date (Rust `next_imm`).
 ///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
-///
 /// @returns The next third Wednesday of March, June, September or December,
 /// as epoch days.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -98,10 +84,6 @@ pub fn next_imm(
 
 /// Whether a date is a quarterly IMM date (Rust `is_imm_date`).
 ///
-/// # Arguments
-///
-/// * `date` - Date as days since 1970-01-01.
-///
 /// @returns `true` on the third Wednesday of March, June, September or December.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
 /// `validation`) if it is outside the supported date range.
@@ -114,10 +96,6 @@ pub fn is_imm_date(
 }
 
 /// Whether a date is a quarterly CDS roll date (Rust `is_cds_date`).
-///
-/// # Arguments
-///
-/// * `date` - Date as days since 1970-01-01.
 ///
 /// @returns `true` on the 20th of March, June, September or December.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -132,10 +110,6 @@ pub fn is_cds_date(
 
 /// Next quarterly CDS date strictly after a date (Rust `next_cds_date`).
 ///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
-///
 /// @returns The next 20th of March, June, September or December, as epoch days.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
 /// `validation`) if it is outside the supported date range.
@@ -148,10 +122,6 @@ pub fn next_cds_date(
 }
 
 /// Previous quarterly CDS date strictly before a date (Rust `prev_cds_date`).
-///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
 ///
 /// @returns The latest 20th of March, June, September or December before
 /// `date`, as epoch days; a roll date returns the preceding roll.
@@ -168,10 +138,6 @@ pub fn prev_cds_date(
 /// Most recent semi-annual CDS roll on or before a date (Rust
 /// `prev_cds_semiannual_roll`).
 ///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
-///
 /// @returns The latest 20 March or 20 September that is not after `date`, as
 /// epoch days.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -186,10 +152,6 @@ pub fn prev_cds_semiannual_roll(
 
 /// The 20 June or 20 December on or after a date (Rust
 /// `next_semiannual_cds_maturity`).
-///
-/// # Arguments
-///
-/// * `date` - Unadjusted reference date as days since 1970-01-01.
 ///
 /// @returns The first 20 June or 20 December on or after `date`, as epoch
 /// days; a date already on that grid is returned unchanged. This is one
@@ -207,10 +169,6 @@ pub fn next_semiannual_cds_maturity(
 
 /// Next third Friday of a month strictly after a date, the monthly
 /// equity-option expiry (Rust `next_third_friday`).
-///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
 ///
 /// @returns The next third Friday of a month, as epoch days.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -277,12 +235,6 @@ impl JsSifmaSettlementClass {
 ///
 /// The class is required: there is no default class.
 ///
-/// # Arguments
-///
-/// * `month` - Settlement month number, `1` through `12`.
-/// * `year` - Settlement year.
-/// * `settlement_class` - Agency-MBS settlement class whose date is requested.
-///
 /// @param month - Settlement month number, `1` through `12`.
 /// @param year - Settlement year.
 /// @param settlementClass - Agency-MBS settlement class whose date is requested.
@@ -305,13 +257,6 @@ pub fn sifma_settlement_date(
 
 /// Next published SIFMA settlement for one class strictly after a date (Rust
 /// `next_sifma_settlement`).
-///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01; a settlement on this
-///   date is not returned.
-/// * `settlement_class` - Agency-MBS settlement class whose published dates
-///   are searched.
 ///
 /// @param date - Reference date as days since 1970-01-01; a settlement on this date is not returned.
 /// @param settlementClass - Agency-MBS settlement class whose published dates are searched.
@@ -374,10 +319,6 @@ enum_factories!(JsTenorUnit, TenorUnit, TenorUnit {
 #[wasm_bindgen(js_class = TenorUnit)]
 impl JsTenorUnit {
     /// Parse a one-letter unit code (Rust `TenorUnit::from_str`).
-    ///
-    /// # Arguments
-    ///
-    /// * `name` - Exactly one character: `D`, `W`, `M` or `Y`, in either case.
     ///
     /// @returns The matching `TenorUnit`.
     /// @throws `TypeError` (kind `invalid_type`) if `name` is not a string;

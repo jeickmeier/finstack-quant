@@ -16,11 +16,6 @@ use wasm_bindgen::prelude::*;
 
 /// Construct validated absolute comparison tolerances using Rust defaults.
 ///
-/// # Arguments
-///
-/// * `generic_epsilon` - Optional finite, strictly positive absolute tolerance;
-///   `null` or omission uses `ToleranceConfig::default()` (currently `1e-10`).
-///
 /// @returns A `ToleranceConfig` plain object with `generic_epsilon`.
 /// @throws `TypeError` (kind `invalid_type`) for a supplied non-number;
 /// `FinstackError` (kind `validation`) for zero, negative or non-finite values.
@@ -93,11 +88,6 @@ enum_factories!(JsRoundingMode, RoundingMode, RoundingMode {
 impl JsRoundingMode {
     /// Parse a rounding-mode name (Rust `RoundingMode::from_str`).
     ///
-    /// # Arguments
-    ///
-    /// * `name` - Lowercase mode name: `"bankers"`, `"midpoint_away_from_zero"`,
-    ///   `"toward_zero"`, `"floor"` or `"ceil"`.
-    ///
     /// @returns The matching `RoundingMode`.
     /// @throws `TypeError` (kind `invalid_type`) if `name` is not a string;
     /// `FinstackError` (kind `validation`) if no mode matches.
@@ -161,16 +151,6 @@ wasm_getters!(JsFinstackConfig, FinstackConfig |s| {
 impl JsFinstackConfig {
     /// Create a configuration from the Rust defaults.
     ///
-    /// # Arguments
-    ///
-    /// * `rounding_mode` - Lowercase rounding-mode name (for example
-    ///   `"bankers"`, or `mode.toString()` of a `RoundingMode`); omitted selects
-    ///   no mode (there is no default financial mode, so an ingest scale
-    ///   override then cannot be applied).
-    /// * `tolerances` - `ToleranceConfig` object or JSON text with the
-    ///   optional absolute tolerance `generic_epsilon` (default `1e-10`),
-    ///   finite and positive; omitted uses the default.
-    ///
     /// @returns A new `FinstackConfig`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
     /// `FinstackError` (kind `validation`) for an unknown rounding mode, an
@@ -200,10 +180,6 @@ impl JsFinstackConfig {
     /// Decimal places used when formatting amounts in a currency (Rust
     /// `FinstackConfig::output_scale`).
     ///
-    /// # Arguments
-    ///
-    /// * `currency` - ISO-4217 alphabetic code, such as `"USD"`.
-    ///
     /// @returns The override for that currency, or its ISO-4217 minor units.
     /// @throws `TypeError` if `currency` is not a string; `FinstackError`
     /// (kind `validation`) if it is not a supported currency code.
@@ -218,10 +194,6 @@ impl JsFinstackConfig {
 
     /// Configured ingest decimal places for a currency (Rust
     /// `FinstackConfig::ingest_scale`).
-    ///
-    /// # Arguments
-    ///
-    /// * `currency` - ISO-4217 alphabetic code, such as `"USD"`.
     ///
     /// @returns The override for that currency, or `undefined` when none is
     /// set, which means no ingest rounding.
@@ -332,14 +304,6 @@ impl JsFinstackConfig {
 
     /// Store a versioned extension section (Rust `ConfigExtensions::insert`).
     ///
-    /// # Arguments
-    ///
-    /// * `key` - Extension key of the form `{crate}.{domain}.v{N}`, such as
-    ///   `"core.rating_scales.v1"`: lowercase identifiers and a version suffix.
-    /// * `value` - The section itself: any JSON-representable value (plain
-    ///   object, array, string, finite number, boolean or `null`). A string is
-    ///   stored as a string, not parsed as JSON text.
-    ///
     /// @throws `TypeError` (kind `invalid_type`) if `key` is not a string or
     /// `value` is not JSON-representable; `FinstackError` (kind `validation`)
     /// if `key` does not match the required pattern.
@@ -357,10 +321,6 @@ impl JsFinstackConfig {
     }
 
     /// Remove an extension section.
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - Extension key to remove.
     ///
     /// @returns `true` if a section was stored under `key`.
     /// @throws `TypeError` if `key` is not a string.
@@ -382,10 +342,6 @@ impl JsFinstackConfig {
     }
 
     /// One extension section as a plain value.
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - Extension key to read.
     ///
     /// @returns The stored section (plain object, array or primitive), or
     /// `undefined` if none is stored under `key`.

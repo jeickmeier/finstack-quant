@@ -153,11 +153,6 @@ impl JsMarketContext {
     /// the default `LoadLimits`: the input is bounded to 64 MiB and 96 nested
     /// JSON containers and must carry `schema_version: 1`.
     ///
-    /// # Arguments
-    ///
-    /// * `json` - Canonical MarketContext JSON (string or plain object), the
-    ///   same payload accepted by pricing `marketJson` arguments, with the
-    ///   required `schema_version: 1`. Unknown fields are rejected.
     /// @returns A `MarketContext` handle that can be reused across pricing calls; release it with free().
     /// @throws Error - Throws a `ContractValidationError` with kind `validation` when the JSON is malformed, exceeds the canonical byte or depth limits (`code` `limit_exceeded`), has a missing or unsupported schema version, or has invalid market objects, duplicate ids or unresolved curve references (`code` `report`, with the diagnostics on `error.report`), and a `TypeError` when `json` is neither a string nor a plain object.
     /// @param json - Canonical MarketContext JSON (string or plain object), the same payload accepted by pricing `marketJson` arguments, with the required `schema_version: 1`. Unknown fields are rejected.
@@ -197,18 +192,8 @@ impl JsMarketContext {
     /// new curve carries no calibration recipe; this method chooses the
     /// projection explicitly, including removing it.
     ///
-    /// # Arguments
-    ///
-    /// * `curve` - Discount curve stored under its own id, replacing any
-    ///   discount curve with that id.
-    /// * `projection` - `{ index_id, projection_curve_id }`: the exact overnight
-    ///   fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:`
-    ///   prefix) and the forward-curve id under which the projection derived
-    ///   from `curve` is published; `null` removes the curve's
-    ///   projection and its derived forward curve. Unknown keys are rejected.
-    ///
     /// @param curve - Discount curve stored under its own id, replacing any discount curve with that id.
-    /// @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` removes the projection and its derived forward curve. Unknown keys are rejected.
+    /// @param projection - `{ index_id, projection_curve_id }`: the exact overnight fixing benchmark (for example `"USD-SOFR-OIS"`, without the `FIXING:` prefix) and the forward-curve id under which the projection derived from `curve` is published; `null` removes the curve's projection and its derived forward curve. Unknown keys are rejected.
     /// @returns This context, updated in place, so calls can be chained.
     /// @throws `TypeError` (kind `invalid_type`) if projection is omitted or is neither null, a plain object nor a JSON string; `FinstackError` (kind `validation`) if `projection` is malformed, its `index_id` is empty or carries the `FIXING:` prefix, its `projection_curve_id` names another existing curve, it disagrees with the overnight role in `curve`'s calibration recipe, or the insert invalidates a bound credit index. The context is unchanged on error.
     /// @example
@@ -343,11 +328,6 @@ impl JsMarketContext {
 
     /// Attach the FX matrix used for currency conversion (Rust `MarketContext::insert_fx_mut`).
     ///
-    /// # Arguments
-    ///
-    /// * `fx` - FX matrix to attach; it replaces any matrix already attached
-    ///   and is shared, so later `setQuotes` calls on it are visible here.
-    ///
     /// @returns This context, updated in place, so calls can be chained.
     /// @param fx - FX matrix to attach; it replaces any matrix already attached and is shared, so later `setQuotes` calls on it are visible here.
     #[wasm_bindgen(js_name = insertFx)]
@@ -407,12 +387,6 @@ impl JsMarketContext {
 
     /// Store credit-index market data (Rust `MarketContext::insert_credit_index_mut`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier of the index, such as `"CDX-IG-43"`.
-    /// * `data` - Constituent count, recovery, index hazard curve and
-    ///   base-correlation curve of the index.
-    ///
     /// @returns This context, updated in place, so calls can be chained.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
     /// `validation`) if the constituent count, recovery or issuer coverage is
@@ -433,10 +407,6 @@ impl JsMarketContext {
     }
 
     /// Store a scalar time series under its own id (Rust `MarketContext::insert_series_mut`).
-    ///
-    /// # Arguments
-    ///
-    /// * `series` - Series to store; one with the same id is replaced.
     ///
     /// @returns This context, updated in place, so calls can be chained.
     /// @param series - Series to store; one with the same id is replaced.
@@ -507,10 +477,6 @@ impl JsMarketContext {
     /// Store an inflation index under its own id (Rust
     /// `MarketContext::insert_inflation_index_mut`).
     ///
-    /// # Arguments
-    ///
-    /// * `index` - Inflation index to store; one with the same id is replaced.
-    ///
     /// @returns This context, updated in place, so calls can be chained.
     /// @param index - Inflation index to store; one with the same id is replaced.
     #[wasm_bindgen(js_name = insertInflationIndex)]
@@ -520,10 +486,6 @@ impl JsMarketContext {
     }
 
     /// Look up a discount curve by id (Rust `MarketContext::get_discount`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
     ///
     /// @returns The stored `DiscountCurve`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
@@ -557,10 +519,6 @@ impl JsMarketContext {
 
     /// Look up a forward curve by id (Rust `MarketContext::get_forward`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
-    ///
     /// @returns The stored `ForwardCurve`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
     /// `not_found`) if no such item is stored under `id`.
@@ -577,10 +535,6 @@ impl JsMarketContext {
     }
 
     /// Look up a hazard curve by id (Rust `MarketContext::get_hazard`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
     ///
     /// @returns The stored `HazardCurve`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
@@ -599,10 +553,6 @@ impl JsMarketContext {
 
     /// Look up a base-correlation curve by id (Rust `MarketContext::get_base_correlation`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
-    ///
     /// @returns The stored `BaseCorrelationCurve`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
     /// `not_found`) if no such item is stored under `id`.
@@ -619,10 +569,6 @@ impl JsMarketContext {
     }
 
     /// Look up a inflation curve by id (Rust `MarketContext::get_inflation_curve`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
     ///
     /// @returns The stored `InflationCurve`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
@@ -641,10 +587,6 @@ impl JsMarketContext {
 
     /// Look up a price curve (kind `"price"`) by id (Rust `MarketContext::get_price_curve`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
-    ///
     /// @returns The stored `PriceCurve`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
     /// `not_found`) if no such item is stored under `id`.
@@ -661,10 +603,6 @@ impl JsMarketContext {
     }
 
     /// Look up a volatility-index curve (a `PriceCurve` of kind `"vol_index"`) by id (Rust `MarketContext::get_vol_index_curve`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
     ///
     /// @returns The stored `PriceCurve`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
@@ -683,10 +621,6 @@ impl JsMarketContext {
 
     /// Look up a inflation index by id (Rust `MarketContext::get_inflation_index`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
-    ///
     /// @returns The stored `InflationIndex`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
     /// `not_found`) if no such item is stored under `id`.
@@ -703,10 +637,6 @@ impl JsMarketContext {
     }
 
     /// Look up a volatility surface by id (Rust `MarketContext::get_surface`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
     ///
     /// @returns The stored `VolSurface`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
@@ -725,10 +655,6 @@ impl JsMarketContext {
 
     /// Look up a FX delta-quoted volatility surface by id (Rust `MarketContext::get_fx_delta_vol_surface`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
-    ///
     /// @returns The stored `FxDeltaVolSurface`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
     /// `not_found`) if no such item is stored under `id`.
@@ -745,10 +671,6 @@ impl JsMarketContext {
     }
 
     /// Look up a SABR volatility cube by id (Rust `MarketContext::get_vol_cube`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
     ///
     /// @returns The stored `VolCube`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
@@ -767,10 +689,6 @@ impl JsMarketContext {
 
     /// Look up a credit-index data by id (Rust `MarketContext::get_credit_index`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the item was inserted under.
-    ///
     /// @returns The stored `CreditIndexData`; it shares the context's data.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
     /// `not_found`) if no such item is stored under `id`.
@@ -787,10 +705,6 @@ impl JsMarketContext {
     }
 
     /// Look up a market scalar by id (Rust `MarketContext::get_price`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the scalar was inserted under.
     ///
     /// @returns A plain `MarketScalar` object: `{ unitless: number }`, or
     /// `{ price: { amount, currency } }` for a monetary price.
@@ -834,10 +748,6 @@ impl JsMarketContext {
 
     /// Look up a scalar time series by id (Rust `MarketContext::get_series`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier the series was inserted under.
-    ///
     /// @returns A copy of the stored `ScalarTimeSeries`.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
     /// `not_found`) if no series is stored under `id`.
@@ -872,14 +782,6 @@ impl JsMarketContext {
     /// Convert an amount into another currency with the attached FX matrix
     /// (Rust `MarketContext::convert_money`).
     ///
-    /// # Arguments
-    ///
-    /// * `amount` - Monetary amount to convert.
-    /// * `target_currency` - Destination `Currency` object; an amount already
-    ///   in it is returned unchanged.
-    /// * `as_of` - ISO-8601 date of the FX rate lookup.
-    /// * `policy` - Required FX conversion policy (`FxConversionPolicy`).
-    ///
     /// @returns A `ConvertedMoney` holding the converted `amount` in
     /// `targetCurrency` and the applied FX `rate` lookup (`undefined` for a
     /// same-currency input), whose `triangulated` flag records a pivot-derived
@@ -907,10 +809,6 @@ impl JsMarketContext {
     }
 
     /// Whether any market data is stored under an id (Rust `MarketContext::contains`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier to look for.
     ///
     /// @returns `true` when a curve, surface, price, series, index, dividend
     /// schedule is registered under `id`.
@@ -973,10 +871,6 @@ impl JsMarketContext {
     /// Re-anchors discount, forward, hazard and parametric curves onto
     /// `referenceDate` while keeping frozen inflation/price/basis/correlation
     /// curves, FX matrices, surfaces, scalars, series and indices intact.
-    ///
-    /// # Arguments
-    ///
-    /// * `reference_date` - ISO-8601 valuation anchor date.
     ///
     /// @returns A new `MarketContext`; this context is unchanged.
     /// @throws `TypeError` if `referenceDate` is not a string; `FinstackError`

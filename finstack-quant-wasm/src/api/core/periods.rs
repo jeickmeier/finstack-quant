@@ -87,11 +87,6 @@ wasm_getters!(JsPeriodKind, PeriodKind |s| {
 impl JsPeriodKind {
     /// Parse a frequency name (Rust `PeriodKind::from_str`).
     ///
-    /// # Arguments
-    ///
-    /// * `name` - Frequency name such as `"daily"`, `"monthly"`,
-    ///   `"quarterly"`, `"semi_annual"` or `"annual"`.
-    ///
     /// @returns The matching `PeriodKind`.
     /// @throws `TypeError` (kind `invalid_type`) if `name` is not a string;
     /// `FinstackError` (kind `validation`) if no frequency matches.
@@ -161,12 +156,6 @@ wasm_getters!(JsPeriodId, PeriodId |s| {
 impl JsPeriodId {
     /// Parse a period code (Rust `PeriodId::from_str`).
     ///
-    /// # Arguments
-    ///
-    /// * `code` - Period code such as `"2025Q1"`, `"2025M03"`, `"2025H1"`,
-    ///   `"2025W05"`, `"2025D032"`, `"2025"`, or a fiscal code such as
-    ///   `"FY2025Q1"`.
-    ///
     /// @returns The parsed `PeriodId`.
     /// @throws `TypeError` (kind `invalid_type`) if `code` is not a string;
     /// `FinstackError` (kind `validation`) if it is not a period code.
@@ -179,11 +168,6 @@ impl JsPeriodId {
     }
 
     /// Build a monthly identifier.
-    ///
-    /// # Arguments
-    ///
-    /// * `year` - Calendar year of the period.
-    /// * `month` - Month number, `1` through `12`.
     ///
     /// @returns The monthly `PeriodId`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -202,11 +186,6 @@ impl JsPeriodId {
 
     /// Build a quarterly identifier.
     ///
-    /// # Arguments
-    ///
-    /// * `year` - Calendar year of the period.
-    /// * `quarter` - Quarter number, `1` through `4`.
-    ///
     /// @returns The quarterly `PeriodId`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) if `quarter` is outside `1..=4`.
@@ -224,10 +203,6 @@ impl JsPeriodId {
 
     /// Build an annual identifier.
     ///
-    /// # Arguments
-    ///
-    /// * `year` - Calendar year of the period.
-    ///
     /// @returns The annual `PeriodId`.
     /// @throws `TypeError` if `year` is not an integer; `FinstackError` (kind
     /// `validation`) when the year's bounds are outside the supported date range.
@@ -242,11 +217,6 @@ impl JsPeriodId {
     }
 
     /// Build a half-year identifier.
-    ///
-    /// # Arguments
-    ///
-    /// * `year` - Calendar year of the period.
-    /// * `half` - Half number, `1` or `2`.
     ///
     /// @returns The semi-annual `PeriodId`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -265,11 +235,6 @@ impl JsPeriodId {
 
     /// Build an ISO-week identifier.
     ///
-    /// # Arguments
-    ///
-    /// * `year` - ISO week-year of the period.
-    /// * `week` - ISO week number, `1` through `52` (or `53` in long years).
-    ///
     /// @returns The weekly `PeriodId`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) if `week` is not valid for `year`.
@@ -286,12 +251,6 @@ impl JsPeriodId {
     }
 
     /// Build a daily identifier from a day-of-year ordinal.
-    ///
-    /// # Arguments
-    ///
-    /// * `year` - Calendar year of the period.
-    /// * `ordinal` - One-based day of the year, `1` through `365` (or `366`
-    ///   in leap years).
     ///
     /// @returns The daily `PeriodId`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -310,14 +269,6 @@ impl JsPeriodId {
 
     /// Move by a whole number of periods of the same kind in `calendar`
     /// (Rust `PeriodId::shift`).
-    ///
-    /// # Arguments
-    ///
-    /// * `periods` - Whole number of periods to move; negative moves back and
-    ///   `0` returns the identifier after validating it.
-    /// * `calendar` - The identifier's calendar context: `"gregorian"` for an
-    ///   unprefixed identifier, `{ fiscal: { start_month, start_day } }` for an
-    ///   `FY` identifier.
     ///
     /// @returns The `PeriodId` `periods` steps away in `calendar`.
     /// @throws `TypeError` (kind `invalid_type`) when `periods` is not a whole
@@ -389,14 +340,6 @@ wasm_getters!(JsFiscalConfig, FiscalConfig |s| {
 impl JsFiscalConfig {
     /// Create a fiscal configuration (Rust `FiscalConfig::new`).
     ///
-    /// # Arguments
-    ///
-    /// * `start_month` - Month the fiscal year starts in, `1` (January)
-    ///   through `12`.
-    /// * `start_day` - Day of that month the fiscal year starts on, `1`
-    ///   through `31`; validity for a specific year (for example 30 February)
-    ///   is checked when the configuration is applied.
-    ///
     /// @returns The validated `FiscalConfig`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) if `startMonth` is outside `1..=12` or `startDay` is
@@ -460,13 +403,6 @@ pub(crate) fn js_opt_fiscal_config(
 
 /// Build a plan of calendar periods from a range expression (Rust `build_periods`).
 ///
-/// # Arguments
-///
-/// * `spec` - Period range such as `"2025Q1..Q4"` or `"2025M01..2025M12"`;
-///   both ends must use the same frequency.
-/// * `actuals_cutoff` - Inclusive period code up to which periods are marked
-///   actual (`is_actual: true`); omitted marks every period as forecast.
-///
 /// @returns A plain `PeriodPlan` object: `periods` in ascending order, each
 /// with `id`, ISO `start`/`end` dates (end exclusive) and `is_actual`.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -491,14 +427,6 @@ pub fn build_periods(
 
 /// Build a plan of fiscal periods mapped onto calendar dates (Rust
 /// `build_fiscal_periods`).
-///
-/// # Arguments
-///
-/// * `spec` - Fiscal period range such as `"FY2025Q1..Q4"`.
-/// * `fiscal_config` - Fiscal-year start that maps fiscal periods to
-///   calendar dates.
-/// * `actuals_cutoff` - Inclusive fiscal period code up to which periods are
-///   marked actual; omitted marks every period as forecast.
 ///
 /// @returns A plain `PeriodPlan` object with fiscal identifiers and calendar
 /// `start`/`end` dates.

@@ -23,15 +23,6 @@ use wasm_bindgen::prelude::*;
 
 /// Construct validated SABR parameter data for a volatility-cube node.
 ///
-/// # Arguments
-///
-/// * `alpha` - Finite, strictly positive initial volatility scale.
-/// * `beta` - Finite CEV elasticity in the inclusive range `[0, 1]`.
-/// * `nu` - Finite, nonnegative volatility of volatility; zero is deterministic.
-/// * `rho` - Finite forward-volatility correlation strictly between `-1` and `1`.
-/// * `shift` - Optional finite displacement in forward/strike units; `null` or
-///   omission records an unshifted node, and finite negative shifts are allowed.
-///
 /// @returns A `SabrParameterData` plain object; an absent shift is omitted.
 /// @throws `TypeError` (kind `invalid_type`) for a non-number argument;
 /// `FinstackError` (kind `validation`) for a non-finite or out-of-range parameter.
@@ -128,16 +119,6 @@ wasm_getters!(JsVolCube, VolCube |s| {
 impl JsVolCube {
     /// Construct a vol cube from SABR parameter nodes (Rust `VolCube::from_grid`).
     ///
-    /// # Arguments
-    /// * `id` - Curve identifier.
-    /// * `expiries` - Option expiry axis in years (strictly increasing).
-    /// * `tenors` - Swap tenor axis in years (strictly increasing).
-    /// * `params_row_major` - Row-major SABR nodes (expiry-major): an array of
-    ///   `{ alpha, beta, rho, nu, shift? }` objects (the `SabrParameterData`
-    ///   wire form) of length `expiries.length * tenors.length`; an omitted
-    ///   or `null` `shift` means an unshifted node. The `nu` component is
-    ///   nonnegative; zero gives deterministic volatility.
-    /// * `forwards_row_major` - Row-major forward rates, one per grid node.
     /// @param interpolationMode - Interpolation across the expiry axis: `"vol"` or
     /// `"total_variance"`; omitted keeps the Rust `VolCube::from_grid` default (`"vol"`).
     ///
@@ -191,10 +172,6 @@ impl JsVolCube {
 
     /// Attach the calibration clock that maps option expiry dates to the cube's expiry years.
     ///
-    /// # Arguments
-    ///
-    /// * `clock` - Volatility clock holding the calibration reference date, day count and context.
-    ///
     /// @param clock - Volatility clock holding the calibration reference date, day count and context.
     /// @returns A new cube with the supplied clock and the same SABR grid and interpolation mode.
     /// @throws If the argument is not a live VolatilityClock handle.
@@ -211,11 +188,6 @@ impl JsVolCube {
     }
 
     /// SABR parameters at grid indices, as a plain `{alpha, beta, rho, nu, shift?}` object.
-    ///
-    /// # Arguments
-    ///
-    /// * `exp_idx` - Zero-based index into `expiries`.
-    /// * `tenor_idx` - Zero-based index into `tenors`.
     ///
     /// @returns The node's SABR parameters.
     /// @throws `TypeError` if an index is not a non-negative integer;
@@ -238,11 +210,6 @@ impl JsVolCube {
     }
 
     /// Forward rate (decimal) at grid indices.
-    ///
-    /// # Arguments
-    ///
-    /// * `exp_idx` - Zero-based index into `expiries`.
-    /// * `tenor_idx` - Zero-based index into `tenors`.
     ///
     /// @returns The node's forward rate.
     /// @throws `TypeError` if an index is not a non-negative integer;
@@ -443,15 +410,6 @@ impl JsFxDeltaVolSurface {
     /// The optional `options` object accepts paired 10-delta wings (`rr10d`
     /// and `bf10d`) and an `expiryClock`. Unknown option keys are rejected.
     ///
-    /// # Arguments
-    /// * `id`       - Non-empty stable surface identifier.
-    /// * `pair`     - Currency pair `BASE/QUOTE` (string such as `"EUR/USD"`, `[base, quote]` pair, or `{ base, quote }` object; `base != quote`).
-    /// * `expiries` - Strictly increasing positive expiry times (years).
-    /// * `atm_vols` - Positive ATM delta-neutral straddle vols per expiry (decimal).
-    /// * `rr25d`    - 25-delta risk reversal per expiry (call vol − put vol, decimal).
-    /// * `bf25d`    - 25-delta butterfly per expiry (wing avg − ATM, decimal).
-    /// * `options`  - Optional `FxDeltaVolSurfaceOptions` bag (`rr10d`, `bf10d`, `expiryClock`).
-    ///
     /// # Errors
     ///
     /// Throws a `TypeError` for mistyped arguments or a `FinstackError` (kind
@@ -460,12 +418,12 @@ impl JsFxDeltaVolSurface {
     /// `rr10d`/`bf10d`, expiry/quote lengths mismatch, or any value violates
     /// domain constraints.
     /// @param id - Non-empty stable surface identifier.
-    /// @param pair - Ordered currency pair (`"EUR/USD"`, `[base, quote]`, or `CurrencyPair`).
+    /// @param pair - Ordered currency pair: a string such as `"EUR/USD"`, a `[base, quote]` array or a `{ base, quote }` object. The two currencies must differ.
     /// @param expiries - Strictly increasing positive expiry times (years).
-    /// @param atmVols - ATM delta-neutral straddle vols per expiry (decimal).
+    /// @param atmVols - Positive ATM delta-neutral straddle vols per expiry (decimal).
     /// @param rr25d - 25-delta risk reversal per expiry (call vol − put vol, decimal).
     /// @param bf25d - 25-delta butterfly per expiry (wing avg − ATM, decimal).
-    /// @param options - Optional paired 10-delta wings and expiry clock; omitted means 25-delta wings only and no clock.
+    /// @param options - Optional 10-delta wings (`rr10d` and `bf10d`, given together) and `expiryClock`; omitted means 25-delta wings only and no clock.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -625,23 +583,6 @@ impl JsVolSurface {
     /// Construct a surface from a row-major volatility grid (Rust
     /// `VolSurface::from_grid`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Surface identifier, the `MarketContext` lookup key.
-    /// * `expiries` - Option expiries in years, strictly increasing.
-    /// * `secondary_values` - Secondary-axis coordinates (strikes, or swap
-    ///   tenors in years), strictly increasing.
-    /// * `vols` - Decimal volatilities as a flat row-major (expiry-major) grid
-    ///   of `expiries.length * secondaryValues.length` entries, finite and
-    ///   non-negative.
-    /// * `options` - `{ secondaryAxis, quoteType, interpolationMode,
-    ///   displacements?, expiryClock? }`: required `secondaryAxis` (`"strike"`
-    ///   or `"tenor"`), `quoteType` (`"black_lognormal"`,
-    ///   `"shifted_black_lognormal"` or `"normal"`), and `interpolationMode`
-    ///   (`"vol"` or `"total_variance"`); optional `displacements` (one
-    ///   shifted-Black shift per expiry) and `expiryClock` (optional
-    ///   calendar/day-count clock).
-    ///
     /// @returns The validated `VolSurface`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument or
     /// missing required option; `FinstackError` (kind `validation`) for an
@@ -704,27 +645,15 @@ impl JsVolSurface {
     /// Bucketed vega reports the whole vega in one bucket keyed by the stored
     /// node (`1y`, `1`); the key says nothing about where the option's vega sits.
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Surface identifier, the `MarketContext` lookup key.
-    /// * `vol` - Annualised volatility in the units of `quote_type`: a decimal
-    ///   Black volatility (`0.20` is 20%) or a normal volatility in underlying
-    ///   units per square-root year. Finite and non-negative.
-    /// * `secondary_axis` - `"strike"` or `"tenor"`: the coordinate pricers
-    ///   read the surface by.
-    /// * `quote_type` - `"black_lognormal"` or `"normal"`;
-    ///   `"shifted_black_lognormal"` is rejected, because a displacement
-    ///   belongs to an expiry row of a grid.
-    ///
     /// @returns A flat `VolSurface`: `isFlat` is `true` and `gridShape` is `[1, 1]`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
     /// `FinstackError` (kind `validation`) for a blank `id`, a negative or
     /// non-finite `vol`, an unknown axis or quote-type name, or a shifted Black
     /// quote type.
     /// @param id - Surface identifier, the `MarketContext` lookup key.
-    /// @param vol - Annualised volatility in the units of `quoteType` (`0.20` is 20% Black volatility), finite and non-negative.
+    /// @param vol - Annualised volatility in the units of `quoteType`: a decimal Black volatility (`0.20` is 20%) or a normal volatility in underlying units per square-root year. Finite and non-negative.
     /// @param secondaryAxis - `"strike"` or `"tenor"`: the coordinate pricers read the surface by.
-    /// @param quoteType - `"black_lognormal"` or `"normal"`; `"shifted_black_lognormal"` is rejected.
+    /// @param quoteType - `"black_lognormal"` or `"normal"`; `"shifted_black_lognormal"` is rejected, because a displacement belongs to an expiry row of a grid.
     ///
     /// @example
     /// ```typescript
@@ -807,19 +736,6 @@ wasm_getters!(JsVolCubeExpirySlice, VolCubeExpirySlice |s| {
 impl JsVolCubeExpirySlice {
     /// Construct a fixed-expiry tenor-by-strike grid (Rust
     /// `VolCubeExpirySlice::from_grid`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier of the materialized grid.
-    /// * `expiry` - Fixed option expiry in years; finite and positive.
-    /// * `tenors` - Underlying tenors in years, positive and strictly increasing.
-    /// * `strikes` - Strike coordinates in forward-rate units, strictly increasing.
-    /// * `vols` - Flat tenor-major grid, `tenors.length * strikes.length`
-    ///   entries: decimal Black volatilities or absolute normal volatilities.
-    /// * `quote_type` - Required convention: `"black_lognormal"`,
-    ///   `"shifted_black_lognormal"`, or `"normal"`.
-    /// * `displacements` - Shifted-Black displacements in rate units, one per
-    ///   tenor; required for shifted quotes and omitted otherwise.
     ///
     /// @returns The validated `VolCubeExpirySlice`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;

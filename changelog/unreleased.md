@@ -4771,3 +4771,5 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   each scenario's name, falling back to its ID, as `ScenarioPnlBatchItem.concat` tables do.
 - **WASM docs:** the 161 `Currency` factories no longer show stray `r"` text at the start of
   each line of their TypeScript documentation.
+- **WASM docs:** each argument of the `core` namespace is documented once, in its `@param` tag, which
+  now carries the fuller of the two former texts. The curve options types list every accepted label.

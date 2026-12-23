@@ -171,21 +171,6 @@ impl JsHazardCurve {
 
     /// Construct a hazard curve from named options.
     ///
-    /// # Arguments
-    ///
-    /// * `options` - HazardCurveOptions object (or its JSON text) with: `id`
-    ///   (curve identifier, the `MarketContext` lookup key); `baseDate`
-    ///   (ISO-8601 `"YYYY-MM-DD"`; knot times are year fractions from it under
-    ///   `dayCount`); `knots` (flat `[t0, lambda0, t1, lambda1, …]` array or
-    ///   typed array, strictly positive increasing ending times `t > 0` in
-    ///   years, `lambda` a finite non-negative annual default intensity as a
-    ///   decimal); `recoveryRate` (required recovery on default, decimal in
-    ///   `[0, 1]`); `dayCount` (explicit day-count convention label, e.g.
-    ///   `"act_365f"` or `"bus_252"`); and optional `calendarId` (required with
-    ///   `"bus_252"`), `issuer`, `seniority` (`"senior_secured"`, `"senior"`,
-    ///   `"subordinated"`, `"junior"`), and `currency` (ISO-4217 code of the
-    ///   protection leg). Unknown keys are rejected.
-    ///
     /// @returns The constructed `HazardCurve`.
     /// @throws `TypeError` (kind `invalid_type`) if `options` is not a JSON
     /// string or plain object, or holds a non-finite number; `FinstackError`
@@ -202,14 +187,6 @@ impl JsHazardCurve {
 
     /// Construct a flat (constant-intensity) hazard curve (Rust `HazardCurve::flat`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Curve identifier stored on the curve.
-    /// * `base_date` - ISO-8601 valuation date anchoring `t = 0`.
-    /// * `hazard_rate` - Constant annual default intensity as a decimal (`0.02` is 2%).
-    /// * `recovery_rate` - Recovery on default as a decimal fraction in `[0, 1]`.
-    /// * `day_count` - Explicit curve day-count convention label (for example `"act_365f"`).
-    ///
     /// @returns Curve with `sp(t) === Math.exp(-hazardRate * t)`.
     /// @throws If `baseDate` is not an ISO date, `dayCount` is unknown or
     /// unsupported, `hazardRate` is non-finite or negative, or `recoveryRate`
@@ -218,7 +195,7 @@ impl JsHazardCurve {
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
     /// @param hazardRate - Constant annual default intensity as a decimal (`0.02` is 2%).
     /// @param recoveryRate - Recovery on default as a decimal fraction in `[0, 1]`.
-    /// @param dayCount - Explicit curve day-count convention label.
+    /// @param dayCount - Explicit curve day-count convention label, such as `"act_365f"` or `"act_360"`.
     #[wasm_bindgen(js_name = flat)]
     pub fn flat(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -242,26 +219,15 @@ impl JsHazardCurve {
     /// Construct a hazard curve from survival-probability pillars (Rust
     /// `HazardCurve::from_survival_probs`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Curve identifier stored on the curve.
-    /// * `base_date` - ISO-8601 valuation date anchoring `t = 0`.
-    /// * `points` - Flat `[t0, s0, t1, s1, …]` array: times in years and
-    ///   survival probabilities in `(0, 1]`, non-increasing in time; an
-    ///   optional `t = 0` pillar must be `1.0`, and at least one `t > 0`
-    ///   pillar is required.
-    /// * `recovery_rate` - Recovery on default as a decimal fraction in `[0, 1]`.
-    /// * `day_count` - Explicit curve day-count convention label.
-    ///
     /// @returns Piecewise-constant hazard curve reproducing every pillar.
     /// @throws If `points` is empty or odd-length, `dayCount` is unknown or
     /// unsupported, a probability is outside `(0, 1]` or increases with time,
     /// or `recoveryRate` is outside `[0, 1]`.
     /// @param id - Curve identifier stored on the curve.
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
-    /// @param points - Flat `[t0, s0, t1, s1, …]` array: times in years and survival probabilities in `(0, 1]`, non-increasing in time.
+    /// @param points - Flat `[t0, s0, t1, s1, …]` array: times in years and survival probabilities in `(0, 1]`, non-increasing in time; an optional `t = 0` pillar must be `1.0`, and at least one `t > 0` pillar is required.
     /// @param recoveryRate - Recovery on default as a decimal fraction in `[0, 1]`.
-    /// @param dayCount - Explicit curve day-count convention label.
+    /// @param dayCount - Explicit curve day-count convention label, such as `"act_365f"` or `"act_360"`.
     #[wasm_bindgen(js_name = fromSurvivalProbs)]
     pub fn from_survival_probs(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -283,16 +249,11 @@ impl JsHazardCurve {
 
     /// Survival probability `S(t)` at year fraction `t` or on an ISO-8601 date.
     ///
-    /// # Arguments
-    ///
-    /// * `t` - Time from the curve base date in years (`number`) or an ISO-8601
-    ///   target date (`"YYYY-MM-DD"`, converted with the curve day count).
-    ///
     /// @returns The probability of surviving from the base date through `t`, in `[0, 1]`.
     /// @throws `TypeError` if `t` is neither a number nor a string;
     /// `FinstackError` (kind `validation`) for a malformed date or a year
     /// fraction that cannot be computed.
-    /// @param t - Time from the curve base date in years (`number`) or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
+    /// @param t - Non-negative time from the curve base date in years (`number`) or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
     pub fn sp(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number | string")] t: JsValue,
@@ -305,16 +266,11 @@ impl JsHazardCurve {
 
     /// Instantaneous hazard rate `lambda(t)` at year fraction `t` or on an ISO-8601 date.
     ///
-    /// # Arguments
-    ///
-    /// * `t` - Non-negative time from the curve base date in years (`number`)
-    ///   or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
-    ///
     /// @returns The annualized default intensity at `t`, expressed as a decimal rate.
     /// @throws `TypeError` if `t` is neither a number nor a string;
     /// `FinstackError` (kind `validation`) for a malformed date, negative time,
     /// or a year fraction that cannot be computed.
-    /// @param t - Time from the curve base date in years (`number`) or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
+    /// @param t - Non-negative time from the curve base date in years (`number`) or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
     #[wasm_bindgen(js_name = hazardRate)]
     pub fn hazard_rate(
         &self,
@@ -350,10 +306,6 @@ impl JsHazardCurve {
 
     /// Survival probabilities on several dates.
     ///
-    /// # Arguments
-    ///
-    /// * `dates` - ISO-8601 target dates; a date on or before `baseDate` yields `1`.
-    ///
     /// @returns One survival probability per input date, in order.
     /// @throws If a date is not an ISO date or a year fraction cannot be computed.
     /// @param dates - ISO-8601 target dates; a date on or before `baseDate` yields `1`.
@@ -370,12 +322,6 @@ impl JsHazardCurve {
     }
 
     /// Probability, seen from the base date, of default in `[start, end]`: `sp(start) - sp(end)`.
-    ///
-    /// # Arguments
-    ///
-    /// * `start` - Interval start: years from `baseDate` (`number`) or an
-    ///   ISO-8601 date (`"YYYY-MM-DD"`, converted with the curve day count).
-    /// * `end` - Interval end in the same form as `start`; must not precede it.
     ///
     /// @returns Default probability in `[0, 1]`.
     /// @throws `TypeError` if the arguments are not numbers or strings, or mix
@@ -406,14 +352,6 @@ impl JsHazardCurve {
     /// small probabilities even when unconditional survival has underflowed.
     /// It does not determine whether an issuer has actually defaulted.
     ///
-    /// # Arguments
-    ///
-    /// * `start` - Conditioning point: years from `baseDate` (`number`) or an
-    ///   ISO-8601 date (`"YYYY-MM-DD"`) on or after `baseDate`, converted with
-    ///   the curve day count.
-    /// * `end` - End point in the same form as `start`, not before it. Equal
-    ///   points return zero; the final hazard rate extends beyond the last knot.
-    ///
     /// @returns Conditional default probability as a decimal fraction in `[0, 1]`.
     /// @throws `TypeError` if the arguments are not numbers or strings, or mix
     /// the two; `FinstackError` (kind `validation`) for malformed or reversed
@@ -440,10 +378,6 @@ impl JsHazardCurve {
     }
 
     /// Copy of this curve with a different recovery rate (survival unchanged).
-    ///
-    /// # Arguments
-    ///
-    /// * `recovery_rate` - New recovery as a decimal fraction in `[0, 1]`.
     ///
     /// @returns A new `HazardCurve`.
     /// @throws If `recoveryRate` is outside `[0, 1]`.

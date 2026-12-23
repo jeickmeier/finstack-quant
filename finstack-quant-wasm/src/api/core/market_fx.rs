@@ -136,12 +136,6 @@ wasm_getters!(JsFxPairConvention, FxPairConvention |s| {
 impl JsFxPairConvention {
     /// Quote metadata for the ordered pair `base`/`quote`.
     ///
-    /// # Arguments
-    ///
-    /// * `base` - Base currency ISO-4217 code.
-    /// * `quote` - Quote currency ISO-4217 code; must differ from `base`.
-    /// * `pip_size` - Outright-rate increment per pip, finite and positive.
-    ///
     /// @param base - Base currency ISO-4217 code: one unit of it is quoted.
     /// @param quote - Quote currency ISO-4217 code; must differ from `base`.
     /// @param pipSize - Outright-rate increment per pip in this pair's quote units; finite and positive.
@@ -162,10 +156,6 @@ impl JsFxPairConvention {
     }
 
     /// Rate points for a signed number of forward pips (`pips * pipSize`).
-    ///
-    /// # Arguments
-    ///
-    /// * `pips` - Signed forward points in pips; must be finite.
     ///
     /// @param pips - Signed forward points in pips; must be finite.
     /// @returns The rate points.
@@ -237,11 +227,6 @@ impl JsFxMatrix {
     /// Create an empty FX matrix with an explicit routing choice (Rust
     /// `FxMatrix::new`): rates come only from quotes set on it.
     ///
-    /// # Arguments
-    ///
-    /// * `pivot_currency` - The single cross-routing pivot, or `null` for
-    ///   direct quotes only; required (no default pivot).
-    ///
     /// @param pivotCurrency - The single cross-routing pivot such as `"USD"`, or `null` for direct quotes only; required (no default pivot).
     /// @returns A new empty `FxMatrix`.
     /// @throws `TypeError` (kind `invalid_type`) if `pivotCurrency` is omitted or not a string or `null`; `FinstackError` (kind `validation`) for an unknown currency code.
@@ -259,12 +244,6 @@ impl JsFxMatrix {
     }
 
     /// Set several pair-global quotes atomically (Rust `FxMatrix::set_quotes`).
-    ///
-    /// # Arguments
-    ///
-    /// * `quotes` - Array of `[base, quote, rate]` triples: two ISO-4217
-    ///   currency codes and the finite, strictly positive number of quote
-    ///   units per one base unit.
     ///
     /// @throws `TypeError` (kind `invalid_type`) if `quotes` is not an array
     /// (or its JSON text); `FinstackError` (kind `validation`) for a triple of
@@ -333,12 +312,6 @@ impl JsFxMatrix {
     /// the pivot; any other provider error is thrown unchanged.
     ///
     /// The policy is required: there is no default conversion policy.
-    ///
-    /// # Arguments
-    /// * `base` - Base (from) currency ISO code.
-    /// * `quote` - Quote (to) currency ISO code.
-    /// * `date` - ISO date string.
-    /// * `policy` - Required reusable conversion policy handle.
     ///
     /// # Errors
     ///

@@ -18,11 +18,6 @@ use wasm_bindgen::prelude::*;
 /// root of the largest input diagonal magnitude. Uniformly scaling the matrix
 /// by a positive constant scales the factor by its square root.
 ///
-/// # Arguments
-///
-/// * `matrix` - Flat row-major finite entries of a symmetric positive-definite matrix.
-/// * `n` - Positive integral dimension in `1..=4294967295`; the input must have exactly `n * n` entries.
-///
 /// # Returns
 ///
 /// Lower-triangular factor L as a flat row-major `Float64Array`.
@@ -56,14 +51,6 @@ pub fn cholesky_decomposition(
 /// its magnitude is below `1e-10` times the largest factor diagonal magnitude.
 /// Uniformly scaling the matrix and right-hand side preserves the solution.
 ///
-/// # Arguments
-///
-/// * `chol` - Cholesky factor as a flat row-major array of
-///   `b.length * b.length` entries; consumed lower-triangular entries must be
-///   finite, and the upper triangle is ignored.
-/// * `b` - Finite right-hand-side vector of the linear system; its length is
-///   the system dimension.
-///
 /// # Returns
 ///
 /// Solution vector `x` of `L Lᵀ x = b`, with the same length as `b`.
@@ -96,12 +83,6 @@ pub fn cholesky_solve(
 /// into correlated normals: if `A = L L^T` and `z ~ N(0, I)`, then
 /// `L z ~ N(0, A)`. Accepts L as `n * n` row-major entries; only the lower
 /// triangle is read and the upper triangle is assumed zero.
-///
-/// # Arguments
-///
-/// * `l` - Lower-triangular factor stored as `n * n` row-major entries; the upper triangle is ignored.
-/// * `n` - Positive integral dimension in `1..=4294967295`, shared by the factor and vector.
-/// * `z` - Vector of exactly `n` observations to transform, typically independent standard normals.
 ///
 /// # Errors
 ///
@@ -217,12 +198,6 @@ pub fn covariance(
 /// `stats::realized_variance`): the mean of squared log returns times the
 /// annualization factor, with no mean subtraction.
 ///
-/// # Arguments
-///
-/// * `prices` - Close prices in time order; each must be finite and positive.
-/// * `annualization_factor` - Observations per year (for example `252` for
-///   daily closes); omitted selects the Rust daily default (252).
-///
 /// @returns Annualized decimal variance, or `undefined` for fewer than two valid prices.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) for a non-positive or non-finite price or a non-positive
@@ -250,21 +225,7 @@ pub fn realized_variance(
 
 /// Annualized realized variance from OHLC bars (Rust `stats::realized_variance_ohlc`).
 ///
-/// # Arguments
-///
-/// * `open` - Opening prices, one per bar.
-/// * `high` - High prices, one per bar.
-/// * `low` - Low prices, one per bar.
-/// * `close` - Closing prices, one per bar.
-/// * `method` - Estimator name: `"close_to_close"`, `"parkinson"`,
-///   `"garman_klass"`, `"rogers_satchell"` or `"yang_zhang"`. Omitted selects
-///   the Rust OHLC default (`"yang_zhang"`).
-/// * `annualization_factor` - Bars per year (for example `252` for daily
-///   bars); omitted selects the Rust daily default (252).
-///
-/// * `previous_close` - Positive finite close immediately preceding the first bar for Yang-Zhang and close-to-close. Range estimators require omission.
-///
-/// @param previousClose - Closing price immediately before the first target bar, required for close-to-close and Yang-Zhang and omitted otherwise.
+/// @param previousClose - Positive finite close immediately before the first target bar, required for close-to-close and Yang-Zhang; range estimators require it omitted.
 /// @returns Annualized variance in decimal units, or `undefined` for a valid empty window or fewer than two Yang-Zhang bars.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) for an unknown method, series of different lengths, an
@@ -484,13 +445,6 @@ pub fn neumaier_sum(
 
 /// Symmetric eigendecomposition of a flat row-major matrix (Rust `symmetric_eigen`).
 ///
-/// # Arguments
-///
-/// * `matrix` - Flat row-major `n * n` entries of a symmetric matrix; it need
-///   not be positive definite.
-/// * `n` - Positive matrix dimension; `matrix` must contain exactly `n * n`
-///   entries.
-///
 /// @returns A two-element array `[eigenvalues, eigenvectors]`: `n` eigenvalues
 /// (in the solver's order, not sorted) and a flat `n * n` `Float64Array` in
 /// which `eigenvectors[i * n + k]` is component `i` of eigenvector `k`.
@@ -517,13 +471,6 @@ pub fn symmetric_eigen(
 
 /// Ledoit-Wolf (2004) shrinkage of a sample covariance matrix toward a scaled
 /// identity (Rust `ledoit_wolf_shrinkage`).
-///
-/// # Arguments
-///
-/// * `observations` - Flat row-major `t * n` observation matrix; each row is
-///   one date and each column one variable.
-/// * `t` - Number of observations (rows); at least `2`.
-/// * `n` - Number of variables (columns); at least `1`.
 ///
 /// @returns A two-element array `[covariance, shrinkage]`: the shrunk
 /// covariance as a flat row-major `n * n` `Float64Array`, and the estimated
@@ -553,10 +500,6 @@ pub fn ledoit_wolf_shrinkage(
 
 /// Mean and sample variance in one pass (Rust `stats::mean_var`).
 ///
-/// # Arguments
-///
-/// * `data` - Finite sample observations in input order.
-///
 /// @returns A two-element tuple `[mean, variance]`; `[undefined, undefined]` when empty, `[mean, undefined]` for one observation.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for non-finite observations; `FinstackError` (kind `computation`) on overflow or underflow.
 /// @param data - Finite sample observations in input order.
@@ -580,10 +523,6 @@ pub fn mean_var(
 /// fewer than two observations, and `0` when `data.length >= 2` and all
 /// observations are identical.
 ///
-/// # Arguments
-///
-/// * `data` - Sample observations.
-///
 /// @returns The unbiased sample standard deviation, or `undefined` for fewer than two observations.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) if any observation is `NaN` or infinite; `FinstackError`
@@ -602,10 +541,6 @@ pub fn std_dev(
 /// Validates all observations upfront without modifying the input array.
 /// Returns `undefined` for empty input.
 ///
-/// # Arguments
-///
-/// * `data` - Observations whose median is required; the input is not modified.
-///
 /// @returns The median, or `undefined` for an empty series.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) if any observation is `NaN` or infinite.
@@ -622,10 +557,6 @@ pub fn median(
 /// Ignores `NaN` and infinite entries. Returns `undefined` when `data`
 /// contains no finite values.
 ///
-/// # Arguments
-///
-/// * `data` - Observations to inspect; NaN and infinite entries are ignored.
-///
 /// @returns The minimum finite value, or `undefined` when none is finite.
 /// @throws `TypeError` if `data` is not an array of numbers.
 /// @param data - Observations to inspect; NaN and infinite entries are ignored.
@@ -641,10 +572,6 @@ pub fn finite_min(
 /// Ignores `NaN` and infinite entries. Returns `undefined` when `data`
 /// contains no finite values.
 ///
-/// # Arguments
-///
-/// * `data` - Observations to inspect; NaN and infinite entries are ignored.
-///
 /// @returns The maximum finite value, or `undefined` when none is finite.
 /// @throws `TypeError` if `data` is not an array of numbers.
 /// @param data - Observations to inspect; NaN and infinite entries are ignored.
@@ -657,10 +584,6 @@ pub fn finite_max(
 
 /// Number of finite observations (Rust `stats::finite_count`).
 ///
-/// # Arguments
-///
-/// * `data` - Observations to inspect; NaN and infinite entries are not counted.
-///
 /// @returns The count of finite values.
 /// @throws `TypeError` if `data` is not an array of numbers.
 /// @param data - Observations to inspect; NaN and infinite entries are not counted.
@@ -672,10 +595,6 @@ pub fn finite_count(
 }
 
 /// Log returns of a price series (Rust `stats::log_returns`).
-///
-/// # Arguments
-///
-/// * `prices` - Chronologically ordered price levels.
 ///
 /// @returns Adjacent log returns, or an empty array for fewer than two valid prices.
 /// @throws `TypeError` for a mistyped series or `FinstackError` for nonpositive or nonfinite prices.
@@ -691,13 +610,6 @@ pub fn log_returns(
 
 /// Normal cumulative distribution function `Φ((x - mean) / stdDev)` (Rust
 /// `norm_cdf_with_params`).
-///
-/// # Arguments
-///
-/// * `x` - Point at which to evaluate the CDF.
-/// * `mean` - Mean of the distribution, in the units of `x`.
-/// * `std_dev` - Strictly positive standard deviation (not the variance), in
-///   the units of `x`.
 ///
 /// @returns The probability that a `N(mean, stdDev²)` variable is at most `x`.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -723,13 +635,6 @@ pub fn norm_cdf_with_params(
 /// Normal probability density `φ((x - mean) / stdDev) / stdDev` (Rust
 /// `norm_pdf_with_params`).
 ///
-/// # Arguments
-///
-/// * `x` - Point at which to evaluate the density.
-/// * `mean` - Mean of the distribution, in the units of `x`.
-/// * `std_dev` - Strictly positive standard deviation (not the variance), in
-///   the units of `x`.
-///
 /// @returns The density of `N(mean, stdDev²)` at `x`.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) if `stdDev` is non-finite or not strictly positive, `mean` is
@@ -753,11 +658,6 @@ pub fn norm_pdf_with_params(
 
 /// Student-t cumulative distribution function (Rust `student_t_cdf`).
 ///
-/// # Arguments
-///
-/// * `x` - Point at which to evaluate the CDF; infinities are accepted.
-/// * `df` - Degrees of freedom, strictly positive.
-///
 /// @returns The probability that a Student-t variable with `df` degrees of
 /// freedom is at most `x`.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -774,11 +674,6 @@ pub fn student_t_cdf(
 }
 
 /// Student-t inverse cumulative distribution function (Rust `student_t_inv_cdf`).
-///
-/// # Arguments
-///
-/// * `p` - Probability in `[0, 1]` (`0` returns `-Infinity`, `1` returns `Infinity`).
-/// * `df` - Degrees of freedom, finite and strictly positive.
 ///
 /// @returns Student-t quantile at probability `p`, including infinite endpoint limits.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -800,10 +695,6 @@ pub fn student_t_inv_cdf(
 /// Twin of Python `Compounding.periodic` (Rust `Compounding::Periodic`).
 /// Validates that `periodsPerYear` is a strictly positive 32-bit integer before
 /// returning the canonical `Compounding` wire object.
-///
-/// # Arguments
-///
-/// * `periods_per_year` - Number of compounding periods per year (strictly positive integer, e.g. `1`, `2`, `4`, `12`).
 ///
 /// # Errors
 ///
