@@ -6,7 +6,9 @@ use finstack_quant_core::math::stats::exact::{
     exact_pair, rational, rational_sqrt, rational_to_f64 as rational_output,
 };
 use finstack_quant_core::math::summation::neumaier_sum;
-use finstack_quant_core::validation::{require_with, validate_f64_slice_finite};
+use finstack_quant_core::validation::{
+    require_with, validate_f64_positive, validate_f64_slice_finite,
+};
 use finstack_quant_core::wire::NonFiniteFields;
 use finstack_quant_core::{Error, Result};
 use num_traits::{Signed, ToPrimitive, Zero};
@@ -367,6 +369,46 @@ pub(super) fn exact_active(
     })
 }
 
+fn validate_active_request(returns: &[f64], benchmark: &[f64], ann_factor: f64) -> Result<()> {
+    validate_pairs(returns, benchmark)?;
+    validate_f64_positive(ann_factor, "observation frequency")
+}
+
+/// Mean and sample SD of the active returns; absent when they need exact arithmetic.
+fn active_moments(returns: &[f64], benchmark: &[f64]) -> Option<(f64, f64)> {
+    let active: Vec<f64> = returns.iter().zip(benchmark).map(|(p, b)| p - b).collect();
+    if active.iter().any(|x| !x.is_finite()) {
+        return None;
+    }
+    crate::risk_metrics::mean_sample_sd(&active).ok()
+}
+
+fn annualized_active_risk(
+    returns: &[f64],
+    benchmark: &[f64],
+    ann_factor: f64,
+    moments: Option<(f64, f64)>,
+) -> Result<f64> {
+    // Zero dispersion is certain only when neither series moves.
+    let moves = |values: &[f64]| values.windows(2).any(|w| w[0] - w[1] != 0.0);
+    moments
+        .filter(|&(_, sd)| sd != 0.0 || !(moves(returns) || moves(benchmark)))
+        .and_then(|(_, sd)| finite(sd * ann_factor.sqrt()).ok())
+        .map_or_else(|| exact_active(returns, benchmark, ann_factor, false), Ok)
+}
+
+fn active_reward_to_risk(
+    returns: &[f64],
+    benchmark: &[f64],
+    ann_factor: f64,
+    moments: Option<(f64, f64)>,
+) -> Result<f64> {
+    moments
+        .filter(|&(_, sd)| sd != 0.0)
+        .and_then(|(mean, sd)| product_ratio(mean, ann_factor.sqrt(), sd).ok())
+        .map_or_else(|| exact_active(returns, benchmark, ann_factor, true), Ok)
+}
+
 /// Annualized sample SD of exactly paired arithmetic active returns.
 ///
 /// # Arguments
@@ -377,25 +419,12 @@ pub(super) fn exact_active(
 /// # Errors
 /// Rejects invalid pairing/frequency and unrepresentable calculations.
 pub(crate) fn tracking_error(returns: &[f64], benchmark: &[f64], ann_factor: f64) -> Result<f64> {
-    validate_pairs(returns, benchmark)?;
-    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
+    validate_active_request(returns, benchmark, ann_factor)?;
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
-    let active: Vec<f64> = returns.iter().zip(benchmark).map(|(p, b)| p - b).collect();
-    if active.iter().any(|x| !x.is_finite()) {
-        return exact_active(returns, benchmark, ann_factor, false);
-    }
-    let Ok((_, sd)) = crate::risk_metrics::mean_sample_sd(&active) else {
-        return exact_active(returns, benchmark, ann_factor, false);
-    };
-    if sd == 0.0
-        && (returns.windows(2).any(|w| w[0] - w[1] != 0.0)
-            || benchmark.windows(2).any(|w| w[0] - w[1] != 0.0))
-    {
-        return exact_active(returns, benchmark, ann_factor, false);
-    }
-    finite(sd * ann_factor.sqrt()).or_else(|_| exact_active(returns, benchmark, ann_factor, false))
+    let moments = active_moments(returns, benchmark);
+    annualized_active_risk(returns, benchmark, ann_factor, moments)
 }
 
 /// Annual arithmetic active reward divided by annualized sample active risk.
@@ -409,23 +438,12 @@ pub(crate) fn information_ratio(
     benchmark: &[f64],
     ann_factor: f64,
 ) -> Result<f64> {
-    validate_pairs(returns, benchmark)?;
-    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
+    validate_active_request(returns, benchmark, ann_factor)?;
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
-    let active: Vec<f64> = returns.iter().zip(benchmark).map(|(p, b)| p - b).collect();
-    if active.iter().any(|x| !x.is_finite()) {
-        return exact_active(returns, benchmark, ann_factor, true);
-    }
-    let Ok((mean, sd)) = crate::risk_metrics::mean_sample_sd(&active) else {
-        return exact_active(returns, benchmark, ann_factor, true);
-    };
-    if sd == 0.0 {
-        return exact_active(returns, benchmark, ann_factor, true);
-    }
-    product_ratio(mean, ann_factor.sqrt(), sd)
-        .or_else(|_| exact_active(returns, benchmark, ann_factor, true))
+    let moments = active_moments(returns, benchmark);
+    active_reward_to_risk(returns, benchmark, ann_factor, moments)
 }
 
 /// Squared Pearson correlation of exactly paired finite observations.
@@ -462,42 +480,16 @@ pub(crate) fn pair_summary_metrics(
     benchmark: &[f64],
     ann_factor: f64,
 ) -> Result<(f64, f64, f64)> {
-    validate_pairs(returns, benchmark)?;
-    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
+    validate_active_request(returns, benchmark, ann_factor)?;
     if returns.len() < 2 {
         return Ok((f64::NAN, f64::NAN, f64::NAN));
     }
-    let active: Vec<f64> = returns.iter().zip(benchmark).map(|(p, b)| p - b).collect();
-    let (te, ir) = if active.iter().any(|x| !x.is_finite()) {
-        (
-            exact_active(returns, benchmark, ann_factor, false)?,
-            exact_active(returns, benchmark, ann_factor, true)?,
-        )
-    } else if let Ok((mean, sd)) = crate::risk_metrics::mean_sample_sd(&active) {
-        let te = if sd == 0.0
-            && (returns.windows(2).any(|w| w[0] - w[1] != 0.0)
-                || benchmark.windows(2).any(|w| w[0] - w[1] != 0.0))
-        {
-            exact_active(returns, benchmark, ann_factor, false)?
-        } else {
-            finite(sd * ann_factor.sqrt())
-                .or_else(|_| exact_active(returns, benchmark, ann_factor, false))?
-        };
-        let ir = if sd == 0.0 {
-            exact_active(returns, benchmark, ann_factor, true)?
-        } else {
-            product_ratio(mean, ann_factor.sqrt(), sd)
-                .or_else(|_| exact_active(returns, benchmark, ann_factor, true))?
-        };
-        (te, ir)
-    } else {
-        (
-            exact_active(returns, benchmark, ann_factor, false)?,
-            exact_active(returns, benchmark, ann_factor, true)?,
-        )
-    };
-    let r2 = r_squared_validated(returns, benchmark)?;
-    Ok((te, ir, r2))
+    let moments = active_moments(returns, benchmark);
+    Ok((
+        annualized_active_risk(returns, benchmark, ann_factor, moments)?,
+        active_reward_to_risk(returns, benchmark, ann_factor, moments)?,
+        r_squared_validated(returns, benchmark)?,
+    ))
 }
 
 /// OLS beta result with standard error and 95% confidence interval.

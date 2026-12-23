@@ -6,12 +6,11 @@ use crate::aggregation::{
     LookbackSample, PeriodStats, PeriodicReturn, group_period_bucket_values_prevalidated,
     group_period_buckets, period_stats_slice,
 };
-use crate::drawdown::{DrawdownEpisode, drawdown_details_endpoints_validated};
-use crate::returns::{
-    comp_sum, comp_total_prevalidated, excess_returns, finite_result, validate_cash,
-};
+use crate::drawdown::{DrawdownEpisode, drawdown_details};
+use crate::returns::{comp_total, excess_returns, finite_result, validate_cash};
 use finstack_quant_core::dates::{Date, FiscalConfig, PeriodKind};
 use finstack_quant_core::math::elementary::{expm1, log1p};
+use finstack_quant_core::math::growth::compound_cumulative;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 
 impl Performance {
@@ -40,7 +39,7 @@ impl Performance {
 
     /// Cumulative compounded returns for each ticker.
     pub fn cumulative_returns(&self) -> finstack_quant_core::Result<Vec<Vec<f64>>> {
-        self.try_map_tickers(|i| comp_sum(self.active_returns(i)))
+        self.try_map_tickers(|i| compound_cumulative(self.active_returns(i)))
     }
 
     /// Drawdown series for each ticker.
@@ -71,12 +70,11 @@ impl Performance {
         n: usize,
     ) -> finstack_quant_core::Result<Vec<DrawdownEpisode>> {
         self.ensure_ticker_idx(ticker_idx)?;
-        let dd = self.active_drawdown_values(ticker_idx);
-        if dd.is_empty() || n == 0 {
-            return Ok(Vec::new());
-        }
-        let span = self.active_span_for_ticker(ticker_idx);
-        drawdown_details_endpoints_validated(dd, &self.price_dates[span.start..=span.end], n)
+        drawdown_details(
+            self.active_drawdown_values(ticker_idx),
+            self.active_valuation_dates(ticker_idx),
+            n,
+        )
     }
 
     /// Common-sample Pearson correlation matrix with shared observation provenance.
@@ -263,7 +261,7 @@ impl Performance {
                         });
                     } else {
                         let span = self.active_span_for_ticker(i);
-                        values.push(comp_total_prevalidated(&returns[start..end])?);
+                        values.push(comp_total(&returns[start..end])?);
                         let sample = LookbackSample {
                             n_obs: end - start,
                             holding_start: Some(self.price_dates[span.start + start]),

@@ -2,6 +2,7 @@
 
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::math::elementary::{exp, log};
+use finstack_quant_core::math::growth::{annualize_log_growth, compound_log_growth_with_status};
 use finstack_quant_core::math::stats::{self, ScaledRatioOutcome};
 use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::validation::validate_f64_positive;
@@ -70,16 +71,13 @@ pub(crate) fn validate_cagr_context(
     }
 }
 
-/// Annualize compounded log growth on an actual dated interval.
-pub(crate) fn cagr(
-    returns: &[f64],
+/// Actual years between the opening and closing valuations on the selected clock.
+fn holding_years(
     start: Date,
     end: Date,
     day_count: CagrDayCount,
     context: DayCountContext<'_>,
 ) -> Result<f64> {
-    validate_cagr_context(day_count, context)?;
-    validate_history(returns)?;
     if start >= end {
         return Err(Error::Validation(
             "CAGR opening must precede closing".into(),
@@ -94,12 +92,28 @@ pub(crate) fn cagr(
             "invalid computed CAGR year fraction".into(),
         ));
     }
-    let Some((log_growth, terminal)) =
-        finstack_quant_core::math::growth::compound_log_growth_with_status(returns)?
-    else {
-        return Ok(f64::NAN);
-    };
-    finstack_quant_core::math::growth::annualize_log_growth(log_growth, terminal, years, "CAGR")
+    Ok(years)
+}
+
+/// Spread compounded log growth over `periods`; an empty history is undefined.
+fn growth_rate(growth: Option<(f64, bool)>, periods: f64, metric: &str) -> Result<f64> {
+    growth.map_or(Ok(f64::NAN), |(log_growth, terminal)| {
+        annualize_log_growth(log_growth, terminal, periods, metric)
+    })
+}
+
+/// Annualize compounded log growth on an actual dated interval.
+pub(crate) fn cagr(
+    returns: &[f64],
+    start: Date,
+    end: Date,
+    day_count: CagrDayCount,
+    context: DayCountContext<'_>,
+) -> Result<f64> {
+    validate_cagr_context(day_count, context)?;
+    validate_history(returns)?;
+    let years = holding_years(start, end, day_count, context)?;
+    growth_rate(compound_log_growth_with_status(returns)?, years, "CAGR")
 }
 
 fn map_ratio_outcome(outcome: ScaledRatioOutcome) -> f64 {
@@ -584,14 +598,8 @@ pub(crate) fn sortino_and_downside(
 /// Observation-period geometric mean on the validated investment domain.
 pub(crate) fn geometric_mean(returns: &[f64]) -> Result<f64> {
     validate_history(returns)?;
-    let Some((log_growth, terminal)) =
-        finstack_quant_core::math::growth::compound_log_growth_with_status(returns)?
-    else {
-        return Ok(f64::NAN);
-    };
-    finstack_quant_core::math::growth::annualize_log_growth(
-        log_growth,
-        terminal,
+    growth_rate(
+        compound_log_growth_with_status(returns)?,
         returns.len() as f64,
         "geometric mean",
     )
@@ -603,41 +611,18 @@ pub(crate) fn cagr_and_geom_mean(
     holding_period: Option<(Date, Date)>,
 ) -> Result<(f64, f64)> {
     validate_history(returns)?;
-    let Some((log_growth, terminal)) =
-        finstack_quant_core::math::growth::compound_log_growth_with_status(returns)?
-    else {
-        return Ok((f64::NAN, f64::NAN));
+    let growth = compound_log_growth_with_status(returns)?;
+    let geometric = growth_rate(growth, returns.len() as f64, "geometric mean")?;
+    let Some((start, end)) = holding_period else {
+        return Ok((f64::NAN, geometric));
     };
-    let geom = finstack_quant_core::math::growth::annualize_log_growth(
-        log_growth,
-        terminal,
-        returns.len() as f64,
-        "geometric mean",
+    let years = holding_years(
+        start,
+        end,
+        CagrDayCount::default(),
+        DayCountContext::default(),
     )?;
-    let cagr_val = match holding_period {
-        None => f64::NAN,
-        Some((start, end)) => {
-            if start >= end {
-                return Err(Error::Validation(
-                    "CAGR opening must precede closing".into(),
-                ));
-            }
-            let years = DayCount::Act365F.year_fraction(start, end, DayCountContext::default())?;
-            if !years.is_finite() || years < 0.0 {
-                return Err(Error::Internal(
-                    "invalid computed CAGR year fraction".into(),
-                ));
-            }
-            if years == 0.0 {
-                f64::NAN
-            } else {
-                finstack_quant_core::math::growth::annualize_log_growth(
-                    log_growth, terminal, years, "CAGR",
-                )?
-            }
-        }
-    };
-    Ok((cagr_val, geom))
+    Ok((growth_rate(growth, years, "CAGR")?, geometric))
 }
 
 /// Empirical unannualized gain/shortfall ratio above an explicit finite threshold.

@@ -371,8 +371,10 @@ impl Performance {
     /// Rejects malformed date alignment or invalid cached paths.
     pub fn max_drawdown_duration(&self) -> Result<Vec<Option<i64>>> {
         self.try_map_tickers(|i| {
-            let (path, dates) = self.active_drawdown_path(i);
-            max_drawdown_duration(&path, dates)
+            max_drawdown_duration(
+                self.active_drawdown_values(i),
+                self.active_valuation_dates(i),
+            )
         })
     }
 
@@ -1170,9 +1172,8 @@ mod tests {
             }
         }
         // Max drawdown duration handles open tail episode cleanly without full sort.
-        let (path, p_dates) = perf.active_drawdown_path(0);
         let episodes = perf.drawdown_details(0, usize::MAX).unwrap();
         let max_ep_days = episodes.iter().map(|e| e.duration_days).max();
-        assert_eq!(max_drawdown_duration(&path, p_dates).unwrap(), max_ep_days);
+        assert_eq!(perf.max_drawdown_duration().unwrap()[0], max_ep_days);
     }
 }

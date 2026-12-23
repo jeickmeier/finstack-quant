@@ -87,18 +87,6 @@ pub(crate) fn excess_returns(returns: &[f64], rf: &[f64], nperiods: f64) -> Resu
         .collect()
 }
 
-/// One cumulative return per selected return endpoint, without a baseline row.
-pub(crate) fn comp_sum(returns: &[f64]) -> Result<Vec<f64>> {
-    growth::compound_cumulative(returns)
-}
-
-/// Compound a slice that is already guaranteed valid (returns finite and > -1,
-/// with -1 allowed only at the end).
-#[inline]
-pub(crate) fn comp_total_prevalidated(returns: &[f64]) -> Result<f64> {
-    comp_total(returns)
-}
-
 /// Final compound return; empty observed histories are undefined.
 pub(crate) fn comp_total(returns: &[f64]) -> Result<f64> {
     Ok(growth::compound_total(returns)?.unwrap_or(f64::NAN))
@@ -111,7 +99,7 @@ mod tests {
     #[test]
     fn terminal_loss_is_exact_and_cannot_continue() {
         assert_eq!(comp_total(&[0.05, -1.0]).unwrap(), -1.0);
-        assert_eq!(comp_sum(&[0.05, -1.0]).unwrap()[1], -1.0);
+        assert_eq!(growth::compound_cumulative(&[0.05, -1.0]).unwrap()[1], -1.0);
         assert!(comp_total(&[-1.0, 0.0]).is_err());
         assert!(comp_total(&[-1.01]).is_err());
         assert!(comp_total(&[f64::NAN]).is_err());
@@ -133,7 +121,7 @@ mod tests {
         // Wealth reaches 1e310, then halves twice. The last three 90%
         // losses bring it back into binary64 range. Allow log-exp rounding.
         let r = [1e155, 1e155, -0.5, -0.5, -0.9, -0.9, -0.9];
-        assert!(comp_sum(&r).is_err());
+        assert!(growth::compound_cumulative(&r).is_err());
         assert!((comp_total(&r).unwrap() - 2.5e306).abs() < 2.5e294);
         assert!((comp_total(&[1e200, -0.5]).unwrap() - 5e199).abs() < 5e187);
         assert!(comp_total(&[]).unwrap().is_nan());

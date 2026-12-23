@@ -518,17 +518,13 @@ impl Performance {
         }
     }
 
-    /// Include the wealth baseline when locating episode peaks and durations.
-    pub(super) fn active_drawdown_path(&self, ticker_idx: usize) -> (Vec<f64>, &[Date]) {
-        let dd = self.active_drawdown_values(ticker_idx);
-        if dd.is_empty() {
-            return (Vec::new(), &[]);
-        }
+    /// Valuation dates of one ticker's active window, opening valuation first.
+    pub(super) fn active_valuation_dates(&self, ticker_idx: usize) -> &[Date] {
         let span = self.active_span_for_ticker(ticker_idx);
-        let mut path = Vec::with_capacity(dd.len() + 1);
-        path.push(0.0);
-        path.extend_from_slice(dd);
-        (path, &self.price_dates[span.start..=span.end])
+        if span.is_empty() {
+            return &[];
+        }
+        &self.price_dates[span.start..=span.end]
     }
 }
 
