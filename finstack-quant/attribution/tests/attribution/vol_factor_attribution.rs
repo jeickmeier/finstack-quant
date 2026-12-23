@@ -381,18 +381,18 @@ fn swaption_carry_and_vol_restore_hold_opening_cube_coordinates() {
 
     // Independent QuantLib Black-76 controls for 10m USD payer at
     // 3%, collateralized settlement, semiannual 30/360 fixed leg and
-    // quarterly overnight coupons. Payment and fixed accrual dates
-    // follow weekends, USD-OIS compounded accruals follow USNY holidays.
+    // quarterly overnight coupons. Payment and accrual dates of both legs
+    // follow weekends, USD-OIS fixings follow USNY holidays.
     // SABR beta=1, nu=0 gives Black vols 22.35616438% then 23.89041096%.
-    // Aged marks before and after the rate move are USD 161,666.99234914
-    // and 303,408.77552315. Microdollars allow for daily compounding.
-    let carry = -9_072.70692152;
-    let rates = 141_741.78317402;
-    let volatility = 9_783.76941914;
+    // Aged marks before and after the rate move are USD 161,722.82243376
+    // and 303,507.58185177. Microdollars allow for daily compounding.
+    let carry = -9_072.61232679;
+    let rates = 141_784.75941801;
+    let volatility = 9_782.74561265;
     let opening_pv = swaption.value_raw(&opening, start).unwrap();
     let closing_pv = swaption.value_raw(&closing, end).unwrap();
-    assert!((opening_pv - 170_739.69927065).abs() < 1e-6, "{opening_pv}");
-    assert!((closing_pv - 313_192.54494229).abs() < 1e-6);
+    assert!((opening_pv - 170_795.43476054).abs() < 1e-6, "{opening_pv}");
+    assert!((closing_pv - 313_290.32746442).abs() < 1e-6);
     assert!(swaption.value_raw(&opening, end).is_err());
 
     let instrument: Arc<dyn Instrument> = Arc::new(swaption);

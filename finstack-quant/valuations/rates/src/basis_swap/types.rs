@@ -490,8 +490,10 @@ impl BasisSwap {
 
         let disc = market.get_discount(&leg.discount_curve_id)?;
 
+        let calendar_id = self.resolve_leg_calendar("cashflow", leg)?;
+        let accrual_calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
         let periods = finstack_quant_cashflows::builder::build_periods(leg.schedule_params(
-            self.resolve_leg_calendar("cashflow", leg)?,
+            calendar_id,
             Some(leg.reset_lag_days),
             false,
         ))?;
@@ -507,7 +509,7 @@ impl BasisSwap {
         let overnight_calendar = if overnight {
             Some(
                 finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
-                    Some(leg.fixing_calendar_id.as_deref().unwrap_or(self.resolve_leg_calendar("cashflow", leg)?)),
+                    Some(leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
                     self.notional.currency(),
                     "BasisSwap",
                 )?,
@@ -548,6 +550,7 @@ impl BasisSwap {
                     as_of,
                     crate::swap_legs::OvernightPeriodParams {
                         published_today: market.get_fixing_published(leg.index_id.as_str(), as_of),
+                        accrual_calendar,
                         fixing_calendar: calendar,
                         end_is_termination_date: Some(period.accrual_end) == final_period_end,
                         need_observation_exposures: false,
@@ -601,6 +604,7 @@ impl BasisSwap {
         use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 
         let calendar_id = self.resolve_leg_calendar("cashflow", leg)?;
+        let accrual_calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
         let calendar =
             finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
                 Some(leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
@@ -634,6 +638,7 @@ impl BasisSwap {
                 as_of,
                 crate::swap_legs::OvernightPeriodParams {
                     published_today: market.get_fixing_published(leg.index_id.as_str(), as_of),
+                    accrual_calendar,
                     fixing_calendar: calendar,
                     end_is_termination_date: Some(period.accrual_end) == final_period_end,
                     need_observation_exposures: true,

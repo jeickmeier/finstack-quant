@@ -155,6 +155,8 @@ pub(crate) fn term_index_interval(
 pub(crate) struct OvernightPeriodParams<'a> {
     /// Whether the benchmark release scheduled for the valuation date is available.
     pub(crate) published_today: bool,
+    /// Calendar the leg's coupon dates roll on, which sets the accrual dates.
+    pub(crate) accrual_calendar: &'a dyn finstack_quant_core::dates::HolidayCalendar,
     /// Holiday calendar used to step overnight fixing observations.
     pub(crate) fixing_calendar: &'a dyn finstack_quant_core::dates::HolidayCalendar,
     /// Whether `period.accrual_end` coincides with the leg's termination date.
@@ -165,7 +167,7 @@ pub(crate) struct OvernightPeriodParams<'a> {
 
 /// Shared overnight-leg period projector for `BasisSwap` and `XccySwap`.
 ///
-/// Adjusts the accrual window to business days, passes contractual
+/// Rolls the accrual window on the leg's coupon calendar, passes contractual
 /// `end_is_termination_date` and unadjusted `Act365L` coupon periods, and
 /// returns `Ok(None)` when the adjusted window collapses to empty.
 pub(crate) fn project_float_leg_overnight(
@@ -180,7 +182,7 @@ pub(crate) fn project_float_leg_overnight(
         period.accrual_start,
         period.accrual_end,
         leg.business_day_convention,
-        params.fixing_calendar,
+        params.accrual_calendar,
     )?;
     if accrual_end <= accrual_start {
         return Ok(None);

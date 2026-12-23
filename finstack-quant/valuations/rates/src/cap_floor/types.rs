@@ -645,13 +645,15 @@ impl CapFloor {
                 .as_deref()
                 .or(self.calendar_id.as_deref())
                 .or(terms.fixing_calendar_id.as_deref());
+            let accrual_calendar =
+                finstack_quant_core::dates::calendar_by_id_strict(params.calendar_id)?;
             for period in &mut periods {
                 (period.accrual_start, period.accrual_end) =
                     finstack_quant_valuations_core::instruments::pricing::overnight::adjust_overnight_accrual_boundaries(
                         period.accrual_start,
                         period.accrual_end,
                         self.business_day_convention,
-                        fixing_calendar,
+                        accrual_calendar,
                     )?;
                 period.accrual_year_fraction = self.day_count.year_fraction(
                     period.accrual_start,

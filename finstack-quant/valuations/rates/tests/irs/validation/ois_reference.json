@@ -5,26 +5,26 @@
     "bounds": "1e-12 growth per coupon propagated through USD payments and annuity to PV, par and central risk. Raw decimal fixings 1e-13. Fixed coupons 1e-8 USD."
   },
   "baseline_10_base": {
-    "annuity": 8.639590339928969,
+    "annuity": 8.63874476661593,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.89788734537573e-13,
-      "pv_usd": 8.516642922374428e-05
+      "par_rate_decimal": 9.897890671892332e-13,
+      "pv_usd": 8.515809132420091e-05
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 204093.0440617328, "compound_factor": 1.0204093044061733, "decimal_rate": 0.020129724893759946, "discount_to_as_of": 0.9797808219178081, "payment_date": "2026-01-05"},
-      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 210093.62868234626, "compound_factor": 1.0210093628682346, "decimal_rate": 0.020608639325788738, "discount_to_as_of": 0.9597077625570776, "payment_date": "2027-01-05"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 204093.0440617328, "compound_factor": 1.0204093044061733, "decimal_rate": 0.020129724893759946, "discount_to_as_of": 0.9797260273972603, "payment_date": "2026-01-06"},
+      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 210093.62868234626, "compound_factor": 1.0210093628682346, "decimal_rate": 0.020608639325788738, "discount_to_as_of": 0.9596347031963469, "payment_date": "2027-01-06"},
       {"accrual_fraction": 1.011111111111111, "adjusted_end": "2028-01-03", "adjusted_start": "2027-01-04", "amount_usd": 284976.1215063018, "compound_factor": 1.0284976121506302, "decimal_rate": 0.028184451577546333, "discount_to_as_of": 0.9330410958904108, "payment_date": "2028-01-05"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 294165.0548033548, "compound_factor": 1.0294165054803355, "decimal_rate": 0.02901353965183773, "discount_to_as_of": 0.9064474885844749, "payment_date": "2029-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 303679.5296579542, "compound_factor": 1.0303679529657954, "decimal_rate": 0.029951953610099592, "discount_to_as_of": 0.8797041095890411, "payment_date": "2030-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2031-01-02", "adjusted_start": "2030-01-02", "amount_usd": 426639.99896099814, "compound_factor": 1.0426639998960998, "decimal_rate": 0.04207956154135872, "discount_to_as_of": 0.8437041095890412, "payment_date": "2031-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2032-01-02", "adjusted_start": "2031-01-02", "amount_usd": 445653.35359235905, "compound_factor": 1.044565335359236, "decimal_rate": 0.043954851313218975, "discount_to_as_of": 0.8075068493150686, "payment_date": "2032-01-05"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 294165.0548033548, "compound_factor": 1.0294165054803355, "decimal_rate": 0.02901353965183773, "discount_to_as_of": 0.9063744292237443, "payment_date": "2029-01-04"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 303679.5296579542, "compound_factor": 1.0303679529657954, "decimal_rate": 0.029951953610099592, "discount_to_as_of": 0.8796054794520548, "payment_date": "2030-01-04"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2031-01-02", "adjusted_start": "2030-01-02", "amount_usd": 426639.99896099814, "compound_factor": 1.0426639998960998, "decimal_rate": 0.04207956154135872, "discount_to_as_of": 0.8434082191780823, "payment_date": "2031-01-06"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2032-01-02", "adjusted_start": "2031-01-02", "amount_usd": 445653.35359235905, "compound_factor": 1.044565335359236, "decimal_rate": 0.043954851313218975, "discount_to_as_of": 0.8074082191780823, "payment_date": "2032-01-06"},
       {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2033-01-03", "adjusted_start": "2032-01-02", "amount_usd": 469116.16412674607, "compound_factor": 1.0469116164126746, "decimal_rate": 0.04601684443750098, "discount_to_as_of": 0.7714082191780821, "payment_date": "2033-01-05"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2034-01-03", "adjusted_start": "2033-01-03", "amount_usd": 489392.7656277963, "compound_factor": 1.0489392765627796, "decimal_rate": 0.048268875513974435, "discount_to_as_of": 0.7355068493150685, "payment_date": "2034-01-04"},
-      {"accrual_fraction": 1.011111111111111, "adjusted_end": "2035-01-02", "adjusted_start": "2034-01-03", "amount_usd": 510500.87099488993, "compound_factor": 1.051050087099489, "decimal_rate": 0.050489097131362744, "discount_to_as_of": 0.699835616438356, "payment_date": "2035-01-03"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2034-01-03", "adjusted_start": "2033-01-03", "amount_usd": 489392.7656277963, "compound_factor": 1.0489392765627796, "decimal_rate": 0.048268875513974435, "discount_to_as_of": 0.7354082191780821, "payment_date": "2034-01-05"},
+      {"accrual_fraction": 1.011111111111111, "adjusted_end": "2035-01-02", "adjusted_start": "2034-01-03", "amount_usd": 510500.87099488993, "compound_factor": 1.051050087099489, "decimal_rate": 0.050489097131362744, "discount_to_as_of": 0.6997945205479452, "payment_date": "2035-01-04"}
     ],
     "fixed": [
       1.0138888888888888,
@@ -38,32 +38,32 @@
       1.0138888888888888,
       1.0138888888888888
     ],
-    "par_rate": 0.03472626710690698,
-    "pv": -455628.91758532124,
-    "pv_fixed": 3455836.1359715876,
-    "pv_float": 3000207.2183862664
+    "par_rate": 0.034725991814560264,
+    "pv": -455608.10611057095,
+    "pv_fixed": 3455497.9066463723,
+    "pv_float": 2999889.8005358013
   },
   "baseline_10_down": {
-    "annuity": 8.64408826113422,
+    "annuity": 8.643244567619481,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.897751460082334e-13,
-      "pv_usd": 8.521076537701743e-05
+      "par_rate_decimal": 9.897754763805486e-13,
+      "pv_usd": 8.520244601194682e-05
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 203072.68577609118, "compound_factor": 1.0203072685776091, "decimal_rate": 0.020029086816272006, "discount_to_as_of": 0.9798798787394419, "payment_date": "2026-01-05"},
-      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 209067.07635735432, "compound_factor": 1.0209067076357354, "decimal_rate": 0.020507942094999336, "discount_to_as_of": 0.9599007752505025, "payment_date": "2027-01-05"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 203072.68577609118, "compound_factor": 1.0203072685776091, "decimal_rate": 0.020029086816272006, "discount_to_as_of": 0.9798253471243771, "payment_date": "2026-01-06"},
+      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 209067.07635735432, "compound_factor": 1.0209067076357354, "decimal_rate": 0.020507942094999336, "discount_to_as_of": 0.9598279641628867, "payment_date": "2027-01-06"},
       {"accrual_fraction": 1.011111111111111, "adjusted_end": "2028-01-03", "adjusted_start": "2027-01-04", "amount_usd": 283950.49283761467, "compound_factor": 1.0283950492837615, "decimal_rate": 0.0280830157751487, "discount_to_as_of": 0.9333220730283759, "payment_date": "2028-01-05"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 293135.68976698344, "compound_factor": 1.0293135689766983, "decimal_rate": 0.02891201323729152, "discount_to_as_of": 0.9068108854290866, "payment_date": "2029-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 302649.2132216707, "compound_factor": 1.030264921322167, "decimal_rate": 0.029850333358849717, "discount_to_as_of": 0.8801447950315623, "payment_date": "2030-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2031-01-02", "adjusted_start": "2030-01-02", "amount_usd": 425597.38709256443, "compound_factor": 1.0425597387092564, "decimal_rate": 0.041976728589951565, "discount_to_as_of": 0.844211177823828, "payment_date": "2031-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2032-01-02", "adjusted_start": "2031-01-02", "amount_usd": 444608.8404835269, "compound_factor": 1.0444608840483527, "decimal_rate": 0.04385183084221087, "discount_to_as_of": 0.8080734089440548, "payment_date": "2032-01-05"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 293135.68976698344, "compound_factor": 1.0293135689766983, "decimal_rate": 0.02891201323729152, "discount_to_as_of": 0.9067380452000416, "payment_date": "2029-01-04"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 302649.2132216707, "compound_factor": 1.030264921322167, "decimal_rate": 0.029850333358849717, "discount_to_as_of": 0.880046356594628, "payment_date": "2030-01-04"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2031-01-02", "adjusted_start": "2030-01-02", "amount_usd": 425597.38709256443, "compound_factor": 1.0425597387092564, "decimal_rate": 0.041976728589951565, "discount_to_as_of": 0.8439158032111503, "payment_date": "2031-01-06"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2032-01-02", "adjusted_start": "2031-01-02", "amount_usd": 444608.8404835269, "compound_factor": 1.0444608840483527, "decimal_rate": 0.04385183084221087, "discount_to_as_of": 0.8079749309695626, "payment_date": "2032-01-06"},
       {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2033-01-03", "adjusted_start": "2032-01-02", "amount_usd": 468063.56892735267, "compound_factor": 1.0468063568927353, "decimal_rate": 0.045913592592328877, "discount_to_as_of": 0.7720268617541038, "payment_date": "2033-01-05"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2034-01-03", "adjusted_start": "2033-01-03", "amount_usd": 488343.87879644893, "compound_factor": 1.048834387879645, "decimal_rate": 0.048165423662115514, "discount_to_as_of": 0.7361701119006276, "payment_date": "2034-01-04"},
-      {"accrual_fraction": 1.011111111111111, "adjusted_end": "2035-01-02", "adjusted_start": "2034-01-03", "amount_usd": 509452.752760271, "compound_factor": 1.050945275276027, "decimal_rate": 0.05038543708618065, "discount_to_as_of": 0.7005365698001597, "payment_date": "2035-01-03"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2034-01-03", "adjusted_start": "2033-01-03", "amount_usd": 488343.87879644893, "compound_factor": 1.048834387879645, "decimal_rate": 0.048165423662115514, "discount_to_as_of": 0.7360715944847521, "payment_date": "2034-01-05"},
+      {"accrual_fraction": 1.011111111111111, "adjusted_end": "2035-01-02", "adjusted_start": "2034-01-03", "amount_usd": 509452.752760271, "compound_factor": 1.050945275276027, "decimal_rate": 0.05038543708618065, "discount_to_as_of": 0.7004956246648053, "payment_date": "2035-01-04"}
     ],
     "fixed": [
       1.0138888888888888,
@@ -77,36 +77,36 @@
       1.0138888888888888,
       1.0138888888888888
     ],
-    "par_rate": 0.034627183070437544,
-    "pv": -464431.03750054026,
-    "pv_fixed": 3457635.304453688,
-    "pv_float": 2993204.266953148
+    "par_rate": 0.034626908194477855,
+    "pv": -464409.4655940002,
+    "pv_fixed": 3457297.8270477927,
+    "pv_float": 2992888.3614537925
   },
   "baseline_10_risk": [
-    8798.004267946351,
-    8.516644420455971e-05
+    8797.241880445043,
+    8.515810631589241e-05
   ],
   "baseline_10_up": {
-    "annuity": 8.635095458281734,
+    "annuity": 8.634248007376348,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.898023369130798e-13,
-      "pv_usd": 8.512212303210198e-05
+      "par_rate_decimal": 9.89802671852639e-13,
+      "pv_usd": 8.5113766619838e-05
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 205113.50438830568, "compound_factor": 1.0205113504388306, "decimal_rate": 0.020230373035558916, "discount_to_as_of": 0.9796817751099057, "payment_date": "2026-01-05"},
-      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 211120.28423025509, "compound_factor": 1.0211120284230255, "decimal_rate": 0.020709346681986877, "discount_to_as_of": 0.9595147886738096, "payment_date": "2027-01-05"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 205113.50438830568, "compound_factor": 1.0205113504388306, "decimal_rate": 0.020230373035558916, "discount_to_as_of": 0.9796267177376604, "payment_date": "2026-01-06"},
+      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 211120.28423025509, "compound_factor": 1.0211120284230255, "decimal_rate": 0.020709346681986877, "discount_to_as_of": 0.9594414811428232, "payment_date": "2027-01-06"},
       {"accrual_fraction": 1.011111111111111, "adjusted_end": "2028-01-03", "adjusted_start": "2027-01-04", "amount_usd": 286001.85246195894, "compound_factor": 1.028600185246196, "decimal_rate": 0.0282858974962377, "discount_to_as_of": 0.932760203340772, "payment_date": "2028-01-05"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 295194.5227813768, "compound_factor": 1.0295194522781377, "decimal_rate": 0.029115076219533055, "discount_to_as_of": 0.9060842373680958, "payment_date": "2029-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 304709.94913103676, "compound_factor": 1.0304709949131037, "decimal_rate": 0.03005358402388308, "discount_to_as_of": 0.8792636447961907, "payment_date": "2030-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2031-01-02", "adjusted_start": "2030-01-02", "amount_usd": 427682.715095834, "compound_factor": 1.0427682715095834, "decimal_rate": 0.04218240477657541, "discount_to_as_of": 0.8431973459204595, "payment_date": "2031-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2032-01-02", "adjusted_start": "2031-01-02", "amount_usd": 446697.97115772567, "compound_factor": 1.0446697971157726, "decimal_rate": 0.04405788208678939, "discount_to_as_of": 0.8069406869146134, "payment_date": "2032-01-05"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 295194.5227813768, "compound_factor": 1.0295194522781377, "decimal_rate": 0.029115076219533055, "discount_to_as_of": 0.9060109590630758, "payment_date": "2029-01-04"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 304709.94913103676, "compound_factor": 1.0304709949131037, "decimal_rate": 0.03005358402388308, "discount_to_as_of": 0.8791648231758636, "payment_date": "2030-01-04"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2031-01-02", "adjusted_start": "2030-01-02", "amount_usd": 427682.715095834, "compound_factor": 1.0427682715095834, "decimal_rate": 0.04218240477657541, "discount_to_as_of": 0.8429009404379709, "payment_date": "2031-01-06"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2032-01-02", "adjusted_start": "2031-01-02", "amount_usd": 446697.97115772567, "compound_factor": 1.0446697971157726, "decimal_rate": 0.04405788208678939, "discount_to_as_of": 0.8068419048769724, "payment_date": "2032-01-06"},
       {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2033-01-03", "adjusted_start": "2032-01-02", "amount_usd": 470168.8651677438, "compound_factor": 1.0470168865167744, "decimal_rate": 0.0461201066649558, "discount_to_as_of": 0.770790072334341, "payment_date": "2033-01-05"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2034-01-03", "adjusted_start": "2033-01-03", "amount_usd": 490441.7573530684, "compound_factor": 1.0490441757353068, "decimal_rate": 0.04837233771153551, "discount_to_as_of": 0.7348441843050566, "payment_date": "2034-01-04"},
-      {"accrual_fraction": 1.011111111111111, "adjusted_end": "2035-01-02", "adjusted_start": "2034-01-03", "amount_usd": 511549.093759387, "compound_factor": 1.0511549093759387, "decimal_rate": 0.05059276751466465, "discount_to_as_of": 0.6991353644469541, "payment_date": "2035-01-03"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2034-01-03", "adjusted_start": "2033-01-03", "amount_usd": 490441.7573530684, "compound_factor": 1.0490441757353068, "decimal_rate": 0.04837233771153551, "discount_to_as_of": 0.7347454417300997, "payment_date": "2034-01-05"},
+      {"accrual_fraction": 1.011111111111111, "adjusted_end": "2035-01-02", "adjusted_start": "2034-01-03", "amount_usd": 511549.093759387, "compound_factor": 1.0511549093759387, "decimal_rate": 0.05059276751466465, "discount_to_as_of": 0.6990941181442228, "payment_date": "2035-01-04"}
     ],
     "fixed": [
       1.0138888888888888,
@@ -120,167 +120,167 @@
       1.0138888888888888,
       1.0138888888888888
     ],
-    "par_rate": 0.034825360864585486,
-    "pv": -446835.02896464756,
-    "pv_fixed": 3454038.1833126936,
-    "pv_float": 3007203.154348046
+    "par_rate": 0.03482508515563382,
+    "pv": -446814.9818331101,
+    "pv_fixed": 3453699.202950539,
+    "pv_float": 3006884.221117429
   },
   "baseline_1_base": {
-    "annuity": 0.9933888888888888,
+    "annuity": 0.9933333333333334,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 1.0065650602655459e-12,
-      "pv_usd": 9.797808219178081e-06
+      "par_rate_decimal": 1.006566193581564e-12,
+      "pv_usd": 9.797260273972603e-06
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 204093.0440617328, "compound_factor": 1.0204093044061733, "decimal_rate": 0.020129724893759946, "discount_to_as_of": 0.9797808219178081, "payment_date": "2026-01-05"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 204093.0440617328, "compound_factor": 1.0204093044061733, "decimal_rate": 0.020129724893759946, "discount_to_as_of": 0.9797260273972603, "payment_date": "2026-01-06"}
     ],
     "fixed": [
       1.0138888888888888
     ],
     "par_rate": 0.02012972489375995,
-    "pv": -197389.1050970435,
-    "pv_fixed": 397355.5555555555,
-    "pv_float": 199966.450458512
+    "pv": -197378.06605531787,
+    "pv_fixed": 397333.3333333334,
+    "pv_float": 199955.2672780155
   },
   "baseline_1_down": {
-    "annuity": 0.9934893214997119,
+    "annuity": 0.9934340325011045,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 1.0064617141997173e-12,
-      "pv_usd": 9.79879878739442e-06
+      "par_rate_decimal": 1.0064628362120636e-12,
+      "pv_usd": 9.79825347124377e-06
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 203072.68577609118, "compound_factor": 1.0203072685776091, "decimal_rate": 0.020029086816272006, "discount_to_as_of": 0.9798798787394419, "payment_date": "2026-01-05"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 203072.68577609118, "compound_factor": 1.0203072685776091, "decimal_rate": 0.020029086816272006, "discount_to_as_of": 0.9798253471243771, "payment_date": "2026-01-06"}
     ],
     "fixed": [
       1.0138888888888888
     ],
-    "par_rate": 0.02002908681627201,
-    "pv": -198408.88988631577,
-    "pv_fixed": 397395.7285998848,
-    "pv_float": 198986.838713569
+    "par_rate": 0.020029086816272006,
+    "pv": -198397.84816840373,
+    "pv_fixed": 397373.6130004418,
+    "pv_float": 198975.76483203808
   },
   "baseline_1_risk": [
-    1019.7326960569335,
-    9.797808269246737e-06
+    1019.7297434132779,
+    9.797260324310187e-06
   ],
   "baseline_1_up": {
-    "annuity": 0.9932884664308765,
+    "annuity": 0.9932326443729056,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 1.0066684371544034e-12,
-      "pv_usd": 9.796817751099057e-06
+      "par_rate_decimal": 1.0066695818324579e-12,
+      "pv_usd": 9.796267177376603e-06
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 205113.50438830568, "compound_factor": 1.0205113504388306, "decimal_rate": 0.020230373035558916, "discount_to_as_of": 0.9796817751099057, "payment_date": "2026-01-05"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 205113.50438830568, "compound_factor": 1.0205113504388306, "decimal_rate": 0.020230373035558916, "discount_to_as_of": 0.9796267177376604, "payment_date": "2026-01-06"}
     ],
     "fixed": [
       1.0138888888888888
     ],
     "par_rate": 0.020230373035558916,
-    "pv": -196369.4244942019,
-    "pv_fixed": 397315.38657235063,
-    "pv_float": 200945.96207814873
+    "pv": -196358.38868157717,
+    "pv_fixed": 397293.05774916225,
+    "pv_float": 200934.66906758508
   },
   "baseline_2_base": {
-    "annuity": 1.9664259259259258,
+    "annuity": 1.9662962962962962,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.966870046335422e-13,
-      "pv_usd": 1.9394885844748854e-05
+      "par_rate_decimal": 9.966876877946326e-13,
+      "pv_usd": 1.939360730593607e-05
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 204093.0440617328, "compound_factor": 1.0204093044061733, "decimal_rate": 0.020129724893759946, "discount_to_as_of": 0.9797808219178081, "payment_date": "2026-01-05"},
-      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 210093.62868234626, "compound_factor": 1.0210093628682346, "decimal_rate": 0.020608639325788738, "discount_to_as_of": 0.9597077625570776, "payment_date": "2027-01-05"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 204093.0440617328, "compound_factor": 1.0204093044061733, "decimal_rate": 0.020129724893759946, "discount_to_as_of": 0.9797260273972603, "payment_date": "2026-01-06"},
+      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 210093.62868234626, "compound_factor": 1.0210093628682346, "decimal_rate": 0.020608639325788738, "discount_to_as_of": 0.9596347031963469, "payment_date": "2027-01-06"}
     ],
     "fixed": [
       1.0138888888888888,
       1.0138888888888888
     ],
-    "par_rate": 0.02042258146996542,
-    "pv": -384975.4336016263,
-    "pv_fixed": 786570.3703703703,
-    "pv_float": 401594.936768744
+    "par_rate": 0.020422578481098408,
+    "pv": -384950.11423647613,
+    "pv_fixed": 786518.5185185185,
+    "pv_float": 401568.4042820424
   },
   "baseline_2_down": {
-    "annuity": 1.966722051962027,
+    "annuity": 1.9665929406106981,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.966341242312513e-13,
-      "pv_usd": 1.9397806539899443e-05
+      "par_rate_decimal": 9.966348010820965e-13,
+      "pv_usd": 1.9396533112872636e-05
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 203072.68577609118, "compound_factor": 1.0203072685776091, "decimal_rate": 0.020029086816272006, "discount_to_as_of": 0.9798798787394419, "payment_date": "2026-01-05"},
-      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 209067.07635735432, "compound_factor": 1.0209067076357354, "decimal_rate": 0.020507942094999336, "discount_to_as_of": 0.9599007752505025, "payment_date": "2027-01-05"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 203072.68577609118, "compound_factor": 1.0203072685776091, "decimal_rate": 0.020029086816272006, "discount_to_as_of": 0.9798253471243771, "payment_date": "2026-01-06"},
+      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 209067.07635735432, "compound_factor": 1.0209067076357354, "decimal_rate": 0.020507942094999336, "discount_to_as_of": 0.9598279641628867, "payment_date": "2027-01-06"}
     ],
     "fixed": [
       1.0138888888888888,
       1.0138888888888888
     ],
-    "par_rate": 0.02032165587351975,
-    "pv": -387018.3333964614,
-    "pv_fixed": 786688.8207848108,
-    "pv_float": 399670.48738834943
+    "par_rate": 0.02032165288773488,
+    "pv": -386992.98513867497,
+    "pv_fixed": 786637.1762442793,
+    "pv_float": 399644.1911056043
   },
   "baseline_2_risk": [
-    2042.6953129144968,
-    1.9394886088868296e-05
+    2042.6658751724171,
+    1.9393607550838735e-05
   ],
   "baseline_2_up": {
-    "annuity": 1.9661298493918222,
+    "annuity": 1.9659997016427124,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.967399058346978e-13,
-      "pv_usd": 1.939196563783715e-05
+      "par_rate_decimal": 9.967405953363339e-13,
+      "pv_usd": 1.9390681988804835e-05
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 205113.50438830568, "compound_factor": 1.0205113504388306, "decimal_rate": 0.020230373035558916, "discount_to_as_of": 0.9796817751099057, "payment_date": "2026-01-05"},
-      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 211120.28423025509, "compound_factor": 1.0211120284230255, "decimal_rate": 0.020709346681986877, "discount_to_as_of": 0.9595147886738096, "payment_date": "2027-01-05"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 205113.50438830568, "compound_factor": 1.0205113504388306, "decimal_rate": 0.020230373035558916, "discount_to_as_of": 0.9796267177376604, "payment_date": "2026-01-06"},
+      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 211120.28423025509, "compound_factor": 1.0211120284230255, "decimal_rate": 0.020709346681986877, "discount_to_as_of": 0.9594414811428232, "payment_date": "2027-01-06"}
     ],
     "fixed": [
       1.0138888888888888,
       1.0138888888888888
     ],
-    "par_rate": 0.020523517157878257,
-    "pv": -382932.9427706324,
-    "pv_fixed": 786451.9397567289,
-    "pv_float": 403518.99698609655
+    "par_rate": 0.020523514165928534,
+    "pv": -382907.65338833013,
+    "pv_fixed": 786399.880657085,
+    "pv_float": 403492.22726875485
   },
   "baseline_5_base": {
-    "annuity": 4.725903094875697,
+    "annuity": 4.7255991882293245,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.911545577791018e-13,
-      "pv_usd": 4.6586812785388124e-05
+      "par_rate_decimal": 9.911549089990167e-13,
+      "pv_usd": 4.6583817351598165e-05
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 204093.0440617328, "compound_factor": 1.0204093044061733, "decimal_rate": 0.020129724893759946, "discount_to_as_of": 0.9797808219178081, "payment_date": "2026-01-05"},
-      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 210093.62868234626, "compound_factor": 1.0210093628682346, "decimal_rate": 0.020608639325788738, "discount_to_as_of": 0.9597077625570776, "payment_date": "2027-01-05"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 204093.0440617328, "compound_factor": 1.0204093044061733, "decimal_rate": 0.020129724893759946, "discount_to_as_of": 0.9797260273972603, "payment_date": "2026-01-06"},
+      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 210093.62868234626, "compound_factor": 1.0210093628682346, "decimal_rate": 0.020608639325788738, "discount_to_as_of": 0.9596347031963469, "payment_date": "2027-01-06"},
       {"accrual_fraction": 1.011111111111111, "adjusted_end": "2028-01-03", "adjusted_start": "2027-01-04", "amount_usd": 284976.1215063018, "compound_factor": 1.0284976121506302, "decimal_rate": 0.028184451577546333, "discount_to_as_of": 0.9330410958904108, "payment_date": "2028-01-05"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 294165.0548033548, "compound_factor": 1.0294165054803355, "decimal_rate": 0.02901353965183773, "discount_to_as_of": 0.9064474885844749, "payment_date": "2029-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 303679.5296579542, "compound_factor": 1.0303679529657954, "decimal_rate": 0.029951953610099592, "discount_to_as_of": 0.8797041095890411, "payment_date": "2030-01-03"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 294165.0548033548, "compound_factor": 1.0294165054803355, "decimal_rate": 0.02901353965183773, "discount_to_as_of": 0.9063744292237443, "payment_date": "2029-01-04"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 303679.5296579542, "compound_factor": 1.0303679529657954, "decimal_rate": 0.029951953610099592, "discount_to_as_of": 0.8796054794520548, "payment_date": "2030-01-04"}
     ],
     "fixed": [
       1.0138888888888888,
@@ -289,27 +289,27 @@
       1.0166666666666666,
       1.0138888888888888
     ],
-    "par_rate": 0.025419113569597307,
-    "pv": -689078.5630747115,
-    "pv_fixed": 1890361.237950279,
-    "pv_float": 1201282.6748755674
+    "par_rate": 0.025419098215447515,
+    "pv": -689034.9763673274,
+    "pv_fixed": 1890239.6752917299,
+    "pv_float": 1201204.6989244025
   },
   "baseline_5_down": {
-    "annuity": 4.727300360042369,
+    "annuity": 4.72699738882073,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.911316290582823e-13,
-      "pv_usd": 4.660058407478969e-05
+      "par_rate_decimal": 9.911319775854903e-13,
+      "pv_usd": 4.6597597861103094e-05
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 203072.68577609118, "compound_factor": 1.0203072685776091, "decimal_rate": 0.020029086816272006, "discount_to_as_of": 0.9798798787394419, "payment_date": "2026-01-05"},
-      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 209067.07635735432, "compound_factor": 1.0209067076357354, "decimal_rate": 0.020507942094999336, "discount_to_as_of": 0.9599007752505025, "payment_date": "2027-01-05"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 203072.68577609118, "compound_factor": 1.0203072685776091, "decimal_rate": 0.020029086816272006, "discount_to_as_of": 0.9798253471243771, "payment_date": "2026-01-06"},
+      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 209067.07635735432, "compound_factor": 1.0209067076357354, "decimal_rate": 0.020507942094999336, "discount_to_as_of": 0.9598279641628867, "payment_date": "2027-01-06"},
       {"accrual_fraction": 1.011111111111111, "adjusted_end": "2028-01-03", "adjusted_start": "2027-01-04", "amount_usd": 283950.49283761467, "compound_factor": 1.0283950492837615, "decimal_rate": 0.0280830157751487, "discount_to_as_of": 0.9333220730283759, "payment_date": "2028-01-05"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 293135.68976698344, "compound_factor": 1.0293135689766983, "decimal_rate": 0.02891201323729152, "discount_to_as_of": 0.9068108854290866, "payment_date": "2029-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 302649.2132216707, "compound_factor": 1.030264921322167, "decimal_rate": 0.029850333358849717, "discount_to_as_of": 0.8801447950315623, "payment_date": "2030-01-03"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 293135.68976698344, "compound_factor": 1.0293135689766983, "decimal_rate": 0.02891201323729152, "discount_to_as_of": 0.9067380452000416, "payment_date": "2029-01-04"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 302649.2132216707, "compound_factor": 1.030264921322167, "decimal_rate": 0.029850333358849717, "discount_to_as_of": 0.880046356594628, "payment_date": "2030-01-04"}
     ],
     "fixed": [
       1.0138888888888888,
@@ -318,31 +318,31 @@
       1.0166666666666666,
       1.0138888888888888
     ],
-    "par_rate": 0.025318499417628905,
-    "pv": -694038.6298900514,
-    "pv_fixed": 1890920.1440169476,
-    "pv_float": 1196881.5141268962
+    "par_rate": 0.02531848391302902,
+    "pv": -693994.8820704138,
+    "pv_fixed": 1890798.955528292,
+    "pv_float": 1196804.0734578783
   },
   "baseline_5_risk": [
-    4958.861382549745,
-    4.658681528383871e-05
+    4958.699271877413,
+    4.658381985285252e-05
   ],
   "baseline_5_up": {
-    "annuity": 4.724506336743807,
+    "annuity": 4.724201495241761,
     "bounds": {
       "annuity": 1e-12,
       "compound_factor": 1e-12,
       "decimal_rate": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.91177501579104e-13,
-      "pv_usd": 4.6573046492887735e-05
+      "par_rate_decimal": 9.911778555026522e-13,
+      "pv_usd": 4.657004184460195e-05
     },
     "coupons": [
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 205113.50438830568, "compound_factor": 1.0205113504388306, "decimal_rate": 0.020230373035558916, "discount_to_as_of": 0.9796817751099057, "payment_date": "2026-01-05"},
-      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 211120.28423025509, "compound_factor": 1.0211120284230255, "decimal_rate": 0.020709346681986877, "discount_to_as_of": 0.9595147886738096, "payment_date": "2027-01-05"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2026-01-02", "adjusted_start": "2025-01-02", "amount_usd": 205113.50438830568, "compound_factor": 1.0205113504388306, "decimal_rate": 0.020230373035558916, "discount_to_as_of": 0.9796267177376604, "payment_date": "2026-01-06"},
+      {"accrual_fraction": 1.0194444444444444, "adjusted_end": "2027-01-04", "adjusted_start": "2026-01-02", "amount_usd": 211120.28423025509, "compound_factor": 1.0211120284230255, "decimal_rate": 0.020709346681986877, "discount_to_as_of": 0.9594414811428232, "payment_date": "2027-01-06"},
       {"accrual_fraction": 1.011111111111111, "adjusted_end": "2028-01-03", "adjusted_start": "2027-01-04", "amount_usd": 286001.85246195894, "compound_factor": 1.028600185246196, "decimal_rate": 0.0282858974962377, "discount_to_as_of": 0.932760203340772, "payment_date": "2028-01-05"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 295194.5227813768, "compound_factor": 1.0295194522781377, "decimal_rate": 0.029115076219533055, "discount_to_as_of": 0.9060842373680958, "payment_date": "2029-01-03"},
-      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 304709.94913103676, "compound_factor": 1.0304709949131037, "decimal_rate": 0.03005358402388308, "discount_to_as_of": 0.8792636447961907, "payment_date": "2030-01-03"}
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2029-01-02", "adjusted_start": "2028-01-03", "amount_usd": 295194.5227813768, "compound_factor": 1.0295194522781377, "decimal_rate": 0.029115076219533055, "discount_to_as_of": 0.9060109590630758, "payment_date": "2029-01-04"},
+      {"accrual_fraction": 1.0138888888888888, "adjusted_end": "2030-01-02", "adjusted_start": "2029-01-02", "amount_usd": 304709.94913103676, "compound_factor": 1.0304709949131037, "decimal_rate": 0.03005358402388308, "discount_to_as_of": 0.8791648231758636, "payment_date": "2030-01-04"}
     ],
     "fixed": [
       1.0138888888888888,
@@ -351,10 +351,10 @@
       1.0166666666666666,
       1.0138888888888888
     ],
-    "par_rate": 0.02551973775959718,
-    "pv": -684120.907124952,
-    "pv_fixed": 1889802.5346975229,
-    "pv_float": 1205681.627572571
+    "par_rate": 0.02551972255595649,
+    "pv": -684077.483526659,
+    "pv_fixed": 1889680.5980967046,
+    "pv_float": 1205603.1145700456
   },
   "compounded": {
     "alpha": 1.0138888888888888,
@@ -1066,35 +1066,35 @@
   ],
   "discount_derived_forward": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.725903094875697,
+    "annuity": 4.7255991882293245,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.91154557779102e-13,
-      "pv_usd": 4.6586812785388124e-05,
+      "par_rate_decimal": 9.91154908999017e-13,
+      "pv_usd": 4.6583817351598165e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 204093.04406173722, "discount": 0.9797808219178081, "end": "2026-01-02", "factor": 1.0204093044061737, "payment": "2026-01-05", "rate": 0.020129724893760387, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 210093.6286823618, "discount": 0.9597077625570776, "end": "2027-01-04", "factor": 1.0210093628682362, "payment": "2027-01-05", "rate": 0.02060863932579026, "start": "2026-01-02"},
+      {"alpha": 1.0138888888888888, "amount": 204093.04406173722, "discount": 0.9797260273972603, "end": "2026-01-02", "factor": 1.0204093044061737, "payment": "2026-01-06", "rate": 0.020129724893760387, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 210093.6286823618, "discount": 0.9596347031963469, "end": "2027-01-04", "factor": 1.0210093628682362, "payment": "2027-01-06", "rate": 0.02060863932579026, "start": "2026-01-02"},
       {"alpha": 1.011111111111111, "amount": 284976.121506304, "discount": 0.9330410958904108, "end": "2028-01-03", "factor": 1.0284976121506304, "payment": "2028-01-05", "rate": 0.02818445157754655, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 294165.0548033592, "discount": 0.9064474885844749, "end": "2029-01-02", "factor": 1.029416505480336, "payment": "2029-01-03", "rate": 0.029013539651838168, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 303679.5296579675, "discount": 0.8797041095890411, "end": "2030-01-02", "factor": 1.0303679529657968, "payment": "2030-01-03", "rate": 0.029951953610100907, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 294165.0548033592, "discount": 0.9063744292237443, "end": "2029-01-02", "factor": 1.029416505480336, "payment": "2029-01-04", "rate": 0.029013539651838168, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 303679.5296579675, "discount": 0.8796054794520548, "end": "2030-01-02", "factor": 1.0303679529657968, "payment": "2030-01-04", "rate": 0.029951953610100907, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.02541911356959809,
-    "pv_fixed_usd": 1890361.237950279,
-    "pv_float_usd": 1201282.6748756045,
-    "pv_usd": -689078.5630746745,
+    "par_rate_decimal": 0.025419098215448296,
+    "pv_fixed_usd": 1890239.6752917299,
+    "pv_float_usd": 1201204.6989244395,
+    "pv_usd": -689034.9763672904,
     "rates": "rates_discount_derived_forward"
   },
   "rates_discount_derived_forward_forward": [
@@ -1352,35 +1352,35 @@
   ],
   "discount_derived_forward_forward": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.725903094875697,
+    "annuity": 4.7255991882293245,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.911759679811703e-13,
-      "pv_usd": 4.6586812785388124e-05,
+      "par_rate_decimal": 9.911763205768055e-13,
+      "pv_usd": 4.6583817351598165e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 205113.50438831456, "discount": 0.9797808219178081, "end": "2026-01-02", "factor": 1.0205113504388315, "payment": "2026-01-05", "rate": 0.02023037303555979, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 211120.28423027063, "discount": 0.9597077625570776, "end": "2027-01-04", "factor": 1.021112028423027, "payment": "2027-01-05", "rate": 0.0207093466819884, "start": "2026-01-02"},
+      {"alpha": 1.0138888888888888, "amount": 205113.50438831456, "discount": 0.9797260273972603, "end": "2026-01-02", "factor": 1.0205113504388315, "payment": "2026-01-06", "rate": 0.02023037303555979, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 211120.28423027063, "discount": 0.9596347031963469, "end": "2027-01-04", "factor": 1.021112028423027, "payment": "2027-01-06", "rate": 0.0207093466819884, "start": "2026-01-02"},
       {"alpha": 1.011111111111111, "amount": 286001.85246195894, "discount": 0.9330410958904108, "end": "2028-01-03", "factor": 1.028600185246196, "payment": "2028-01-05", "rate": 0.0282858974962377, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 295194.5227813746, "discount": 0.9064474885844749, "end": "2029-01-02", "factor": 1.0295194522781375, "payment": "2029-01-03", "rate": 0.029115076219532837, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 304709.94913104345, "discount": 0.8797041095890411, "end": "2030-01-02", "factor": 1.0304709949131043, "payment": "2030-01-03", "rate": 0.030053584023883737, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 295194.5227813746, "discount": 0.9063744292237443, "end": "2029-01-02", "factor": 1.0295194522781375, "payment": "2029-01-04", "rate": 0.029115076219532837, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 304709.94913104345, "discount": 0.8796054794520548, "end": "2030-01-02", "factor": 1.0304709949131043, "payment": "2030-01-04", "rate": 0.030053584023883737, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.02552029610981485,
-    "pv_fixed_usd": 1890361.237950279,
-    "pv_float_usd": 1206064.463675182,
-    "pv_usd": -684296.7742750968,
+    "par_rate_decimal": 0.025520280750064624,
+    "pv_fixed_usd": 1890239.6752917299,
+    "pv_float_usd": 1205986.1799588986,
+    "pv_usd": -684253.4953328313,
     "rates": "rates_discount_derived_forward_forward"
   },
   "rates_explicit_forward": [
@@ -1638,35 +1638,35 @@
   ],
   "explicit_forward": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.725903094875697,
+    "annuity": 4.7255991882293245,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.945401956067144e-13,
-      "pv_usd": 4.6586812785388124e-05,
+      "par_rate_decimal": 9.945407588319883e-13,
+      "pv_usd": 4.6583817351598165e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 377321.15217884665, "discount": 0.9797808219178081, "end": "2026-01-02", "factor": 1.0377321152178847, "payment": "2026-01-05", "rate": 0.037215236927228716, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 406178.9874950672, "discount": 0.9597077625570776, "end": "2027-01-04", "factor": 1.0406178987495067, "payment": "2027-01-05", "rate": 0.03984317043548343, "start": "2026-01-02"},
-      {"alpha": 1.011111111111111, "amount": 422270.40787159663, "discount": 0.9330410958904108, "end": "2028-01-03", "factor": 1.0422270407871597, "payment": "2028-01-05", "rate": 0.041763007371916155, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 441205.093329744, "discount": 0.9064474885844749, "end": "2029-01-02", "factor": 1.0441205093329744, "payment": "2029-01-03", "rate": 0.04351611879416653, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 459252.597774944, "discount": 0.8797041095890411, "end": "2030-01-02", "factor": 1.0459252597774944, "payment": "2030-01-03", "rate": 0.04529614662985749, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 377321.1521788333, "discount": 0.9797260273972603, "end": "2026-01-02", "factor": 1.0377321152178833, "payment": "2026-01-06", "rate": 0.0372152369272274, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 406178.9874950761, "discount": 0.9596347031963469, "end": "2027-01-04", "factor": 1.0406178987495076, "payment": "2027-01-06", "rate": 0.039843170435484306, "start": "2026-01-02"},
+      {"alpha": 1.011111111111111, "amount": 422270.40787160775, "discount": 0.9330410958904108, "end": "2028-01-03", "factor": 1.0422270407871608, "payment": "2028-01-05", "rate": 0.04176300737191725, "start": "2027-01-04"},
+      {"alpha": 1.0138888888888888, "amount": 441205.0933297462, "discount": 0.9063744292237443, "end": "2029-01-02", "factor": 1.0441205093329746, "payment": "2029-01-04", "rate": 0.04351611879416675, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 459252.5977749595, "discount": 0.8796054794520548, "end": "2030-01-02", "factor": 1.045925259777496, "payment": "2030-01-04", "rate": 0.04529614662985902, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.041419309857239725,
-    "pv_fixed_usd": 1890361.237950279,
-    "pv_float_usd": 1957436.4464194467,
-    "pv_usd": 67075.20846916782,
+    "par_rate_decimal": 0.04141926743760455,
+    "pv_fixed_usd": 1890239.6752917299,
+    "pv_float_usd": 1957308.5658019737,
+    "pv_usd": 67068.89051024383,
     "rates": "rates_explicit_forward"
   },
   "rates_explicit_forward_down": [
@@ -1924,35 +1924,35 @@
   ],
   "explicit_forward_down": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.727300360042369,
+    "annuity": 4.72699738882073,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.945155897455932e-13,
-      "pv_usd": 4.660058407478969e-05,
+      "par_rate_decimal": 9.945161494675228e-13,
+      "pv_usd": 4.6597597861103094e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 376269.06045368005, "discount": 0.9798798787394419, "end": "2026-01-02", "factor": 1.037626906045368, "payment": "2026-01-05", "rate": 0.03711146897625337, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 405118.1894315237, "discount": 0.9599007752505025, "end": "2027-01-04", "factor": 1.0405118189431524, "payment": "2027-01-05", "rate": 0.039739113949686246, "start": "2026-01-02"},
-      {"alpha": 1.011111111111111, "amount": 421216.6538043771, "discount": 0.9333220730283759, "end": "2028-01-03", "factor": 1.0421216653804377, "payment": "2028-01-05", "rate": 0.04165878993669664, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 440146.5248111536, "discount": 0.9068108854290866, "end": "2029-01-02", "factor": 1.0440146524811154, "payment": "2029-01-03", "rate": 0.04341171203616857, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 458192.1995326588, "discount": 0.8801447950315623, "end": "2030-01-02", "factor": 1.0458192199532659, "payment": "2030-01-03", "rate": 0.04519155940596087, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 376269.06045368005, "discount": 0.9798253471243771, "end": "2026-01-02", "factor": 1.037626906045368, "payment": "2026-01-06", "rate": 0.03711146897625337, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 405118.18943151925, "discount": 0.9598279641628867, "end": "2027-01-04", "factor": 1.040511818943152, "payment": "2027-01-06", "rate": 0.039739113949685816, "start": "2026-01-02"},
+      {"alpha": 1.011111111111111, "amount": 421216.65380437934, "discount": 0.9333220730283759, "end": "2028-01-03", "factor": 1.042121665380438, "payment": "2028-01-05", "rate": 0.04165878993669686, "start": "2027-01-04"},
+      {"alpha": 1.0138888888888888, "amount": 440146.524811158, "discount": 0.9067380452000416, "end": "2029-01-02", "factor": 1.0440146524811158, "payment": "2029-01-04", "rate": 0.04341171203616901, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 458192.19953266985, "discount": 0.880046356594628, "end": "2030-01-02", "factor": 1.045819219953267, "payment": "2030-01-04", "rate": 0.045191559405961965, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.04131549799312303,
-    "pv_fixed_usd": 1890920.1440169476,
-    "pv_float_usd": 1953107.6853822025,
-    "pv_usd": 62187.5413652549,
+    "par_rate_decimal": 0.0413154555627175,
+    "pv_fixed_usd": 1890798.955528292,
+    "pv_float_usd": 1952980.5056290452,
+    "pv_usd": 62181.550100753084,
     "rates": "rates_explicit_forward_down"
   },
   "rates_explicit_forward_forward": [
@@ -2210,75 +2210,75 @@
   ],
   "explicit_forward_forward": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.725903094875697,
+    "annuity": 4.7255991882293245,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.945622467800553e-13,
-      "pv_usd": 4.6586812785388124e-05,
+      "par_rate_decimal": 9.945628114216578e-13,
+      "pv_usd": 4.6583817351598165e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 378373.35057982145, "discount": 0.9797808219178081, "end": "2026-01-02", "factor": 1.0378373350579821, "payment": "2026-01-05", "rate": 0.03731901539965363, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 407239.89370654133, "discount": 0.9597077625570776, "end": "2027-01-04", "factor": 1.0407239893706541, "payment": "2027-01-05", "rate": 0.039947237529796974, "start": "2026-01-02"},
-      {"alpha": 1.011111111111111, "amount": 423324.268490477, "discount": 0.9330410958904108, "end": "2028-01-03", "factor": 1.0423324268490477, "payment": "2028-01-05", "rate": 0.041867235345212014, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 442263.7691809395, "discount": 0.9064474885844749, "end": "2029-01-02", "factor": 1.044226376918094, "payment": "2029-01-03", "rate": 0.043620536138394034, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 460313.1035353036, "discount": 0.8797041095890411, "end": "2030-01-02", "factor": 1.0460313103535304, "payment": "2030-01-03", "rate": 0.04540074445827653, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 378373.3505798148, "discount": 0.9797260273972603, "end": "2026-01-02", "factor": 1.0378373350579815, "payment": "2026-01-06", "rate": 0.03731901539965297, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 407239.89370655245, "discount": 0.9596347031963469, "end": "2027-01-04", "factor": 1.0407239893706552, "payment": "2027-01-06", "rate": 0.03994723752979806, "start": "2026-01-02"},
+      {"alpha": 1.011111111111111, "amount": 423324.2684904726, "discount": 0.9330410958904108, "end": "2028-01-03", "factor": 1.0423324268490473, "payment": "2028-01-05", "rate": 0.04186723534521157, "start": "2027-01-04"},
+      {"alpha": 1.0138888888888888, "amount": 442263.7691809395, "discount": 0.9063744292237443, "end": "2029-01-02", "factor": 1.044226376918094, "payment": "2029-01-04", "rate": 0.043620536138394034, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 460313.103535297, "discount": 0.8796054794520548, "end": "2030-01-02", "factor": 1.0460313103535297, "payment": "2030-01-04", "rate": 0.04540074445827587, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.041523521565577384,
-    "pv_fixed_usd": 1890361.237950279,
-    "pv_float_usd": 1962361.3907689992,
-    "pv_usd": 72000.15281872032,
+    "par_rate_decimal": 0.041523479137444565,
+    "pv_fixed_usd": 1890239.6752917299,
+    "pv_float_usd": 1962233.1930436534,
+    "pv_usd": 71993.51775192353,
     "rates": "rates_explicit_forward_forward"
   },
   "explicit_forward_risk": [
-    4886.469084465294,
-    4.658681528383871e-05
+    4886.141407290474,
+    4.658381985285252e-05
   ],
   "explicit_forward_up": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.724506336743807,
+    "annuity": 4.724201495241761,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.945648172787576e-13,
-      "pv_usd": 4.6573046492887735e-05,
+      "par_rate_decimal": 9.945653840190528e-13,
+      "pv_usd": 4.657004184460195e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 378373.35057982145, "discount": 0.9796817751099057, "end": "2026-01-02", "factor": 1.0378373350579821, "payment": "2026-01-05", "rate": 0.03731901539965363, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 407239.89370654133, "discount": 0.9595147886738096, "end": "2027-01-04", "factor": 1.0407239893706541, "payment": "2027-01-05", "rate": 0.039947237529796974, "start": "2026-01-02"},
-      {"alpha": 1.011111111111111, "amount": 423324.268490477, "discount": 0.932760203340772, "end": "2028-01-03", "factor": 1.0423324268490477, "payment": "2028-01-05", "rate": 0.041867235345212014, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 442263.7691809395, "discount": 0.9060842373680958, "end": "2029-01-02", "factor": 1.044226376918094, "payment": "2029-01-03", "rate": 0.043620536138394034, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 460313.1035353036, "discount": 0.8792636447961907, "end": "2030-01-02", "factor": 1.0460313103535304, "payment": "2030-01-03", "rate": 0.04540074445827653, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 378373.3505798148, "discount": 0.9796267177376604, "end": "2026-01-02", "factor": 1.0378373350579815, "payment": "2026-01-06", "rate": 0.03731901539965297, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 407239.89370655245, "discount": 0.9594414811428232, "end": "2027-01-04", "factor": 1.0407239893706552, "payment": "2027-01-06", "rate": 0.03994723752979806, "start": "2026-01-02"},
+      {"alpha": 1.011111111111111, "amount": 423324.2684904726, "discount": 0.932760203340772, "end": "2028-01-03", "factor": 1.0423324268490473, "payment": "2028-01-05", "rate": 0.04186723534521157, "start": "2027-01-04"},
+      {"alpha": 1.0138888888888888, "amount": 442263.7691809395, "discount": 0.9060109590630758, "end": "2029-01-02", "factor": 1.044226376918094, "payment": "2029-01-04", "rate": 0.043620536138394034, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 460313.103535297, "discount": 0.8791648231758636, "end": "2030-01-02", "factor": 1.0460313103535297, "payment": "2030-01-04", "rate": 0.04540074445827587, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.0415231322471626,
-    "pv_fixed_usd": 1889802.5346975229,
-    "pv_float_usd": 1961763.0142317084,
-    "pv_usd": 71960.47953418549,
+    "par_rate_decimal": 0.04152308983831038,
+    "pv_fixed_usd": 1889680.5980967046,
+    "pv_float_usd": 1961634.4310120386,
+    "pv_usd": 71953.83291533403,
     "rates": "rates_explicit_forward_forward"
   },
-  "extra": 47261.25114155251,
+  "extra": 47258.2100456621,
   "dates_holiday": [
     "2025-01-02", "2025-01-03", "2025-01-06", "2025-01-07", "2025-01-08", "2025-01-09", "2025-01-10", "2025-01-13",
     "2025-01-14", "2025-01-15", "2025-01-16", "2025-01-17", "2025-01-21", "2025-01-22", "2025-01-23", "2025-01-24",
@@ -3210,35 +3210,35 @@
   ],
   "seasoned": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.773243205572056,
+    "annuity": 4.772936254645259,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.91774813561087e-13,
-      "pv_usd": 4.7053480177836815e-05,
+      "par_rate_decimal": 9.917752103486859e-13,
+      "pv_usd": 4.705045473831793e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 359178.77150486, "discount": 0.9895954397033594, "end": "2026-01-02", "factor": 1.035917877150486, "payment": "2026-01-05", "rate": 0.03542585143609578, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 210093.62868234626, "discount": 0.9693213053664657, "end": "2027-01-04", "factor": 1.0210093628682346, "payment": "2027-01-05", "rate": 0.020608639325788738, "start": "2026-01-02"},
+      {"alpha": 1.0138888888888888, "amount": 359178.77150486, "discount": 0.9895400962975264, "end": "2026-01-02", "factor": 1.035917877150486, "payment": "2026-01-06", "rate": 0.03542585143609578, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 210093.62868234626, "discount": 0.969247514158688, "end": "2027-01-04", "factor": 1.0210093628682346, "payment": "2027-01-06", "rate": 0.020608639325788738, "start": "2026-01-02"},
       {"alpha": 1.011111111111111, "amount": 284976.1215063018, "discount": 0.942387514527644, "end": "2028-01-03", "factor": 1.0284976121506302, "payment": "2028-01-05", "rate": 0.028184451577546333, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 294165.0548033548, "discount": 0.9155275148966002, "end": "2029-01-02", "factor": 1.0294165054803355, "payment": "2029-01-03", "rate": 0.02901353965183773, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 303679.5296579542, "discount": 0.8885162432896122, "end": "2030-01-02", "factor": 1.0303679529657954, "payment": "2030-01-03", "rate": 0.029951953610099592, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 294165.0548033548, "discount": 0.9154537236888226, "end": "2029-01-02", "factor": 1.0294165054803355, "payment": "2029-01-04", "rate": 0.02901353965183773, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 303679.5296579542, "discount": 0.8884166251591125, "end": "2030-01-02", "factor": 1.0303679529657954, "payment": "2030-01-04", "rate": 0.029951953610099592, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.028634372504269666,
-    "pv_fixed_usd": 1909297.2822288224,
-    "pv_float_usd": 1366788.2400182448,
-    "pv_usd": -542509.0422105775,
+    "par_rate_decimal": 0.028634384099877373,
+    "pv_fixed_usd": 1909174.5018581036,
+    "pv_float_usd": 1366700.8999974246,
+    "pv_usd": -542473.601860679,
     "rates": "rates_seasoned"
   },
   "rates_seasoned_down": [
@@ -3496,40 +3496,40 @@
   ],
   "seasoned_down": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.774417702696427,
+    "annuity": 4.774111711738834,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.91754228384523e-13,
-      "pv_usd": 4.7065055447560976e-05,
+      "par_rate_decimal": 9.917546225493166e-13,
+      "pv_usd": 4.7062039470067816e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 358653.7305443027, "discount": 0.9896464119592538, "end": "2026-01-02", "factor": 1.0358653730544303, "payment": "2026-01-05", "rate": 0.0353740665742326, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 209067.07635734102, "discount": 0.9694681753090357, "end": "2027-01-04", "factor": 1.020906707635734, "payment": "2027-01-05", "rate": 0.020507942094998028, "start": "2026-01-02"},
-      {"alpha": 1.011111111111111, "amount": 283950.4928376191, "discount": 0.9426245612504442, "end": "2028-01-03", "factor": 1.028395049283762, "payment": "2028-01-05", "rate": 0.028083015775149142, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 293135.6897669968, "discount": 0.9158491347377912, "end": "2029-01-02", "factor": 1.0293135689766997, "payment": "2029-01-03", "rate": 0.028912013237292835, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 302649.2132216729, "discount": 0.8889172614995732, "end": "2030-01-02", "factor": 1.0302649213221673, "payment": "2030-01-03", "rate": 0.029850333358849936, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 358653.73054430494, "discount": 0.98959133682366, "end": "2026-01-02", "factor": 1.0358653730544305, "payment": "2026-01-06", "rate": 0.03537406657423282, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 209067.07635735432, "discount": 0.9693946385080735, "end": "2027-01-04", "factor": 1.0209067076357354, "payment": "2027-01-06", "rate": 0.020507942094999336, "start": "2026-01-02"},
+      {"alpha": 1.011111111111111, "amount": 283950.49283761467, "discount": 0.9426245612504442, "end": "2028-01-03", "factor": 1.0283950492837615, "payment": "2028-01-05", "rate": 0.0280830157751487, "start": "2027-01-04"},
+      {"alpha": 1.0138888888888888, "amount": 293135.68976698344, "discount": 0.915775568504945, "end": "2029-01-02", "factor": 1.0293135689766983, "payment": "2029-01-04", "rate": 0.02891201323729152, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 302649.2132216707, "discount": 0.8888178419196587, "end": "2030-01-02", "factor": 1.030264921322167, "payment": "2030-01-04", "rate": 0.029850333358849717, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.0285433999670044,
-    "pv_fixed_usd": 1909767.0810785708,
-    "pv_float_usd": 1362781.1409761042,
-    "pv_usd": -546985.9401024666,
+    "par_rate_decimal": 0.028543411677036494,
+    "pv_fixed_usd": 1909644.6846955335,
+    "pv_float_usd": 1362694.359803229,
+    "pv_usd": -546950.3248923044,
     "rates": "rates_seasoned_down"
   },
   "seasoned_risk": [
-    4475.916027222294,
-    4.705348206954808e-05
+    4475.740287582506,
+    4.705045663239567e-05
   ],
   "rates_seasoned_up": [
     0.05, 0.05, 0.05, 0.05, 0.05,
@@ -3786,35 +3786,35 @@
   ],
   "seasoned_up": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.772069092358425,
+    "annuity": 4.771761181942756,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.91795409314304e-13,
-      "pv_usd": 4.7041908691535184e-05,
+      "par_rate_decimal": 9.917958087345186e-13,
+      "pv_usd": 4.703887379472353e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 359703.839077774, "discount": 0.9895444700728175, "end": "2026-01-02", "factor": 1.0359703839077774, "payment": "2026-01-05", "rate": 0.035477638922739356, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 211120.28423027063, "discount": 0.9691744576740121, "end": "2027-01-04", "factor": 1.021112028423027, "payment": "2027-01-05", "rate": 0.0207093466819884, "start": "2026-01-02"},
+      {"alpha": 1.0138888888888888, "amount": 359703.8390777563, "discount": 0.9894888584246004, "end": "2026-01-02", "factor": 1.0359703839077756, "payment": "2026-01-06", "rate": 0.03547763892273761, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 211120.28423025509, "discount": 0.9691004121382624, "end": "2027-01-04", "factor": 1.0211120284230255, "payment": "2027-01-06", "rate": 0.020709346681986877, "start": "2026-01-02"},
       {"alpha": 1.011111111111111, "amount": 286001.85246195894, "discount": 0.9421505274162215, "end": "2028-01-03", "factor": 1.028600185246196, "payment": "2028-01-05", "rate": 0.0282858974962377, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 295194.5227813746, "discount": 0.9152060079990352, "end": "2029-01-02", "factor": 1.0295194522781375, "payment": "2029-01-03", "rate": 0.029115076219532837, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 304709.94913104345, "discount": 0.8881154059914318, "end": "2030-01-02", "factor": 1.0304709949131043, "payment": "2030-01-03", "rate": 0.030053584023883737, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 295194.5227813768, "discount": 0.9151319919834767, "end": "2029-01-02", "factor": 1.0295194522781377, "payment": "2029-01-04", "rate": 0.029115076219533055, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 304709.94913103676, "discount": 0.8880155895097919, "end": "2030-01-02", "factor": 1.0304709949131037, "payment": "2030-01-04", "rate": 0.03005358402388308, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.02872534957824515,
-    "pv_fixed_usd": 1908827.63694337,
-    "pv_float_usd": 1370793.528895348,
-    "pv_usd": -538034.108048022,
+    "par_rate_decimal": 0.028725361060544515,
+    "pv_fixed_usd": 1908704.4727771024,
+    "pv_float_usd": 1370705.628459963,
+    "pv_usd": -537998.8443171394,
     "rates": "rates_seasoned_up"
   },
   "rates_spread": [
@@ -4072,35 +4072,35 @@
   ],
   "spread": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.725903094875697,
+    "annuity": 4.7255991882293245,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.913661674882202e-13,
-      "pv_usd": 4.6586812785388124e-05,
+      "par_rate_decimal": 9.913665323084578e-13,
+      "pv_usd": 4.6583817351598165e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 214231.93295062613, "discount": 0.9797808219178081, "end": "2026-01-02", "factor": 1.0204093044061737, "payment": "2026-01-05", "rate": 0.021129724893760388, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 220288.07312680627, "discount": 0.9597077625570776, "end": "2027-01-04", "factor": 1.0210093628682362, "payment": "2027-01-05", "rate": 0.021608639325790262, "start": "2026-01-02"},
+      {"alpha": 1.0138888888888888, "amount": 214231.93295062613, "discount": 0.9797260273972603, "end": "2026-01-02", "factor": 1.0204093044061737, "payment": "2026-01-06", "rate": 0.021129724893760388, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 220288.07312680627, "discount": 0.9596347031963469, "end": "2027-01-04", "factor": 1.0210093628682362, "payment": "2027-01-06", "rate": 0.021608639325790262, "start": "2026-01-02"},
       {"alpha": 1.011111111111111, "amount": 295087.23261741514, "discount": 0.9330410958904108, "end": "2028-01-03", "factor": 1.0284976121506304, "payment": "2028-01-05", "rate": 0.029184451577546552, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 304303.9436922481, "discount": 0.9064474885844749, "end": "2029-01-02", "factor": 1.029416505480336, "payment": "2029-01-03", "rate": 0.03001353965183817, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 313818.41854685644, "discount": 0.8797041095890411, "end": "2030-01-02", "factor": 1.0303679529657968, "payment": "2030-01-03", "rate": 0.030951953610100908, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 304303.9436922481, "discount": 0.9063744292237443, "end": "2029-01-02", "factor": 1.029416505480336, "payment": "2029-01-04", "rate": 0.03001353965183817, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 313818.41854685644, "discount": 0.8796054794520548, "end": "2030-01-02", "factor": 1.0303679529657968, "payment": "2030-01-04", "rate": 0.030951953610100908, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.02641916054882621,
-    "pv_fixed_usd": 1890361.237950279,
-    "pv_float_usd": 1248543.926017157,
-    "pv_usd": -641817.3119331219,
+    "par_rate_decimal": 0.026419145154752303,
+    "pv_fixed_usd": 1890239.6752917299,
+    "pv_float_usd": 1248462.9089701017,
+    "pv_usd": -641776.7663216281,
     "rates": "rates_spread"
   },
   "unpaid": {
@@ -4121,35 +4121,35 @@
   },
   "zero": {
     "amount_bound": 9.999999999999999e-06,
-    "annuity": 4.725903094875697,
+    "annuity": 4.7255991882293245,
     "bounds": {
       "annuity": 1e-12,
       "decimal_rate": 1e-12,
       "factor": 1e-12,
       "fixed_pv_usd": 1e-08,
-      "par_rate_decimal": 9.91154557779102e-13,
-      "pv_usd": 4.6586812785388124e-05,
+      "par_rate_decimal": 9.91154908999017e-13,
+      "pv_usd": 4.6583817351598165e-05,
       "raw_rate": 1e-12
     },
     "coupons": [
-      {"alpha": 1.0138888888888888, "amount": 204093.04406173722, "discount": 0.9797808219178081, "end": "2026-01-02", "factor": 1.0204093044061737, "payment": "2026-01-05", "rate": 0.020129724893760387, "start": "2025-01-02"},
-      {"alpha": 1.0194444444444444, "amount": 210093.6286823618, "discount": 0.9597077625570776, "end": "2027-01-04", "factor": 1.0210093628682362, "payment": "2027-01-05", "rate": 0.02060863932579026, "start": "2026-01-02"},
+      {"alpha": 1.0138888888888888, "amount": 204093.04406173722, "discount": 0.9797260273972603, "end": "2026-01-02", "factor": 1.0204093044061737, "payment": "2026-01-06", "rate": 0.020129724893760387, "start": "2025-01-02"},
+      {"alpha": 1.0194444444444444, "amount": 210093.6286823618, "discount": 0.9596347031963469, "end": "2027-01-04", "factor": 1.0210093628682362, "payment": "2027-01-06", "rate": 0.02060863932579026, "start": "2026-01-02"},
       {"alpha": 1.011111111111111, "amount": 284976.121506304, "discount": 0.9330410958904108, "end": "2028-01-03", "factor": 1.0284976121506304, "payment": "2028-01-05", "rate": 0.02818445157754655, "start": "2027-01-04"},
-      {"alpha": 1.0138888888888888, "amount": 294165.0548033592, "discount": 0.9064474885844749, "end": "2029-01-02", "factor": 1.029416505480336, "payment": "2029-01-03", "rate": 0.029013539651838168, "start": "2028-01-03"},
-      {"alpha": 1.0138888888888888, "amount": 303679.5296579675, "discount": 0.8797041095890411, "end": "2030-01-02", "factor": 1.0303679529657968, "payment": "2030-01-03", "rate": 0.029951953610100907, "start": "2029-01-02"}
+      {"alpha": 1.0138888888888888, "amount": 294165.0548033592, "discount": 0.9063744292237443, "end": "2029-01-02", "factor": 1.029416505480336, "payment": "2029-01-04", "rate": 0.029013539651838168, "start": "2028-01-03"},
+      {"alpha": 1.0138888888888888, "amount": 303679.5296579675, "discount": 0.8796054794520548, "end": "2030-01-02", "factor": 1.0303679529657968, "payment": "2030-01-04", "rate": 0.029951953610100907, "start": "2029-01-02"}
     ],
     "dates": "dates_discount_derived_forward",
     "fixed_rows": [
-      ["2026-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2027-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2026-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
+      ["2027-01-06", 1.0138888888888888, -405555.55555555556, "fixed"],
       ["2028-01-05", 1.0138888888888888, -405555.55555555556, "fixed"],
-      ["2029-01-03", 1.0166666666666666, -406666.6666666666, "fixed"],
-      ["2030-01-03", 1.0138888888888888, -405555.55555555556, "fixed"]
+      ["2029-01-04", 1.0166666666666666, -406666.6666666666, "fixed"],
+      ["2030-01-04", 1.0138888888888888, -405555.55555555556, "fixed"]
     ],
-    "par_rate_decimal": 0.02541911356959809,
-    "pv_fixed_usd": 1890361.237950279,
-    "pv_float_usd": 1201282.6748756045,
-    "pv_usd": -689078.5630746745,
+    "par_rate_decimal": 0.025419098215448296,
+    "pv_fixed_usd": 1890239.6752917299,
+    "pv_float_usd": 1201204.6989244395,
+    "pv_usd": -689034.9763672904,
     "rates": "rates_spread"
   },
   "horizon_projection": [

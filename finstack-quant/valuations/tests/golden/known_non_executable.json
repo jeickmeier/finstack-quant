@@ -38,8 +38,8 @@
         {
           "metric": "vega",
           "reason": "The normal analytic vega at this strike differs beyond the effect of rounding the displayed volatility. The Black Vol matrix uses a different shock.",
-          "evidence": "SWPM 144508.00 versus 144483.74033 USD per 0.01 normal volatility. The 103.965 to 103.975 bp interval gives 144481.50 to 144485.98.",
-          "max_abs_diff": 24.26
+          "evidence": "SWPM 144508.00 versus 144483.73875 USD per 0.01 normal volatility. The 103.965 to 103.975 bp interval gives 144481.50 to 144485.98.",
+          "max_abs_diff": 24.27
         }
       ]
     }

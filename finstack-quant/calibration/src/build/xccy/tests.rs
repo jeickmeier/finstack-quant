@@ -56,7 +56,7 @@ fn test_build_xccy_basis_swap() {
     assert_eq!(
         swap.leg1.leg.fixing_calendar_id.as_deref(),
         Some("target2"),
-        "EUR accrual and fixings stay on the €STR calendar"
+        "EUR fixings stay on the €STR calendar"
     );
     assert_eq!(swap.leg2.leg.fixing_calendar_id.as_deref(), Some("sofr"));
     assert_eq!(swap.leg1.leg.reset_lag_days, 0);
@@ -313,5 +313,32 @@ mod mtm_reset_builder_tests {
             },
             "EUR/USD should default to MtM-resetting on leg2 (USD)"
         );
+    }
+}
+
+/// Interest on both legs runs between the joint-calendar dates on which principal
+/// exchanges. A leg's own fixing calendar would put one of these dates a day early in
+/// each case: Easter Monday 2026 closes TARGET only and Independence Day 2029 closes
+/// New York only. Day counts come from QuantLib's joint TARGET and Federal Reserve calendar.
+#[test]
+fn both_legs_accrue_over_the_same_days_across_single_market_holidays() {
+    for (as_of, days) in [
+        (date!(2026 - 01 - 02), [91.0, 90.0, 92.0, 92.0]),
+        (date!(2029 - 01 - 02), [90.0, 92.0, 91.0, 92.0]),
+    ] {
+        let schedule = build_one_year(as_of)
+            .cashflow_schedule(&flat_market(as_of), as_of)
+            .expect("projected schedule");
+        for currency in [Currency::EUR, Currency::USD] {
+            let coupons = flows(&schedule, currency, CFKind::Floating);
+            assert_eq!(coupons.len(), days.len());
+            for ((payment, accrual), expected) in coupons.iter().zip(days) {
+                assert!(
+                    (accrual * 360.0 - expected).abs() < 1e-9,
+                    "{currency} paid {payment}: {} days",
+                    accrual * 360.0
+                );
+            }
+        }
     }
 }

@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **667 review items across 32 source scopes with open items**
+This backlog consolidates **666 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,7 +19,7 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (36): a static implementation, contract, dispatch or
+- **Observed** (35): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
@@ -57,7 +57,7 @@ product consequences remain in their product scope.
 | [Monte Carlo models](#monte-carlo-models) | 34 |
 | [Credit models and valuations](#credit-models-and-valuations) | 22 |
 | [Shared valuation framework](#shared-valuation-framework) | 20 |
-| [Rates valuations](#rates-valuations) | 30 |
+| [Rates valuations](#rates-valuations) | 29 |
 | [Bond valuations](#bond-valuations) | 29 |
 | [Other fixed income](#other-fixed-income) | 20 |
 | [Equity and composition](#equity-and-composition) | 26 |
@@ -510,8 +510,6 @@ product consequences remain in their product scope.
 ## Rates valuations
 
 [Scope inventory](valuations-rates/README.md).
-
-- **Observed — Cross-currency accrual periods can end on different days in each currency.** Payments and principal use the joint calendar, but each overnight leg rolls its accrual dates on its own fixing calendar. On the April 6, 2026 roll (Easter Monday, TARGET closed) SOFR interest accrues to April 6, while €STR interest and the USD notional exchange go to April 7. USD interest on the new notional therefore starts a day before the exchange. Resolve the accrual calendar with record 16's joint date terms. [Record 16](valuations-rates/16-cross-currency-swaps.md).
 
 - **Decision — Default fixing calendar of a swap leg.** A swap leg that names no fixing calendar reads fixings on its coupon calendar, while loans, bonds and `RateSpec` use the index's own since 2026-12-22. The two differ for USD SOFR: the coupon calendar is usually `usny` and SOFR publishes on `sofr`. Swaps built from conventions already name the index's calendar. Decide whether hand-built legs should default the same way. Record: [CASHFLOWS-006 amendment](cashflows/06-floating-rate-projection.md#amendment-2026-12-22-default-fixing-calendar).
 

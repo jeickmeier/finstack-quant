@@ -190,6 +190,8 @@ pub(crate) fn projected_compounded_float_leg_schedule(
     }
 
     let cal = resolve_compounded_fixing_calendar(irs)?;
+    let accrual_calendar =
+        finstack_quant_core::dates::calendar_by_id_strict(float.calendar_or_weekends())?;
     let projection_curve = proj.map_or(
         OvernightProjectionCurve::Discount(disc),
         OvernightProjectionCurve::Forward,
@@ -204,17 +206,13 @@ pub(crate) fn projected_compounded_float_leg_schedule(
             continue;
         }
 
-        // Adjust accrual window to business days for RFR compounding. The schedule
-        // builder intentionally preserves unadjusted roll dates (for bond-style
-        // unadjusted-accrual conventions), but overnight-rate compounding requires a
-        // business-day window — otherwise the inner loop can step onto weekends/holidays
-        // and the observation-shift back-roll can collapse two adjacent steps onto the
-        // same date (see `seek_business_day` semantics from a non-business day).
+        // The schedule may hold unadjusted roll dates. Accrue between the leg's own
+        // coupon dates, as the fixed leg does; fixings keep their own calendar.
         let (accrual_start, accrual_end) = adjust_overnight_accrual_boundaries(
             period.accrual_start,
             period.accrual_end,
             float.business_day_convention,
-            cal,
+            accrual_calendar,
         )?;
         if accrual_end <= accrual_start {
             continue;

@@ -869,6 +869,60 @@ fn a_shifted_sofr_revolver_earns_each_fixing_with_its_first_day() {
     }
 }
 
+/// 10m is drawn from March 1, 2027 and 20m more from Good Friday, when SOFR is
+/// closed, to the Monday. Thursday's fixing covers all three days of the larger
+/// balance.
+#[test]
+fn a_sofr_revolver_drawn_over_a_closure_earns_the_index_on_every_day() {
+    use finstack_quant_cashflows::builder::FloatingRateSpec;
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    let event = |date, is_draw| DrawRepayEvent {
+        date,
+        amount: usd(20_000_000.0),
+        is_draw,
+    };
+    let mut facility = revolver(vec![
+        event(date!(2027 - 03 - 26), true),
+        event(date!(2027 - 03 - 29), false),
+    ]);
+    facility.issue_date = date!(2027 - 03 - 01);
+    facility.maturity = date!(2027 - 04 - 01);
+    facility.commitment = usd(50_000_000.0);
+    facility.drawn = usd(10_000_000.0);
+    facility.frequency = Tenor::monthly();
+    let mut spec = FloatingRateSpec::sofr(0.into());
+    spec.reset_frequency = Tenor::monthly();
+    facility.rate = RateSpec::Floating(spec);
+    let as_of = facility.issue_date;
+    let market = MarketContext::new()
+        .insert(ForwardCurve::flat("USD-SOFR", as_of, 0.04, DayCount::Act360).expect("forward"))
+        .expect("market");
+    let schedule = facility
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("facility schedule");
+    // Offline daily products on the SOFR calendar at 4% continuous ACT/360.
+    let interest = total(&schedule, &[CFKind::Floating], facility.maturity);
+    assert!(
+        (interest - 41_152.690_988_123_1).abs() < 0.01,
+        "coupon {interest}"
+    );
+    for (cutoff, expected) in [
+        (date!(2027 - 03 - 26), 27_816.579_486_023_8),
+        (date!(2027 - 03 - 28), 34_484.727_853_675),
+        (date!(2027 - 03 - 29), 37_818.802_037_500_7),
+        (date!(2027 - 03 - 30), 38_929.974_879_293_1),
+    ] {
+        let earned = facility
+            .earned_cash_interest(&schedule, cutoff)
+            .expect("earned cash");
+        assert!(
+            (earned.amount() - expected).abs() < 0.01,
+            "earned {earned} through {cutoff}"
+        );
+    }
+}
+
 #[test]
 fn a_scheduled_revolver_earns_interest_on_its_actual_drawn_path() {
     use finstack_quant_valuations_core::instruments::Instrument;

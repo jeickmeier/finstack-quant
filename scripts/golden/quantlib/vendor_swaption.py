@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from itertools import pairwise
 import json
-from math import exp, log1p
+from math import exp, log1p, prod
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +28,29 @@ SPOT = FD.advance(BASE, 2, QuantLib.Days)
 NOTIONAL = 10_000_000
 
 
+def _fixings(left, right):
+    """Return (block start, block end, weight) pieces compounding over one coupon.
+
+    The coupon dates come from FD and the fixings from GT. Whole fixing blocks
+    telescope. A block that a coupon date cuts keeps its rate and counts only
+    its days inside the coupon.
+    """
+    first = GT.adjust(left, QuantLib.Following)
+    last = GT.adjust(right, QuantLib.Preceding)
+    pieces = [(first - BASE, last - BASE, 1.0)]
+    if left < first:
+        block = GT.adjust(left, QuantLib.Preceding)
+        pieces.append((block - BASE, first - BASE, (first - left) / (first - block)))
+    if last < right:
+        block = GT.adjust(right, QuantLib.Following)
+        pieces.append((last - BASE, block - BASE, (right - last) / (block - last)))
+    return pieces
+
+
+def _growth(d, fixings):
+    return prod(1 + weight * (exp(d(end) - d(start)) - 1) for start, end, weight in fixings)
+
+
 def _coupons(start, end):
     schedule = list(
         QuantLib.Schedule(
@@ -43,8 +66,7 @@ def _coupons(start, end):
     )
     return [
         (
-            GT.adjust(left, QuantLib.ModifiedFollowing) - BASE,
-            GT.adjust(right, QuantLib.ModifiedFollowing) - BASE,
+            _fixings(left, right),
             FD.advance(right, 2, QuantLib.Days) - BASE,
             right - left,
         )
@@ -62,7 +84,7 @@ def _instruments():
             yield maturity - BASE, log1p(quote["rate"] * (maturity - SPOT) / 360), []
         elif quote["type"] == "swap":
             coupons = _coupons(SPOT, end)
-            yield coupons[-1][2], quote["rate"], coupons
+            yield coupons[-1][1], quote["rate"], coupons
         else:
             raise ValueError(quote["type"])
 
@@ -79,10 +101,7 @@ def _curve():
     def residual(x):
         d = spline(x)
         return np.array([
-            sum(
-                (exp(d(end) - d(start)) - 1 - rate * accrual / 360) * exp(-d(pay))
-                for start, end, pay, accrual in coupons
-            )
+            sum((_growth(d, fixings) - 1 - rate * accrual / 360) * exp(-d(pay)) for fixings, pay, accrual in coupons)
             if coupons
             else d(day) - d(SPOT - BASE) - rate
             for day, rate, coupons in instruments
@@ -103,8 +122,8 @@ def _reference():
         raise ValueError("controls use QuantLib 1.44.1")
     d = _curve()
     coupons = _coupons(QuantLib.Date(20, 12, 2027), QuantLib.Date(20, 12, 2032))
-    annuity = sum(exp(-d(pay)) * accrual / 360 for _, _, pay, accrual in coupons)
-    forward = sum((exp(d(end) - d(start)) - 1) * exp(-d(pay)) for start, end, pay, _ in coupons) / annuity
+    annuity = sum(exp(-d(pay)) * accrual / 360 for _, pay, accrual in coupons)
+    forward = sum((_growth(d, fixings) - 1) * exp(-d(pay)) for fixings, pay, _ in coupons) / annuity
 
     def ticket(side, strike, sigma):
         option = QuantLib.BachelierCalculator(QuantLib.PlainVanillaPayoff(side, strike), forward, sigma)

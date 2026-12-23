@@ -47,6 +47,39 @@ was derived outside the engine, unless it is marked as measured.
 - A valuation or paydown before a shifted coupon's first observation counts
   earns no index interest. It used to be an error. A complete coupon with no
   observation window, such as Saturday to Monday, is still an error.
+- **Both legs of a swap accrue over the same days.** Overnight legs rolled their
+  accrual dates on the index's fixing calendar, so a SOFR leg ran up to three days
+  past the fixed leg whenever SOFR was closed and New York was open: every Good
+  Friday, and Fridays such as June 18, 2027. Swap, basis, cross-currency and cap
+  coupons now accrue between the leg's own coupon dates. A fixing that runs past a
+  coupon end counts only for the coupon's days. A USD 100m one-year SOFR swap
+  ending on Good Friday 2027, on a flat 4% curve, pays floating interest of
+  4,081,079.29 (was 4,115,301.48) and has a par rate of 4.0252% (was 4.0589%).
+  The curve bootstrapped from one such 4% quote moves its payment-date discount
+  factor 0.959771 to 0.959447. Only curves with a quoted swap that has a coupon
+  date on such a day move. The December 16, 2026 vendor curve is one: its 1Y into
+  5Y forward moves 4.4101234761% to 4.4101233959%.
+  A swap built with `adjust_fixed_accrual_dates` off still accrues its fixed leg
+  between unadjusted dates.
+- **An overnight swap leg that names no calendar rolls on weekends only**, as its
+  payments and the fixed leg already did. Its accrual used the fixing calendar, or
+  the currency's default. A leg that starts on New Year's Day now accrues from that
+  day, and needs the fixing before it if that fixing is already published. Name the
+  payment calendar (`usny` for USD) to roll to the next business day. The example
+  European swaption, which names none, moves 153,514.61 to 153,569.82 at 20%
+  volatility on a flat 3% curve.
+- **Revolvers earn the overnight index on every day of a balance.** A draw,
+  repayment or margin change on a day the index does not fix moved the averaging
+  window to the next fixing day. A balance held only over the closure earned the
+  margin and a zero index rate. USD 20m drawn on Good Friday 2027 and repaid on
+  Monday, on top of USD 10m at a flat 4%, moves the first-quarter coupon 95,754.82
+  to 105,605.25. The same draw over an ordinary weekend moves 96,680.46 to
+  103,248.99. A period boundary on such a day splits the fixing the same way, so
+  a coupon with no such draw can move a little: 107,788.10 to 107,787.86 when the
+  draw is on the Thursday and the period ends on a Sunday. A period or balance that
+  starts on such a day needs the fixing before it if that fixing is already
+  published. With an observation shift, a balance held only over the closure has no
+  fixing of its own and is now an error.
 - **A rate that names no fixing calendar uses its index's own**, in the schedule
   builder and in `RateSpec`; an unregistered index uses weekdays. The builder
   used the coupon's calendar and `RateSpec` used weekdays, so one rate could fix

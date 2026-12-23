@@ -282,3 +282,216 @@ fn compounded_ois_fails_when_calendar_missing() {
         err_msg
     );
 }
+
+/// SOFR swaps pay on the New York calendar and fix on the SOFR calendar, which also
+/// closes on Good Friday. Both legs accrue to the same New York dates; a fixing that
+/// runs past a coupon end counts only for the coupon's own days.
+///
+/// Expected values were worked outside the engine in exact decimals: QuantLib's
+/// calendars and schedule, and each fixing quoted over its whole interval from a
+/// flat 4% continuous curve. QuantLib 1.44.1 pays the same first coupon, 4,081,079.29436.
+#[test]
+fn sofr_swaps_accrue_both_legs_over_the_same_days_across_good_friday() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::dates::{Date, DayCount};
+    use finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows;
+    use finstack_quant_valuations_core::instruments::{PayReceive, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_rates::irs::ConventionSwapParams;
+
+    struct Case {
+        as_of: Date,
+        start: Date,
+        end: Date,
+        par_rate: f64,
+        payer_value: f64,
+        /// Payment date, accrual days and floating amount of each coupon.
+        coupons: &'static [(Date, f64, f64)],
+    }
+    let cases = [
+        // Ends on Good Friday 2027.
+        Case {
+            as_of: date(2026, 3, 24),
+            start: date(2026, 3, 26),
+            end: date(2027, 3, 26),
+            par_rate: 0.040_251_740_985_455_06,
+            payer_value: 24_506.819_317_769,
+            coupons: &[(
+                time::macros::date!(2027 - 03 - 30),
+                365.0,
+                4_081_079.294_358_638,
+            )],
+        },
+        // One day shorter: no boundary falls on a SOFR holiday.
+        Case {
+            as_of: date(2026, 3, 24),
+            start: date(2026, 3, 25),
+            end: date(2027, 3, 25),
+            par_rate: 0.040_251_722_491_122_63,
+            payer_value: 24_507.704_535_354,
+            coupons: &[(
+                time::macros::date!(2027 - 03 - 29),
+                365.0,
+                4_081_077.419_238_823,
+            )],
+        },
+        // Second coupon ends on Good Friday 2028.
+        Case {
+            as_of: date(2026, 4, 7),
+            start: date(2026, 4, 14),
+            end: date(2028, 4, 14),
+            par_rate: 0.040_252_820_855_109_806,
+            payer_value: 48_299.949_341_658,
+            coupons: &[
+                (
+                    time::macros::date!(2027 - 04 - 16),
+                    365.0,
+                    4_081_077.419_238_823,
+                ),
+                (
+                    time::macros::date!(2028 - 04 - 18),
+                    366.0,
+                    4_092_486.065_051_847,
+                ),
+            ],
+        },
+    ];
+    for case in cases {
+        let swap = InterestRateSwap::from_conventions(ConventionSwapParams {
+            id: InstrumentId::new("SOFR-GOOD-FRIDAY"),
+            notional: Money::from((100_000_000_i64, Currency::USD)),
+            side: PayReceive::Pay,
+            fixed_rate: 0.04,
+            start_date: case.start,
+            maturity: case.end,
+            index_id: "USD-SOFR-OIS".into(),
+            discount_curve_id: CurveId::new("USD-OIS"),
+            forward_curve_id: CurveId::new("USD-OIS"),
+        })
+        .expect("convention swap");
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat("USD-OIS", case.as_of, 0.04, DayCount::Act365F).expect("curve"),
+            )
+            .expect("insert market curve");
+
+        let schedule = swap
+            .cashflow_schedule(&market, case.as_of)
+            .expect("projected schedule");
+        for kind in [CFKind::Fixed, CFKind::Floating] {
+            let flows: Vec<_> = schedule
+                .get_flows()
+                .iter()
+                .filter(|flow| flow.get_kind() == kind)
+                .collect();
+            assert_eq!(flows.len(), case.coupons.len(), "{} {kind:?}", case.end);
+            for (flow, &(payment, days, floating)) in flows.iter().zip(case.coupons) {
+                assert_eq!(flow.get_date(), payment, "{} {kind:?}", case.end);
+                assert!(
+                    (flow.get_accrual_factor() * 360.0 - days).abs() < 1e-9,
+                    "{} {kind:?}: {} days",
+                    case.end,
+                    flow.get_accrual_factor() * 360.0
+                );
+                if kind == CFKind::Floating {
+                    let amount = flow.get_amount().amount();
+                    assert!(
+                        (amount - floating).abs() < 1e-5,
+                        "{}: {amount} vs {floating}",
+                        case.end
+                    );
+                }
+            }
+        }
+
+        let result = swap
+            .price_with_metrics(
+                &market,
+                case.as_of,
+                &[MetricId::ParRate],
+                PricingOptions::default(),
+            )
+            .expect("priced swap");
+        let value = result.value.amount();
+        assert!(
+            (value - case.payer_value).abs() < 1e-5,
+            "{}: {value} vs {}",
+            case.end,
+            case.payer_value
+        );
+        let par_rate = result.measures["par_rate"];
+        assert!(
+            (par_rate - case.par_rate).abs() < 1e-14,
+            "{}: {par_rate} vs {}",
+            case.end,
+            case.par_rate
+        );
+        let report = instrument_cashflows(&swap, &market, &case.as_of.to_string(), "discounting")
+            .expect("cashflow report");
+        assert!(report.reconciles_with_base_value, "{}", case.end);
+    }
+}
+
+/// A leg that names no payment calendar rolls on weekends only, so a New Year's Day
+/// start accrues from that day on both legs and compounds the fixing of the last
+/// business day before it. An index with no publication lag must supply it.
+#[test]
+fn ois_without_a_calendar_starting_on_a_holiday_needs_the_previous_fixing() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::scalars::{SeriesExtrapolation, SeriesInterpolation};
+    use finstack_quant_valuations_core::instruments::PayReceive;
+    use finstack_quant_valuations_rates::irs::ConventionSwapParams;
+
+    let as_of = date(2025, 1, 1);
+    let mut swap = InterestRateSwap::from_conventions(ConventionSwapParams {
+        id: InstrumentId::new("SOFR-NO-CALENDAR"),
+        notional: Money::from((100_000_000_i64, Currency::USD)),
+        side: PayReceive::Pay,
+        fixed_rate: 0.04,
+        start_date: as_of,
+        maturity: date(2026, 1, 1),
+        index_id: "USD-SOFR-OIS".into(),
+        discount_curve_id: CurveId::new("USD-OIS"),
+        forward_curve_id: CurveId::new("USD-OIS"),
+    })
+    .expect("convention swap");
+    swap.float_leg.index_id = "USD-OIS".into();
+    swap.fixed_leg.calendar_id = None;
+    swap.float_leg.calendar_id = None;
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("curve"))
+        .expect("insert market curve");
+
+    let error = swap
+        .value(&market, as_of)
+        .expect_err("the fixing of December 31 is not in the market")
+        .to_string();
+    assert!(error.contains("2024-12-31"), "{error}");
+
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-OIS",
+        vec![(date(2024, 12, 31), 0.0449)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("fixings series");
+    let schedule = swap
+        .cashflow_schedule(&market.insert_series(fixings), as_of)
+        .expect("projected schedule");
+    for kind in [CFKind::Fixed, CFKind::Floating] {
+        let flow = schedule
+            .get_flows()
+            .iter()
+            .find(|flow| flow.get_kind() == kind)
+            .expect("one coupon per leg");
+        assert!(
+            (flow.get_accrual_factor() * 360.0 - 365.0).abs() < 1e-9,
+            "{kind:?}: {} days",
+            flow.get_accrual_factor() * 360.0
+        );
+    }
+}

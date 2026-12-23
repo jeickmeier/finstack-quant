@@ -307,6 +307,100 @@ fn overnight_index_rate_is_quoted_on_the_index_day_count() {
     }
 }
 
+/// SOFR is closed on Good Friday, March 26, 2027. A balance change can still cut
+/// a segment there or on a weekend, and each segment earns its own days.
+#[test]
+fn segments_cut_on_closed_days_average_the_fixings_of_their_own_days() {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use time::macros::date;
+
+    let as_of = date!(2027 - 04 - 02);
+    let forward = ForwardCurve::flat("USD-SOFR", as_of, 0.09, DayCount::Act360).expect("forward");
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        vec![
+            (date!(2027 - 03 - 23), 0.02),
+            (date!(2027 - 03 - 24), 0.03),
+            (date!(2027 - 03 - 25), 0.04),
+            (date!(2027 - 03 - 29), 0.05),
+        ],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("fixings");
+    let spec = finstack_quant_cashflows::builder::FloatingRateSpec::sofr(0.into());
+    let rate = |compounding, accrual_start, accrual_end| {
+        project_revolver_overnight_rate(
+            RevolverOvernightProjection {
+                compounding,
+                published_today: false,
+                accrual_start,
+                accrual_end,
+                as_of,
+                spec: &spec,
+                fwd: &forward,
+                margin_delta_bp: 0.0,
+                fixings: Some(&fixings),
+            },
+            None,
+        )
+    };
+    let arrears = |lookback_days| FloatingLegCompounding::CompoundedInArrears { lookback_days };
+    let cutoff = FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 1 };
+    // Offline ACT/360 products over the SOFR calendar.
+    for (compounding, start, end, expected) in [
+        // One day at 3%, then one of the four days at 4%.
+        (
+            arrears(0),
+            date!(2027 - 03 - 24),
+            date!(2027 - 03 - 26),
+            0.035_001_666_666_666_67,
+        ),
+        // The other three days at Thursday's 4%.
+        (
+            arrears(0),
+            date!(2027 - 03 - 26),
+            date!(2027 - 03 - 29),
+            0.04,
+        ),
+        // Saturday and Sunday at Thursday's 4%, then Monday at 5%.
+        (
+            arrears(0),
+            date!(2027 - 03 - 27),
+            date!(2027 - 03 - 30),
+            0.043_337_037_037_037_04,
+        ),
+        // One business day back from Thursday.
+        (
+            arrears(1),
+            date!(2027 - 03 - 26),
+            date!(2027 - 03 - 29),
+            0.03,
+        ),
+        // Frozen from Thursday at Wednesday's fixing.
+        (cutoff, date!(2027 - 03 - 26), date!(2027 - 03 - 29), 0.03),
+    ] {
+        let projected = rate(compounding, start, end).expect("overnight segment");
+        assert!(
+            (projected - expected).abs() < 1e-13,
+            "{compounding:?} {start} -> {end}: {projected}"
+        );
+    }
+    // A shifted window over one closure observes nothing, so it has no rate.
+    let error = rate(
+        FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 1 },
+        date!(2027 - 03 - 26),
+        date!(2027 - 03 - 29),
+    )
+    .expect_err("empty observation window")
+    .to_string();
+    assert!(error.contains("empty observation window"), "{error}");
+}
+
 /// A 0% SOFR index floor applied daily floors every negative fixing
 /// before compounding; applied per period it floors only the compounded
 /// rate. Fixings are -1% before 2025-02-14 and +2% from it, all realized.
