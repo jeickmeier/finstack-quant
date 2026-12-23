@@ -131,6 +131,31 @@
   an R-squared of 3 or a negative volatility, is rejected.
 - **Python:** `ticker_idx` accepts NumPy integers.
 
+### Performance analytics: one implementation per calculation
+
+- **A return panel's drawdowns compound returns in log wealth throughout.**
+  Before, most histories used a shorter product. In 6,000 generated
+  loss-then-recovery pairs, 10 episodes that used to close now stay open: exact
+  wealth is still a hair below its peak, and the more accurate path sees it.
+  Price panels are unaffected, because they compare observed levels.
+- **Last digits move** in `volatility`, `sharpe`, `period_stats` and
+  return-panel drawdowns, and in `summary` and the ratios built on them.
+  `volatility` now uses the moments, error check and exact fallback of a
+  `rolling_volatility` window. Against 70-digit references for 240 histories,
+  the worst drawdown error falls from 4e-15 to 2e-16 and the worst `volatility`
+  error from 3.3e-16 to 2.5e-16. The worst Sharpe error rises from 8e-15 to
+  1.2e-14, and its average falls by half.
+- **Speed:** `excess_returns` converts each date's cash once instead of once per
+  ticker, so four tickers take about a quarter of the time. Some fast paths are
+  gone. For 2,520 returns `volatility` takes 20 µs (was 2), a Sharpe ratio with
+  cash 90 µs (was 71), `max_drawdown` 34 µs (was 10), monthly `period_stats`
+  45 µs (was 7), and building a four-ticker return panel 140 µs (was 25).
+  `reset_date_range` on that panel takes 91 µs (was 5). `summary` is unchanged.
+- **Restoring a `Performance`** reports a return below -1, or a total loss before
+  the last observation, in the same words as building one.
+- **Rust only:** the `analytics_extended` benchmark target is gone. Its checks
+  against fixed values now run in `analytics_coverage`.
+
 ### Unused core functions removed (Rust)
 
 - **Removed from `finstack_quant_core::math::stats`,** with no production

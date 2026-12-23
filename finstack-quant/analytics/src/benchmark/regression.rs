@@ -517,7 +517,7 @@ pub struct BetaResult {
     /// estimates are [`f64::NAN`]. Required in the serialized result.
     pub n_obs: usize,
     /// Two-sided confidence level of `ci_lower`/`ci_upper` as a decimal
-    /// probability (`0.95` = 95%). The interval is
+    /// probability, always `0.95`. The interval is
     /// `beta ± t_{n_obs − 2, (1 + confidence_level) / 2} × std_err`.
     pub confidence_level: f64,
 }
