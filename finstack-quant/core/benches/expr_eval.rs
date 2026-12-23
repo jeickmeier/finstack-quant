@@ -2,10 +2,11 @@
 //!
 //! `expr_eval`, `expr_branch_and_div`, `expr_scalar_functions`, and
 //! `expr_nan_columns` measure compile-excluded evaluation over prepared multirow
-//! columns (including per-call arena/offset allocations, kernels, root-result
-//! copy, and output destruction). `expr_compile` measures cloning a prepared
-//! `Expr` AST and compiling it via `CompiledExpr::new`. These synthetic
-//! many-row cases are separate from the statements crate's period-aware
+//! columns (including per-call buffers, root-result copy, and output
+//! destruction). `expr_compile` measures cloning a prepared
+//! `Expr` AST and compiling it via `CompiledExpr::new`. `expr_one_row` compiles
+//! and evaluates a single row, which is how the composite instrument sizes each
+//! leg. All cases are separate from the statements crate's period-aware
 //! evaluator.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
@@ -371,8 +372,43 @@ fn benchmark_nan_columns(c: &mut Criterion) {
     group.finish();
 }
 
+fn benchmark_one_row(c: &mut Criterion) {
+    let mut group = c.benchmark_group("expr_one_row");
+    let ratio = Expr::bin_op(BinOp::Div, Expr::column("vol_a"), Expr::column("vol_b"));
+    let expr = Expr::if_then_else(
+        Expr::bin_op(BinOp::Gt, Expr::column("signal"), Expr::literal(0.0)),
+        Expr::call(
+            Function::Round,
+            vec![Expr::bin_op(BinOp::Mul, Expr::literal(-1.0), ratio.clone())],
+        ),
+        Expr::call(
+            Function::Clamp,
+            vec![ratio, Expr::literal(-2.0), Expr::literal(2.0)],
+        ),
+    );
+    let ctx = SimpleContext::new(["signal", "vol_a", "vol_b"]).expect("columns");
+    let cols: [&[f64]; 3] = [&[-0.5], &[0.2], &[0.16]];
+    let compiled = CompiledExpr::try_from(&expr).expect("one-row expression compiles");
+    let checked = compiled.eval(&ctx, &cols, 1).expect("preflight");
+    // A negative signal selects the ratio 0.20 / 0.16, inside the clamp bounds.
+    assert_eq!(checked.len(), 1);
+    assert!((checked[0] - 1.25).abs() <= 1e-12);
+
+    group.bench_function("compile_and_eval", |b| {
+        b.iter(|| {
+            let compiled = CompiledExpr::try_from(black_box(&expr)).expect("compile");
+            black_box(compiled.eval(&ctx, black_box(&cols), 1).expect("eval"))
+        });
+    });
+    group.bench_function("eval_only", |b| {
+        b.iter(|| black_box(compiled.eval(&ctx, black_box(&cols), 1).expect("eval")));
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    benchmark_one_row,
     benchmark_eval,
     benchmark_compile,
     benchmark_branch_and_div,

@@ -11,7 +11,7 @@ keeps benchmark runtime an explicit decision.
 
 ## Suites
 
-The 21 targets register 524 cases in source. Each is `harness = false`
+The 21 targets register 526 cases in source. Each is `harness = false`
 (Criterion owns `main`). Registration counts do not establish successful
 execution or a timing baseline.
 
@@ -29,7 +29,7 @@ execution or a timing baseline.
 | `context_bump`           |    22 | Fresh +1bp curve bumps at 8/64/256 curves; mixed-store bumps up to 1024 unrelated curves; in-place scratch bump + revert; `condition`; typed lookups; `MarketContextState` snapshot and JSON roundtrip; `MarketDataHierarchy` unfiltered and tag-filtered resolution. |
 | `rate_conversions`       |    40 | Simple / periodic / continuous compounding conversions, round trips, fixed 100-rate allocated batches, market-quote aliases, negative rates, `rate_from_df`, `df_from_rate`, and `z_spread_discount_factor`.                                       |
 | `solver_operations`      |    17 | Brent (`solve` and `solve_in_bracket`), periodic IRR, sorted/unsorted XIRR up to 120 flows, finite-difference and analytical-Jacobian full-rank nonlinear LM fits (`10x4`, `20x15`, `100x50`), and a degenerate termination control.                |
-| `expr_eval`              |    13 | `CompiledExpr::new` compilation plus compile-excluded evaluation of arithmetic chains, `IfThenElse`/`Div`/comparisons, scalar functions (`Abs`, `Sqrt`, `Exp`, `Ln`, `Clamp`, `Round` 0dp/2dp), and 10%-NaN columns; separate from the statements evaluator. |
+| `expr_eval`              |    15 | One-row compile and evaluate, as the composite instrument does per leg; `CompiledExpr::new` compilation; compile-excluded evaluation of arithmetic chains, `IfThenElse`/`Div`/comparisons, scalar functions (`Abs`, `Sqrt`, `Exp`, `Ln`, `Clamp`, `Round` 0dp/2dp), and 10%-NaN columns; separate from the statements evaluator. |
 | `sobol`                  |     6 | Advancing-state seeded and unscrambled Sobol standard-normal generation; 1,024 points per call, with scalar count proportional to dimension.                                                                                                       |
 | `correlation_apply`      |     8 | Allocation-excluded triangular and pivoted-dense covariance-factor application; factorization is untimed.                                                                                                                                          |
 | `binomial_pmf`           |     5 | Allocation-excluded dense binomial PMF evaluation into a reusable output buffer across ordinary and extreme-tail probabilities.                                                                                                                    |

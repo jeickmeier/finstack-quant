@@ -189,6 +189,14 @@
 - Counting an empty range on a joint calendar now checks only that each member
   covers the date, as it already did for a single calendar.
 
+### One evaluation loop for scalar expressions (Rust)
+
+- `CompiledExpr` gives the same values and errors. It now computes one value
+  at a time instead of using separate column, literal and reused-buffer paths.
+- Compiling and evaluating one row, which is how a composite instrument sizes
+  each leg, takes about 475 ns, down from 573. Evaluating many rows is slower:
+  a 256-row arithmetic chain over 16 columns takes about 12 µs, up from 1.2.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each

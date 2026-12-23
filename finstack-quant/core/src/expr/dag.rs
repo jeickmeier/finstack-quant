@@ -1,95 +1,49 @@
-//! Flat, deduplicated, register-allocated execution plans for the scalar expression evaluator.
+//! Flat, deduplicated execution plans for the scalar expression evaluator.
 
 use super::ast::*;
 use crate::FxHashMap;
 use smallvec::SmallVec;
 
-/// Sentinel `out_slot` indicating the instruction writes directly to the returned `Vec<f64>`.
-pub(crate) const ROOT_SLOT: u32 = u32::MAX;
-
-/// Input operand reference for an executable instruction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Where an operation reads one input.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum OperandRef {
-    /// Zero-copy read from input column `col_idx` (index into `ExecutionPlan::columns`).
+    /// Input column (index into `ExecutionPlan::columns`).
     Column(u32),
-    /// Constant finite `f64` stored as raw IEEE-754 bits (preserves signed zero).
-    Literal(u64),
-    /// Read from reusable arena slot `slot_idx` (`0..ExecutionPlan::num_slots`).
-    Slot(u32),
+    /// Finite constant.
+    Literal(f64),
+    /// Result of an earlier operation (index into `ExecutionPlan::ops`).
+    Node(u32),
 }
 
-/// Concrete scalar operation for an executable instruction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ExecKind {
-    /// Binary arithmetic, comparison, or Kleene logical operator.
-    BinOp {
-        op: BinOp,
-        left: OperandRef,
-        right: OperandRef,
-    },
-    /// Unary negation or Kleene logical NOT.
-    UnaryOp { op: UnaryOp, operand: OperandRef },
-    /// Elementwise ternary conditional.
-    IfThenElse {
-        cond: OperandRef,
-        then_val: OperandRef,
-        else_val: OperandRef,
-    },
-    /// Unary elementwise function (`Abs`, `Sign`, `Floor`, `Ceil`, `Ln`, `Exp`, `Log10`, `Sqrt`, `IsMissing`).
-    UnaryFn { func: Function, arg: OperandRef },
-    /// Binary exponentiation `pow(base, exp)`.
-    Pow { base: OperandRef, exp: OperandRef },
-    /// Decimal quantization `round(arg, digits)` with compile-time validated `i32` digits.
-    Round { arg: OperandRef, digits: i32 },
-    /// Inclusive bounded clamp `clamp(arg, lo, hi)`.
-    Clamp {
-        arg: OperandRef,
-        lo: OperandRef,
-        hi: OperandRef,
-    },
-}
-
-/// One executable instruction in topological order.
+/// One operation in topological order.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ExecOp {
-    /// Original dense post-order DAG node ID (for exact `Error::ExpressionEvaluation::node`).
+    /// Dense post-order DAG node ID, reported in `Error::ExpressionEvaluation::node`.
     pub node_id: u32,
-    /// Destination arena slot (`0..num_slots`), or `ROOT_SLOT` for the final root op.
-    pub out_slot: u32,
-    /// Operation and resolved input operands.
-    pub kind: ExecKind,
-}
-
-/// How the root value of an execution plan is produced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RootSource {
-    /// Expression is a bare column reference (index into `ExecutionPlan::columns`).
-    Column(u32),
-    /// Expression is a bare finite literal (raw IEEE-754 `f64` bits).
-    Literal(u64),
-    /// Expression is computed by the final instruction in `ExecutionPlan::ops`.
-    Computed,
+    /// Operation to apply.
+    pub op: InteriorOp,
+    /// Inputs in argument order; unused trailing inputs are the literal zero.
+    pub args: [OperandRef; 3],
 }
 
 const MAX_DAG_RECURSION_DEPTH: usize = 512;
 
-/// Flat, deduplicated, register-allocated execution plan.
+/// Flat, deduplicated execution plan.
 #[derive(Debug, Clone)]
 pub(crate) struct ExecutionPlan {
     /// Unique column names in exact first-appearance DAG order.
     pub columns: Vec<Box<str>>,
-    /// Computed instructions in topological order; final instruction has `out_slot == ROOT_SLOT`.
+    /// Operations in topological order.
     pub ops: Vec<ExecOp>,
-    /// Number of reusable arena slots required during evaluation.
-    pub num_slots: usize,
-    /// How the root result is produced.
-    pub root: RootSource,
+    /// Where the expression's result is read from.
+    pub root: OperandRef,
     /// Total number of unique DAG nodes (including columns and literals), for tracing/diagnostics.
     pub total_nodes: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum InteriorOp {
+/// Operation of an interior node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum InteriorOp {
     Call(Function),
     BinOp(BinOp),
     UnaryOp(UnaryOp),
@@ -106,14 +60,6 @@ struct OpKey {
 enum Frame<'a> {
     Visit(&'a Expr, usize),
     Finish(InteriorOp, u8),
-}
-
-#[derive(Clone, Copy)]
-enum NodeBinding {
-    Column(u32),
-    Literal(u64),
-    /// Index into `ops`.
-    Op(u32),
 }
 
 fn allocation_error(error: std::collections::TryReserveError) -> crate::Error {
@@ -167,114 +113,12 @@ pub(crate) fn build_plan(expr: Expr) -> crate::Result<ExecutionPlan> {
     result
 }
 
-#[inline]
-fn bind_operand(
-    dep_dag_id: u32,
-    bindings: &[NodeBinding],
-    last_use: &mut [u32],
-    consumer_op_idx: u32,
-) -> OperandRef {
-    match bindings[dep_dag_id as usize] {
-        NodeBinding::Column(col_idx) => OperandRef::Column(col_idx),
-        NodeBinding::Literal(bits) => OperandRef::Literal(bits),
-        NodeBinding::Op(dep_op_idx) => {
-            last_use[dep_op_idx as usize] = consumer_op_idx;
-            OperandRef::Slot(dep_op_idx)
-        }
-    }
-}
-
-/// Replace dependency indices with arena slots and record each last use once.
-fn remap_inputs(
-    kind: &mut ExecKind,
-    op_slot: &[u32],
-    last_use: &[u32],
-    op_idx: u32,
-) -> SmallVec<[u32; 3]> {
-    let mut dead = SmallVec::new();
-    let mut remap = |operand: &mut OperandRef| {
-        let OperandRef::Slot(dep) = operand else {
-            return;
-        };
-        if last_use[*dep as usize] == op_idx && !dead.contains(dep) {
-            dead.push(*dep);
-        }
-        *dep = op_slot[*dep as usize];
-    };
-    match kind {
-        ExecKind::BinOp { left, right, .. } => {
-            remap(left);
-            remap(right);
-        }
-        ExecKind::UnaryOp { operand, .. }
-        | ExecKind::UnaryFn { arg: operand, .. }
-        | ExecKind::Round { arg: operand, .. } => remap(operand),
-        ExecKind::IfThenElse {
-            cond,
-            then_val,
-            else_val,
-        } => {
-            remap(cond);
-            remap(then_val);
-            remap(else_val);
-        }
-        ExecKind::Pow { base, exp } => {
-            remap(base);
-            remap(exp);
-        }
-        ExecKind::Clamp { arg, lo, hi } => {
-            remap(arg);
-            remap(lo);
-            remap(hi);
-        }
-    }
-    dead
-}
-
-/// Linear-scan liveness slot allocator over topologically ordered `ops`.
-///
-/// Guarantees `out_slot != input_slot` on every instruction by allocating the
-/// destination slot before freeing dead input slots, enabling disjoint slice
-/// borrowing without `unsafe`.
-fn assign_slots(ops: &mut [ExecOp], last_use: &[u32]) -> crate::Result<usize> {
-    let mut op_slot: SmallVec<[u32; 64]> = SmallVec::new();
-    let mut free_slots: SmallVec<[u32; 16]> = SmallVec::new();
-    let mut num_slots: u32 = 0;
-    let last_op = ops.len().saturating_sub(1);
-
-    for (op_idx, op) in ops.iter_mut().enumerate() {
-        let dead_deps = remap_inputs(&mut op.kind, &op_slot, last_use, op_idx as u32);
-
-        if op_idx == last_op {
-            op.out_slot = ROOT_SLOT;
-        } else {
-            let slot = free_slots.pop().unwrap_or_else(|| {
-                let s = num_slots;
-                num_slots += 1;
-                s
-            });
-            op_slot.try_reserve(1).map_err(smallvec_alloc_error)?;
-            op_slot.push(slot);
-            op.out_slot = slot;
-        }
-
-        for &dep_op_idx in &dead_deps {
-            free_slots.try_reserve(1).map_err(smallvec_alloc_error)?;
-            free_slots.push(op_slot[dep_op_idx as usize]);
-        }
-    }
-
-    debug_assert_eq!(free_slots.len(), num_slots as usize);
-    Ok(num_slots as usize)
-}
-
 /// Compile a borrowed AST without recursively cloning it.
 pub(crate) fn build_borrowed_plan(expr: &Expr) -> crate::Result<ExecutionPlan> {
     let mut pending: SmallVec<[Frame<'_>; 64]> = SmallVec::new();
     pending.push(Frame::Visit(expr, 0));
     let mut results: SmallVec<[u32; 64]> = SmallVec::new();
-    let mut bindings: SmallVec<[NodeBinding; 64]> = SmallVec::new();
-    let mut last_use: SmallVec<[u32; 64]> = SmallVec::new();
+    let mut bindings: SmallVec<[OperandRef; 64]> = SmallVec::new();
 
     let mut columns: Vec<Box<str>> = Vec::new();
     let mut ops: Vec<ExecOp> = Vec::new();
@@ -309,7 +153,7 @@ pub(crate) fn build_borrowed_plan(expr: &Expr) -> crate::Result<ExecutionPlan> {
                                 columns.push(name.as_str().into());
                                 let dag_id = bindings.len() as u32;
                                 bindings.try_reserve(1).map_err(smallvec_alloc_error)?;
-                                bindings.push(NodeBinding::Column(col_idx));
+                                bindings.push(OperandRef::Column(col_idx));
                                 slot.insert(dag_id);
                                 dag_id
                             }
@@ -325,7 +169,7 @@ pub(crate) fn build_borrowed_plan(expr: &Expr) -> crate::Result<ExecutionPlan> {
                             std::collections::hash_map::Entry::Vacant(slot) => {
                                 let dag_id = bindings.len() as u32;
                                 bindings.try_reserve(1).map_err(smallvec_alloc_error)?;
-                                bindings.push(NodeBinding::Literal(bits));
+                                bindings.push(OperandRef::Literal(*value));
                                 slot.insert(dag_id);
                                 dag_id
                             }
@@ -400,72 +244,18 @@ pub(crate) fn build_borrowed_plan(expr: &Expr) -> crate::Result<ExecutionPlan> {
                     std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
                     std::collections::hash_map::Entry::Vacant(slot) => {
                         let dag_id = bindings.len() as u32;
-                        let op_idx = ops.len() as u32;
-                        let kind = match interior_op {
-                            InteriorOp::BinOp(op) => {
-                                let left = bind_operand(deps[0], &bindings, &mut last_use, op_idx);
-                                let right = bind_operand(deps[1], &bindings, &mut last_use, op_idx);
-                                ExecKind::BinOp { op, left, right }
-                            }
-                            InteriorOp::UnaryOp(op) => {
-                                let operand =
-                                    bind_operand(deps[0], &bindings, &mut last_use, op_idx);
-                                ExecKind::UnaryOp { op, operand }
-                            }
-                            InteriorOp::IfThenElse => {
-                                let cond = bind_operand(deps[0], &bindings, &mut last_use, op_idx);
-                                let then_val =
-                                    bind_operand(deps[1], &bindings, &mut last_use, op_idx);
-                                let else_val =
-                                    bind_operand(deps[2], &bindings, &mut last_use, op_idx);
-                                ExecKind::IfThenElse {
-                                    cond,
-                                    then_val,
-                                    else_val,
-                                }
-                            }
-                            InteriorOp::Call(Function::Pow) => {
-                                let base = bind_operand(deps[0], &bindings, &mut last_use, op_idx);
-                                let exp = bind_operand(deps[1], &bindings, &mut last_use, op_idx);
-                                ExecKind::Pow { base, exp }
-                            }
-                            InteriorOp::Call(Function::Clamp) => {
-                                let arg = bind_operand(deps[0], &bindings, &mut last_use, op_idx);
-                                let lo = bind_operand(deps[1], &bindings, &mut last_use, op_idx);
-                                let hi = bind_operand(deps[2], &bindings, &mut last_use, op_idx);
-                                ExecKind::Clamp { arg, lo, hi }
-                            }
-                            InteriorOp::Call(Function::Round) => {
-                                let arg = bind_operand(deps[0], &bindings, &mut last_use, op_idx);
-                                let digits = if child_count == 1 {
-                                    0
-                                } else if let NodeBinding::Literal(bits) =
-                                    bindings[deps[1] as usize]
-                                {
-                                    f64::from_bits(bits) as i32
-                                } else {
-                                    return Err(crate::Error::Validation(
-                                        "round digits must be a direct integer literal in the i32 range"
-                                            .into(),
-                                    ));
-                                };
-                                ExecKind::Round { arg, digits }
-                            }
-                            InteriorOp::Call(func) => {
-                                let arg = bind_operand(deps[0], &bindings, &mut last_use, op_idx);
-                                ExecKind::UnaryFn { func, arg }
-                            }
-                        };
+                        let mut args = [OperandRef::Literal(0.0); 3];
+                        for (arg, &dep) in args.iter_mut().zip(&deps[..len]) {
+                            *arg = bindings[dep as usize];
+                        }
+                        bindings.try_reserve(1).map_err(smallvec_alloc_error)?;
+                        bindings.push(OperandRef::Node(ops.len() as u32));
                         ops.try_reserve(1).map_err(allocation_error)?;
                         ops.push(ExecOp {
                             node_id: dag_id,
-                            out_slot: ROOT_SLOT,
-                            kind,
+                            op: interior_op,
+                            args,
                         });
-                        last_use.try_reserve(1).map_err(smallvec_alloc_error)?;
-                        last_use.push(0);
-                        bindings.try_reserve(1).map_err(smallvec_alloc_error)?;
-                        bindings.push(NodeBinding::Op(op_idx));
                         slot.insert(dag_id);
                         dag_id
                     }
@@ -481,25 +271,11 @@ pub(crate) fn build_borrowed_plan(expr: &Expr) -> crate::Result<ExecutionPlan> {
             "expression planner produced no root node".into(),
         ));
     };
-    let total_nodes = bindings.len();
-    let root = match bindings[root_dag_id as usize] {
-        NodeBinding::Column(col_idx) => RootSource::Column(col_idx),
-        NodeBinding::Literal(bits) => RootSource::Literal(bits),
-        NodeBinding::Op(_) => RootSource::Computed,
-    };
-
-    let num_slots = if ops.is_empty() {
-        0
-    } else {
-        assign_slots(&mut ops, &last_use)?
-    };
-
     Ok(ExecutionPlan {
         columns,
         ops,
-        num_slots,
-        root,
-        total_nodes,
+        root: bindings[root_dag_id as usize],
+        total_nodes: bindings.len(),
     })
 }
 
@@ -546,8 +322,7 @@ mod tests {
         assert_eq!(plan.total_nodes, 4, "column, literal, pow, add");
         assert_eq!(plan.ops.len(), 2, "pow, add");
         assert_eq!(plan.columns.len(), 1);
-        assert_eq!(plan.root, RootSource::Computed);
-        assert_eq!(plan.ops.last().map(|op| op.out_slot), Some(ROOT_SLOT));
+        assert_eq!(plan.root, OperandRef::Node(1));
     }
 
     #[test]
@@ -561,7 +336,6 @@ mod tests {
             .expect("valid expressions should build a DAG plan");
         assert_eq!(plan.total_nodes, 5);
         assert_eq!(plan.ops.len(), 3, "pow, round, mul");
-        assert_eq!(plan.num_slots, 2);
 
         for window in plan.ops.windows(2) {
             assert!(window[0].node_id < window[1].node_id);
@@ -614,7 +388,6 @@ mod tests {
         .unwrap();
         assert_eq!(plan.total_nodes, 3);
         assert_eq!(plan.ops.len(), 1);
-        assert_eq!(plan.num_slots, 0);
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(build_plan(Expr::literal(invalid)).is_err());
         }
@@ -630,7 +403,6 @@ mod tests {
         let plan = build_plan(expr).expect("AST below the depth limit should build a plan");
         assert_eq!(plan.total_nodes, MAX_DAG_RECURSION_DEPTH);
         assert_eq!(plan.ops.len(), MAX_DAG_RECURSION_DEPTH - 1);
-        assert!(plan.num_slots <= 2);
     }
 
     #[test]
@@ -667,103 +439,9 @@ mod tests {
         let plan = build_plan(sqrt_abs).expect("valid expressions should build a DAG plan");
         assert_eq!(plan.columns.as_slice(), &[Box::<str>::from("x")]);
         assert_eq!(plan.ops.len(), 2);
-        assert!(matches!(
-            plan.ops[0].kind,
-            ExecKind::UnaryFn {
-                func: Function::Abs,
-                arg: OperandRef::Column(0),
-            }
-        ));
-        assert!(matches!(
-            plan.ops[1].kind,
-            ExecKind::UnaryFn {
-                func: Function::Sqrt,
-                arg: OperandRef::Slot(0),
-            }
-        ));
-    }
-
-    #[test]
-    fn liveness_slot_allocation_bounds_and_disjointness() {
-        fn assert_disjoint(plan: &ExecutionPlan) {
-            for op in &plan.ops {
-                let check = |operand: OperandRef| {
-                    if let OperandRef::Slot(s) = operand {
-                        assert!(usize::try_from(s).unwrap() < plan.num_slots);
-                        assert_ne!(s, op.out_slot, "input and output slots must be disjoint");
-                    }
-                };
-                match op.kind {
-                    ExecKind::BinOp { left, right, .. } => {
-                        check(left);
-                        check(right);
-                    }
-                    ExecKind::UnaryOp { operand, .. }
-                    | ExecKind::UnaryFn { arg: operand, .. }
-                    | ExecKind::Round { arg: operand, .. } => check(operand),
-                    ExecKind::IfThenElse {
-                        cond,
-                        then_val,
-                        else_val,
-                    } => {
-                        check(cond);
-                        check(then_val);
-                        check(else_val);
-                    }
-                    ExecKind::Pow { base, exp } => {
-                        check(base);
-                        check(exp);
-                    }
-                    ExecKind::Clamp { arg, lo, hi } => {
-                        check(arg);
-                        check(lo);
-                        check(hi);
-                    }
-                }
-            }
-        }
-
-        // 30-column arithmetic chain should use <= 3 slots.
-        let mut chain = Expr::column("c0");
-        for i in 1..30 {
-            let term = Expr::bin_op(
-                BinOp::Mul,
-                Expr::column(format!("c{i}")),
-                Expr::literal(1.0 + i as f64 * 0.01),
-            );
-            chain = Expr::bin_op(BinOp::Add, chain, term);
-        }
-        let chain_plan = build_plan(chain).unwrap();
-        assert!(
-            chain_plan.num_slots <= 3,
-            "expected <= 3 slots, got {}",
-            chain_plan.num_slots
-        );
-        assert_disjoint(&chain_plan);
-
-        // Bare clamp and round use 0 arena slots.
-        let clamp_plan = build_plan(Expr::call(
-            Function::Clamp,
-            vec![Expr::column("x"), Expr::literal(0.0), Expr::literal(1.0)],
-        ))
-        .unwrap();
-        assert_eq!(clamp_plan.num_slots, 0);
-        let round_plan = build_plan(Expr::call(
-            Function::Round,
-            vec![Expr::column("x"), Expr::literal(2.0)],
-        ))
-        .unwrap();
-        assert_eq!(round_plan.num_slots, 0);
-
-        // Diamond DAG (s * s) and ternary if_then_else reuse slots safely without double-free.
-        let shared = Expr::bin_op(BinOp::Add, Expr::column("x"), Expr::column("y"));
-        let diamond = Expr::bin_op(BinOp::Mul, shared.clone(), shared.clone());
-        let ite = Expr::if_then_else(
-            Expr::bin_op(BinOp::Gt, diamond.clone(), Expr::literal(0.0)),
-            diamond,
-            shared,
-        );
-        let ite_plan = build_plan(ite).unwrap();
-        assert_disjoint(&ite_plan);
+        assert_eq!(plan.ops[0].op, InteriorOp::Call(Function::Abs));
+        assert_eq!(plan.ops[0].args[0], OperandRef::Column(0));
+        assert_eq!(plan.ops[1].op, InteriorOp::Call(Function::Sqrt));
+        assert_eq!(plan.ops[1].args[0], OperandRef::Node(0));
     }
 }
