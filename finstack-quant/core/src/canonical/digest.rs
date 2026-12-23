@@ -49,11 +49,12 @@ pub fn to_canonical_bytes<T: Serialize>(value: &T) -> crate::Result<Vec<u8>> {
 /// Returns the same serialization and non-finite-number errors as
 /// [`to_canonical_bytes`].
 pub fn content_hash<T: Serialize>(value: &T) -> crate::Result<String> {
+    let bytes = to_canonical_bytes(value)?;
     let mut hasher = Sha256::new();
     hasher.update(HASH_DOMAIN);
     hasher.update(CANONICAL_VERSION.as_bytes());
     hasher.update(b"\0");
-    super::value_serializer::hash_canonical(value, &mut hasher).map_err(canonical_value_error)?;
+    hasher.update(&bytes);
     let digest = hasher.finalize();
 
     let mut encoded = String::with_capacity("sha256:".len() + digest.len() * 2);
@@ -114,7 +115,7 @@ mod tests {
             br#"{"a":{},"b":[]}"#
         );
 
-        // Object in first field (starts at buf_mark == 0 while not root!)
+        // An object in the first field starts at buffer offset 0, as the root does.
         #[derive(Serialize)]
         struct Outer {
             z: Inner,

@@ -374,7 +374,7 @@ pub enum BusinessDayConvention {
 /// through `FromStr` and matches the JSON wire form.
 impl core::fmt::Display for BusinessDayConvention {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 

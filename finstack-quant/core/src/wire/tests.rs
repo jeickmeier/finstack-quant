@@ -563,16 +563,8 @@ fn serde_label_reads_string_like_serde_forms() {
     ));
 }
 
-struct Labelled<T>(T);
-
-impl<T: Serialize> std::fmt::Display for Labelled<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write_serde_label(&self.0, f)
-    }
-}
-
 #[test]
-fn label_destinations_preserve_utf8_and_formatter_options() {
+fn serde_label_reads_collected_numbers_and_four_byte_chars() {
     struct Number;
 
     impl Serialize for Number {
@@ -581,30 +573,8 @@ fn label_destinations_preserve_utf8_and_formatter_options() {
         }
     }
 
-    assert_eq!(serde_label(&Number).expect("owned label"), "42");
-    assert_eq!(format!("{:04}", Labelled(Number)), "0042");
+    assert_eq!(serde_label(&Number).expect("collected number"), "42");
     assert_eq!(serde_label(&'🦀').expect("four-byte char"), "🦀");
-    assert_eq!(format!("{:>4}", Labelled('🦀')), "🦀");
-}
-
-#[test]
-fn write_serde_label_formats_string_forms_and_rejects_others() {
-    use std::fmt::Write;
-
-    assert_eq!(Labelled(Basis::CashflowDate).to_string(), "cashflow_date");
-    assert_eq!(Labelled('z').to_string(), "z");
-    assert_eq!(Labelled(Wrapped("inner")).to_string(), "inner");
-    assert_eq!(Labelled(Some("present")).to_string(), "present");
-    assert_eq!(Labelled(CollectedLabel).to_string(), "usd-3");
-
-    for result in [
-        write!(String::new(), "{}", Labelled(1.5_f64)),
-        write!(String::new(), "{}", Labelled(None::<&str>)),
-        write!(String::new(), "{}", Labelled(vec!["a"])),
-        write!(String::new(), "{}", Labelled(FailingLabel)),
-    ] {
-        assert!(result.is_err());
-    }
 }
 
 #[test]

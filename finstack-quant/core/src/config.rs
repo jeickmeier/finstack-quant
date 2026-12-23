@@ -70,7 +70,7 @@ pub enum RoundingMode {
 impl std::fmt::Display for RoundingMode {
     /// Writes the snake_case serde label (`bankers`, `midpoint_away_from_zero`, ...).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 

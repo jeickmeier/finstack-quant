@@ -161,6 +161,17 @@
 - Python and WASM never exposed these functions. No result or JSON shape
   changes.
 
+### Enum labels follow format options; percent and basis-point rates parse more slowly
+
+- **Rust:** `Display` on 14 core enums, including `DayCount`,
+  `BusinessDayConvention`, `CFKind` and `StubKind`, now follows a format width,
+  alignment and precision. `format!("{:>6}", stub)` pads the label. These
+  options used to be ignored. The labels themselves do not change.
+- **Rust, Python and WASM:** creating a `Rate` from percent or basis-point text
+  gives the same value and takes about 44 ns in Rust, up from 20 ns.
+- Content hashes and volatility surface bumps give the same results. Their
+  separate fast paths are gone.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each

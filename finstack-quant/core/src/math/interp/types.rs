@@ -80,7 +80,7 @@ pub enum InterpStyle {
 // Display / FromStr are the serde names (`rename_all = "snake_case"`).
 impl std::fmt::Display for ExtrapolationPolicy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 
@@ -94,7 +94,7 @@ impl std::str::FromStr for ExtrapolationPolicy {
 
 impl std::fmt::Display for InterpStyle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 
