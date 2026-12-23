@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use crate::api::core::currency::JsCurrency;
-use crate::utils::input::{from_js_json, js_currency, js_f64, js_string};
+use crate::utils::input::{from_js_json, js_currency, js_f64};
 use crate::utils::to_js_err;
-use crate::utils::wire::js_date;
+use crate::utils::wire::{js_date, js_parse};
 use finstack_quant_core::currency::Currency as RustCurrency;
 use finstack_quant_core::money::fx::{
     FxConversionPolicy as RustFxConversionPolicy, FxMatrix as RustFxMatrix,
@@ -62,10 +62,7 @@ impl JsFxConversionPolicy {
     pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<Self, JsValue> {
-        let name: &str = &js_string(&name, "name")?;
-        Ok(Self {
-            inner: name.parse().map_err(to_js_err)?,
-        })
+        js_parse(&name, "name").map(|inner| Self { inner })
     }
 
     /// String form of the conversion policy.

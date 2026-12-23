@@ -3,8 +3,9 @@
 //!
 //! Dates are **epoch days** (`i32`, days since 1970-01-01).
 
-use crate::utils::input::{js_epoch_days, js_int, js_string, js_uint};
+use crate::utils::input::{js_epoch_days, js_int, js_uint};
 use crate::utils::to_js_err;
+use crate::utils::wire::js_parse;
 use finstack_quant_core::dates::{
     self as rust_dates, Date, SifmaSettlementClass, TenorUnit, days_since_epoch,
 };
@@ -419,10 +420,7 @@ impl JsTenorUnit {
     pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<JsTenorUnit, JsValue> {
-        let text = js_string(&name, "name")?;
-        text.parse::<TenorUnit>()
-            .map(Self::from_inner)
-            .map_err(to_js_err)
+        js_parse(&name, "name").map(Self::from_inner)
     }
 
     /// One-letter unit code: `"D"`, `"W"`, `"M"` or `"Y"`.

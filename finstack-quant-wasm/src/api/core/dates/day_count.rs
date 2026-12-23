@@ -1,8 +1,9 @@
 //! Day-count convention WASM handle.
 
 use super::context::JsDayCountContext;
-use crate::utils::input::{js_epoch_days, js_string};
+use crate::utils::input::js_epoch_days;
 use crate::utils::to_js_err;
+use crate::utils::wire::js_parse;
 use finstack_quant_core::dates::DayCount as RustDayCount;
 use wasm_bindgen::prelude::*;
 
@@ -64,10 +65,7 @@ impl JsDayCount {
     pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<JsDayCount, JsValue> {
-        let name: &str = &js_string(&name, "name")?;
-        name.parse::<RustDayCount>()
-            .map(|inner| JsDayCount { inner })
-            .map_err(to_js_err)
+        js_parse(&name, "name").map(|inner| JsDayCount { inner })
     }
 
     /// No-Leap/365: actual days excluding February 29, over 365.

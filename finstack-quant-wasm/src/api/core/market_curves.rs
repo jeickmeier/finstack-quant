@@ -11,7 +11,7 @@ use crate::api::core::market_hazard::JsHazardCurve;
 use crate::utils::input::{
     from_js_json, invalid_type, is_plain_object, js_f64, js_f64_seq, js_string, js_uint,
 };
-use crate::utils::wire::js_date;
+use crate::utils::wire::{js_date, js_dated_values, js_parse};
 use crate::utils::{date_to_iso, parse_iso_date, to_js_err};
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::{
@@ -110,10 +110,7 @@ impl JsInflationCurve {
         #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
         calendar_id: Option<JsValue>,
     ) -> Result<JsInflationCurve, JsValue> {
-        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
-            .into_iter()
-            .map(|(date, quote)| Ok((parse_iso_date(&date)?, quote)))
-            .collect::<Result<Vec<_>, JsValue>>()?;
+        let points = js_dated_values(&points, "points")?;
         let calendar_id = calendar_id
             .as_ref()
             .map(|id| js_string(id, "calendarId"))
@@ -122,15 +119,9 @@ impl JsInflationCurve {
             js_string(&id, "id")?,
             js_date(&base_date, "baseDate")?,
             &points,
-            js_string(&day_count, "dayCount")?
-                .parse::<DayCount>()
-                .map_err(to_js_err)?,
-            js_string(&interp, "interp")?
-                .parse::<InterpStyle>()
-                .map_err(to_js_err)?,
-            js_string(&extrapolation, "extrapolation")?
-                .parse::<ExtrapolationPolicy>()
-                .map_err(to_js_err)?,
+            js_parse::<DayCount>(&day_count, "dayCount")?,
+            js_parse::<InterpStyle>(&interp, "interp")?,
+            js_parse::<ExtrapolationPolicy>(&extrapolation, "extrapolation")?,
             calendar_id.as_deref(),
         )
         .map(|curve| Self::from_inner(Arc::new(curve)))
@@ -369,12 +360,8 @@ impl JsPriceCurve {
             js_string(&id, "id")?,
             js_date(&base_date, "baseDate")?,
             js_f64(&level, "level")?,
-            js_string(&kind, "kind")?
-                .parse::<PriceCurveKind>()
-                .map_err(to_js_err)?,
-            js_string(&day_count, "dayCount")?
-                .parse::<DayCount>()
-                .map_err(to_js_err)?,
+            js_parse::<PriceCurveKind>(&kind, "kind")?,
+            js_parse::<DayCount>(&day_count, "dayCount")?,
         )
         .map(|curve| Self::from_inner(Arc::new(curve)))
         .map_err(to_js_err)

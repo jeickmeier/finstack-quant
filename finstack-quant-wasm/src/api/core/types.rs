@@ -3,6 +3,7 @@
 
 use crate::utils::input::{js_f64, js_string};
 use crate::utils::to_js_err;
+use crate::utils::wire::js_parse;
 use finstack_quant_core::types::{Attributes, Bps as RustBps, CreditRating, Rate as RustRate};
 use wasm_bindgen::prelude::*;
 
@@ -156,10 +157,7 @@ impl JsRate {
     pub fn parse(
         #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
     ) -> Result<JsRate, JsValue> {
-        let text = js_string(&text, "text")?;
-        text.parse::<RustRate>()
-            .map(|inner| JsRate { inner })
-            .map_err(to_js_err)
+        js_parse(&text, "text").map(|inner| JsRate { inner })
     }
 
     /// Absolute value (Rust `Rate::abs`).
@@ -604,7 +602,7 @@ impl JsCreditRating {
         &self,
         #[wasm_bindgen(unchecked_param_type = "string")] other: JsValue,
     ) -> Result<i32, JsValue> {
-        let other = js_string(&other, "other")?.parse().map_err(to_js_err)?;
+        let other = js_parse(&other, "other")?;
         self.inner.notches_to(other).map_err(to_js_err)
     }
 

@@ -6,8 +6,8 @@
 
 use crate::api::core::currency::JsCurrency;
 use crate::utils::input::{from_js_json, js_currency, js_int, js_opt_currency, js_string, js_uint};
-use crate::utils::wire::js_date;
-use crate::utils::{date_to_iso, parse_iso_date, to_js_err, to_js_value};
+use crate::utils::wire::{js_date, js_dated_values, js_parse};
+use crate::utils::{date_to_iso, to_js_err, to_js_value};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::scalars::{
     InflationExpectedRelease, InflationIndex as RustInflationIndex, InflationObservation,
@@ -15,14 +15,6 @@ use finstack_quant_core::market_data::scalars::{
 };
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
-
-/// Read `[isoDate, value]` observation pairs.
-fn observations_arg(value: &JsValue) -> Result<Vec<(Date, f64)>, JsValue> {
-    from_js_json::<Vec<(String, f64)>>(value, "observations")?
-        .into_iter()
-        .map(|(date, value)| Ok((parse_iso_date(&date)?, value)))
-        .collect()
-}
 
 /// Observations as `[isoDate, value]` pairs.
 fn observations_value(observations: Vec<(Date, f64)>) -> Result<JsValue, JsValue> {
@@ -99,13 +91,9 @@ impl JsScalarTimeSeries {
         authority: Option<JsValue>,
     ) -> Result<JsScalarTimeSeries, JsValue> {
         let id = js_string(&id, "id")?;
-        let observations = observations_arg(&observations)?;
-        let interpolation = js_string(&interpolation, "interpolation")?
-            .parse::<SeriesInterpolation>()
-            .map_err(to_js_err)?;
-        let extrapolation = js_string(&extrapolation, "extrapolation")?
-            .parse::<SeriesExtrapolation>()
-            .map_err(to_js_err)?;
+        let observations = js_dated_values(&observations, "observations")?;
+        let interpolation = js_parse::<SeriesInterpolation>(&interpolation, "interpolation")?;
+        let extrapolation = js_parse::<SeriesExtrapolation>(&extrapolation, "extrapolation")?;
         let currency = js_opt_currency(currency.as_ref(), "currency")?;
         let inner =
             RustScalarTimeSeries::new(id, observations, currency, interpolation, extrapolation)

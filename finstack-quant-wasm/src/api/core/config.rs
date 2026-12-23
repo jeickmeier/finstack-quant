@@ -7,6 +7,7 @@
 use crate::utils::input::{
     from_js_json, js_currency, js_json_value, js_opt_f64, js_opt_string, js_string, js_uint,
 };
+use crate::utils::wire::js_parse;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::config::{FinstackConfig, RoundingMode, ToleranceConfig};
 use finstack_quant_core::currency::Currency;
@@ -122,10 +123,7 @@ impl JsRoundingMode {
     pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<JsRoundingMode, JsValue> {
-        js_string(&name, "name")?
-            .parse::<RoundingMode>()
-            .map(Self::from_inner)
-            .map_err(to_js_err)
+        js_parse(&name, "name").map(Self::from_inner)
     }
 
     /// Lowercase name of the mode, such as `"bankers"`.

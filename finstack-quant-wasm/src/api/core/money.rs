@@ -4,7 +4,7 @@ use crate::api::core::config::js_opt_finstack_config;
 use crate::api::core::currency::JsCurrency;
 use crate::utils::input::{js_f64, js_opt_bool, js_opt_string, js_opt_uint, js_string, js_uint};
 use crate::utils::to_js_err;
-use crate::utils::wire::js_decimal;
+use crate::utils::wire::{js_decimal, js_parse};
 use finstack_quant_core::config::RoundingMode;
 use finstack_quant_core::money::{FormatOpts, Money as RustMoney};
 use wasm_bindgen::prelude::*;
@@ -370,9 +370,7 @@ impl JsMoney {
         &self,
         #[wasm_bindgen(unchecked_param_type = "string")] mode: JsValue,
     ) -> Result<JsMoney, JsValue> {
-        let mode = js_string(&mode, "mode")?
-            .parse::<RoundingMode>()
-            .map_err(to_js_err)?;
+        let mode = js_parse::<RoundingMode>(&mode, "mode")?;
         Ok(JsMoney {
             inner: self.inner.round(mode),
         })
@@ -414,9 +412,7 @@ impl JsMoney {
         #[wasm_bindgen(unchecked_param_type = "string")] mode: JsValue,
     ) -> Result<JsMoney, JsValue> {
         let scale: u32 = js_uint(&scale, "scale")?;
-        let mode = js_string(&mode, "mode")?
-            .parse::<RoundingMode>()
-            .map_err(to_js_err)?;
+        let mode = js_parse::<RoundingMode>(&mode, "mode")?;
         self.inner
             .round_to_scale(scale, mode)
             .map(|inner| JsMoney { inner })

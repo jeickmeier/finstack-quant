@@ -4,7 +4,7 @@ use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_string, js_string
 use std::sync::Arc;
 
 use crate::api::core::currency::JsCurrency;
-use crate::utils::wire::{js_date, parse_label};
+use crate::utils::wire::{js_date, js_dated_values, js_parse, parse_label};
 use crate::utils::{date_to_iso, parse_iso_date, parse_iso_dates, to_js_err};
 use finstack_quant_core::currency::Currency as RustCurrency;
 use finstack_quant_core::dates::DayCount;
@@ -111,10 +111,7 @@ impl JsHazardCurve {
         #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
         calendar_id: Option<JsValue>,
     ) -> Result<JsHazardCurve, JsValue> {
-        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
-            .into_iter()
-            .map(|(date, quote)| Ok((parse_iso_date(&date)?, quote)))
-            .collect::<Result<Vec<_>, JsValue>>()?;
+        let points = js_dated_values(&points, "points")?;
         let calendar_id = calendar_id
             .as_ref()
             .map(|id| js_string(id, "calendarId"))
@@ -123,9 +120,7 @@ impl JsHazardCurve {
             js_string(&id, "id")?,
             js_date(&base_date, "baseDate")?,
             &points,
-            js_string(&day_count, "dayCount")?
-                .parse::<DayCount>()
-                .map_err(to_js_err)?,
+            js_parse::<DayCount>(&day_count, "dayCount")?,
             js_f64(&recovery_rate, "recoveryRate")?,
             calendar_id.as_deref(),
         )
@@ -197,9 +192,7 @@ impl JsHazardCurve {
         let base_date = js_date(&base_date, "baseDate")?;
         let hazard_rate = js_f64(&hazard_rate, "hazardRate")?;
         let recovery_rate = js_f64(&recovery_rate, "recoveryRate")?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
         RustHazardCurve::flat(id, base_date, hazard_rate, recovery_rate, day_count)
             .map(Self::from_inner)
             .map_err(to_js_err)
@@ -241,9 +234,7 @@ impl JsHazardCurve {
         let base_date = js_date(&base_date, "baseDate")?;
         let points = flat_pairs(&js_f64_seq(&points, "points")?, "points")?;
         let recovery_rate = js_f64(&recovery_rate, "recoveryRate")?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
         RustHazardCurve::from_survival_probs(id, base_date, &points, recovery_rate, day_count)
             .map(Self::from_inner)
             .map_err(to_js_err)

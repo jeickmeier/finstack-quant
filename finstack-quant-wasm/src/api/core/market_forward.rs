@@ -4,7 +4,7 @@ use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_opt_string, js_st
 use std::sync::Arc;
 
 use super::curve_args::js_compounding;
-use crate::utils::wire::js_date;
+use crate::utils::wire::{js_date, js_dated_values, js_parse};
 use crate::utils::{date_to_iso, parse_iso_date, to_js_err};
 use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::term_structures::ForwardCurve as RustForwardCurve;
@@ -165,9 +165,7 @@ impl JsForwardCurve {
         let id = js_string(&id, "id")?;
         let base_date = js_date(&base_date, "baseDate")?;
         let continuous_rate = js_f64(&continuous_rate, "continuousRate")?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
         RustForwardCurve::flat(id, base_date, continuous_rate, day_count)
             .map(Self::from_inner)
             .map_err(to_js_err)
@@ -255,15 +253,9 @@ impl JsForwardCurve {
         let base_date = js_date(&base_date, "baseDate")?;
         let points = flat_pairs(&js_f64_seq(&points, "points")?, "points")?;
         let compounding = js_compounding(&compounding)?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
-        let interp = js_string(&interp, "interp")?
-            .parse::<InterpStyle>()
-            .map_err(to_js_err)?;
-        let extrapolation = js_string(&extrapolation, "extrapolation")?
-            .parse::<ExtrapolationPolicy>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
+        let interp = js_parse::<InterpStyle>(&interp, "interp")?;
+        let extrapolation = js_parse::<ExtrapolationPolicy>(&extrapolation, "extrapolation")?;
         RustForwardCurve::from_zero_rates(
             id,
             base_date,
@@ -312,19 +304,10 @@ impl JsForwardCurve {
     ) -> Result<JsForwardCurve, JsValue> {
         let id = js_string(&id, "id")?;
         let base_date = js_date(&base_date, "baseDate")?;
-        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
-            .into_iter()
-            .map(|(date, factor)| Ok((parse_iso_date(&date)?, factor)))
-            .collect::<Result<Vec<_>, JsValue>>()?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
-        let interp = js_string(&interp, "interp")?
-            .parse::<InterpStyle>()
-            .map_err(to_js_err)?;
-        let extrapolation = js_string(&extrapolation, "extrapolation")?
-            .parse::<ExtrapolationPolicy>()
-            .map_err(to_js_err)?;
+        let points = js_dated_values(&points, "points")?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
+        let interp = js_parse::<InterpStyle>(&interp, "interp")?;
+        let extrapolation = js_parse::<ExtrapolationPolicy>(&extrapolation, "extrapolation")?;
         let calendar_id = calendar_id
             .as_ref()
             .map(|cal| js_string(cal, "calendarId"))
@@ -490,9 +473,7 @@ impl JsForwardCurve {
             .iter()
             .map(|(start, end)| Ok((parse_iso_date(start)?, parse_iso_date(end)?)))
             .collect::<Result<Vec<_>, JsValue>>()?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
         let table = self
             .inner
             .rate_change_table(&moved.inner, &periods, day_count)

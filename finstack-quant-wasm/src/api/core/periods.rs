@@ -5,6 +5,7 @@
 //! objects typed by the schema-generated `Period` / `PeriodPlan` types.
 
 use crate::utils::input::{js_int, js_opt_string, js_string, js_uint};
+use crate::utils::wire::js_parse;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::{
     FiscalConfig, PeriodId, PeriodKind, build_fiscal_periods as rust_build_fiscal_periods,
@@ -103,10 +104,7 @@ impl JsPeriodKind {
     pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<JsPeriodKind, JsValue> {
-        js_string(&name, "name")?
-            .parse::<PeriodKind>()
-            .map(Self::from_inner)
-            .map_err(to_js_err)
+        js_parse(&name, "name").map(Self::from_inner)
     }
 
     /// Conventional statistical annualization factor for observations at
@@ -192,10 +190,7 @@ impl JsPeriodId {
     pub fn parse(
         #[wasm_bindgen(unchecked_param_type = "string")] code: JsValue,
     ) -> Result<JsPeriodId, JsValue> {
-        js_string(&code, "code")?
-            .parse::<PeriodId>()
-            .map(Self::from_inner)
-            .map_err(to_js_err)
+        js_parse(&code, "code").map(Self::from_inner)
     }
 
     /// Build a monthly identifier.

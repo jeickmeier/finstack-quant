@@ -3,6 +3,7 @@
 use crate::api::core::calendar::calendar_arg;
 use crate::utils::input::{js_epoch_days, js_int, js_opt_string, js_string, js_uint};
 use crate::utils::to_js_err;
+use crate::utils::wire::js_parse;
 use finstack_quant_core::dates::{
     BusinessDayConvention, HolidayCalendar, adjust as core_adjust,
     available_calendars as core_available_calendars, calendar_by_id_strict,
@@ -103,9 +104,7 @@ pub fn adjust(
     #[wasm_bindgen(js_name = "calendarCode", unchecked_param_type = "string")]
     calendar_code: JsValue,
 ) -> Result<i32, JsValue> {
-    let business_day_convention: BusinessDayConvention = js_string(&convention, "convention")?
-        .parse()
-        .map_err(to_js_err)?;
+    let business_day_convention: BusinessDayConvention = js_parse(&convention, "convention")?;
     let cal = calendar_arg(&calendar_code, "calendarCode")?;
     let date = js_epoch_days(&epoch_days, "epochDays")?;
     let adjusted = core_adjust(date, business_day_convention, cal).map_err(to_js_err)?;

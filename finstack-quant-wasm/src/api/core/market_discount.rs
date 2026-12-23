@@ -5,7 +5,7 @@ use finstack_quant_core::market_data::traits::Discounting;
 use std::sync::Arc;
 
 use super::curve_args::js_compounding;
-use crate::utils::wire::js_date;
+use crate::utils::wire::{js_date, js_dated_values, js_parse};
 use crate::utils::{date_to_iso, parse_iso_date, to_js_err};
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::DiscountCurve as RustDiscountCurve;
@@ -144,9 +144,7 @@ impl JsDiscountCurve {
     ) -> Result<JsDiscountCurve, JsValue> {
         let continuous_rate = js_f64(&continuous_rate, "continuousRate")?;
         let id = js_string(&id, "id")?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
         RustDiscountCurve::flat(
             id,
             js_date(&base_date, "baseDate")?,
@@ -241,15 +239,9 @@ impl JsDiscountCurve {
         let base_date = js_date(&base_date, "baseDate")?;
         let points = flat_pairs(&js_f64_seq(&points, "points")?, "points")?;
         let compounding = js_compounding(&compounding)?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
-        let interp = js_string(&interp, "interp")?
-            .parse::<InterpStyle>()
-            .map_err(to_js_err)?;
-        let extrapolation = js_string(&extrapolation, "extrapolation")?
-            .parse::<ExtrapolationPolicy>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
+        let interp = js_parse::<InterpStyle>(&interp, "interp")?;
+        let extrapolation = js_parse::<ExtrapolationPolicy>(&extrapolation, "extrapolation")?;
         RustDiscountCurve::from_zero_rates(
             id,
             base_date,
@@ -302,19 +294,10 @@ impl JsDiscountCurve {
     ) -> Result<JsDiscountCurve, JsValue> {
         let id = js_string(&id, "id")?;
         let base_date = js_date(&base_date, "baseDate")?;
-        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
-            .into_iter()
-            .map(|(date, df)| Ok((parse_iso_date(&date)?, df)))
-            .collect::<Result<Vec<_>, JsValue>>()?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
-        let interp = js_string(&interp, "interp")?
-            .parse::<InterpStyle>()
-            .map_err(to_js_err)?;
-        let extrapolation = js_string(&extrapolation, "extrapolation")?
-            .parse::<ExtrapolationPolicy>()
-            .map_err(to_js_err)?;
+        let points = js_dated_values(&points, "points")?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
+        let interp = js_parse::<InterpStyle>(&interp, "interp")?;
+        let extrapolation = js_parse::<ExtrapolationPolicy>(&extrapolation, "extrapolation")?;
         let calendar_id = calendar_id
             .as_ref()
             .map(|cal| js_string(cal, "calendarId"))

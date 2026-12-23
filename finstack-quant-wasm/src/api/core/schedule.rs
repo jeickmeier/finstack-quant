@@ -6,6 +6,7 @@
 //! the JSON wire form (`toJson`, `fromSpec`, `toSpec`) uses ISO-8601 strings.
 
 use crate::utils::input::{from_js_json, js_epoch_days, js_int, js_string};
+use crate::utils::wire::js_parse;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, GridMode, Schedule, ScheduleBuilder, ScheduleSpec, StubKind,
@@ -222,9 +223,7 @@ impl JsScheduleBuilder {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "string")] stub: JsValue,
     ) -> Result<(), JsValue> {
-        let stub = js_string(&stub, "stub")?
-            .parse::<StubKind>()
-            .map_err(to_js_err)?;
+        let stub = js_parse::<StubKind>(&stub, "stub")?;
         self.inner = self.inner.clone().stub_rule(stub);
         Ok(())
     }
@@ -246,9 +245,7 @@ impl JsScheduleBuilder {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "string")] grid: JsValue,
     ) -> Result<(), JsValue> {
-        let grid = js_string(&grid, "grid")?
-            .parse::<GridMode>()
-            .map_err(to_js_err)?;
+        let grid = js_parse::<GridMode>(&grid, "grid")?;
         self.inner = self.inner.clone().grid(grid);
         Ok(())
     }
@@ -284,9 +281,7 @@ impl JsScheduleBuilder {
         #[wasm_bindgen(unchecked_param_type = "string")] convention: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] calendar: JsValue,
     ) -> Result<(), JsValue> {
-        let convention = js_string(&convention, "convention")?
-            .parse::<BusinessDayConvention>()
-            .map_err(to_js_err)?;
+        let convention = js_parse::<BusinessDayConvention>(&convention, "convention")?;
         let calendar = js_string(&calendar, "calendar")?;
         self.inner = self.inner.clone().adjust_with(convention, &calendar);
         Ok(())

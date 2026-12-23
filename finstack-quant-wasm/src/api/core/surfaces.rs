@@ -8,7 +8,7 @@ use crate::utils::input::{
     from_js_json, invalid_type, is_plain_object, js_f64, js_f64_seq, js_opt_f64, js_opt_f64_seq,
     js_opt_string, js_string, js_uint, wasm_handle_string,
 };
-use crate::utils::wire::{label, parse_label};
+use crate::utils::wire::{js_parse, label, parse_label};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::currency::Currency as RustCurrency;
 use finstack_quant_core::market_data::surfaces::{
@@ -768,9 +768,7 @@ impl JsVolSurface {
         let vol = js_f64(&vol, "vol")?;
         let secondary_axis =
             parse_label::<VolSurfaceAxis>(&js_string(&secondary_axis, "secondaryAxis")?)?;
-        let quote_type = js_string(&quote_type, "quoteType")?
-            .parse::<VolQuoteType>()
-            .map_err(to_js_err)?;
+        let quote_type = js_parse::<VolQuoteType>(&quote_type, "quoteType")?;
         RustVolSurface::flat(id, vol, secondary_axis, quote_type)
             .map(|surface| Self::from_inner(Arc::new(surface)))
             .map_err(to_js_err)
@@ -924,9 +922,7 @@ impl JsVolCubeExpirySlice {
         #[wasm_bindgen(unchecked_optional_param_type = "NumericArray | null")]
         displacements: Option<JsValue>,
     ) -> Result<JsVolCubeExpirySlice, JsValue> {
-        let quote_type = js_string(&quote_type, "quoteType")?
-            .parse()
-            .map_err(to_js_err)?;
+        let quote_type = js_parse(&quote_type, "quoteType")?;
         let displacements = js_opt_f64_seq(displacements.as_ref(), "displacements")?;
         RustVolCubeExpirySlice::from_grid(
             js_string(&id, "id")?,
