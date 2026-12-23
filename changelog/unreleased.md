@@ -172,6 +172,12 @@
 - Content hashes and volatility surface bumps give the same results. Their
   separate fast paths are gone.
 
+### Joint calendar ids resolve more slowly
+
+- Resolving a joined calendar id such as `nyse+gblo` returns the same calendar
+  and takes about 90 to 125 ns, up from 30 to 40 ns. A second copy of the id
+  rules, kept only for speed, is gone.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each
