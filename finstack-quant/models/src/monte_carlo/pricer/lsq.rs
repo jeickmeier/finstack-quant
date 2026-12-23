@@ -218,7 +218,8 @@ pub(crate) fn solve_full_rank(
         max_iters,
         ..SvdOptions::thin()
     };
-    let svd = BoundedSvd::compute(r_mat, options)?;
+    let svd = BoundedSvd::compute(r_mat, options)
+        .map_err(|error| Error::Validation(format!("continuation regression failed: {error}")))?;
     let ratio = svd.singular_values()[k - 1] / svd.singular_values()[0];
     if !ratio.is_finite() || ratio <= rank_tolerance {
         return Err(Error::Validation(format!(

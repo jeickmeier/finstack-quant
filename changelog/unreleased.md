@@ -264,8 +264,9 @@
 - **Wrong continuation values:** the regression behind Bermudan swaptions and
   bonds with stochastic rates and credit could return a wrong fit, with no
   error, when some state variables were proportional or took only two values.
-  About 1 fit in 140 of that kind was off, by up to 0.8% of the response. One
-  nine-row example missed its fitted values by 0.25 and is now exact.
+  In 4,800 random designs of that kind, 32 fits were wrong, by up to 0.8% of
+  the response. A nine-row example missed its fitted values by 0.25 and is now
+  exact. No stored reference price changed.
 - **One solver:** these regressions, the standalone early-exercise and issuer
   call regressions, `johansen`, the IVX test in `predictive` and the large
   margin step in `logit` now use core's `BoundedSvd` instead of calling
