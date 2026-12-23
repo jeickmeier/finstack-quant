@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn hw_swaption_surface_shock_does_not_move_pv() {
         use finstack_quant_core::market_data::bumps::{
-            BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+            BumpMode, BumpSpec, BumpType, BumpUnits, MarketDataTarget,
         };
         use finstack_quant_core::market_data::surfaces::VolSurface;
         use finstack_quant_core::types::CurveId;
@@ -519,15 +519,15 @@ mod tests {
             .expect("swaption surface");
         let market = market.insert_surface(surface);
         let shocked_market = market
-            .bump([MarketBump::VolSurface {
-                id: CurveId::from(swaption.vol_surface_id.as_str()),
-                spec: BumpSpec {
-                    mode: BumpMode::Multiplicative,
-                    units: BumpUnits::Factor,
-                    value: 1.25,
-                    bump_type: BumpType::Parallel,
-                },
-            }])
+            .bump([
+                MarketDataTarget::VolSurface(CurveId::from(swaption.vol_surface_id.as_str()))
+                    .into_bump(BumpSpec {
+                        mode: BumpMode::Multiplicative,
+                        units: BumpUnits::Factor,
+                        value: 1.25,
+                        bump_type: BumpType::Parallel,
+                    }),
+            ])
             .expect("surface shock");
 
         let base_pv = SwaptionHullWhitePricer::default()

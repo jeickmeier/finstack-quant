@@ -250,8 +250,8 @@
         "CORE-CONVENTIONS-004",
         "CORE-CONVENTIONS-006"
       ],
-      "reason": "Calendar business predicate, ignore_weekends holiday-label semantics and out-of-cache-range fallback selection.",
-      "sha256": "4a903f8d276ae41fbd280a89e402aa3bd5cc222876d3ee854fe85809054dde50"
+      "reason": "Calendar business predicate and ignore_weekends holiday-label semantics over the year cache.",
+      "sha256": "3123a647c5f4b2a0ff1bb8e64152a3eb09342ad334d16cca1c2beff4f40f3449"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/year_cache.rs",
@@ -260,8 +260,8 @@
         "CORE-CONVENTIONS-004",
         "CORE-CONVENTIONS-006"
       ],
-      "reason": "Holiday bit materialization, prefix-count intervals and daily-scan fallback outside 1970–2150, with rule-identity cache key.",
-      "sha256": "0a39d0b369029285802915701615b27c1296aacdb1a2166cabb6c17ff1cfacd1"
+      "reason": "Holiday and business-day bit materialization for any supported year, single and joint bitset counts and daily-scan fallback when a full year cannot be built, with rule-identity cache key.",
+      "sha256": "dab1a8a604fe6609010ba46adfe47ac872a87a41d739dd8dcc1c2d2158c21194"
     },
     {
       "path": "finstack-quant/core/src/dates/date_extensions.rs",

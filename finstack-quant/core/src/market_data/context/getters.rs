@@ -31,22 +31,9 @@ impl MarketContext {
     /// curve with `id` exists in `self.curves`.
     pub fn curve_target(&self, id: impl AsRef<str>) -> Result<MarketDataTarget> {
         let id_str = id.as_ref();
-        let storage = self
-            .get_curve_opt(id_str)
-            .ok_or_else(|| self.missing_curve_error(id_str))?;
-        let target = match storage {
-            CurveStorage::Discount(c) => MarketDataTarget::DiscountCurve(c.id().clone()),
-            CurveStorage::Forward(c) => MarketDataTarget::ForwardCurve(c.id().clone()),
-            CurveStorage::Parametric(c) => MarketDataTarget::ParametricCurve(c.id().clone()),
-            CurveStorage::Hazard(c) => MarketDataTarget::HazardCurve(c.id().clone()),
-            CurveStorage::Inflation(c) => MarketDataTarget::InflationCurve(c.id().clone()),
-            CurveStorage::Price(c) if c.kind() == PriceCurveKind::VolIndex => {
-                MarketDataTarget::VolIndexCurve(c.id().clone())
-            }
-            CurveStorage::Price(c) => MarketDataTarget::PriceCurve(c.id().clone()),
-            CurveStorage::BaseCorrelation(c) => MarketDataTarget::BaseCorrelation(c.id().clone()),
-        };
-        Ok(target)
+        self.get_curve_opt(id_str)
+            .map(CurveStorage::target)
+            .ok_or_else(|| self.missing_curve_error(id_str))
     }
     #[inline]
     fn not_found_error(id: &str) -> crate::Error {

@@ -4,7 +4,7 @@
 mod fixture;
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, PriceId};
@@ -230,10 +230,8 @@ fn series_record() -> Value {
     let mut endpoints = Vec::new();
     for (multiplier, column) in [(1.01, 1), (0.99, 2)] {
         let endpoint = market
-            .bump([MarketBump::Series {
-                id: CurveId::new("SPX-INDICATIVE"),
-                spec: BumpSpec::multiplier(multiplier),
-            }])
+            .bump([MarketDataTarget::Series(CurveId::new("SPX-INDICATIVE"))
+                .into_bump(BumpSpec::multiplier(multiplier))])
             .expect("indicative series endpoint");
         let closes = swap
             .get_historical_prices(&endpoint, fixture::as_of())

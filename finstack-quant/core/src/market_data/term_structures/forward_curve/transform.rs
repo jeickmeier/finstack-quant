@@ -125,7 +125,6 @@ impl Bumpable for ForwardCurve {
     /// `P_bumped(t) = P(t) * exp(-delta_r * t * w(t))`.
     fn apply_bump(&self, spec: BumpSpec) -> crate::Result<Self> {
         let mut bumped = self.clone();
-        bumped.id = spec.standard_bump_id(self.id());
         bumped.bump_in_place(&spec)?;
         Ok(bumped)
     }

@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use crate::Result;
-use crate::market_data::bumps::{BumpSpec, Bumpable};
+use crate::market_data::bumps::{BumpSpec, Bumpable, MarketDataTarget};
 use crate::types::CurveId;
 
 use super::super::term_structures::{
     BaseCorrelationCurve, DiscountCurve, ForwardCurve, HazardCurve, InflationCurve,
-    ParametricCurve, PriceCurve,
+    ParametricCurve, PriceCurve, PriceCurveKind,
 };
 
 macro_rules! for_each_context_curve {
@@ -147,6 +147,22 @@ impl CurveStorage {
                 Ok(Self::Price(Arc::clone(curve)))
             }
             _ => self.condition_storage(reference_date),
+        }
+    }
+
+    /// Family, kind and identifier of this curve.
+    pub(super) fn target(&self) -> MarketDataTarget {
+        match self {
+            Self::Discount(c) => MarketDataTarget::DiscountCurve(c.id().clone()),
+            Self::Forward(c) => MarketDataTarget::ForwardCurve(c.id().clone()),
+            Self::Parametric(c) => MarketDataTarget::ParametricCurve(c.id().clone()),
+            Self::Hazard(c) => MarketDataTarget::HazardCurve(c.id().clone()),
+            Self::Inflation(c) => MarketDataTarget::InflationCurve(c.id().clone()),
+            Self::Price(c) if c.kind() == PriceCurveKind::VolIndex => {
+                MarketDataTarget::VolIndexCurve(c.id().clone())
+            }
+            Self::Price(c) => MarketDataTarget::PriceCurve(c.id().clone()),
+            Self::BaseCorrelation(c) => MarketDataTarget::BaseCorrelation(c.id().clone()),
         }
     }
 

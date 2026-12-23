@@ -108,7 +108,7 @@ mod elementwise_math {
     }
 
     #[test]
-    fn shared_power_evaluates_across_arena_sizes() {
+    fn shared_power_evaluates_at_every_row_count() {
         let ctx = SimpleContext::new(["x"]).unwrap();
         let power = Expr::call(Function::Pow, vec![Expr::literal(2.0), Expr::column("x")]);
         let expr = CompiledExpr::new(Expr::bin_op(BinOp::Add, power.clone(), power)).unwrap();

@@ -516,7 +516,7 @@ pub(crate) fn bump_surfaces_vol_absolute(
     bump_abs: f64,
 ) -> finstack_quant_core::Result<finstack_quant_core::market_data::context::MarketContext> {
     use finstack_quant_core::market_data::bumps::{
-        BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+        BumpMode, BumpSpec, BumpType, BumpUnits, MarketDataTarget,
     };
 
     if !bump_abs.is_finite() {
@@ -528,20 +528,14 @@ pub(crate) fn bump_surfaces_vol_absolute(
         return Ok(context.clone());
     }
 
-    context.bump(
-        vol_surface_ids
-            .iter()
-            .cloned()
-            .map(|id| MarketBump::VolSurface {
-                id,
-                spec: BumpSpec {
-                    mode: BumpMode::Additive,
-                    units: BumpUnits::Fraction,
-                    value: bump_abs,
-                    bump_type: BumpType::Parallel,
-                },
-            }),
-    )
+    context.bump(vol_surface_ids.iter().cloned().map(|id| {
+        MarketDataTarget::VolSurface(id).into_bump(BumpSpec {
+            mode: BumpMode::Additive,
+            units: BumpUnits::Fraction,
+            value: bump_abs,
+            bump_type: BumpType::Parallel,
+        })
+    }))
 }
 
 /// Compute a mixed partial derivative using central differences for two

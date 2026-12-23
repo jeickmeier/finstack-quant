@@ -1,7 +1,28 @@
 //! Tests for schedule iterator functionality.
 
 use super::common::make_date;
-use finstack_quant_core::dates::{BusinessDayConvention, Schedule, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, GridMode, Schedule, StubKind, Tenor};
+
+#[test]
+fn stub_and_grid_labels_display_and_honour_a_format_width() {
+    for (stub, label) in [
+        (StubKind::None, "none"),
+        (StubKind::ShortFront, "short_front"),
+        (StubKind::ShortBack, "short_back"),
+        (StubKind::LongFront, "long_front"),
+        (StubKind::LongBack, "long_back"),
+    ] {
+        assert_eq!(stub.to_string(), label);
+    }
+    for (grid, label) in [
+        (GridMode::Natural, "natural"),
+        (GridMode::EndOfMonth, "end_of_month"),
+        (GridMode::QuarterlyImm, "quarterly_imm"),
+    ] {
+        assert_eq!(grid.to_string(), label);
+    }
+    assert_eq!(format!("{:>6}|", StubKind::None), "  none|");
+}
 
 #[test]
 fn eom_rejects_incompatible_schedule_rules() {

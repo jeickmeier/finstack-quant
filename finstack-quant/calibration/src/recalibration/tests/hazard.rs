@@ -1,7 +1,7 @@
 use super::*;
 use crate::CalibrationReport;
 use crate::recalibration::CachedRecalibrationProvider;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe;
 use finstack_quant_valuations_core::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
@@ -288,10 +288,7 @@ fn shocked_request(
 ) -> HazardRecalibrationRequest {
     let target = base
         .source_market
-        .bump([MarketBump::DiscountCurve {
-            id: base.discount_curve_id.clone(),
-            spec,
-        }])
+        .bump([MarketDataTarget::DiscountCurve(base.discount_curve_id.clone()).into_bump(spec)])
         .expect("bumped discount market");
     HazardRecalibrationRequest {
         target_market: Arc::new(target),

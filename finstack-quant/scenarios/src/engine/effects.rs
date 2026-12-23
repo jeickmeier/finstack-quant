@@ -11,7 +11,7 @@ use crate::error::Result;
 use crate::spec::{CurveKind, OperationSpec};
 use crate::warning::Warning;
 use finstack_quant_core::FxHashSet;
-use finstack_quant_core::market_data::bumps::{BumpSpec, BumpType, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, BumpType, MarketBump, MarketDataTarget};
 use finstack_quant_core::market_data::context::CurveStorage;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::types::{CurveId, PriceId};
@@ -488,15 +488,9 @@ pub(super) fn apply_generated_effects(
                     // scalar bump takes zero and guards fixings the same way.
                     let spec = BumpSpec::multiplier(0.0);
                     let wipeout = if ctx.market.get_price(id.as_str())?.is_unitless() {
-                        MarketBump::UnitlessScalar {
-                            id: id.clone(),
-                            spec,
-                        }
+                        MarketDataTarget::UnitlessScalar(id.clone()).into_bump(spec)
                     } else {
-                        MarketBump::PriceScalar {
-                            id: id.clone(),
-                            spec,
-                        }
+                        MarketDataTarget::PriceScalar(id.clone()).into_bump(spec)
                     };
                     *ctx.market = ctx.market.bump([wipeout])?;
                 } else {

@@ -927,7 +927,7 @@ fn different_rate_steps_publish_the_same_per_bp_unit() {
 #[test]
 fn opposite_callable_bonds_separate_workout_and_curve_risk() {
     use finstack_quant_core::dates::{DayCount, StubKind};
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::InterpStyle;
     use finstack_quant_core::types::Rate;
@@ -1036,10 +1036,8 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
     assert!((groups[1].total - 345.226938).abs() < 1e-5);
     for bp in [1.0, -1.0] {
         let shocked = market
-            .bump([MarketBump::DiscountCurve {
-                id: "USD-OIS".into(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
+            .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())
+                .into_bump(BumpSpec::parallel_bp(bp))])
             .unwrap();
         let value = value_portfolio(
             &pair,

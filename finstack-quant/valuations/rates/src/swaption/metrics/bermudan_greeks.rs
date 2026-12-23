@@ -29,7 +29,7 @@
 use crate::swaption::BermudanSwaption;
 use crate::swaption::pricing::BermudanSwaptionTreeValuator;
 use finstack_quant_core::Result;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// Default bump size for the second-order (gamma) rate shift (10 basis points).
@@ -100,10 +100,10 @@ fn price_bumped_pair(
     let curve_id = swaption.get_discount_curve_id();
     let mut prices = [0.0; 2];
     for (slot, sign) in prices.iter_mut().zip([1.0, -1.0]) {
-        let curves = context.curves.bump([MarketBump::DiscountCurve {
-            id: curve_id.clone(),
-            spec: BumpSpec::parallel_bp(sign * bump_bp),
-        }])?;
+        let curves = context
+            .curves
+            .bump([MarketDataTarget::DiscountCurve(curve_id.clone())
+                .into_bump(BumpSpec::parallel_bp(sign * bump_bp))])?;
         *slot = context.reprice_raw(&curves, context.as_of)?;
     }
     Ok((prices[0], prices[1]))

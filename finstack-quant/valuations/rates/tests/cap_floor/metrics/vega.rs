@@ -325,7 +325,7 @@ fn test_hull_white_1f_market_and_sigma_vegas_are_distinct() {
 #[test]
 fn test_hull_white_1f_pricing_does_not_sample_vol_surface() {
     use finstack_quant_core::market_data::bumps::{
-        BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+        BumpMode, BumpSpec, BumpType, BumpUnits, MarketDataTarget,
     };
     use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations_core::pricer::ModelKey;
@@ -347,15 +347,14 @@ fn test_hull_white_1f_pricing_does_not_sample_vol_surface() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
     let shocked_market = market
-        .bump([MarketBump::VolSurface {
-            id: CurveId::from("USD_CAP_VOL"),
-            spec: BumpSpec {
+        .bump([
+            MarketDataTarget::VolSurface(CurveId::from("USD_CAP_VOL")).into_bump(BumpSpec {
                 mode: BumpMode::Multiplicative,
                 units: BumpUnits::Factor,
                 value: 1.25,
                 bump_type: BumpType::Parallel,
-            },
-        }])
+            }),
+        ])
         .expect("surface shock");
     let opts = finstack_quant_valuations_core::instruments::PricingOptions::default()
         .with_model(ModelKey::HullWhite1F);

@@ -1006,9 +1006,12 @@ fn reversed_business_day_ranges_are_errors() {
     assert_eq!(cal.count_business_days(a, a).expect("equal"), 0);
     assert_eq!(cal.count_business_days(a, b).expect("forward"), 5);
     assert!(cal.count_business_days(b, a).is_err());
-    // Outside the cache window the scan path has the same contract.
+    // Years past the lunar and equinox tables have the same contract.
     let far_a = make_date(2200, 1, 6);
     let far_b = make_date(2200, 1, 13);
     assert!(cal.count_business_days(far_b, far_a).is_err());
-    assert_eq!(cal.count_business_days(far_a, far_b).expect("scan"), 5);
+    assert_eq!(
+        cal.count_business_days(far_a, far_b).expect("far future"),
+        5
+    );
 }

@@ -35,10 +35,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 import sys
 
-from generate_reference_data import cache_year_range
+from generate_reference_data import table_year_range
 from lunar_python import Lunar, Solar
 
-BASE_YEAR, END_YEAR = cache_year_range()
+BASE_YEAR, END_YEAR = table_year_range()
 
 # (lunar_month, lunar_day) for each festival.
 DRAGON_BOAT = (5, 5)

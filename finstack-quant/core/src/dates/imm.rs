@@ -416,7 +416,7 @@ pub enum SifmaSettlementClass {
 impl std::fmt::Display for SifmaSettlementClass {
     /// Writes the serde label (`a` through `d`).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 

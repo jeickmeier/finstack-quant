@@ -9,7 +9,7 @@ use crate::mbs_passthrough::pricer::price_mbs;
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DateExt, DayCountContext};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 
@@ -120,14 +120,16 @@ pub(crate) fn duration_convexity(
     }
 
     // Create bumped markets using shared calibration bump helpers (parallel bump in bp).
-    let market_up = market.bump([MarketBump::DiscountCurve {
-        id: mbs.discount_curve_id.clone(),
-        spec: BumpSpec::parallel_bp(shock_bp),
-    }])?;
-    let market_down = market.bump([MarketBump::DiscountCurve {
-        id: mbs.discount_curve_id.clone(),
-        spec: BumpSpec::parallel_bp(-shock_bp),
-    }])?;
+    let market_up =
+        market.bump([
+            MarketDataTarget::DiscountCurve(mbs.discount_curve_id.clone())
+                .into_bump(BumpSpec::parallel_bp(shock_bp)),
+        ])?;
+    let market_down =
+        market.bump([
+            MarketDataTarget::DiscountCurve(mbs.discount_curve_id.clone())
+                .into_bump(BumpSpec::parallel_bp(-shock_bp)),
+        ])?;
 
     // Effective measures require the prepayment speed to respond to the rate
     // bump — otherwise the projected cashflows are identical up and down and

@@ -15,7 +15,7 @@ use crate::metrics::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
@@ -144,15 +144,12 @@ impl FactorBumper {
                     return Ok(market.clone());
                 }
                 let mut bumped = market.bump(vol_surface_ids.iter().cloned().map(|id| {
-                    MarketBump::VolSurface {
-                        id,
-                        spec: BumpSpec {
-                            mode: BumpMode::Additive,
-                            units: BumpUnits::Fraction,
-                            value: bump_abs * direction,
-                            bump_type: BumpType::Parallel,
-                        },
-                    }
+                    MarketDataTarget::VolSurface(id).into_bump(BumpSpec {
+                        mode: BumpMode::Additive,
+                        units: BumpUnits::Fraction,
+                        value: bump_abs * direction,
+                        bump_type: BumpType::Parallel,
+                    })
                 }))?;
                 for id in vol_scalar_ids {
                     let Some(volatility) = market.get_price(id)?.get_unitless() else {

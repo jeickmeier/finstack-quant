@@ -2,11 +2,9 @@
 //!
 //! The `Calendar` struct provides a clean, efficient implementation supporting:
 //! - Rule-based holiday definition (see [`super::rule::Rule`])
-//! - A cache year range (`BASE_YEAR..=END_YEAR`); queries outside it are
-//!   evaluated directly and fail when a required rule input (for example a
-//!   lunar or equinox table year) is unavailable
+//! - A per-year cache of the evaluated rules; a query fails when a required
+//!   rule input (for example a lunar or equinox table year) is unavailable
 
-use super::algo::{BASE_YEAR, END_YEAR};
 use super::business_days::{CalendarMetadata, CalendarPeriod, HolidayCalendar};
 use super::rule::Rule;
 use super::year_cache;
@@ -97,18 +95,6 @@ impl Calendar {
             _ => false,
         }
     }
-
-    /// Evaluates the raw holiday rules without the cache or weekend overrides.
-    ///
-    /// Every rule is evaluated, so a failure is never hidden by an earlier hit.
-    pub(super) fn holiday_from_rules(&self, date: Date) -> crate::Result<bool> {
-        let parts = super::rule::DateParts::from_date(date);
-        let mut holiday = false;
-        for rule in self.rules {
-            holiday |= rule.applies_parts(parts)?;
-        }
-        Ok(holiday)
-    }
 }
 
 impl HolidayCalendar for Calendar {
@@ -116,10 +102,7 @@ impl HolidayCalendar for Calendar {
         self.check_coverage(date, date)?;
         let holiday = match self.exception(date) {
             Some(open) => !open,
-            None if (BASE_YEAR..=END_YEAR).contains(&date.year()) => {
-                year_cache::is_holiday_cached(self, date)?
-            }
-            None => self.holiday_from_rules(date)?,
+            None => year_cache::is_holiday_cached(self, date)?,
         };
         Ok(holiday && !(self.ignore_weekends && self.is_closed_weekend(date)))
     }
@@ -132,11 +115,7 @@ impl HolidayCalendar for Calendar {
         if self.is_closed_weekend(date) {
             return Ok(false);
         }
-        if (BASE_YEAR..=END_YEAR).contains(&date.year()) {
-            Ok(!year_cache::is_holiday_cached(self, date)?)
-        } else {
-            Ok(!self.holiday_from_rules(date)?)
-        }
+        Ok(!year_cache::is_holiday_cached(self, date)?)
     }
 
     fn supported_periods(&self) -> &[CalendarPeriod] {
@@ -144,7 +123,7 @@ impl HolidayCalendar for Calendar {
     }
 
     fn count_business_days(&self, start: Date, end: Date) -> crate::Result<i32> {
-        year_cache::count_business_days_cached(self, start, end)
+        year_cache::count_business_days_cached(self, &[self], start, end)
     }
 
     fn metadata(&self) -> Option<CalendarMetadata> {
@@ -231,7 +210,7 @@ mod tests {
             ],
         );
         let ordinary = Calendar::new("sample", "Sample", false, &NEW_YEAR, &[(None, None)], &[]);
-        // Both years begin on a Monday. 1968 exercises uncached rule evaluation.
+        // Both years begin on a Monday. 1968 precedes the lunar and equinox tables.
         for year in [1968, 2024] {
             let jan = |day| Date::from_calendar_date(year, Month::January, day).unwrap();
             for (day, open) in [(1, true), (2, false), (5, true), (6, true)] {

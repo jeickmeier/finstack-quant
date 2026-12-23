@@ -164,6 +164,73 @@
 - Python and WASM never exposed these functions. No result or JSON shape
   changes.
 
+### Enum labels follow format options; percent and basis-point rates parse more slowly
+
+- **Rust:** `Display` on 14 core enums, including `DayCount`,
+  `BusinessDayConvention`, `CFKind` and `StubKind`, now follows a format width,
+  alignment and precision. `format!("{:>6}", stub)` pads the label. These
+  options used to be ignored. The labels themselves do not change.
+- **Rust, Python and WASM:** creating a `Rate` from percent or basis-point text
+  gives the same value and takes about 44 ns in Rust, up from 20 ns.
+- Content hashes and volatility surface bumps give the same results. Their
+  separate fast paths are gone.
+
+### Joint calendar ids resolve more slowly
+
+- Resolving a joined calendar id such as `nyse+gblo` returns the same calendar
+  and takes about 90 to 125 ns, up from 30 to 40 ns. A second copy of the id
+  rules, kept only for speed, is gone.
+
+### One calendar year cache for every supported year
+
+- Holiday lookups and business-day counts give the same results. Dates before
+  1970 or after 2150 now use the same year cache as other dates: a year of
+  lookups in 2151 takes about 3 µs, down from 11 to 23 µs.
+- A single-calendar Bus/252 count takes about 16 ns for one year, up from 13,
+  and 109 ns for ten years, up from 78. A ten-year joint count takes about
+  170 ns, up from 140.
+- Counting an empty range on a joint calendar now checks only that each member
+  covers the date, as it already did for a single calendar.
+
+### One evaluation loop for scalar expressions (Rust)
+
+- `CompiledExpr` gives the same values and errors. It now computes one value
+  at a time instead of using separate column, literal and reused-buffer paths.
+- Compiling and evaluating one row, which is how a composite instrument sizes
+  each leg, takes about 475 ns, down from 573. Evaluating many rows is slower:
+  a 256-row arithmetic chain over 16 columns takes about 12 µs, up from 1.2.
+
+### Bumped curves keep their id (Rust)
+
+- `Bumpable::apply_bump` on a discount, forward, hazard or parametric curve now
+  returns a curve with the original id. It used to add a suffix such as
+  `USD-OIS_bump_10bp` or `CDX_spread_50bp`. The other curve types and volatility
+  surfaces already kept theirs.
+- Bumped values do not change. Bumps made through `MarketContext` always kept
+  the id, so Python and WASM results are the same.
+
+### One path for bumping and restoring a curve
+
+- `MarketContext::bump`, `apply_curve_bump_in_place` and `revert_scratch_bump`
+  give the same results through one shared bump and one shared restore. A curve
+  bump takes up to 17 ns longer, and a repeated bump to the same curve about
+  75 ns longer, because the curve is always copied before it is changed.
+- A bump aimed at the wrong kind of curve now names both kinds the same way:
+  "expected HazardCurve, found DiscountCurve", where it said "found Discount".
+- A volatility bucket bump with both an invalid percentage and an unsupported
+  surface now reports the percentage first.
+
+### `MarketBump` holds a target (Rust)
+
+- The twelve `MarketBump` variants that paired an id with a `BumpSpec` are now
+  one, `MarketBump::Target { target, spec }`. Write
+  `MarketDataTarget::DiscountCurve(id).into_bump(spec)` instead of
+  `MarketBump::DiscountCurve { id, spec }`. `FxPct`, `VolBucketPct` and
+  `BaseCorrBucketPts` do not change.
+- `target_and_spec` returns a borrowed target.
+- `MarketBump` no longer reads or writes JSON; only a test did. Scenario files
+  use `OperationSpec` and are the same.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each

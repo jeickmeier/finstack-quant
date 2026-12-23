@@ -374,7 +374,7 @@ pub enum BusinessDayConvention {
 /// through `FromStr` and matches the JSON wire form.
 impl core::fmt::Display for BusinessDayConvention {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 
@@ -531,7 +531,7 @@ pub fn canonical_calendar_id(id: &str) -> crate::Result<String> {
 }
 
 /// Members of a `+`-joined calendar id: trimmed, lower-cased, sorted, de-duplicated.
-pub(super) fn joint_members(id: &str) -> Vec<String> {
+fn joint_members(id: &str) -> Vec<String> {
     let mut parts: Vec<String> = id
         .split('+')
         .map(|p| p.trim().to_ascii_lowercase())
@@ -556,138 +556,15 @@ fn joint_calendars() -> &'static JointCalendarMap {
     JOINT_CALENDARS.get_or_init(|| std::sync::RwLock::new(crate::FxHashMap::default()))
 }
 
-enum StackJointKey {
-    /// Input had an empty `+`-separated segment (malformed).
-    EmptyMember,
-    /// Input collapsed to one distinct lowercase member written in `buf[..len]`.
-    Single(usize),
-    /// Input normalized to `>= 2` sorted unique members joined by `+` in `buf[..len]`.
-    Joint(usize),
-    /// Exceeded stack capacity or non-ASCII; caller falls back to heap path.
-    Overflow,
-}
-
-#[inline]
-const fn is_ascii_trim_ws(b: u8) -> bool {
-    b.is_ascii_whitespace() || b == b'\x0b'
-}
-
-fn canonicalize_joint_stack(id: &str, out_buf: &mut [u8; 128]) -> StackJointKey {
-    let bytes = id.as_bytes();
-    if bytes.len() > 128 || !id.is_ascii() {
-        return StackJointKey::Overflow;
-    }
-    let mut lower_buf = [0u8; 128];
-    let mut spans = [(0usize, 0usize); 8];
-    let mut count = 0usize;
-    let mut write_pos = 0usize;
-
-    for raw in bytes.split(|&b| b == b'+') {
-        let mut start = 0usize;
-        let mut end = raw.len();
-        while start < end && is_ascii_trim_ws(raw[start]) {
-            start += 1;
-        }
-        while end > start && is_ascii_trim_ws(raw[end - 1]) {
-            end -= 1;
-        }
-        let seg = &raw[start..end];
-        if seg.is_empty() {
-            return StackJointKey::EmptyMember;
-        }
-        if count >= spans.len() || write_pos + seg.len() > lower_buf.len() {
-            return StackJointKey::Overflow;
-        }
-        let seg_start = write_pos;
-        for &b in seg {
-            lower_buf[write_pos] = b.to_ascii_lowercase();
-            write_pos += 1;
-        }
-        spans[count] = (seg_start, seg.len());
-        count += 1;
-    }
-    if count == 0 {
-        return StackJointKey::EmptyMember;
-    }
-
-    spans[..count].sort_unstable_by(|&(a_off, a_len), &(b_off, b_len)| {
-        lower_buf[a_off..a_off + a_len].cmp(&lower_buf[b_off..b_off + b_len])
-    });
-
-    // Deduplicate sorted spans in place.
-    let mut unique = 1usize;
-    for i in 1..count {
-        let (p_off, p_len) = spans[unique - 1];
-        let (c_off, c_len) = spans[i];
-        if lower_buf[p_off..p_off + p_len] != lower_buf[c_off..c_off + c_len] {
-            spans[unique] = spans[i];
-            unique += 1;
-        }
-    }
-
-    if unique == 1 {
-        let (off, len) = spans[0];
-        out_buf[..len].copy_from_slice(&lower_buf[off..off + len]);
-        return StackJointKey::Single(len);
-    }
-
-    let mut key_len = 0usize;
-    for (idx, &(off, len)) in spans[..unique].iter().enumerate() {
-        if idx > 0 {
-            if key_len >= out_buf.len() {
-                return StackJointKey::Overflow;
-            }
-            out_buf[key_len] = b'+';
-            key_len += 1;
-        }
-        if key_len + len > out_buf.len() {
-            return StackJointKey::Overflow;
-        }
-        out_buf[key_len..key_len + len].copy_from_slice(&lower_buf[off..off + len]);
-        key_len += len;
-    }
-    StackJointKey::Joint(key_len)
-}
-
 /// Resolve a `+`-joined identifier such as `"nyse+gblo"` to a union calendar.
 ///
 /// Members are trimmed, lower-cased, sorted and de-duplicated, so
 /// `"GBLO + nyse"` and `"nyse+gblo"` share one interned composite; a single
 /// distinct member resolves to that built-in calendar directly.
 fn joint_calendar(id: &str) -> crate::Result<&'static dyn HolidayCalendar> {
-    // Fast read-lock path (zero heap allocation on warm canonical or unnormalized hits).
-    {
-        let guard = joint_calendars()
-            .read()
-            .map_err(|_| crate::Error::Internal("joint calendar cache lock poisoned".into()))?;
-        if let Some(&existing) = guard.get(id) {
-            return Ok(existing);
-        }
-        let mut key_buf = [0u8; 128];
-        match canonicalize_joint_stack(id, &mut key_buf) {
-            StackJointKey::EmptyMember => {
-                return Err(crate::Error::Validation(format!(
-                    "malformed joint calendar id {id:?}: every '+'-separated member must be a calendar id"
-                )));
-            }
-            StackJointKey::Single(len) => {
-                drop(guard);
-                if let Ok(single) = core::str::from_utf8(&key_buf[..len]) {
-                    return calendar_by_id_strict(single);
-                }
-            }
-            StackJointKey::Joint(len) => {
-                if let Ok(key) = core::str::from_utf8(&key_buf[..len])
-                    && let Some(&existing) = guard.get(key)
-                {
-                    return Ok(existing);
-                }
-            }
-            StackJointKey::Overflow => {}
-        }
+    if let Some(existing) = interned_joint(id)? {
+        return Ok(existing);
     }
-
-    // Cold miss or slow path (> 8 segments, > 128 bytes, or non-ASCII).
     // `+a`, `a+`, `a++b` and `a+ +b` name an empty member: reject rather than
     // silently drop it (CORE-CONVENTIONS-006 item 9).
     if id.split('+').any(|member| member.trim().is_empty()) {
@@ -696,6 +573,13 @@ fn joint_calendar(id: &str) -> crate::Result<&'static dyn HolidayCalendar> {
         )));
     }
     let parts = joint_members(id);
+    if let [single] = parts.as_slice() {
+        return calendar_by_id_strict(single);
+    }
+    let key = parts.join("+");
+    if let Some(existing) = interned_joint(&key)? {
+        return Ok(existing);
+    }
     let members = parts
         .iter()
         .map(|part| {
@@ -704,10 +588,6 @@ fn joint_calendar(id: &str) -> crate::Result<&'static dyn HolidayCalendar> {
             })
         })
         .collect::<crate::Result<Vec<_>>>()?;
-    if let [single] = members.as_slice() {
-        return Ok(*single);
-    }
-    let key = parts.join("+");
     let composite = super::composite::CompositeCalendar::try_new(members)?;
     let mut interned = joint_calendars()
         .write()
@@ -719,6 +599,14 @@ fn joint_calendar(id: &str) -> crate::Result<&'static dyn HolidayCalendar> {
         Box::leak(Box::new(composite));
     interned.insert(key, composite);
     Ok(composite)
+}
+
+/// Interned union calendar stored under `key`, if one has been built.
+fn interned_joint(key: &str) -> crate::Result<Option<&'static dyn HolidayCalendar>> {
+    let interned = joint_calendars()
+        .read()
+        .map_err(|_| crate::Error::Internal("joint calendar cache lock poisoned".into()))?;
+    Ok(interned.get(key).copied())
 }
 
 /// Identifier of the holiday-free [`WEEKENDS_ONLY`](crate::dates::WEEKENDS_ONLY) calendar.
@@ -1081,15 +969,7 @@ mod joint_calendar_tests {
     }
 
     #[test]
-    fn joint_calendar_ids_trim_ascii_vertical_tab_like_str_trim() {
-        for b in 0u8..128 {
-            assert_eq!(
-                super::is_ascii_trim_ws(b),
-                (b as char).is_whitespace(),
-                "ASCII byte 0x{b:02x}"
-            );
-        }
-
+    fn joint_calendar_ids_trim_vertical_tabs() {
         let cal = super::calendar_by_id_strict("\x0bnyse+\x0bnyse")
             .expect("vertical-tab padded duplicate nyse resolves to nyse");
         assert_eq!(cal.metadata().expect("nyse metadata").id, "nyse");

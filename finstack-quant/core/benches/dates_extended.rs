@@ -1,10 +1,9 @@
 //! Checked benchmarks for extended calendar, date-adjustment, day-count, tenor, period, and volatility-clock paths.
 //!
-//! Because `year_cache::CACHE` is a process-wide private `OnceLock` spanning
-//! `1970..=2150` with no public clear API, honest uncached rule evaluation is
-//! measured via year `2151 > END_YEAR (2150)` on calendars with unbounded upper
-//! coverage (`nyse`, `gblo`, `target2`, `usny`; `jpto` is bounded at `2150-12-31`
-//! and is only queried inside `2025..2035`).
+//! The `calendar_2151` group covers a year past the lunar and equinox tables, on
+//! calendars with unbounded upper coverage (`nyse`, `gblo`, `target2`, `usny`).
+//! `jpto` is bounded at `2150-12-31` and is only queried inside `2025..2035`.
+//! Calendar years are cached process-wide, so every case measures warm lookups.
 //!
 //! Fixture construction and independent preflight assertions run inside each
 //! selected Criterion case closure before timing.
@@ -36,8 +35,8 @@ fn assert_close(actual: f64, expected: f64, tol: f64, label: &str) {
     );
 }
 
-fn bench_calendar_uncached_rule_scan_2151(c: &mut Criterion) {
-    let mut group = c.benchmark_group("calendar_uncached_rule_scan_2151");
+fn bench_calendar_2151(c: &mut Criterion) {
+    let mut group = c.benchmark_group("calendar_2151");
 
     let calendars: std::collections::BTreeMap<String, Vec<(bool, bool)>> =
         serde_json::from_str(include_str!("data/calendar_2151.json"))
@@ -686,7 +685,7 @@ fn bench_volatility_clock_expiry_time(c: &mut Criterion) {
 
 criterion_group!(
     benches,
-    bench_calendar_uncached_rule_scan_2151,
+    bench_calendar_2151,
     bench_calendar_joint_resolve,
     bench_calendar_joint_ops,
     bench_date_adjust,

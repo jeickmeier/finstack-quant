@@ -644,7 +644,7 @@ pub(super) fn missing_termination_status() -> crate::Error {
 impl std::fmt::Display for DayCount {
     /// Writes the serde label (`act_360`, `30e_360_isda`, ...).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 

@@ -18,7 +18,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
 use finstack_quant_core::market_data::traits::Discounting;
@@ -205,14 +205,12 @@ fn bump_rate_curves(market: &MarketContext, bp: f64) -> Result<MarketContext> {
     let bumps: Vec<MarketBump> = market
         .iter_curves()
         .filter_map(|(id, storage)| match storage {
-            CurveStorage::Discount(_) => Some(MarketBump::DiscountCurve {
-                id: id.clone(),
-                spec,
-            }),
-            CurveStorage::Forward(_) => Some(MarketBump::ForwardCurve {
-                id: id.clone(),
-                spec,
-            }),
+            CurveStorage::Discount(_) => {
+                Some(MarketDataTarget::DiscountCurve(id.clone()).into_bump(spec))
+            }
+            CurveStorage::Forward(_) => {
+                Some(MarketDataTarget::ForwardCurve(id.clone()).into_bump(spec))
+            }
             _ => None,
         })
         .collect();

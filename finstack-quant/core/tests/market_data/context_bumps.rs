@@ -3,7 +3,7 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{InflationIndex, MarketScalar};
@@ -34,9 +34,9 @@ fn ordered_bumps_compose_repeated_scalar_targets() {
     let context =
         MarketContext::new().insert_price("SPOT", MarketScalar::unitless(100.0).expect("100"));
     let bumped = context
-        .bump([1.1, 1.2].map(|factor| MarketBump::UnitlessScalar {
-            id: CurveId::new("SPOT"),
-            spec: BumpSpec::multiplier(factor),
+        .bump([1.1, 1.2].map(|factor| {
+            MarketDataTarget::UnitlessScalar(CurveId::new("SPOT"))
+                .into_bump(BumpSpec::multiplier(factor))
         }))
         .expect("ordered scalar bumps");
     let Some(value) = bumped.get_price("SPOT").expect("spot").get_unitless() else {
@@ -49,14 +49,9 @@ fn ordered_bumps_compose_repeated_scalar_targets() {
     );
 
     let failed = context.bump([
-        MarketBump::UnitlessScalar {
-            id: CurveId::new("SPOT"),
-            spec: BumpSpec::multiplier(1.1),
-        },
-        MarketBump::UnitlessScalar {
-            id: CurveId::new("SPOT"),
-            spec: BumpSpec::multiplier(f64::NAN),
-        },
+        MarketDataTarget::UnitlessScalar(CurveId::new("SPOT")).into_bump(BumpSpec::multiplier(1.1)),
+        MarketDataTarget::UnitlessScalar(CurveId::new("SPOT"))
+            .into_bump(BumpSpec::multiplier(f64::NAN)),
     ]);
     assert!(failed.is_err());
     assert_eq!(
@@ -83,10 +78,7 @@ fn ordered_bumps_compose_mixed_bucket_and_parallel_shocks_to_one_curve() {
         BumpSpec::triangular_key_rate_bucket_bp(Some(3.0), 5.0, Some(7.0), 20.0),
         BumpSpec::parallel_bp(-4.0),
     ]
-    .map(|spec| MarketBump::DiscountCurve {
-        id: CurveId::new("USD"),
-        spec,
-    });
+    .map(|spec| MarketDataTarget::DiscountCurve(CurveId::new("USD")).into_bump(spec));
     let batched = context.bump(bumps.clone()).expect("composed curve shocks");
     let sequential = bumps.into_iter().fold(context.clone(), |market, bump| {
         market.bump([bump]).expect("single curve shock")
@@ -131,10 +123,7 @@ fn ordered_bumps_preserve_mixed_surface_operations() {
         .build()
         .expect("surface");
     let context = MarketContext::new().insert_surface(surface);
-    let additive = MarketBump::VolSurface {
-        id: CurveId::new("VOL"),
-        spec: surface_spec(0.1),
-    };
+    let additive = MarketDataTarget::VolSurface(CurveId::new("VOL")).into_bump(surface_spec(0.1));
     let relative = MarketBump::VolBucketPct {
         vol_surface_id: CurveId::new("VOL"),
         expiries: None,
@@ -192,10 +181,8 @@ fn inflation_curve_bump_preserves_realized_same_id_index() {
         .insert_inflation_index(index);
 
     let bumped = context
-        .bump([MarketBump::InflationCurve {
-            id: CurveId::new("US-CPI"),
-            spec: BumpSpec::inflation_shift_pct(0.01),
-        }])
+        .bump([MarketDataTarget::InflationCurve(CurveId::new("US-CPI"))
+            .into_bump(BumpSpec::inflation_shift_pct(0.01))])
         .expect("inflation market bump");
     assert!(
         bumped
@@ -229,10 +216,11 @@ fn inflation_curve_key_rate_bump_preserves_interp_and_extrapolation() {
     let bumped = MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
-        .bump([MarketBump::InflationCurve {
-            id: CurveId::new("US-CPI"),
-            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 10.0),
-        }])
+        .bump([
+            MarketDataTarget::InflationCurve(CurveId::new("US-CPI")).into_bump(
+                BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 10.0),
+            ),
+        ])
         .expect("inflation curve key-rate bump");
 
     let rebuilt = bumped.get_inflation_curve("US-CPI").expect("bumped curve");
@@ -257,10 +245,8 @@ fn inflation_curve_bump_preserves_extrapolation_policy() {
     let bumped = MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
-        .bump([MarketBump::InflationCurve {
-            id: CurveId::new("US-CPI"),
-            spec: BumpSpec::inflation_shift_pct(0.01),
-        }])
+        .bump([MarketDataTarget::InflationCurve(CurveId::new("US-CPI"))
+            .into_bump(BumpSpec::inflation_shift_pct(0.01))])
         .expect("inflation curve bump");
 
     assert_eq!(
@@ -513,14 +499,10 @@ fn failed_scratch_and_copy_bumps_leave_live_curves_unchanged() {
     assert!(
         scratch
             .bump([
-                MarketBump::DiscountCurve {
-                    id: CurveId::from("USD-OIS"),
-                    spec: BumpSpec::parallel_bp(1.0),
-                },
-                MarketBump::ForwardCurve {
-                    id: CurveId::from("USD-SOFR-3M"),
-                    spec: BumpSpec::parallel_bp(f64::INFINITY),
-                },
+                MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))
+                    .into_bump(BumpSpec::parallel_bp(1.0)),
+                MarketDataTarget::ForwardCurve(CurveId::from("USD-SOFR-3M"))
+                    .into_bump(BumpSpec::parallel_bp(f64::INFINITY)),
             ])
             .is_err()
     );
@@ -566,13 +548,12 @@ fn missing_curve_bumps_report_the_first_missing_id_in_caller_order() {
         "QQ-MISSING",
         "BB-MISSING",
     ];
-    let bumps = std::iter::once(MarketBump::DiscountCurve {
-        id: CurveId::from("USD-OIS"),
-        spec: BumpSpec::parallel_bp(1.0),
-    })
-    .chain(ids.iter().map(|id| MarketBump::DiscountCurve {
-        id: CurveId::from(*id),
-        spec: BumpSpec::parallel_bp(1.0),
+    let bumps = std::iter::once(
+        MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))
+            .into_bump(BumpSpec::parallel_bp(1.0)),
+    )
+    .chain(ids.iter().map(|id| {
+        MarketDataTarget::DiscountCurve(CurveId::from(*id)).into_bump(BumpSpec::parallel_bp(1.0))
     }));
     let err = market.bump(bumps).expect_err("missing curves must fail");
     assert!(
@@ -662,18 +643,11 @@ fn namespace_local_vol_ids_coexist_and_typed_bumps_isolate_stores() {
     // Typed bumps target only their declared store and leave sibling stores unchanged.
     let bumped = multi
         .bump([
-            MarketBump::DiscountCurve {
-                id: CurveId::new("SHARED-ID"),
-                spec: BumpSpec::parallel_bp(10.0),
-            },
-            MarketBump::UnitlessScalar {
-                id: CurveId::new("SHARED-ID"),
-                spec: BumpSpec::multiplier(2.0),
-            },
-            MarketBump::VolSurface {
-                id: CurveId::new("SHARED-ID"),
-                spec: surface_spec(0.05),
-            },
+            MarketDataTarget::DiscountCurve(CurveId::new("SHARED-ID"))
+                .into_bump(BumpSpec::parallel_bp(10.0)),
+            MarketDataTarget::UnitlessScalar(CurveId::new("SHARED-ID"))
+                .into_bump(BumpSpec::multiplier(2.0)),
+            MarketDataTarget::VolSurface(CurveId::new("SHARED-ID")).into_bump(surface_spec(0.05)),
         ])
         .expect("typed bumps on shared id succeed cleanly");
     assert!(
@@ -769,10 +743,7 @@ fn vol_cube_and_fx_delta_surface_bumps_fail_closed_naming_registry_kind() {
         assert!(err_bucket.to_string().contains(expected_kind));
 
         let err_curve = ctx
-            .bump([MarketBump::VolSurface {
-                id: CurveId::new(id),
-                spec: surface_spec(0.01),
-            }])
+            .bump([MarketDataTarget::VolSurface(CurveId::new(id)).into_bump(surface_spec(0.01))])
             .expect_err("curve/surface bump must fail closed");
         assert!(err_curve.to_string().contains(expected_kind));
     }
