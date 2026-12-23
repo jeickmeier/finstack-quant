@@ -9,6 +9,7 @@ use crate::pnl_support::*;
 use crate::{AttributionFactor, AttributionMethod, PnlAttribution};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::Result;
+use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use serde::{Deserialize, Serialize};
@@ -30,9 +31,13 @@ pub struct TaylorAttributionConfig {
     #[serde(default = "default_credit_spread_bump_bp")]
     pub credit_spread_bump_bp: f64,
 
-    /// Vol bump size for vega computation (absolute vol points, e.g. 0.01 = 1%).
-    #[serde(default = "default_vol_bump")]
-    pub vol_bump: f64,
+    /// Vol bump size for vega, in the unit the surface is quoted in: `0.01` is
+    /// one Black vol point and `0.0001` is one normal basis point. It must be
+    /// below the lowest quote on the surface. When absent, a Black surface is
+    /// bumped by one vol point and a normal surface by one basis point, or by
+    /// half the lowest quote if that is smaller.
+    #[serde(default)]
+    pub vol_bump: Option<f64>,
 }
 
 pub(super) fn default_rate_bump_bp() -> f64 {
@@ -41,9 +46,6 @@ pub(super) fn default_rate_bump_bp() -> f64 {
 pub(super) fn default_credit_spread_bump_bp() -> f64 {
     1.0
 }
-pub(super) fn default_vol_bump() -> f64 {
-    0.01
-}
 
 impl Default for TaylorAttributionConfig {
     fn default() -> Self {
@@ -51,7 +53,7 @@ impl Default for TaylorAttributionConfig {
             include_gamma: false,
             rate_bump_bp: default_rate_bump_bp(),
             credit_spread_bump_bp: default_credit_spread_bump_bp(),
-            vol_bump: default_vol_bump(),
+            vol_bump: None,
         }
     }
 }
@@ -59,14 +61,15 @@ impl Default for TaylorAttributionConfig {
 impl TaylorAttributionConfig {
     /// Validates configuration parameters.
     ///
-    /// Rate and credit bumps are in basis points; `vol_bump` is an absolute
-    /// volatility fraction (for example, `0.01` is one volatility point).
+    /// Rate and credit bumps are in basis points; `vol_bump` is in the quote
+    /// unit of the surface it moves.
     ///
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] unless each rate and
-    /// credit bump lies in `[0.01, 100]` bp and the volatility bump lies in
-    /// `[1e-4, 0.20]`.
+    /// credit bump lies in `[0.01, 100]` bp and a given volatility bump is
+    /// finite and positive. Its size against the quotes is checked when the
+    /// surface is bumped.
     ///
     /// The lower bounds guard the second-difference noise floor: a bump `h`
     /// far below the optimal finite-difference step makes the gamma estimate
@@ -90,14 +93,31 @@ impl TaylorAttributionConfig {
                 self.credit_spread_bump_bp
             )));
         }
-        if !self.vol_bump.is_finite() || !(1e-4..=0.20).contains(&self.vol_bump) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Volatility bump size must lie in [1e-4, 0.20] absolute vol (below 1e-4 the \
-                 second-difference volga is cancellation noise), got {:.6}",
-                self.vol_bump
-            )));
+        if let Some(bump) = self.vol_bump {
+            finstack_quant_core::validation::validate_f64_positive(bump, "vol_bump")?;
         }
         Ok(())
+    }
+
+    /// The vega bump for `surface`, in its own quote unit.
+    pub(super) fn vol_bump_for(&self, surface: &VolSurface) -> Result<f64> {
+        let lowest = surface.vols().iter().copied().fold(f64::INFINITY, f64::min);
+        let bump = self.vol_bump.unwrap_or_else(|| {
+            let market_step = match surface.quote_type() {
+                VolQuoteType::BlackLognormal | VolQuoteType::ShiftedBlackLognormal => 0.01,
+                VolQuoteType::Normal => 0.0001,
+            };
+            f64::min(market_step, 0.5 * lowest)
+        });
+        if bump > 0.0 && bump < lowest {
+            return Ok(bump);
+        }
+        Err(finstack_quant_core::Error::Validation(format!(
+            "volatility bump {bump} must be positive and below {lowest}, the lowest {} quote on \
+             surface '{}'",
+            surface.quote_type(),
+            surface.id()
+        )))
     }
 }
 
@@ -243,7 +263,8 @@ pub(super) fn compute_taylor_result(
     // Theta's endpoint and the expansion point of the rate and vol
     // sensitivities. Without it neither theta nor those factors has a base.
     acc.num_repricings += 1;
-    let horizon = match Horizon::build(&instrument_t0, market_t0, as_of_t0, as_of_t1) {
+    let window = HorizonWindow::for_request(request, instrument_t0.as_ref(), &market_deps);
+    let horizon = match Horizon::build(&instrument_t0, window) {
         Ok(horizon) => Some(horizon),
         Err(e) => {
             tracing::warn!(error = %e, "Taylor attribution: horizon valuation failed");
@@ -492,7 +513,6 @@ pub(super) fn compute_taylor_result(
                 strike: *strike,
                 market_t0,
                 market_t1,
-                as_of_t0,
                 horizon,
                 config,
                 repricings: &mut repricings,
@@ -539,10 +559,10 @@ pub(super) fn compute_taylor_result(
         let mut repricings = 0;
         let result = restored_family_factor(
             request,
+            &window,
             &restore,
             pv_t1,
-            AttributionFactor::Volatility,
-            MarketRestoreFlags::VOL,
+            (AttributionFactor::Volatility, MarketRestoreFlags::VOL),
             &name,
             &mut repricings,
         );
@@ -556,10 +576,10 @@ pub(super) fn compute_taylor_result(
         let mut repricings = 0;
         let result = restored_family_factor(
             request,
+            &window,
             &scalar_vol_restore,
             pv_t1,
-            AttributionFactor::Volatility,
-            MarketRestoreFlags::VOL,
+            (AttributionFactor::Volatility, MarketRestoreFlags::VOL),
             "Vol:scalars",
             &mut repricings,
         );
@@ -586,10 +606,10 @@ pub(super) fn compute_taylor_result(
         let fx_snapshot = MarketSnapshot::extract(market_t0, MarketRestoreFlags::FX);
         match restored_family_factor(
             request,
+            &window,
             &fx_snapshot,
             pv_t1,
-            AttributionFactor::Fx,
-            MarketRestoreFlags::FX,
+            (AttributionFactor::Fx, MarketRestoreFlags::FX),
             "Fx",
             &mut acc.num_repricings,
         ) {
@@ -627,11 +647,11 @@ pub(super) fn compute_taylor_result(
             record_restored_family_factor(
                 &mut acc,
                 request,
+                &window,
                 &market_deps,
                 pv_t1,
                 (factor, flags),
-                factor_kind,
-                factor_name,
+                (factor_kind, factor_name),
             );
         }
     }
@@ -642,9 +662,8 @@ pub(super) fn compute_taylor_result(
         .unwrap_or_else(|| extract_model_params(instrument.as_ref()));
     if !matches!(params_t0, ModelParamsSnapshot::None) {
         let result = compute_model_params_factor(
-            instrument,
-            market_t1,
-            as_of_t1,
+            request,
+            &window,
             pv_t1,
             &params_t0,
             &mut acc.num_repricings,
@@ -697,10 +716,10 @@ pub(super) fn compute_taylor_result(
                 let mut repricings = 0;
                 let combined = restored_family_factor(
                     request,
+                    &window,
                     &snapshot,
                     pv_t1,
-                    AttributionFactor::RatesCurves,
-                    MarketRestoreFlags::RATES,
+                    (AttributionFactor::RatesCurves, MarketRestoreFlags::RATES),
                     "Rates",
                     &mut repricings,
                 );
@@ -712,7 +731,7 @@ pub(super) fn compute_taylor_result(
                         .to_string(),
                 );
             } else {
-                record_fixing_factor(&mut acc, request, frozen, pv_t1);
+                record_fixing_factor(&mut acc, request, &horizon, &market_deps, pv_t1);
             }
             acc.theta_coupon_income = Some(coupon_income);
             acc.theta_cash_paid = Some(cash_paid);
@@ -848,7 +867,7 @@ pub(crate) fn attribute_pnl_taylor(
                     cash_paid,
                     income_cash_paid: ci,
                     delta_accrued: None,
-                    flat_window_diff: None,
+                    constant_yield_return: None,
                     funding_cost: None,
                     num_repricings: 0,
                     warnings: Vec::new(),
@@ -874,15 +893,12 @@ pub(crate) fn attribute_pnl_taylor(
         attribution.result_invalid = true;
     }
 
-    // After every factor: the fixing surprise in the window's cash adds to rates.
+    // After every factor: cash the window paid beyond its opening projection.
     if let Some(cash) = projected_cash {
-        book_realized_period_cash(
-            &mut attribution,
-            instrument.as_ref(),
-            (request.market_t0, request.market_t1),
-            (request.as_of_t0, request.as_of_t1),
-            cash,
-        )?;
+        let opening = instrument_at_t0(instrument, request.model_params_t0)?;
+        let dependencies = attribution_dependencies(opening.as_ref(), request.market_t0)?;
+        let window = HorizonWindow::for_request(request, opening.as_ref(), &dependencies);
+        book_realized_period_cash(&mut attribution, opening.as_ref(), &window, cash, |_| true)?;
     }
 
     finalize_attribution(

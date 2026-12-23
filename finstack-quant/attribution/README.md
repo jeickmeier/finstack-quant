@@ -238,14 +238,27 @@ rustdoc.
   parallelizing an outer portfolio or batch loop, so the outer position loop
   owns Rayon and avoids nested thread-pool contention.
 - Taylor attribution uses central differences by default. Set bump sizes
-  through `TaylorAttributionConfig`. A surface with one reference strike
+  through `TaylorAttributionConfig`. `vol_bump` is in the surface's own quote
+  unit. When omitted it is 0.01 for Black quotes and 0.0001 (1 bp) for normal
+  quotes, and at most half the lowest quote. A surface with one reference strike
   and expiry pairs vega with the move at that quote. For multiple strikes,
   such as the two bounds of a range accrual, the engine restores and
   reprices the surface once to capture changes in skew.
 - Strict mode is the spec/execution default (`AttributionOptions::strict_validation`
-  omitted or `true`): per-factor pricing errors propagate so official reports
-  fail closed. Set `strict_validation = false` only for diagnostic runs; those
-  log the failure via `tracing` and zero the factor into residual.
+  omitted or `true`): a result flagged `result_invalid` is returned as an
+  error, so official reports fail closed. Set `strict_validation = false` only
+  for diagnostic runs; those leave the failed factor in the residual and name
+  it in `meta.notes`. Strict mode does not check the size of the residual.
+- Metrics-based attribution flags the result invalid when a market source the
+  instrument declares has moved and no supplied metric measures it, for
+  example a SABR cube or a dividend yield.
+- Total P&L includes every payment due inside the window. A payment fixed by a
+  price observed inside the window is taken from the closing market. The
+  difference from the amount projected at the opening goes to the factor that
+  was observed, not to carry. A payment that cannot be determined is an error.
+- A scenario horizon has no recorded closes. Set
+  `AttributionRequest::simulated_closing` for one, so observed levels stay at
+  their opening values.
 - Output rounding follows `FinstackConfig::rounding`; `AttributionOptions::rounding_scale`
   overrides the per-currency scale for a single run.
 

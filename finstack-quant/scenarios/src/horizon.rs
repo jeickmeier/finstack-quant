@@ -68,8 +68,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::CalendarId;
-use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::PricingOptions;
+use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 
 use crate::engine::ApplicationReport;
 use crate::{ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec};
@@ -419,29 +418,12 @@ impl HorizonAnalysis {
         as_of_t1: Date,
     ) -> crate::Result<(Money, Money, PnlAttribution)> {
         let pricing_options = self.pricing_options();
-        let prepared_endpoints = if as_of_t1 > as_of_t0 {
-            instrument
-                .horizon_observed_state(
-                    market_t0,
-                    as_of_t0,
-                    as_of_t1,
-                    instrument.default_model(),
-                    false,
-                )?
-                .map(|rolled_inst| -> crate::Result<(Money, Money)> {
-                    let val_t0 = instrument.value(market_t0, as_of_t0)?;
-                    let val_t1 = rolled_inst.value(market_t1, as_of_t1)?;
-                    Ok((val_t0, val_t1))
-                })
-                .transpose()?
-        } else {
-            None
-        };
         let request = AttributionRequest {
             execution_policy: ExecutionPolicy::Parallel,
             strict_validation: false,
             pricing_options: Some(&pricing_options),
-            prepared_endpoints,
+            // A roll publishes no closing prices: observed levels stay held.
+            simulated_closing: true,
             ..AttributionRequest::new(
                 instrument,
                 market_t0,

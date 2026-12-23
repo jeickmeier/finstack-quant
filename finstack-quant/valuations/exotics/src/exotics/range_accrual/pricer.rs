@@ -294,29 +294,11 @@ fn compute_known_value(
     as_of: Date,
     payment_date: Date,
 ) -> Result<Money> {
-    match (
-        inst.terms.past_observations_in_range,
-        inst.terms.total_past_observations,
-    ) {
-        (Some(in_range), Some(total)) if total > 0 => {
-            let accrual_fraction = in_range as f64 / total as f64;
-            let fv = inst.terms.notional.amount()
-                * inst.terms.coupon_rate
-                * inst.terms.accrual_year_fraction()?
-                * accrual_fraction;
-            let discount_factor = curves
-                .get_discount(inst.terms.discount_curve_id.as_str())?
-                .df_between_dates(as_of, payment_date)?;
-            Ok(Money::from_model_value(
-                fv * discount_factor,
-                inst.terms.notional.currency(),
-            )?)
-        }
-        _ => Err(finstack_quant_core::Error::Validation(format!(
-            "RangeAccrual '{}' is fully observed but historical fixing counts are missing or invalid",
-            inst.id
-        ))),
-    }
+    let coupon = inst.terms.fixed_coupon("RangeAccrual", &inst.id)?;
+    let discount_factor = curves
+        .get_discount(inst.terms.discount_curve_id.as_str())?
+        .df_between_dates(as_of, payment_date)?;
+    Money::from_model_value(coupon * discount_factor, inst.terms.notional.currency())
 }
 
 impl Default for RangeAccrualMcPricer {

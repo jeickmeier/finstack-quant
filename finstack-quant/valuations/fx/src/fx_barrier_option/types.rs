@@ -437,9 +437,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxBarrierOption
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.domestic_discount_curve_id.clone());
         deps.add_discount_curve(self.foreign_discount_curve_id.clone());
-        if let Some(spot_id) = self.fx_spot_id.as_ref() {
-            deps.add_market_scalar_id(spot_id.as_str());
-        }
+        // The spot scalar replaces the FX matrix when it is named.
+        match self.fx_spot_id.as_ref() {
+            Some(spot_id) => deps.add_market_scalar_id(spot_id.as_str()),
+            None => deps.add_fx_pair(self.base_currency, self.quote_currency),
+        };
         deps.add_volatility_dependency(
             finstack_quant_valuations_core::instruments::VolatilityDependency::new(
                 self.vol_surface_id.clone(),
@@ -447,7 +449,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxBarrierOption
                 Some(self.strike),
             ),
         );
-        deps.add_fx_pair(self.base_currency, self.quote_currency);
         Ok(deps)
     }
 
@@ -493,31 +494,56 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxBarrierOption
         ))
     }
 
-    /// Roll the observed barrier state with spot held at its `as_of` level.
+    /// Roll the observed barrier state and the volatility at their `as_of` levels.
     ///
     /// When the roll enters the monitoring window (continuous monitoring from
     /// `monitoring_start_date`, a discrete observation date before
     /// `rolled_date`, or expiry) and no state is recorded, the copy records
     /// the barrier as breached exactly when the `as_of` FX spot is at or
-    /// beyond it.
+    /// beyond it. Before expiry the copy also holds the opening effective
+    /// volatility.
     ///
     /// # Arguments
     /// * `market` - Market at `as_of` supplying the FX spot held over the roll.
     /// * `as_of` - Valuation date the roll starts from.
     /// * `rolled_date` - Date theta reprices at, capped at expiry.
-    /// * `_model` - Selected pricing model. This observation rule uses the instrument's lifecycle terms.
+    /// * `model` - Selected pricing model. Every model reads the same held state.
     fn theta_observed_state(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
         rolled_date: Date,
-        _model: finstack_quant_valuations_core::pricer::ModelKey,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if self.observed_barrier_breached.is_some() || as_of > self.expiry {
+        self.horizon_observed_state(
+            market,
+            as_of,
+            rolled_date,
+            model,
+            finstack_quant_valuations_core::instruments::HorizonHold {
+                observations: true,
+                volatility: true,
+            },
+        )
+    }
+
+    fn horizon_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+        hold: finstack_quant_valuations_core::instruments::HorizonHold,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if as_of > self.expiry {
             return Ok(None);
         }
+        let mut held = self.clone();
+        let mut changed = false;
         let monitored = rolled_date >= self.expiry
             || match &self.monitoring {
                 Monitoring::Continuous => self
@@ -527,18 +553,36 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxBarrierOption
                     observation_dates.iter().any(|date| *date < rolled_date)
                 }
             };
-        if !monitored {
-            return Ok(None);
+        if hold.observations && monitored && self.observed_barrier_breached.is_none() {
+            let spot = super::pricer::resolve_fx_spot(self, market, as_of)?;
+            held.observed_barrier_breached = Some(if self.barrier_type.is_up() {
+                spot >= self.barrier
+            } else {
+                spot <= self.barrier
+            });
+            changed = true;
         }
-        let spot = super::pricer::resolve_fx_spot(self, market, as_of)?;
-        let breached = if self.barrier_type.is_up() {
-            spot >= self.barrier
-        } else {
-            spot <= self.barrier
-        };
-        let mut observed = self.clone();
-        observed.observed_barrier_breached = Some(breached);
-        Ok(Some(Box::new(observed)))
+        if hold.volatility
+            && let Some(sigma) = crate::market_inputs::held_volatility(
+                super::pricer::input_request(self, market, as_of),
+                rolled_date,
+            )?
+        {
+            held.instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(sigma);
+            changed = true;
+        }
+        Ok(changed.then(|| {
+            Box::new(held) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
+    }
+
+    /// The recorded barrier state fixes the payment only when it leaves no
+    /// vanilla payoff. Otherwise the payoff needs the spot at expiry, which the
+    /// contract does not record.
+    fn has_settlement_record(&self) -> bool {
+        self.observed_barrier_breached == Some(self.barrier_type.is_knock_out())
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

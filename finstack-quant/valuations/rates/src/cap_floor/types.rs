@@ -936,6 +936,50 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
         self.final_fixing_date().ok()
     }
 
+    fn projected_fixing_observations(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        let mut observations = Vec::new();
+        for period in self.pricing_periods()? {
+            if period.payment_date > as_of {
+                observations.extend(crate::cap_floor::pricing::settlement::projected_fixings(
+                    self, &period, market, as_of,
+                )?);
+            }
+        }
+        Ok(observations)
+    }
+
+    /// Coupons settled in `(start_date, end_date]`, less a premium the holder pays there.
+    fn period_cash_override(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: finstack_quant_core::dates::Date,
+        end_date: finstack_quant_core::dates::Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+        crate::cap_floor::pricing::settlement::settled_payments(self, market, start_date, end_date)?
+            .into_iter()
+            .try_fold(PeriodCash::zero(base_currency), |cash, (date, paid)| {
+                let paid = finstack_quant_core::money::Money::from_model_value(
+                    paid,
+                    self.notional.currency(),
+                )?;
+                cash.checked_add(PeriodCash::paid_on(
+                    paid,
+                    false,
+                    market,
+                    date,
+                    base_currency,
+                )?)
+            })
+            .map(Some)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

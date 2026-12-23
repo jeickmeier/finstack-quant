@@ -209,6 +209,10 @@ macro_rules! impl_future_option_instrument {
                 Ok(Some(Box::new(observed)))
             }
 
+            fn has_settlement_record(&self) -> bool {
+                self.terms.has_settlement_record()
+            }
+
             $crate::impl_focused_pricing_overrides!();
         }
 

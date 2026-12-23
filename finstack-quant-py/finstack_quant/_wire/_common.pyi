@@ -9908,9 +9908,13 @@ class TaylorAttributionConfig(TypedDict):
     """
     Rate bump size for DV01 computation (basis points).
     """
-    vol_bump: NotRequired[float]
+    vol_bump: NotRequired[float | None]
     """
-    Vol bump size for vega computation (absolute vol points, e.g. 0.01 = 1%).
+    Vol bump size for vega, in the unit the surface is quoted in: `0.01` is
+    one Black vol point and `0.0001` is one normal basis point. It must be
+    below the lowest quote on the surface. When absent, a Black surface is
+    bumped by one vol point and a normal surface by one basis point, or by
+    half the lowest quote if that is smaller.
     """
 
 TbaTerm: TypeAlias = Literal["fifteen_year", "twenty_year", "thirty_year"]
@@ -19423,7 +19427,7 @@ class NdfDict(TypedDict):
     Forward rate uses the explicit override or covered interest rate parity
     with both currency curves.
 
-    ## Post-Fixing (observed_fixing = Some)
+    ## Post-Fixing (observed_fixing = Some, valued on or after `fixing_date`)
     Uses the observed fixing rate for settlement calculation.
 
     The settlement formula depends on `quote_convention`:
@@ -19713,9 +19717,10 @@ class PnlAttributionDict(TypedDict):
     result_invalid: bool
     """
     True if residual computation encountered non-finite (NaN/Inf) inputs,
-    or if any factor P&L value is non-finite. When `true`, `residual` and
-    `meta.residual_pct` are not meaningful and downstream callers should
-    treat the attribution as invalid.
+    if any factor P&L value is non-finite, or if the metrics-based method
+    could not measure the move of a market source the instrument declares.
+    `meta.notes` says which. When `true`, the factors do not explain the
+    total and downstream callers should treat the attribution as invalid.
     """
     sensitivity_steps: NotRequired[list[SensitivityStep]]
     """

@@ -1,5 +1,6 @@
 //! Endpoint valuation, P&L differencing, execution-policy mapping, and finalization.
 
+use super::HorizonWindow;
 use crate::AttributionRequest;
 use crate::factors::MarketRestoreFlags;
 use crate::model_params::{ModelParamsSnapshot, instrument_with_model_params};
@@ -98,6 +99,15 @@ pub(crate) fn rate_forwards<'a>(
         .filter(|id| market.curve(id).and_then(|curve| curve.price()).is_none())
 }
 
+/// Whether the instrument reads a series of prices or index levels.
+pub(crate) fn declares_level_series(deps: &MarketDependencies) -> bool {
+    let price_fixings = crate::factors::price_fixing_ids(deps);
+    deps.series_ids.iter().any(|id| {
+        !id.starts_with(finstack_quant_core::market_data::fixings::FIXING_PREFIX)
+            || price_fixings.iter().any(|fixing| fixing.as_str() == id)
+    })
+}
+
 /// Expand credit indices to their underlying hazards for attribution.
 ///
 /// A credit index carries either a complete issuer-curve pool or one index
@@ -179,7 +189,7 @@ impl InstrumentFactorUse {
                 MarketRestoreFlags::VOL,
             ),
             (
-                !deps.market_scalar_ids.is_empty() || price_forwards,
+                !deps.market_scalar_ids.is_empty() || price_forwards || declares_level_series(deps),
                 MarketRestoreFlags::SCALARS,
             ),
         ];
@@ -379,6 +389,18 @@ pub(crate) fn instrument_at_t0(
     }
 }
 
+/// `instrument` with its dated record stated at `as_of`.
+///
+/// Most contracts carry no dated record and are returned as they are.
+pub(crate) fn recorded_instrument(
+    instrument: &Arc<dyn Instrument>,
+    as_of: Date,
+) -> Arc<dyn Instrument> {
+    instrument
+        .recorded_at(as_of)
+        .map_or_else(|| Arc::clone(instrument), Arc::from)
+}
+
 /// Price both endpoints of a repricing request.
 ///
 /// Returns the T₀-parameter instrument with the unscaled `(T₀, T₁)` values.
@@ -389,12 +411,15 @@ pub(crate) fn endpoint_values(
     let instrument_t0 = instrument_at_t0(request.instrument, request.model_params_t0)?;
     let (val_t0, val_t1) = match request.prepared_endpoints {
         Some(endpoints) => endpoints,
-        None => (
-            instrument_t0.value(request.market_t0, request.as_of_t0)?,
-            request
-                .instrument
-                .value(request.market_t1, request.as_of_t1)?,
-        ),
+        None => {
+            let instrument = request.instrument.as_ref();
+            let deps = attribution_dependencies(instrument, request.market_t0)?;
+            let window = HorizonWindow::for_request(request, instrument, &deps);
+            (
+                instrument_t0.value(request.market_t0, request.as_of_t0)?,
+                window.value(instrument, request.market_t1, MarketRestoreFlags::empty())?,
+            )
+        }
     };
     Ok((instrument_t0, val_t0, val_t1))
 }

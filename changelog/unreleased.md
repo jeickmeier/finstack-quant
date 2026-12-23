@@ -17,6 +17,58 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### P&L attribution counts every payment inside the window
+
+- **Option and cap settlements** were missing from total P&L in all four
+  methods. A USD 10m 3% cap that receives 25,000 on a caplet fixed at 4%
+  reported a total of -25,027.63 with markets unchanged. It is -27.63. A
+  thousand calls struck at 100 that expire at 115 and pay two days later
+  reported -10,010.96 over that window. They earn 4,989.04.
+- **Payments fixed by a price observed inside the window** were booked at the
+  opening projection. A commodity forward delivered at 80 against a contract
+  price of 65 reported 0.55 instead of 9,992.88. A USD 5m bond index total
+  return swap reported 47,505 instead of 144,411. The difference from the
+  projected amount is now booked to the factor that was observed, and a note
+  states both amounts.
+- **Missing records are errors.** An NDF past its fixing date without a
+  recorded fixing, or an option without its settlement record, no longer
+  returns a total without the payment.
+- **Products that fix on the closing date** no longer count the move twice. A
+  commodity forward maturing that day put 9,988 of spot P&L into rates as well,
+  offset in the residual.
+- **Fixings observed inside the window** are spot P&L, not carry. For an Asian
+  option whose spot moves from 100 to 110, carry was +717 and is -58.
+- **Pull to par** discounts the bond's flows at its own opening yield. A par
+  bond with a 200 bp credit spread reported +2,899 per USD 1m over 90 days. It
+  is -115. The rest moves to roll-down, and total carry does not change.
+- **FX touch, barrier and digital options, and variance swaps** can be
+  attributed. They failed when the surface carried an expiry clock, or when the
+  window contained an observation. A variance swap paid inside the window needs
+  its payment state recorded as `Discharged`.
+- **Metrics-based attribution (breaking)** flags a result invalid when a
+  declared market source moved and no metric measures it, for example a SABR
+  cube, an FX delta surface or a total return swap's index. With strict
+  validation, the default, that is an error. The move used to sit in the
+  residual of a valid result.
+- **Taylor attribution (breaking, Rust):** `TaylorAttributionConfig::vol_bump`
+  is an `Option` in the surface's own quote unit. By default it is 0.01 for
+  Black quotes and 0.0001 for normal quotes. The old default of 0.01 failed for
+  normal volatilities below 100 bp and left about a fifth of the volatility P&L
+  unexplained just above it.
+- **Autocallable theta** counts a redemption paid on the roll date. In the test
+  case with a 100,000 redemption and a 2,000 coupon, theta was -103,140 and is
+  -1,140.
+- **A scenario time roll** that includes a cap or floor records the fixings it
+  crosses at their opening projections, as it does for swaps. The rolled market
+  used to fail for a missing fixing.
+- **NDFs, commodity forwards and total return swaps** use a recorded fixing or
+  level only from its own date. An NDF with a later fixing recorded used to
+  show no FX risk before it.
+- **New in Rust:** `AttributionRequest` gains `simulated_closing`, for a
+  scenario horizon without recorded closes, and `prepared_measures`.
+  `Instrument::horizon_observed_state` takes a `HorizonHold`, and
+  `Instrument::with_bumped_fx_quote` takes the valuation date.
+
 ### American and Bermudan option theta and gamma with dated events
 
 - **Equity and commodity options on the tree model** no longer change tree

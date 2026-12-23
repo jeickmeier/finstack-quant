@@ -18,6 +18,7 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 
 /// Commodity swap (fixed-for-floating commodity price exchange).
 ///
@@ -277,11 +278,12 @@ impl CommoditySwap {
             super::super::averaging::business_day_filter(self.calendar_id.as_deref())?;
         let fixings: std::collections::BTreeMap<Date, f64> =
             self.past_fixings.iter().copied().collect();
+        let known = market.get_information_date(as_of);
         let get_price = |date: Date| -> Result<f64> {
-            if date < as_of {
+            if date < known {
                 fixings.get(&date).copied().ok_or_else(|| {
                     finstack_quant_core::Error::Validation(format!(
-                        "CommoditySwap '{}' is missing a past fixing for past observation date {date} (as_of {as_of}); past floating-leg observations must be supplied via past_fixings",
+                        "CommoditySwap '{}' is missing a past fixing for past observation date {date} (as_of {known}); past floating-leg observations must be supplied via past_fixings",
                         self.id
                     ))
                 })
@@ -426,7 +428,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
         let price_curve = market.get_price_curve(self.forward_curve_id.as_str())?;
         let is_business_day =
             super::super::averaging::business_day_filter(self.calendar_id.as_deref())?;
-        let mut observed = self.clone();
+        let mut crossed = Vec::new();
         for period in self.periods()? {
             let (obs_start, obs_end) = self.shifted_observation_window(&period)?;
             let last = if period.accrual_end == self.maturity {
@@ -436,24 +438,22 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
             };
             let mut date = obs_start.max(as_of);
             while date <= last && date < rolled_date {
-                if is_business_day(date)?
-                    && !observed
-                        .past_fixings
-                        .iter()
-                        .any(|(fixed, _)| *fixed == date)
-                {
-                    observed
-                        .past_fixings
-                        .push((date, price_curve.price_on_date(date)?));
+                if is_business_day(date)? {
+                    crossed.push(date);
                 }
                 date += time::Duration::days(1);
             }
         }
-        if observed.past_fixings.len() == self.past_fixings.len() {
-            return Ok(None);
-        }
-        observed.past_fixings.sort_by_key(|(date, _)| *date);
-        Ok(Some(Box::new(observed)))
+        let mut past_fixings = self.past_fixings.clone();
+        let changed = hold_observations(&mut past_fixings, crossed, as_of, |date| {
+            price_curve.price_on_date(date)
+        })?;
+        Ok(changed.then(|| {
+            Box::new(Self {
+                past_fixings,
+                ..self.clone()
+            }) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

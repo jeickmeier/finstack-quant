@@ -10,7 +10,7 @@ use crate::valuation::{
 };
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, PnlAttribution, PnlBucket, PnlBucketShare,
-    attribute_pnl_metrics_based, default_attribution_metrics, translate_to_target_currency,
+    default_attribution_metrics, translate_to_target_currency,
 };
 use finstack_quant_core::config::{FinstackConfig, RoundingContext, ZeroKind};
 use finstack_quant_core::dates::Date;
@@ -22,6 +22,7 @@ use finstack_quant_valuations::instruments::composite::CompositeInstrument;
 use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// Portfolio-level P&L attribution result.
@@ -270,13 +271,10 @@ pub(super) fn attribute_composite_primitives(
             })?;
         let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
             Arc::from(definition.into_boxed().map_err(Error::Core)?);
-        let value_t0 = instrument.value(market_t0, as_of_t0).map_err(Error::Core)?;
-        let value_t1 = instrument.value(market_t1, as_of_t1).map_err(Error::Core)?;
         let mut primitive = finstack_quant_attribution::attribute_pnl(
             method,
             &AttributionRequest {
                 strict_validation: false,
-                prepared_endpoints: Some((value_t0, value_t1)),
                 ..AttributionRequest::new(
                     &instrument,
                     market_t0,
@@ -289,9 +287,15 @@ pub(super) fn attribute_composite_primitives(
         )
         .map_err(Error::Core)?;
         primitive.scale(exposure.quantity)?;
+        let value_t0 = primitive.pv_t0.ok_or_else(|| {
+            Error::invalid_input(format!(
+                "primitive path '{}' is priced in different currencies at its endpoints",
+                exposure.path.join("/")
+            ))
+        })?;
         translate_to_target_currency(
             &mut primitive,
-            value_t0.checked_mul_f64(exposure.quantity)?,
+            value_t0,
             reporting_currency,
             market_t0,
             market_t1,
@@ -332,6 +336,8 @@ pub(crate) fn attribution_endpoint_profile(method: &AttributionMethod) -> Evalua
 
 /// Prepare the exact ordinary endpoint values consumed by repricing methods.
 ///
+/// Contracts with a dated record are restated at each endpoint.
+///
 /// Both endpoints enter through the canonical portfolio executor once. The
 /// attribution methods then perform only their financially distinct carry,
 /// factor-restoration, and sensitivity repricings.
@@ -346,18 +352,19 @@ pub(super) fn prepare_endpoints(
 ) -> Result<(PortfolioValuation, PortfolioValuation)> {
     let profile = attribution_endpoint_profile(method);
     let mut plan = PortfolioEvaluationPlan::new(config);
-    let portfolio_state = plan.register_portfolio(std::borrow::Cow::Borrowed(portfolio));
+    let portfolio_t0 = plan.register_portfolio(recorded_portfolio(portfolio, as_of_t0)?);
+    let portfolio_t1 = plan.register_portfolio(recorded_portfolio(portfolio, as_of_t1)?);
     let market_t0_state = plan.register_market(std::borrow::Cow::Borrowed(market_t0), as_of_t0);
     let market_t1_state = plan.register_market(std::borrow::Cow::Borrowed(market_t1), as_of_t1);
     let t0_job = plan.register_evaluation(
         market_t0_state,
-        portfolio_state,
+        portfolio_t0,
         profile.clone(),
         PositionExecution::Parallel,
     )?;
     let t1_job = plan.register_evaluation(
         market_t1_state,
-        portfolio_state,
+        portfolio_t1,
         profile,
         PositionExecution::Parallel,
     )?;
@@ -369,6 +376,25 @@ pub(super) fn prepare_endpoints(
         .take_valuation(t1_job)
         .map_err(|error| attribution_endpoint_error(error, "T1"))?;
     Ok((prepared_t0, prepared_t1))
+}
+
+/// `portfolio` with every contract that carries a dated record stated at
+/// `as_of`, borrowed when no position changes.
+pub(crate) fn recorded_portfolio(portfolio: &Portfolio, as_of: Date) -> Result<Cow<'_, Portfolio>> {
+    let mut recorded = Cow::Borrowed(portfolio.positions());
+    for (index, position) in portfolio.positions().iter().enumerate() {
+        if let Some(instrument) = position.instrument.recorded_at(as_of) {
+            recorded.to_mut()[index].instrument = Arc::from(instrument);
+        }
+    }
+    match recorded {
+        Cow::Borrowed(_) => Ok(Cow::Borrowed(portfolio)),
+        Cow::Owned(positions) => {
+            let mut stated = portfolio.clone();
+            stated.set_positions(positions)?;
+            Ok(Cow::Owned(stated))
+        }
+    }
 }
 
 /// Validate and return the unscaled valuation result prepared for a position.
@@ -456,8 +482,8 @@ pub(crate) fn reduce_prepared(
     dates: (Date, Date),
     config: &FinstackConfig,
     method: &AttributionMethod,
-    prepared_t0: &PortfolioValuation,
-    prepared_t1: &PortfolioValuation,
+    (prepared_t0, prepared_t1): (&PortfolioValuation, &PortfolioValuation),
+    simulated_closing: bool,
 ) -> Result<PortfolioAttribution> {
     let (market_t0, market_t1) = markets;
     let (as_of_t0, as_of_t1) = dates;
@@ -522,23 +548,14 @@ pub(crate) fn reduce_prepared(
                 attribute_composite_primitives(
                     composite, market_t0, market_t1, as_of_t0, as_of_t1, config, method,
                 )?
-            } else if require_complete_metrics {
-                attribute_pnl_metrics_based(
-                    &position.instrument,
-                    market_t0,
-                    market_t1,
-                    val_t0,
-                    val_t1,
-                    as_of_t0,
-                    as_of_t1,
-                )
-                .map_err(attribution_failed)?
             } else {
                 finstack_quant_attribution::attribute_pnl(
                     method,
                     &AttributionRequest {
                         strict_validation: false,
                         prepared_endpoints: Some((val_t0.value, val_t1.value)),
+                        prepared_measures: Some((val_t0, val_t1)),
+                        simulated_closing,
                         ..AttributionRequest::new(
                             &position.instrument,
                             market_t0,
@@ -726,8 +743,8 @@ pub fn attribute_portfolio_pnl(
         (as_of_t0, as_of_t1),
         config,
         &method,
-        &prepared_t0,
-        &prepared_t1,
+        (&prepared_t0, &prepared_t1),
+        false,
     )
 }
 

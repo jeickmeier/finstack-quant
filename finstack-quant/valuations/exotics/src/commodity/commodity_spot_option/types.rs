@@ -308,6 +308,16 @@ impl CommoditySpotOption {
         Ok(spot)
     }
 
+    /// Price that decides exercise at expiry: the observed spot when the
+    /// contract names one, else the forward for expiry.
+    pub(super) fn expiry_price(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+        if self.spot_id.is_some() {
+            self.required_spot(market)
+        } else {
+            self.forward_price(market, as_of)
+        }
+    }
+
     /// Value only the remaining exercise settlement claim, when resolved.
     pub(super) fn resolved_claim(
         &self,
@@ -324,11 +334,7 @@ impl CommoditySpotOption {
                 ));
             }
             if as_of == self.expiry {
-                let spot = if self.spot_id.is_some() {
-                    self.required_spot(market)?
-                } else {
-                    self.forward_price(market, as_of)?
-                };
+                let spot = self.expiry_price(market, as_of)?;
                 return Money::from_model_value(
                     self.intrinsic_value(spot) * self.quantity * self.multiplier,
                     self.underlying.currency,

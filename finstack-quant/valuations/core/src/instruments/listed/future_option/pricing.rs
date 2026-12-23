@@ -302,9 +302,10 @@ impl FutureOptionTerms {
 
     /// Terms with the expiry observation a theta roll reaches, if any.
     ///
-    /// Returns `Some` when expiry lies in `(as_of, rolled_date]` and no
-    /// exercise is recorded: the copy expires at the quoted `futures_price`,
-    /// which theta holds fixed.
+    /// Returns `Some` when expiry lies in `(as_of, rolled_date]`: the copy
+    /// expires at the quoted `futures_price`, which theta holds fixed. An
+    /// exercise recorded after `as_of` is unknown to the opening valuation and
+    /// is replaced; one dated on or before it is kept.
     ///
     /// # Arguments
     ///
@@ -315,12 +316,32 @@ impl FutureOptionTerms {
         as_of: Date,
         rolled_date: Date,
     ) -> finstack_quant_core::Result<Option<Self>> {
-        if self.exercise.is_some() || self.expiry <= as_of || self.expiry > rolled_date {
+        if self.exercise.is_some_and(|exercise| exercise.date <= as_of)
+            || self.expiry <= as_of
+            || self.expiry > rolled_date
+        {
             return Ok(None);
         }
         let mut observed = self.clone();
         observed.exercise = Some(FutureOptionExercise::new(self.expiry, self.futures_price)?);
         Ok(Some(observed))
+    }
+
+    /// Whether the terms record the price that fixes the last payment: the
+    /// exercise, and the delivered future's settlement price when an exercised
+    /// option delivers one.
+    pub fn has_settlement_record(&self) -> bool {
+        self.exercise
+            .is_some_and(|exercise| match &self.settlement {
+                FutureOptionSettlement::Cash { .. } => true,
+                FutureOptionSettlement::Future {
+                    underlying_settlement_price,
+                    ..
+                } => {
+                    underlying_settlement_price.is_some()
+                        || !self.is_in_the_money(exercise.futures_price)
+                }
+            })
     }
 
     fn finite_difference_bump(&self, relative: f64, minimum: f64) -> f64 {

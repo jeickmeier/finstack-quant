@@ -12145,9 +12145,13 @@ export interface TaylorAttributionConfig {
    */
   rate_bump_bp?: number;
   /**
-   * Vol bump size for vega computation (absolute vol points, e.g. 0.01 = 1%).
+   * Vol bump size for vega, in the unit the surface is quoted in: `0.01` is
+   * one Black vol point and `0.0001` is one normal basis point. It must be
+   * below the lowest quote on the surface. When absent, a Black surface is
+   * bumped by one vol point and a normal surface by one basis point, or by
+   * half the lowest quote if that is smaller.
    */
-  vol_bump?: number;
+  vol_bump?: number | null;
 }
 /**
  * Autocallable structured product instrument.

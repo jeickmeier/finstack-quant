@@ -8,7 +8,7 @@ use finstack_quant_core::{Error, Result};
 
 use super::index_conventions::{RatePublication, overnight_index_basis};
 use super::overnight::OvernightObservationSchedule;
-use super::rate_helpers::{fixing_cutoff, observed_published_fixing, project_overnight_rate};
+use super::rate_helpers::{observed_published_fixing, project_overnight_rate};
 use super::{FloatingRateParams, FloatingRateSpec, OvernightRateConstraints};
 
 /// One overnight fixing and what it adds to a coupon.
@@ -133,7 +133,7 @@ impl FloatingRateSpec {
 
         let index_id = self.index_id.as_str();
         let publication = RatePublication::resolve(index_id)?;
-        let as_of = fixing_cutoff(market, as_of);
+        let as_of = market.get_information_date(as_of);
         let published_today = market.get_fixing_published(index_id, as_of);
         let fixings = market.get_series(fixing_series_id(index_id)).ok();
 

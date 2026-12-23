@@ -13,7 +13,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::{Instrument, MarketDependencies};
 use finstack_quant_valuations::metrics::STANDARD_BUCKETS_YEARS;
 use std::sync::Arc;
 use time::macros::date;
@@ -24,19 +24,16 @@ fn test_taylor_config_validation() {
     assert!(!config.include_gamma);
     assert_eq!(config.rate_bump_bp, 1.0);
     assert_eq!(config.credit_spread_bump_bp, 1.0);
-    assert_eq!(config.vol_bump, 0.01);
+    assert_eq!(config.vol_bump, None);
     assert!(config.validate().is_ok());
 
-    config.vol_bump = 0.20;
+    config.vol_bump = Some(0.20);
     assert!(config.validate().is_ok());
 
-    config.vol_bump = 0.21;
+    config.vol_bump = Some(0.0);
     assert!(config.validate().is_err());
 
-    config.vol_bump = 0.0;
-    assert!(config.validate().is_err());
-
-    config.vol_bump = -0.01;
+    config.vol_bump = Some(-0.01);
     assert!(config.validate().is_err());
 }
 
@@ -53,7 +50,7 @@ fn taylor_config_rejects_every_non_finite_bump() {
                 ..Default::default()
             },
             TaylorAttributionConfig {
-                vol_bump: invalid,
+                vol_bump: Some(invalid),
                 ..Default::default()
             },
         ] {
@@ -79,7 +76,7 @@ fn test_taylor_config_serde_roundtrip() {
         include_gamma: true,
         rate_bump_bp: 0.5,
         credit_spread_bump_bp: 2.0,
-        vol_bump: 0.005,
+        vol_bump: Some(0.005),
     };
 
     let json = serde_json::to_string(&config).expect("serialize should succeed");
@@ -639,7 +636,15 @@ fn directional_gamma_is_stable_for_dv01_neutral_twist() {
     )
     .unwrap();
     // A same-date move: the horizon is the opening market.
-    let horizon = Horizon::build(&instrument, &opening, start, start).unwrap();
+    let deps = MarketDependencies::new();
+    let window = HorizonWindow::new(
+        instrument.as_ref(),
+        &deps,
+        (&opening, &closing),
+        (start, start),
+        false,
+    );
+    let horizon = Horizon::build(&instrument, window).unwrap();
     let factor = compute_curve_factor(CurveFactorInputs {
         kind: CurveKind::Discount,
         horizon: &horizon,
@@ -1194,10 +1199,6 @@ fn taylor_rejects_sub_noise_floor_bumps() {
             credit_spread_bump_bp: 1e-6,
             ..TaylorAttributionConfig::default()
         },
-        TaylorAttributionConfig {
-            vol_bump: 1e-5,
-            ..TaylorAttributionConfig::default()
-        },
     ] {
         assert!(
             bad.validate().is_err(),
@@ -1209,7 +1210,6 @@ fn taylor_rejects_sub_noise_floor_bumps() {
     let ok = TaylorAttributionConfig {
         rate_bump_bp: 0.01,
         credit_spread_bump_bp: 0.01,
-        vol_bump: 1e-4,
         ..TaylorAttributionConfig::default()
     };
     assert!(ok.validate().is_ok());

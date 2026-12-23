@@ -466,23 +466,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if rolled_date >= self.expiry
-            || self
-                .instrument_pricing_overrides
-                .market_quotes
-                .implied_volatility
-                .is_some()
-            || !matches!(
-                model,
-                finstack_quant_valuations_core::pricer::ModelKey::Black76
-            )
-        {
+        if model != finstack_quant_valuations_core::pricer::ModelKey::Black76 {
             return Ok(None);
         }
-        let sigma = crate::market_inputs::collect_fx_option_inputs(pricer::input_request(
-            self, market, as_of,
-        ))?
-        .sigma;
+        let Some(sigma) = crate::market_inputs::held_volatility(
+            pricer::input_request(self, market, as_of),
+            rolled_date,
+        )?
+        else {
+            return Ok(None);
+        };
         let mut held = self.clone();
         held.instrument_pricing_overrides
             .market_quotes
@@ -496,14 +489,27 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
         as_of: finstack_quant_core::dates::Date,
         rolled_date: finstack_quant_core::dates::Date,
         model: finstack_quant_valuations_core::pricer::ModelKey,
-        hold_opening_vol: bool,
+        hold: finstack_quant_valuations_core::instruments::HorizonHold,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if !hold_opening_vol {
+        if !hold.volatility {
             return Ok(None);
         }
         self.theta_observed_state(market, as_of, rolled_date, model)
+    }
+
+    /// The contract records only that a physical option expired unexercised.
+    /// A cash payoff at expiry and a delivery exchange both need a spot it
+    /// does not hold.
+    fn has_settlement_record(&self) -> bool {
+        matches!(
+            self.delivery,
+            FxOptionDelivery::Physical {
+                exercised: Some(false),
+                ..
+            }
+        )
     }
 
     fn last_payment_date(
