@@ -130,6 +130,38 @@
   `DatedSeries` JSON with impossible values, such as a negative standard error,
   an R-squared of 3 or a negative volatility, is rejected.
 - **Python:** `ticker_idx` accepts NumPy integers.
+- **WASM:** `analytics.validateSummary` throws a `TypeError` for an argument
+  that is neither a table object nor its JSON text. The message for a malformed
+  table object now starts with the argument's name, as it did for JSON text.
+
+### Performance analytics: one implementation per calculation
+
+- **A return panel's drawdowns compound returns in log wealth throughout.**
+  Before, most histories used a shorter product. In 6,000 generated
+  loss-then-recovery pairs, 10 episodes that used to close now stay open: exact
+  wealth is still a hair below its peak, and the more accurate path sees it.
+  Price panels are unaffected, because they compare observed levels.
+- **Last digits move** in `volatility`, `sharpe`, `period_stats` and
+  return-panel drawdowns, and in `summary` and the ratios built on them.
+  `volatility` now uses the moments, error check and exact fallback of a
+  `rolling_volatility` window. Against 70-digit references for 240 histories,
+  the worst drawdown error falls from 4e-15 to 2e-16 and the worst `volatility`
+  error from 3.3e-16 to 2.5e-16. The worst Sharpe error rises from 8e-15 to
+  1.2e-14, and its average falls by half.
+- **Factor regressions on extremely small returns** (below about 1e-292) no
+  longer reject a perfect fit. Of 600 generated perfect fits in units of about
+  1e-320, `multi_factor_greeks` used to reject 56. Ordinary returns give the same
+  results in the same time.
+- **Speed:** `excess_returns` converts each date's cash once instead of once per
+  ticker, so four tickers take about a quarter of the time. Some fast paths are
+  gone. For 2,520 returns `volatility` takes 20 µs (was 2), a Sharpe ratio with
+  cash 90 µs (was 71), `max_drawdown` 34 µs (was 10), monthly `period_stats`
+  45 µs (was 7), and building a four-ticker return panel 140 µs (was 25).
+  `reset_date_range` on that panel takes 91 µs (was 5). `summary` is unchanged.
+- **Restoring a `Performance`** reports a return below -1, or a total loss before
+  the last observation, in the same words as building one.
+- **Rust only:** the `analytics_extended` benchmark target is gone. Its checks
+  against fixed values now run in `analytics_coverage`.
 
 ### Unused core functions removed (Rust)
 
@@ -171,6 +203,13 @@
   gives the same value and takes about 44 ns in Rust, up from 20 ns.
 - Content hashes and volatility surface bumps give the same results. Their
   separate fast paths are gone.
+
+### `WEEKDAY-ME` calendar
+
+- **Rust, Python and WASM:** the new built-in calendar `weekday-me` is open on
+  every weekday except December 25 and January 1, and on the last calendar day
+  of every month even when that is a Saturday or Sunday. A holiday that falls on
+  a weekend has no substitute day. Ids ignore case, so `WEEKDAY-ME` also works.
 
 ### Joint calendar ids resolve more slowly
 
@@ -4769,6 +4808,10 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `+0.0`, not `-0.0`, when cash and refinancing exactly cover a period's payments.
 - **reporting (Python):** `plots.scenario_comparison` labels the rows of a `scenario_pnl` batch by
   each scenario's name, falling back to its ID, as `ScenarioPnlBatchItem.concat` tables do.
+- **WASM docs:** the 161 `Currency` factories no longer show stray `r"` text at the start of
+  each line of their TypeScript documentation.
+- **WASM docs:** each argument of the `core` namespace is documented once, in its `@param` tag, which
+  now carries the fuller of the two former texts. The curve options types list every accepted label.
 - **core (breaking, Rust):** `math::solver_multi::finite_diff_column` differentiates a residual
   vector in one coordinate and replaces the public `plan_finite_diff_stencil`,
   `fornberg_three_point_derivative`, `one_sided_derivative` and `FiniteDiffStencil`.

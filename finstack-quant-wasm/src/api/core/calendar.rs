@@ -37,15 +37,29 @@ pub struct JsHolidayCalendar {
     code: String,
 }
 
+wasm_getters!(JsHolidayCalendar, HolidayCalendar |s| {
+    /// Inclusive coverage intervals, intersected across the members of a joint calendar.
+    ///
+    /// @returns Sorted pairs of ISO dates. A null lower or upper endpoint extends
+    /// to the date domain limit. Dates in gaps between pairs are unsupported.
+    /// @throws Throws if the coverage pairs cannot be represented as a JavaScript array.
+    supported_periods as supportedPeriods returns "Array<[string | null, string | null]>"
+        -> Result<JsValue, JsValue> = to_js_value(&s.calendar.supported_periods());
+    /// Calendar metadata, or `undefined` for union calendars.
+    ///
+    /// @returns A plain object with the market ID, name, weekend-label setting
+    /// and exact inclusive ISO `supported_periods`, or `undefined` for a joint calendar.
+    /// @throws Throws if the metadata cannot be represented as a JavaScript object.
+    metadata returns "CalendarMetadata | undefined"
+        -> Result<JsValue, JsValue> = match s.calendar.metadata() {
+        Some(metadata) => to_js_value(&metadata),
+        None => Ok(JsValue::UNDEFINED),
+    };
+});
+
 #[wasm_bindgen(js_class = HolidayCalendar)]
 impl JsHolidayCalendar {
     /// Resolve a calendar by its registry id.
-    ///
-    /// # Arguments
-    ///
-    /// * `code` - Built-in calendar id in any case (for example `"target2"`
-    ///   or `"nyse"`; see `availableCalendars()`), or `+`-joined ids for a
-    ///   union calendar (`"nyse+gblo"`).
     ///
     /// @returns The resolved `HolidayCalendar`.
     /// @throws `TypeError` (kind `invalid_type`) if `code` is not a string;
@@ -68,10 +82,6 @@ impl JsHolidayCalendar {
 
     /// Whether a date is a holiday on this calendar.
     ///
-    /// # Arguments
-    ///
-    /// * `date` - Date as days since 1970-01-01.
-    ///
     /// @returns `true` for a holiday; weekends follow the calendar's weekend rule.
     /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
     /// `validation`) if it is outside the supported date range.
@@ -87,10 +97,6 @@ impl JsHolidayCalendar {
     }
 
     /// Whether the market is open on the date, including exceptional sessions.
-    ///
-    /// # Arguments
-    ///
-    /// * `date` - Date as days since 1970-01-01.
     ///
     /// @returns `true` when the market is open on `date`.
     /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -108,11 +114,6 @@ impl JsHolidayCalendar {
 
     /// Count business days in the half-open interval `[start, end)`.
     ///
-    /// # Arguments
-    ///
-    /// * `start` - First date counted, as days since 1970-01-01.
-    /// * `end` - Exclusive end date, as days since 1970-01-01.
-    ///
     /// @returns Number of business days; `0` for an empty supported interval.
     /// @throws `TypeError` if a date is not an integer; `FinstackError` (kind
     /// `validation`) for reversed intervals or an uncovered counted date.
@@ -127,29 +128,6 @@ impl JsHolidayCalendar {
         self.calendar
             .count_business_days(js_epoch_days(&start, "start")?, js_epoch_days(&end, "end")?)
             .map_err(to_js_err)
-    }
-
-    /// Inclusive coverage intervals, intersected across the members of a joint calendar.
-    ///
-    /// @returns Sorted pairs of ISO dates. A null lower or upper endpoint extends
-    /// to the date domain limit. Dates in gaps between pairs are unsupported.
-    /// @throws Throws if the coverage pairs cannot be represented as a JavaScript array.
-    #[wasm_bindgen(getter, js_name = supportedPeriods, unchecked_return_type = "Array<[string | null, string | null]>")]
-    pub fn supported_periods(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.calendar.supported_periods())
-    }
-
-    /// Calendar metadata, or `undefined` for union calendars.
-    ///
-    /// @returns A plain object with the market ID, name, weekend-label setting
-    /// and exact inclusive ISO `supported_periods`, or `undefined` for a joint calendar.
-    /// @throws Throws if the metadata cannot be represented as a JavaScript object.
-    #[wasm_bindgen(getter, js_name = metadata, unchecked_return_type = "CalendarMetadata | undefined")]
-    pub fn metadata(&self) -> Result<JsValue, JsValue> {
-        match self.calendar.metadata() {
-            Some(metadata) => to_js_value(&metadata),
-            None => Ok(JsValue::UNDEFINED),
-        }
     }
 
     /// Canonical calendar id: the registry id, or the sorted `a+b` union form.
@@ -176,10 +154,6 @@ pub(crate) fn calendar_arg(
 /// This is the bridge from the ISO strings used by curves and series to the
 /// epoch-day numbers used by the `core` date utilities.
 ///
-/// # Arguments
-///
-/// * `date` - Calendar date as strict ISO-8601 text (`"YYYY-MM-DD"`).
-///
 /// @returns Days since 1970-01-01 (negative before the epoch).
 /// @throws `TypeError` (kind `invalid_type`) if `date` is not a string;
 /// `FinstackError` (kind `validation`) if it is not a valid ISO date.
@@ -192,14 +166,6 @@ pub fn days_since_epoch(
 }
 
 /// Add business days on a holiday calendar (Rust `DateExt::add_business_days`).
-///
-/// # Arguments
-///
-/// * `date` - Start date as days since 1970-01-01.
-/// * `n` - Signed number of business days to move; negative moves backward
-///   and `0` returns `date` unchanged, even on a holiday.
-/// * `calendar` - Registered holiday-calendar id (for example `"nyse"`, or a
-///   `+`-joined union).
 ///
 /// @returns The shifted date as epoch days.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -225,11 +191,6 @@ pub fn add_business_days(
 
 /// Add weekdays, skipping Saturdays and Sundays only (Rust `DateExt::add_weekdays`).
 ///
-/// # Arguments
-///
-/// * `date` - Start date as days since 1970-01-01.
-/// * `n` - Signed number of weekdays to move; holidays are not considered.
-///
 /// @returns The shifted date as epoch days.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) if `date` is outside the supported range.
@@ -251,12 +212,6 @@ pub fn add_weekdays(
 /// Add calendar months, clamping to the last day of the target month (Rust
 /// `DateExt::add_months`).
 ///
-/// # Arguments
-///
-/// * `date` - Start date as days since 1970-01-01.
-/// * `months` - Signed number of months to move (`Jan 31 + 1` gives the last
-///   day of February).
-///
 /// @returns The shifted date as epoch days.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) if `date` is outside the supported range.
@@ -277,10 +232,6 @@ pub fn add_months(
 
 /// Last calendar day of the date's month (Rust `DateExt::end_of_month`).
 ///
-/// # Arguments
-///
-/// * `date` - Any date in the month, as days since 1970-01-01.
-///
 /// @returns The month-end date as epoch days.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
 /// `validation`) if it is outside the supported range.
@@ -296,10 +247,6 @@ pub fn end_of_month(
 
 /// Whether a date falls on a Saturday or Sunday (Rust `DateExt::is_weekend`).
 ///
-/// # Arguments
-///
-/// * `date` - Date as days since 1970-01-01.
-///
 /// @returns `true` on Saturday or Sunday.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
 /// `validation`) if it is outside the supported range.
@@ -313,10 +260,6 @@ pub fn is_weekend(
 
 /// Calendar quarter of a date (Rust `DateExt::quarter`).
 ///
-/// # Arguments
-///
-/// * `date` - Date as days since 1970-01-01.
-///
 /// @returns The quarter number, `1` through `4`.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
 /// `validation`) if it is outside the supported range.
@@ -329,12 +272,6 @@ pub fn quarter(
 }
 
 /// Fiscal year containing a date (Rust `DateExt::fiscal_year`).
-///
-/// # Arguments
-///
-/// * `date` - Date as days since 1970-01-01.
-/// * `config` - Fiscal-year start month and day that decide which fiscal
-///   year the date belongs to (for example `new FiscalConfig(10, 1)` for a 1 October opening).
 ///
 /// @returns The fiscal year the date falls in.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -350,11 +287,6 @@ pub fn fiscal_year(
 }
 
 /// Whole months from `date` to `other` (Rust `DateExt::months_until`).
-///
-/// # Arguments
-///
-/// * `date` - Start date as days since 1970-01-01.
-/// * `other` - End date as days since 1970-01-01.
 ///
 /// @returns Completed months: the greatest `k >= 0` with `addMonths(date, k) <= other`,
 /// each candidate taken from the original `date` with last-valid-day clamping.

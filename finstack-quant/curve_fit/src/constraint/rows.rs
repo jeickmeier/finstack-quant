@@ -20,15 +20,13 @@
 
 use finstack_quant_core::{Error, Result};
 
-use super::spec::{
-    Comparison, GridPoints, GridSpan, Pairing, Relation, RowTemplate, Side, TemplateEffect,
-};
+use super::spec::{Comparison, GridPoints, GridSpan, Pairing, Relation, RowTemplate, Side};
 use crate::design::CohortDesign;
 use crate::diagnostics::{ConstraintOutcome, ConstraintRow, ConstraintSummary, SkipReason};
 use crate::index::CoefficientIndex;
 use crate::publish::NODE_MERGE;
-use crate::solve::{Refusal, Row};
-use crate::spec::{ModelSpec, Term};
+use crate::solve::{Refusal, Row, RowValues};
+use crate::spec::ModelSpec;
 
 /// Most points the stepped grid of one comparison may have.
 const GRID_LIMIT: u32 = 10_000;
@@ -128,10 +126,8 @@ impl Resolved {
 pub(crate) struct Fitted<'a> {
     /// The problem's fitted coefficients.
     pub(crate) coefficients: &'a [f64],
-    /// `coefficients' theta - bound` of each row of the plan.
-    pub(crate) slacks: &'a [f64],
-    /// The multiplier of each row of the plan.
-    pub(crate) multipliers: &'a [f64],
+    /// The plan's rows at those coefficients.
+    pub(crate) rows: &'a RowValues,
     /// The feasibility tolerance a row binds within.
     pub(crate) tolerance: f64,
 }
@@ -196,29 +192,15 @@ impl Problem<'_> {
             Placed::Constant(value) => return Some(Resolved::Constant(value)),
             Placed::Row(cohort, template) => (cohort, template),
         };
-        // One entry per categorical term, in term order.
-        let effects: Vec<&TemplateEffect> = self
-            .spec
-            .terms
-            .iter()
-            .filter_map(|term| match term {
-                Term::Categorical { name, .. } => template
-                    .effects
-                    .iter()
-                    .find(|effect| effect.term() == name.as_str()),
-                Term::Spline { .. } => None,
-            })
-            .collect();
         self.designs[cohort]
-            .template(&effects)
-            .ok()
+            .template(self.spec, &template.effects)
             .map(|template| Resolved::Row { cohort, template })
     }
 
     /// The supported range of a side's cohort; `None` for a constant.
     fn range(&self, side: &Resolved) -> Option<(f64, f64)> {
         match side {
-            Resolved::Row { cohort, .. } => Some(self.designs[*cohort].range()),
+            Resolved::Row { cohort, .. } => Some(self.designs[*cohort].spline().range()),
             Resolved::Constant(_) => None,
         }
     }
@@ -226,7 +208,7 @@ impl Problem<'_> {
     /// The knots of a side's cohort; none for a constant.
     fn knots(&self, side: &Resolved) -> &[f64] {
         match side {
-            Resolved::Row { cohort, .. } => self.designs[*cohort].knots(),
+            Resolved::Row { cohort, .. } => self.designs[*cohort].spline().basis().knots(),
             Resolved::Constant(_) => &[],
         }
     }
@@ -474,7 +456,7 @@ impl Plan {
             .enumerate()
             .map(|(offset, (high_x, low_x))| {
                 let row = held.first + offset;
-                let slack = fitted.slacks[row];
+                let slack = fitted.rows.slacks[row];
                 let binding = slack.abs() <= fitted.tolerance
                     && self.rows[row]
                         .coefficients
@@ -488,7 +470,7 @@ impl Plan {
                     // The solver leaves a residue on a row that does not
                     // bind.
                     multiplier: if binding {
-                        fitted.multipliers[row]
+                        fitted.rows.multipliers[row]
                     } else {
                         0.0
                     },

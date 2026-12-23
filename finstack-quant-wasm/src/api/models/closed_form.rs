@@ -20,7 +20,7 @@
 
 use crate::utils::input::{from_js_json, js_bool, js_f64, js_opt_f64, js_opt_string, js_string};
 use crate::utils::to_js_err;
-use crate::utils::wire::js_date;
+use crate::utils::wire::{js_date, js_dated_values};
 use finstack_quant_models::closed_form::{
     AsianPriceParams, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR, DeltaHedgeLedger,
     OptionCalculation, asian_option_price as asian_option_price_core,
@@ -267,10 +267,7 @@ pub fn delta_hedge(
     let market: OptionMarketParams = from_js_json(&market, "market")?;
     let quantity = js_f64(&quantity, "quantity")?;
     let as_of = js_date(&as_of, "asOf")?;
-    let closes = from_js_json::<Vec<(String, f64)>>(&closes, "closes")?
-        .into_iter()
-        .map(|(date, level)| Ok((crate::utils::parse_iso_date(&date)?, level)))
-        .collect::<Result<Vec<_>, JsValue>>()?;
+    let closes = js_dated_values(&closes, "closes")?;
     crate::utils::to_js_value(
         &delta_hedge_core(&market, quantity, as_of, &closes).map_err(to_js_err)?,
     )

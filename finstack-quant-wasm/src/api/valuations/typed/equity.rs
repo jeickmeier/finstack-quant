@@ -4,7 +4,7 @@ use crate::api::core::dates::JsDayCount;
 use crate::api::core::market_context::load_market;
 use crate::utils::input::{from_js_json, js_bool, js_f64};
 use crate::utils::to_js_err;
-use crate::utils::wire::js_date;
+use crate::utils::wire::{js_date, js_dated_values};
 use finstack_quant_valuations::instruments::Instrument;
 use wasm_bindgen::prelude::*;
 
@@ -324,11 +324,7 @@ impl JsEquityOptionBuilder {
         &self,
         #[wasm_bindgen(unchecked_param_type = "[string, number][]")] value: JsValue,
     ) -> Result<JsEquityOptionBuilder, JsValue> {
-        let rows: Vec<(String, f64)> = from_js_json(&value, "value")?;
-        let dividends = rows
-            .into_iter()
-            .map(|(date, amount)| Ok((crate::utils::parse_iso_date(&date)?, amount)))
-            .collect::<Result<Vec<_>, JsValue>>()?;
+        let dividends = js_dated_values(&value, "value")?;
         let inner = self.inner.apply(|b| b.discrete_dividends(dividends))?;
         Ok(Self { inner })
     }

@@ -1898,3 +1898,85 @@ fn historical_openings_and_holidays_are_specific_to_the_service() {
             .unwrap()
     );
 }
+
+/// Weekdays and annual counts below come from an offline Python `datetime`
+/// expansion of the stated convention.
+#[test]
+fn weekday_me_opens_weekdays_and_weekend_month_ends() {
+    let cal = by_id("WEEKDAY-ME");
+    assert_eq!(cal.calendar_id().as_deref(), Some("weekday-me"));
+    assert_eq!(cal.supported_periods(), &[(None, None)]);
+
+    for (y, m, d) in [
+        (2026, 1, 30),  // Friday
+        (2026, 1, 31),  // Saturday month-end
+        (2026, 5, 31),  // Sunday month-end
+        (2020, 2, 29),  // Saturday leap-year month-end
+        (2026, 2, 28),  // Saturday month-end in a common year
+        (2022, 12, 31), // Saturday year-end
+        (2026, 7, 3),   // Friday, closed on US calendars
+        (2021, 12, 24), // Friday before a Saturday Christmas
+        (2021, 12, 27), // Monday after a Saturday Christmas
+        (2022, 12, 26), // Monday after a Sunday Christmas
+        (2022, 1, 3),   // Monday after a Saturday New Year's Day
+    ] {
+        let date = make_date(y, m, d);
+        assert!(cal.is_business_day(date).unwrap(), "{date} is open");
+        assert!(!cal.is_holiday(date).unwrap(), "{date} has no holiday");
+    }
+    for (y, m, d, holiday) in [
+        (2026, 1, 1, true),   // Thursday
+        (2026, 12, 25, true), // Friday
+        (2022, 1, 1, true),   // Saturday
+        (2022, 12, 25, true), // Sunday
+        (2026, 1, 24, false), // Saturday
+        (2026, 2, 1, false),  // Sunday after a month-end
+        (2026, 5, 30, false), // Saturday before a month-end
+        (2020, 2, 22, false), // Saturday
+        (2024, 2, 25, false), // Sunday
+    ] {
+        let date = make_date(y, m, d);
+        assert!(!cal.is_business_day(date).unwrap(), "{date} is closed");
+        assert_eq!(cal.is_holiday(date).unwrap(), holiday, "{date} label");
+    }
+}
+
+#[test]
+fn weekday_me_month_ends_drive_counts_rolls_and_unions() {
+    let cal = by_id("weekday-me");
+    for (start, end, expected) in [
+        ((2026, 1, 1), (2027, 1, 1), 263),
+        ((2026, 1, 1), (2028, 1, 1), 527),
+        ((2026, 1, 30), (2026, 2, 3), 3),
+    ] {
+        let (start, end) = (
+            make_date(start.0, start.1, start.2),
+            make_date(end.0, end.1, end.2),
+        );
+        assert_eq!(
+            cal.count_business_days(start, end).unwrap(),
+            expected,
+            "{start}..{end}"
+        );
+    }
+
+    // May 30, 2026 is a Saturday and May 31 a Sunday month-end.
+    let saturday = make_date(2026, 5, 30);
+    let month_end = make_date(2026, 5, 31);
+    for convention in [
+        BusinessDayConvention::Following,
+        BusinessDayConvention::ModifiedFollowing,
+    ] {
+        assert_eq!(adjust(saturday, convention, cal).unwrap(), month_end);
+        assert_eq!(adjust(month_end, convention, cal).unwrap(), month_end);
+    }
+    assert_eq!(
+        make_date(2026, 5, 29).add_business_days(2, cal).unwrap(),
+        make_date(2026, 6, 1)
+    );
+
+    // A union is open only when every member is, so NYSE closes the Sunday.
+    let joint = by_id("nyse+WEEKDAY-ME");
+    assert_eq!(joint.calendar_id().as_deref(), Some("nyse+weekday-me"));
+    assert!(!joint.is_business_day(month_end).unwrap());
+}

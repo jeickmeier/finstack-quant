@@ -6,6 +6,7 @@
 //! the JSON wire form (`toJson`, `fromSpec`, `toSpec`) uses ISO-8601 strings.
 
 use crate::utils::input::{from_js_json, js_epoch_days, js_int, js_string};
+use crate::utils::wire::js_parse;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, GridMode, Schedule, ScheduleBuilder, ScheduleSpec, StubKind,
@@ -44,18 +45,25 @@ pub struct JsSchedule {
     pub(crate) inner: Schedule,
 }
 
+wasm_getters!(JsSchedule, Schedule |s| {
+    /// Unadjusted accrual grid as epoch days: the period start plus each period end.
+    dates -> Box<[i32]> = epoch_day_array(s.inner.get_dates());
+    /// Payment date of each accrual period as epoch days (one per period end).
+    payment_dates as paymentDates -> Box<[i32]> = epoch_day_array(s.inner.get_payment_dates());
+    /// Fixing date of each accrual period as epoch days; empty when no fixing lag is set.
+    fixing_dates as fixingDates -> Box<[i32]> = epoch_day_array(s.inner.get_fixing_dates());
+    /// Distinct payment dates in ascending order as epoch days: business-day
+    /// adjustment can put several period ends on one date, which appears once.
+    distinct_payment_dates as distinctPaymentDates -> Box<[i32]> =
+        epoch_day_array(&s.inner.distinct_payment_dates());
+});
+
 #[wasm_bindgen(js_class = Schedule)]
 impl JsSchedule {
     /// Start a schedule builder for an accrual range (Rust `Schedule::builder`).
     ///
     /// The builder has no financial defaults: choose the frequency, stub
     /// rule, grid and payment convention before `build()`.
-    ///
-    /// # Arguments
-    ///
-    /// * `start` - First unadjusted accrual date, as days since 1970-01-01.
-    /// * `end` - Last unadjusted accrual date, as days since 1970-01-01; must
-    ///   be after `start`.
     ///
     /// @returns An empty `ScheduleBuilder` for the range.
     /// @throws `TypeError` if a date is not an integer; `FinstackError` (kind
@@ -74,15 +82,6 @@ impl JsSchedule {
 
     /// Build a schedule from a persisted specification (Rust `Schedule::from_spec`).
     ///
-    /// # Arguments
-    ///
-    /// * `spec` - `ScheduleSpec` JSON text or plain object, such as
-    ///   `ScheduleBuilder.toSpec()` output: ISO `start`/`end`, `frequency`
-    ///   (a `{ count, unit }` tenor), `stub`, `grid`,
-    ///   `business_day_convention`, `calendar_id`, and the optional
-    ///   `payment_lag_days` and `fixing_lag_business_days`. Unknown fields are
-    ///   rejected.
-    ///
     /// @returns The generated `Schedule`.
     /// @throws `TypeError` if `spec` is not a JSON string or plain object;
     /// `FinstackError` (kind `validation`) for an invalid spec (missing choice,
@@ -96,31 +95,6 @@ impl JsSchedule {
         Schedule::from_spec(from_js_json::<ScheduleSpec>(&spec, "spec")?)
             .map(|inner| JsSchedule { inner })
             .map_err(to_js_err)
-    }
-
-    /// Unadjusted accrual grid as epoch days: the period start plus each period end.
-    #[wasm_bindgen(getter, js_name = dates)]
-    pub fn dates(&self) -> Box<[i32]> {
-        epoch_day_array(self.inner.get_dates())
-    }
-
-    /// Payment date of each accrual period as epoch days (one per period end).
-    #[wasm_bindgen(getter, js_name = paymentDates)]
-    pub fn payment_dates(&self) -> Box<[i32]> {
-        epoch_day_array(self.inner.get_payment_dates())
-    }
-
-    /// Fixing date of each accrual period as epoch days; empty when no fixing lag is set.
-    #[wasm_bindgen(getter, js_name = fixingDates)]
-    pub fn fixing_dates(&self) -> Box<[i32]> {
-        epoch_day_array(self.inner.get_fixing_dates())
-    }
-
-    /// Distinct payment dates in ascending order as epoch days: business-day
-    /// adjustment can put several period ends on one date, which appears once.
-    #[wasm_bindgen(getter, js_name = distinctPaymentDates)]
-    pub fn distinct_payment_dates(&self) -> Box<[i32]> {
-        epoch_day_array(&self.inner.distinct_payment_dates())
     }
 }
 
@@ -187,11 +161,6 @@ pub struct JsScheduleBuilder {
 impl JsScheduleBuilder {
     /// Set the period frequency.
     ///
-    /// # Arguments
-    ///
-    /// * `frequency` - Tenor text such as `"3M"`, `"6M"` or `"1Y"` (use
-    ///   `tenor.toString()` for a `Tenor`).
-    ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `frequency` is not a string; `FinstackError`
     /// (kind `validation`) if it is not a tenor.
@@ -208,11 +177,6 @@ impl JsScheduleBuilder {
 
     /// Set the stub rule.
     ///
-    /// # Arguments
-    ///
-    /// * `stub` - Stub name: `"none"`, `"short_front"`, `"short_back"`,
-    ///   `"long_front"` or `"long_back"`, in any ASCII case.
-    ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `stub` is not a string; `FinstackError` (kind
     /// `validation`) if no stub rule matches.
@@ -222,20 +186,12 @@ impl JsScheduleBuilder {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "string")] stub: JsValue,
     ) -> Result<(), JsValue> {
-        let stub = js_string(&stub, "stub")?
-            .parse::<StubKind>()
-            .map_err(to_js_err)?;
+        let stub = js_parse::<StubKind>(&stub, "stub")?;
         self.inner = self.inner.clone().stub_rule(stub);
         Ok(())
     }
 
     /// Select the regular grid.
-    ///
-    /// # Arguments
-    ///
-    /// * `grid` - Grid name: `"natural"`, `"end_of_month"` (month/year
-    ///   frequency, month-end regular anchor) or `"quarterly_imm"` (whole
-    ///   quarters, IMM-date regular anchor), in any ASCII case.
     ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `grid` is not a string; `FinstackError` (kind
@@ -246,9 +202,7 @@ impl JsScheduleBuilder {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "string")] grid: JsValue,
     ) -> Result<(), JsValue> {
-        let grid = js_string(&grid, "grid")?
-            .parse::<GridMode>()
-            .map_err(to_js_err)?;
+        let grid = js_parse::<GridMode>(&grid, "grid")?;
         self.inner = self.inner.clone().grid(grid);
         Ok(())
     }
@@ -266,13 +220,6 @@ impl JsScheduleBuilder {
 
     /// Adjust payment dates with a business-day convention and calendar.
     ///
-    /// # Arguments
-    ///
-    /// * `convention` - Business-day convention name such as
-    ///   `"modified_following"`.
-    /// * `calendar` - Registered holiday-calendar id (for example `"nyse"`);
-    ///   it is resolved strictly when the schedule is built.
-    ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) if the convention is unknown.
@@ -284,20 +231,13 @@ impl JsScheduleBuilder {
         #[wasm_bindgen(unchecked_param_type = "string")] convention: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] calendar: JsValue,
     ) -> Result<(), JsValue> {
-        let convention = js_string(&convention, "convention")?
-            .parse::<BusinessDayConvention>()
-            .map_err(to_js_err)?;
+        let convention = js_parse::<BusinessDayConvention>(&convention, "convention")?;
         let calendar = js_string(&calendar, "calendar")?;
         self.inner = self.inner.clone().adjust_with(convention, &calendar);
         Ok(())
     }
 
     /// Set the payment lag in business days after each adjusted period end.
-    ///
-    /// # Arguments
-    ///
-    /// * `lag` - Signed number of business days; `0` pays on the period end.
-    ///   A non-zero lag needs a calendar (`adjustWith`), or `build` fails.
     ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `lag` is not an integer.
@@ -312,12 +252,6 @@ impl JsScheduleBuilder {
     }
 
     /// Set the fixing lag in business days before each period's adjusted reset date.
-    ///
-    /// # Arguments
-    ///
-    /// * `lag` - Number of business days the fixing precedes the adjusted period
-    ///   start (contractual reset date); a positive lag or non-`Unadjusted`
-    ///   convention needs a calendar (`adjustWith`), or `build` fails.
     ///
     /// @returns This builder, updated in place.
     /// @throws `TypeError` if `lag` is not an integer.

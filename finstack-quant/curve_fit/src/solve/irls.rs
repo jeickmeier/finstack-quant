@@ -56,7 +56,7 @@ use finstack_quant_core::{
     math::scaled::{ScaledFloat, huber_weight},
 };
 
-use super::qp::{Program, Row, constrain};
+use super::qp::{Program, Refusal, Row, RowValues, constrain};
 use super::scale::residual_scale;
 use super::system::{Solution, Solve, System};
 use crate::diagnostics::{IdentifiabilityCheck, Outcome, SolveFailure};
@@ -83,14 +83,43 @@ pub(crate) struct ProblemSolve {
     pub(crate) rows: Option<RowValues>,
 }
 
-/// The rows of a problem at its fit.
-#[derive(Debug)]
-pub(crate) struct RowValues {
-    /// `coefficients' theta - bound` of each row, on the fitting scale.
-    pub(crate) slacks: Vec<f64>,
-    /// Lagrange multiplier of each row at the weights of the final solve.
-    /// Not unique when rows that bind depend on one another.
-    pub(crate) multipliers: Vec<f64>,
+impl ProblemSolve {
+    /// A converged fit with no row held.
+    fn converged(solution: Solution, iterations: u32, scales: Option<Vec<(f64, f64)>>) -> Self {
+        Self {
+            outcome: Outcome::Converged {},
+            min_pivot: Some(solution.min_pivot),
+            solution: Some(solution),
+            iterations,
+            scales,
+            rows: None,
+        }
+    }
+
+    /// A fit that ended at a matrix the data cannot identify, with `pivot`
+    /// the pivot that failed.
+    pub(crate) fn unidentified(
+        iterations: u32,
+        scales: Option<Vec<(f64, f64)>>,
+        pivot: f64,
+    ) -> Self {
+        Self {
+            outcome: Outcome::Unidentified {
+                check: IdentifiabilityCheck::Pivot,
+            },
+            solution: None,
+            iterations,
+            scales,
+            min_pivot: Some(pivot),
+            rows: None,
+        }
+    }
+
+    /// The fit given up with `outcome`.
+    fn ended(mut self, outcome: Outcome) -> Fit {
+        self.outcome = outcome;
+        Fit::Ended(Box::new(self))
+    }
 }
 
 /// What [`solve_problem`] found.
@@ -100,23 +129,6 @@ pub(crate) enum Fit {
     Ended(Box<ProblemSolve>),
     /// No point satisfies the rows.
     Refused(Refusal),
-}
-
-/// Why the rows of a problem allow no point.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Refusal {
-    /// An equality repeats the other equalities and is not met where they
-    /// are.
-    Inconsistent {
-        /// Position of the row.
-        row: usize,
-    },
-    /// The rows are infeasible, and this is the row the solver's rule
-    /// names.
-    Infeasible {
-        /// Position of the row.
-        row: usize,
-    },
 }
 
 /// Fit one problem under `rows`, which may be empty.
@@ -146,7 +158,7 @@ pub(crate) fn solve_problem(
 fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Result<ProblemSolve> {
     let start = match system.solve(None)? {
         Solve::Solved(solution) => solution,
-        Solve::Unidentified { pivot } => return Ok(unidentified(0, None, pivot)),
+        Solve::Unidentified { pivot } => return Ok(ProblemSolve::unidentified(0, None, pivot)),
     };
     let Loss::Huber {
         multiple,
@@ -154,7 +166,7 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
         burn_in,
     } = loss
     else {
-        return Ok(converged(start, 0, None));
+        return Ok(ProblemSolve::converged(start, 0, None));
     };
 
     // Each block's scale with the threshold it gives.
@@ -188,7 +200,7 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
         let solution = match system.solve(Some(&robust))? {
             Solve::Solved(solution) => solution,
             Solve::Unidentified { pivot } => {
-                return Ok(unidentified(
+                return Ok(ProblemSolve::unidentified(
                     iteration,
                     Some(with_thresholds(&scales)?),
                     pivot,
@@ -199,7 +211,8 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
         if iteration <= *burn_in {
             scales = block_scales(&solution.coefficients);
         } else if change(&current, &solution.coefficients) <= control.tolerance {
-            let mut solve = converged(solution, iteration, Some(with_thresholds(&scales)?));
+            let mut solve =
+                ProblemSolve::converged(solution, iteration, Some(with_thresholds(&scales)?));
             solve.min_pivot = Some(min_pivot);
             return Ok(solve);
         }
@@ -215,7 +228,8 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
     })
 }
 
-/// The fit `free` of a problem, carried on under `rows`.
+/// The converged `fit` of a problem, carried on under `rows`. A fit that did
+/// not converge is returned as it is.
 fn constrained(
     system: &System<'_>,
     control: &SolveControl,
@@ -228,52 +242,36 @@ fn constrained(
     let tolerance = control.feasibility_tolerance;
     let mut held = match constrain(&solution, rows, tolerance)? {
         Program::Solved(held) => held,
-        Program::Inconsistent { row } => return Ok(Fit::Refused(Refusal::Inconsistent { row })),
-        Program::Infeasible { row } => return Ok(Fit::Refused(Refusal::Infeasible { row })),
-        Program::Failed(failure) => {
-            fit.outcome = Outcome::SolveFailed { failure };
-            return Ok(Fit::Ended(Box::new(fit)));
-        }
+        Program::Refused(refusal) => return Ok(Fit::Refused(refusal)),
+        Program::Failed(failure) => return Ok(fit.ended(Outcome::SolveFailed { failure })),
     };
     // Under squared loss the one solve is the fit. Under the Huber loss it
     // is too when the rows changed nothing; otherwise the weights have to
     // follow the coefficients the rows moved.
     if let (Some(scales), Some(_)) = (fit.scales.clone(), held.iterations) {
-        let mut min_pivot = solution
-            .min_pivot
-            .min(fit.min_pivot.unwrap_or(f64::INFINITY));
         loop {
             if fit.iterations == control.max_iterations {
-                fit.outcome = Outcome::NotConverged {};
-                fit.min_pivot = Some(min_pivot);
-                return Ok(Fit::Ended(Box::new(fit)));
+                return Ok(fit.ended(Outcome::NotConverged {}));
             }
             fit.iterations += 1;
             let robust = robustness(system, &held.coefficients, &scales)?;
             solution = match system.solve(Some(&robust))? {
                 Solve::Solved(solution) => solution,
                 Solve::Unidentified { pivot } => {
-                    let ended = unidentified(fit.iterations, Some(scales), pivot);
+                    let ended = ProblemSolve::unidentified(fit.iterations, Some(scales), pivot);
                     return Ok(Fit::Ended(Box::new(ended)));
                 }
             };
-            min_pivot = min_pivot.min(solution.min_pivot);
-            // The first solve under the rows found a point they allow, and
-            // the points they allow do not depend on the weights: a refusal
-            // now is the arithmetic's, not the rows'.
+            fit.min_pivot = fit.min_pivot.map(|least| least.min(solution.min_pivot));
             let next = match constrain(&solution, rows, tolerance)? {
                 Program::Solved(next) => next,
-                Program::Failed(failure) => {
-                    fit.outcome = Outcome::SolveFailed { failure };
-                    fit.min_pivot = Some(min_pivot);
-                    return Ok(Fit::Ended(Box::new(fit)));
-                }
-                Program::Inconsistent { .. } | Program::Infeasible { .. } => {
-                    fit.outcome = Outcome::SolveFailed {
-                        failure: SolveFailure::Stopped,
-                    };
-                    fit.min_pivot = Some(min_pivot);
-                    return Ok(Fit::Ended(Box::new(fit)));
+                Program::Failed(failure) => return Ok(fit.ended(Outcome::SolveFailed { failure })),
+                // The first solve under the rows found a point they allow,
+                // and the points they allow do not depend on the weights: a
+                // refusal now is the arithmetic's, not the rows'.
+                Program::Refused(_) => {
+                    let failure = SolveFailure::Stopped;
+                    return Ok(fit.ended(Outcome::SolveFailed { failure }));
                 }
             };
             let moved = change(&held.coefficients, &next.coefficients);
@@ -282,14 +280,10 @@ fn constrained(
                 break;
             }
         }
-        fit.min_pivot = Some(min_pivot);
     }
     solution.coefficients = held.coefficients;
     fit.solution = Some(solution);
-    fit.rows = Some(RowValues {
-        slacks: held.slacks,
-        multipliers: held.multipliers,
-    });
+    fit.rows = Some(held.rows);
     Ok(Fit::Ended(Box::new(fit)))
 }
 
@@ -326,30 +320,6 @@ fn change(previous: &[f64], next: &[f64]) -> f64 {
             acc.max((after - before).abs())
         });
     if moved == 0.0 { 0.0 } else { moved / largest }
-}
-
-fn converged(solution: Solution, iterations: u32, scales: Option<Vec<(f64, f64)>>) -> ProblemSolve {
-    ProblemSolve {
-        outcome: Outcome::Converged {},
-        min_pivot: Some(solution.min_pivot),
-        solution: Some(solution),
-        iterations,
-        scales,
-        rows: None,
-    }
-}
-
-fn unidentified(iterations: u32, scales: Option<Vec<(f64, f64)>>, pivot: f64) -> ProblemSolve {
-    ProblemSolve {
-        outcome: Outcome::Unidentified {
-            check: IdentifiabilityCheck::Pivot,
-        },
-        solution: None,
-        iterations,
-        scales,
-        min_pivot: Some(pivot),
-        rows: None,
-    }
 }
 
 #[cfg(test)]

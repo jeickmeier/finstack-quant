@@ -6,8 +6,9 @@ use crate::bindings::core::dates::daycount::{PyDayCount, PyDayCountContext};
 use crate::bindings::core::dates::periods::PyFiscalConfig;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
-    DataFramePanel, extract_dataframe_panel, extract_f64_vec, extract_selected_dated_panel,
-    index_integer, integer, is_bool_scalar, is_dataframe_like, optional_real, real,
+    DataFramePanel, extract_dataframe_panel, extract_f64_vec, extract_numeric_rows,
+    extract_selected_dated_panel, index_integer, integer, is_bool_scalar, is_dataframe_like,
+    optional_real, real,
 };
 use crate::bindings::date_utils::dates_to_pylist;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
@@ -40,10 +41,6 @@ fn parse_cagr_day_count(day_count: Option<&Bound<'_, PyAny>>) -> PyResult<CagrDa
     Err(type_error(
         "day_count must be None, 'act365_25', a DayCount name such as 'act_365f', or a DayCount",
     ))
-}
-
-fn extract_factor_sequences(factor_returns: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
-    crate::bindings::dataframe_utils::extract_numeric_rows(factor_returns, "factor_returns")
 }
 
 fn extract_active_factor_panel(
@@ -462,7 +459,7 @@ impl PyPerformance {
         let factor_returns = if is_dataframe_like(factor_returns)? {
             extract_active_factor_panel(factor_returns, &self.inner, ticker_idx, date_col)?
         } else {
-            let factors = extract_factor_sequences(factor_returns)?;
+            let factors = extract_numeric_rows(factor_returns, "factor_returns")?;
             if date_col.is_some() {
                 return Err(crate::errors::value_error(
                     "date_col can only be used when factor_returns is a DataFrame",
@@ -836,7 +833,7 @@ fn multi_factor_greeks(
     #[pyo3(from_py_with = optional_real)] risk_free_rate: Option<f64>,
 ) -> PyResult<PyMultiFactorResult> {
     let returns = extract_f64_vec(returns, "returns")?;
-    let factor_returns = extract_factor_sequences(factor_returns)?;
+    let factor_returns = extract_numeric_rows(factor_returns, "factor_returns")?;
     let refs: Vec<&[f64]> = factor_returns.iter().map(Vec::as_slice).collect();
     let kind = ReturnKind::from_label(return_kind, risk_free_rate).map_err(analytics_to_py)?;
     let inner = py
