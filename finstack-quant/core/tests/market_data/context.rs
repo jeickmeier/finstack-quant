@@ -7,7 +7,7 @@ use super::test_helpers::{
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
 use finstack_quant_core::market_data::dividends::{DividendEvent, DividendSchedule};
@@ -306,10 +306,8 @@ fn market_context_supports_curve_bumps() {
     let orig_df_5y = orig_disc.df(5.0).unwrap();
 
     let bumped = ctx
-        .bump([MarketBump::DiscountCurve {
-            id: CurveId::new("USD-OIS"),
-            spec: BumpSpec::parallel_bp(50.0),
-        }])
+        .bump([MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS"))
+            .into_bump(BumpSpec::parallel_bp(50.0))])
         .expect("bump should succeed");
 
     // Original context is unchanged
@@ -369,28 +367,20 @@ fn market_context_bumps_surfaces_and_scalars() {
 
     let bumped = ctx
         .bump([
-            MarketBump::VolSurface {
-                id: CurveId::from("EQ-VOL"),
-                spec: BumpSpec::multiplier(1.10),
-            },
-            MarketBump::PriceScalar {
-                id: CurveId::from("EQ-SPOT"),
-                spec: BumpSpec {
-                    mode: BumpMode::Multiplicative,
-                    units: BumpUnits::Factor,
-                    value: 1.05,
-                    bump_type: BumpType::Parallel,
-                },
-            },
-            MarketBump::Series {
-                id: CurveId::from("TS"),
-                spec: BumpSpec {
-                    mode: BumpMode::Additive,
-                    units: BumpUnits::Fraction,
-                    value: 0.10,
-                    bump_type: BumpType::Parallel,
-                },
-            },
+            MarketDataTarget::VolSurface(CurveId::from("EQ-VOL"))
+                .into_bump(BumpSpec::multiplier(1.10)),
+            MarketDataTarget::PriceScalar(CurveId::from("EQ-SPOT")).into_bump(BumpSpec {
+                mode: BumpMode::Multiplicative,
+                units: BumpUnits::Factor,
+                value: 1.05,
+                bump_type: BumpType::Parallel,
+            }),
+            MarketDataTarget::Series(CurveId::from("TS")).into_bump(BumpSpec {
+                mode: BumpMode::Additive,
+                units: BumpUnits::Fraction,
+                value: 0.10,
+                bump_type: BumpType::Parallel,
+            }),
         ])
         .expect("bump should succeed");
 
@@ -866,10 +856,11 @@ fn inflation_key_rate_bump_preserves_curve_metadata() {
     let bumped = MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
-        .bump([MarketBump::InflationCurve {
-            id: CurveId::from("US-CPI"),
-            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 25.0),
-        }])
+        .bump([
+            MarketDataTarget::InflationCurve(CurveId::from("US-CPI")).into_bump(
+                BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 25.0),
+            ),
+        ])
         .unwrap();
 
     let bumped_curve = bumped.get_inflation_curve("US-CPI").unwrap();
@@ -924,11 +915,9 @@ fn market_context_update_and_bump_failures() {
         .insert_credit_index("CDX", credit_index)
         .expect("canonical credit index");
     assert!(
-        ctx.bump([MarketBump::DiscountCurve {
-            id: CurveId::new("MISSING"),
-            spec: BumpSpec::parallel_bp(10.0),
-        }])
-        .is_err()
+        ctx.bump([MarketDataTarget::DiscountCurve(CurveId::new("MISSING"))
+            .into_bump(BumpSpec::parallel_bp(10.0))])
+            .is_err()
     );
 }
 
@@ -1351,10 +1340,12 @@ fn market_context_bumps_inflation_triangular_key_rate_branch() {
     let orig_levels = orig.cpi_levels().to_vec();
 
     let bumped = ctx
-        .bump([MarketBump::InflationCurve {
-            id: CurveId::from("USD-CPI"),
-            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 1.0), // 1bp => +0.0001 fraction
-        }])
+        .bump([
+            MarketDataTarget::InflationCurve("USD-CPI".into()).into_bump(
+                // 1bp => +0.0001 fraction
+                BumpSpec::triangular_key_rate_bucket_bp(Some(0.0), 1.0, Some(2.0), 1.0),
+            ),
+        ])
         .unwrap();
     let bumped_inf = bumped.get_inflation_curve("USD-CPI").unwrap();
     let bumped_levels = bumped_inf.cpi_levels();
@@ -1397,10 +1388,8 @@ fn market_context_apply_bumps_exercises_all_variants() {
 
     let bumps = vec![
         // Curve bump
-        MarketBump::DiscountCurve {
-            id: CurveId::from("USD-OIS"),
-            spec: BumpSpec::parallel_bp(25.0),
-        },
+        MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))
+            .into_bump(BumpSpec::parallel_bp(25.0)),
         // FX bump (pct)
         MarketBump::FxPct {
             base: Currency::USD,
@@ -1617,31 +1606,20 @@ fn market_context_bump_more_curve_types_and_error_paths() {
 
     let bumped = ctx
         .bump([
-            MarketBump::DiscountCurve {
-                id: CurveId::from("USD-OIS"),
-                spec: BumpSpec::parallel_bp(10.0),
-            },
-            MarketBump::ForwardCurve {
-                id: CurveId::from("USD-LIBOR"),
-                spec: BumpSpec::parallel_bp(10.0),
-            },
-            MarketBump::HazardCurve {
-                id: CurveId::from("CDX"),
-                spec: BumpSpec::parallel_bp(5.0),
-            },
-            MarketBump::InflationCurve {
-                id: CurveId::from("USD-CPI"),
-                spec: BumpSpec::inflation_shift_pct(2.0),
-            },
-            MarketBump::BaseCorrelation {
-                id: CurveId::from("CDX-BC"),
-                spec: BumpSpec {
-                    mode: BumpMode::Additive,
-                    units: BumpUnits::Fraction,
-                    value: 0.10,
-                    bump_type: BumpType::Parallel,
-                },
-            },
+            MarketDataTarget::DiscountCurve(CurveId::from("USD-OIS"))
+                .into_bump(BumpSpec::parallel_bp(10.0)),
+            MarketDataTarget::ForwardCurve(CurveId::from("USD-LIBOR"))
+                .into_bump(BumpSpec::parallel_bp(10.0)),
+            MarketDataTarget::HazardCurve(CurveId::from("CDX"))
+                .into_bump(BumpSpec::parallel_bp(5.0)),
+            MarketDataTarget::InflationCurve(CurveId::from("USD-CPI"))
+                .into_bump(BumpSpec::inflation_shift_pct(2.0)),
+            MarketDataTarget::BaseCorrelation(CurveId::from("CDX-BC")).into_bump(BumpSpec {
+                mode: BumpMode::Additive,
+                units: BumpUnits::Fraction,
+                value: 0.10,
+                bump_type: BumpType::Parallel,
+            }),
         ])
         .unwrap();
 
@@ -1665,10 +1643,11 @@ fn market_context_bump_more_curve_types_and_error_paths() {
 
     // Error path: attempting to apply a key-rate bump to a VolSurface via ctx.bump should fail
     assert!(
-        ctx.bump([MarketBump::VolSurface {
-            id: CurveId::from("EQ-VOL"),
-            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(0.25), 0.5, Some(1.0), 1.0),
-        }])
+        ctx.bump([
+            MarketDataTarget::VolSurface(CurveId::from("EQ-VOL")).into_bump(
+                BumpSpec::triangular_key_rate_bucket_bp(Some(0.25), 0.5, Some(1.0), 1.0)
+            )
+        ])
         .is_err()
     );
 }
@@ -1737,49 +1716,35 @@ fn curve_storage_arc_from_impls_and_curve_type_coverage() {
 }
 
 #[test]
-fn market_bump_filters_reject_typos_and_allow_intentional_omission() {
-    use serde_json::{from_value, json};
-
-    let mut input = json!({"type": "vol_bucket_pct", "vol_surface_id": "EQ-VOL", "pct": 10.0});
-    let all = from_value::<MarketBump>(input.clone()).unwrap();
-    for typo in ["expiry", "secondary_value"] {
-        let mut malformed = input.clone();
-        malformed[typo] = json!([1.0]);
-        let err = from_value::<MarketBump>(malformed).unwrap_err();
-        assert!(err.to_string().contains(typo), "{err}");
-    }
-    input["expiries"] = json!([1.0]);
-    let one_row = from_value::<MarketBump>(input).unwrap();
+fn vol_bucket_bump_applies_to_every_row_unless_filtered() {
     let ctx = MarketContext::new().insert_surface(sample_vol_surface());
-    for (bump, first_node) in [(all, 0.231), (one_row, 0.21)] {
-        let bumped = ctx.bump([bump]).unwrap();
+    for (expiries, first_node) in [(None, 0.231), (Some(vec![1.0]), 0.21)] {
+        let bumped = ctx
+            .bump([MarketBump::VolBucketPct {
+                vol_surface_id: "EQ-VOL".into(),
+                expiries,
+                secondary_values: None,
+                pct: 10.0,
+            }])
+            .unwrap();
         let surface = bumped.get_surface("EQ-VOL").unwrap();
         assert!((surface_node(&surface, 0.5, 1.0) - first_node).abs() < 1e-14);
         assert!((surface_node(&surface, 1.0, 1.0) - 0.209).abs() < 1e-14);
     }
+}
 
-    let malformed = json!({
-        "type": "base_corr_bucket_pts", "surface_id": "CDX-BC",
-        "detachment": [3.0], "points": 0.01
-    });
-    assert!(
-        from_value::<MarketBump>(malformed)
-            .unwrap_err()
-            .to_string()
-            .contains("detachment")
-    );
-    let mut nested = serde_json::to_value(MarketBump::DiscountCurve {
-        id: "OIS".into(),
-        spec: BumpSpec::triangular_key_rate_bucket_bp(Some(1.0), 2.0, None, 1.0),
-    })
+#[test]
+fn bump_spec_json_rejects_a_misspelled_bucket_field() {
+    let mut spec = serde_json::to_value(BumpSpec::triangular_key_rate_bucket_bp(
+        Some(1.0),
+        2.0,
+        None,
+        1.0,
+    ))
     .unwrap();
-    nested["spec"]["bump_type"]["triangular_key_rate"]["next_buket"] = json!(3.0);
-    assert!(
-        from_value::<MarketBump>(nested)
-            .unwrap_err()
-            .to_string()
-            .contains("next_buket")
-    );
+    spec["bump_type"]["triangular_key_rate"]["next_buket"] = serde_json::json!(3.0);
+    let err = serde_json::from_value::<BumpSpec>(spec).unwrap_err();
+    assert!(err.to_string().contains("next_buket"), "{err}");
 }
 
 #[test]
@@ -1903,10 +1868,7 @@ fn discount_stress_and_invalid_bumps_preserve_scratch_restoration() {
     ] {
         assert!(
             context
-                .bump([MarketBump::DiscountCurve {
-                    id: "OIS".into(),
-                    spec
-                }])
+                .bump([MarketDataTarget::DiscountCurve("OIS".into()).into_bump(spec)])
                 .is_err()
         );
         assert!(
@@ -1972,10 +1934,7 @@ fn inflation_bumps_match_direct_curve_and_context_entry_points() {
             };
             let direct = curve.apply_bump(spec).unwrap();
             let mut bumped = context
-                .bump([MarketBump::InflationCurve {
-                    id: "CPI".into(),
-                    spec,
-                }])
+                .bump([MarketDataTarget::InflationCurve("CPI".into()).into_bump(spec)])
                 .unwrap();
             assert_eq!(
                 direct.cpi_levels(),
@@ -2004,10 +1963,7 @@ fn inflation_bumps_match_direct_curve_and_context_entry_points() {
     assert!(curve.apply_bump(spec).is_err());
     assert!(
         context
-            .bump([MarketBump::InflationCurve {
-                id: "CPI".into(),
-                spec
-            }])
+            .bump([MarketDataTarget::InflationCurve("CPI".into()).into_bump(spec)])
             .is_err()
     );
 }

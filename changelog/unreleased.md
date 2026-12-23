@@ -217,6 +217,17 @@
 - A volatility bucket bump with both an invalid percentage and an unsupported
   surface now reports the percentage first.
 
+### `MarketBump` holds a target (Rust)
+
+- The twelve `MarketBump` variants that paired an id with a `BumpSpec` are now
+  one, `MarketBump::Target { target, spec }`. Write
+  `MarketDataTarget::DiscountCurve(id).into_bump(spec)` instead of
+  `MarketBump::DiscountCurve { id, spec }`. `FxPct`, `VolBucketPct` and
+  `BaseCorrBucketPts` do not change.
+- `target_and_spec` returns a borrowed target.
+- `MarketBump` no longer reads or writes JSON; only a test did. Scenario files
+  use `OperationSpec` and are the same.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each

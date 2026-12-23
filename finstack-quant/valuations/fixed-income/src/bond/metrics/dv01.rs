@@ -5,7 +5,7 @@ use crate::bond::pricing::hazard::PreparedHazardBond;
 use finstack_quant_cashflows::builder::{CashFlowSchedule, CompiledCashFlowPlan, CouponType};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
@@ -1056,10 +1056,10 @@ fn try_fast_float_bond_bucketed_dv01(
     let as_of = context.as_of;
     let mut fwd_series: Vec<(String, f64)> = Vec::with_capacity(buckets.len());
     let eval_fwd_bump = |spec: BumpSpec| -> finstack_quant_core::Result<f64> {
-        let bumped_ctx = minimal_market.bump([MarketBump::ForwardCurve {
-            id: compiled.forward_curve_id.clone(),
-            spec,
-        }])?;
+        let bumped_ctx = minimal_market
+            .bump([
+                MarketDataTarget::ForwardCurve(compiled.forward_curve_id.clone()).into_bump(spec),
+            ])?;
         let schedule = Bond::project_cashflow_plan(&float.plan, &bumped_ctx, as_of)?;
         let mut acc = NeumaierAccumulator::default();
         acc.add(compiled.base_non_float_pv)?;

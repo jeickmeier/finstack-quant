@@ -97,10 +97,7 @@ fn flat_hc(id: &str, h: f64) -> HazardCurve {
     HazardCurve::flat(id, dt(2025, 1, 1), h, 0.4, DayCount::Act365F).expect("hc")
 }
 fn dc_b(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::DiscountCurve {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::DiscountCurve(CurveId::new(id)).into_bump(spec)
 }
 fn add_spec(value: f64) -> BumpSpec {
     BumpSpec {
@@ -1571,10 +1568,7 @@ fn fa7_t2_context_lookup_type_mismatches_and_replace_kind_rejection() -> Res {
     err_in!(ctx.get_discount("HZD"), WrongCurveType { .. });
     is_val(ctx.clone().insert(flat_hc("OIS", 0.02)));
     is_val(ctx.bump([dc_b("HZD", BumpSpec::parallel_bp(1.0))]));
-    let pb = MarketBump::PriceScalar {
-        id: CurveId::new("U"),
-        spec: BumpSpec::multiplier(1.1),
-    };
+    let pb = MarketDataTarget::PriceScalar(CurveId::new("U")).into_bump(BumpSpec::multiplier(1.1));
     is_val(ctx.bump([pb]));
     err_in!(
         ctx.bump([dc_b("MISSING", BumpSpec::parallel_bp(1.0))]),
@@ -1681,10 +1675,7 @@ fn fa7_t2_scratch_bump_safety_lifo_and_series_fixing_immutability() -> Res {
         UnsupportedBump { .. }
     );
     let fctx = MarketContext::new().insert_series(fix);
-    let sb = MarketBump::Series {
-        id: CurveId::new("FIXING:USD-SOFR"),
-        spec: add_spec(0.0),
-    };
+    let sb = MarketDataTarget::Series(CurveId::new("FIXING:USD-SOFR")).into_bump(add_spec(0.0));
     is_val(fctx.bump([sb]));
     Ok(())
 }

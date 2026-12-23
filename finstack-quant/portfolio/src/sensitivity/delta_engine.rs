@@ -321,21 +321,13 @@ pub(crate) fn mapping_to_market_bumps(
                 .map(|ticker| {
                     if let Ok(scalar) = market.get_price(ticker.as_str()) {
                         if scalar.is_price() {
-                            Ok(MarketBump::PriceScalar {
-                                id: CurveId::new(ticker),
-                                spec,
-                            })
+                            Ok(MarketDataTarget::PriceScalar(CurveId::new(ticker)).into_bump(spec))
                         } else {
-                            Ok(MarketBump::UnitlessScalar {
-                                id: CurveId::new(ticker),
-                                spec,
-                            })
+                            Ok(MarketDataTarget::UnitlessScalar(CurveId::new(ticker))
+                                .into_bump(spec))
                         }
                     } else if market.get_series(ticker.as_str()).is_ok() {
-                        Ok(MarketBump::Series {
-                            id: CurveId::new(ticker),
-                            spec,
-                        })
+                        Ok(MarketDataTarget::Series(CurveId::new(ticker)).into_bump(spec))
                     } else {
                         Err(Error::Input(InputError::NotFound { id: ticker.clone() }))
                     }
@@ -362,14 +354,13 @@ pub(crate) fn mapping_to_market_bumps(
             let delta = additive_fraction()?;
             Ok(vol_surface_ids
                 .iter()
-                .map(|vol_surface_id| MarketBump::VolSurface {
-                    id: CurveId::new(vol_surface_id),
-                    spec: BumpSpec {
+                .map(|vol_surface_id| {
+                    MarketDataTarget::VolSurface(CurveId::new(vol_surface_id)).into_bump(BumpSpec {
                         mode: BumpMode::Additive,
                         units: BumpUnits::Fraction,
                         value: delta,
                         bump_type: BumpType::Parallel,
-                    },
+                    })
                 })
                 .collect())
         }

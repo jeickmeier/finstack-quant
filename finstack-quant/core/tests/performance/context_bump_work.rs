@@ -20,7 +20,9 @@ use inputs::{DISCOUNT_KNOTS, SERIES, VOLS};
 use super::{MarketContext, MarketContextState};
 use crate::currency::Currency;
 use crate::dates::{Date, DayCount};
-use crate::market_data::bumps::{BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump};
+use crate::market_data::bumps::{
+    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump, MarketDataTarget,
+};
 use crate::market_data::scalars::{
     MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
@@ -219,45 +221,27 @@ fn credit_fixture() -> MarketContext {
 }
 
 fn discount_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::DiscountCurve {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::DiscountCurve(CurveId::new(id)).into_bump(spec)
 }
 
 fn hazard_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::HazardCurve {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::HazardCurve(CurveId::new(id)).into_bump(spec)
 }
 
 fn base_corr_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::BaseCorrelation {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::BaseCorrelation(CurveId::new(id)).into_bump(spec)
 }
 
 fn surface_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::VolSurface {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::VolSurface(CurveId::new(id)).into_bump(spec)
 }
 
 fn price_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::PriceScalar {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::PriceScalar(CurveId::new(id)).into_bump(spec)
 }
 
 fn series_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::Series {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::Series(CurveId::new(id)).into_bump(spec)
 }
 
 fn additive(value: f64) -> BumpSpec {
@@ -538,7 +522,7 @@ fn ordered_bumps(bumps: &[MarketBump]) -> Vec<Value> {
                         "quote": quote.to_string(), "pct_bits": bits(*pct), "as_of": as_of.to_string(),
                         "policy": policy.to_string(),
                     }),
-                    _ => panic!("unexpected typed target bump"),
+                    MarketBump::Target { .. } => panic!("unexpected typed target bump"),
                 }
             }
         })

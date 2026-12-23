@@ -1736,7 +1736,7 @@ fn default_unmatched_policy_rejects_unmapped_risk() {
 /// (Before: the curve-mapped exposure WAS the intensity-bump exposure.)
 #[test]
 fn curve_mapped_credit_factor_is_a_par_spread_bp() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
     let as_of = date!(2024 - 01 - 01);
     let curve_id = CurveId::new("ISSUER-B-HAZ");
     let market = credit_market(as_of, curve_id.clone());
@@ -1745,10 +1745,8 @@ fn curve_mapped_credit_factor_is_a_par_spread_bp() {
     // instantaneous hazard on the calibrated ACT/360 curve, no quote refit.
     for (bp, pv) in [(1., 945_405.604493910), (-1., 945_989.259170268)] {
         let shifted = market
-            .bump([MarketBump::HazardCurve {
-                id: curve_id.clone(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
+            .bump([MarketDataTarget::HazardCurve(curve_id.clone())
+                .into_bump(BumpSpec::parallel_bp(bp))])
             .expect("intensity bump");
         let mark = bond.value_raw(&shifted, as_of).expect("intensity PV");
         assert!((mark - pv).abs() < 1e-6, "{bp}: {mark}");

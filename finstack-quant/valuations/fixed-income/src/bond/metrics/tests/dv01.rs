@@ -6,7 +6,7 @@ use crate::bond::{Bond, CallPut, CashflowSpec};
 use finstack_quant_cashflows::builder::FloatingRateSpec;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, StubKind};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
@@ -292,10 +292,8 @@ fn callable_schedule_reuse_preserves_the_tree_and_rebuilds_for_new_markets() {
         .with_hw1f_mean_reversion(0.03);
     let market = market();
     let shifted = market
-        .bump([MarketBump::DiscountCurve {
-            id: "USD-OIS".into(),
-            spec: BumpSpec::parallel_bp(10.0),
-        }])
+        .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())
+            .into_bump(BumpSpec::parallel_bp(10.0))])
         .unwrap();
     for sigma in [0.0, 0.01] {
         bond.instrument_pricing_overrides =

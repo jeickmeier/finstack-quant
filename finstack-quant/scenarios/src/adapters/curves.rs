@@ -13,7 +13,7 @@ use crate::warning::Warning;
 use finstack_quant_calibration::recalibration::hazard_tenor_pillar_time;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, Bumpable, MarketBump, MarketDataTarget,
+    BumpMode, BumpSpec, BumpType, BumpUnits, Bumpable, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
 use finstack_quant_core::market_data::term_structures::{HazardCurve, PriceCurve};
@@ -447,24 +447,18 @@ pub(crate) fn curve_parallel_effects(
             let (exists, bump) = match curve_kind {
                 CurveKind::Discount => (
                     market.get_discount(curve_id.as_str()).is_ok(),
-                    MarketBump::DiscountCurve {
-                        id: curve_id.clone(),
-                        spec: BumpSpec::parallel_bp(bp),
-                    },
+                    MarketDataTarget::DiscountCurve(curve_id.clone())
+                        .into_bump(BumpSpec::parallel_bp(bp)),
                 ),
                 CurveKind::Forward => (
                     market.get_forward(curve_id.as_str()).is_ok(),
-                    MarketBump::ForwardCurve {
-                        id: curve_id.clone(),
-                        spec: BumpSpec::parallel_bp(bp),
-                    },
+                    MarketDataTarget::ForwardCurve(curve_id.clone())
+                        .into_bump(BumpSpec::parallel_bp(bp)),
                 ),
                 _ => (
                     market.get_inflation_curve(curve_id.as_str()).is_ok(),
-                    MarketBump::InflationCurve {
-                        id: curve_id.clone(),
-                        spec: BumpSpec::parallel_bp(bp),
-                    },
+                    MarketDataTarget::InflationCurve(curve_id.clone())
+                        .into_bump(BumpSpec::parallel_bp(bp)),
                 ),
             };
             if !exists {
@@ -617,15 +611,14 @@ pub(crate) fn commodity_curve_parallel_pct_effects(
     market
         .get_price_curve(curve_id.as_str())
         .map_err(|_| missing_market_err(curve_id.as_str()))?;
-    Ok(vec![ScenarioEffect::MarketBump(MarketBump::PriceCurve {
-        id: curve_id.clone(),
-        spec: BumpSpec {
+    Ok(vec![ScenarioEffect::MarketBump(
+        MarketDataTarget::PriceCurve(curve_id.clone()).into_bump(BumpSpec {
             mode: BumpMode::Multiplicative,
             units: BumpUnits::Percent,
             value: pct,
             bump_type: BumpType::Parallel,
-        },
-    })])
+        }),
+    )])
 }
 
 pub(crate) fn commodity_curve_node_pct_effects(
@@ -772,7 +765,7 @@ mod shock_curve_node_tests {
                 panic!("unexpected effect {effect:?}");
             };
             let (target, bump) = bump.target_and_spec().expect("curve bump");
-            assert_eq!(target, MarketDataTarget::DiscountCurve("USD-OIS".into()));
+            assert_eq!(target, &MarketDataTarget::DiscountCurve("USD-OIS".into()));
             assert!(
                 matches!(bump.bump_type,BumpType::TriangularKeyRate{target_bucket,..} if target_bucket==time)
             );

@@ -11,7 +11,7 @@ use crate::pnl_support::*;
 use crate::{AttributionFactor, MoveUnit};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
@@ -393,10 +393,9 @@ pub(super) fn bump_credit_market(
         return market.clone().insert(bumped.as_ref().clone());
     }
     market.get_discount(curve_id.as_str())?;
-    market.bump([MarketBump::DiscountCurve {
-        id: curve_id.clone(),
-        spec: BumpSpec::parallel_bp(bump_bp),
-    }])
+    market
+        .bump([MarketDataTarget::DiscountCurve(curve_id.clone())
+            .into_bump(BumpSpec::parallel_bp(bump_bp))])
 }
 
 /// Compose an observed credit direction using exact replay quote indices.

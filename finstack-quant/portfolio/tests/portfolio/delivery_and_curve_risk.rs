@@ -2,7 +2,7 @@
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
     DiscountCurve, ForwardCurve, NelsonSiegelModel, ParametricCurve,
@@ -153,10 +153,7 @@ fn strict_swap_cross_gamma_matches_pv_only_repricing_in_both_representations() {
             let shifted = market
                 .bump([
                     target.clone().into_bump(BumpSpec::parallel_bp(d)),
-                    MarketBump::ForwardCurve {
-                        id: fwd.clone(),
-                        spec: BumpSpec::parallel_bp(f),
-                    },
+                    MarketDataTarget::ForwardCurve(fwd.clone()).into_bump(BumpSpec::parallel_bp(f)),
                 ])
                 .expect("independent curve bumps");
             price(&book, &shifted, vec![]).total_base_currency.amount()

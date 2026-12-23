@@ -13,7 +13,7 @@ use finstack_quant_cashflows::fixings::materialize_fixings;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{ScalarTimeSeries, SeriesInterpolation};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -429,16 +429,13 @@ fn ois_baseline_retained_tenors_match_coupon_and_dv01_references() {
     let as_of = date!(2025 - 01 - 01);
     let market = benchmark_market();
     let up = market
-        .bump([MarketBump::DiscountCurve {
-            id: "USD-OIS".into(),
-            spec: BumpSpec::parallel_bp(1.0),
-        }])
+        .bump([
+            MarketDataTarget::DiscountCurve("USD-OIS".into()).into_bump(BumpSpec::parallel_bp(1.0))
+        ])
         .unwrap();
     let down = market
-        .bump([MarketBump::DiscountCurve {
-            id: "USD-OIS".into(),
-            spec: BumpSpec::parallel_bp(-1.0),
-        }])
+        .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())
+            .into_bump(BumpSpec::parallel_bp(-1.0))])
         .unwrap();
     for tenor in [1, 2, 5, 10] {
         let swap = benchmark_swap(tenor);

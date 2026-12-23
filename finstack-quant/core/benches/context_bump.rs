@@ -123,19 +123,15 @@ fn benchmark_bump(c: &mut Criterion) {
             |b, _| {
                 let (ctx, target) = build_context(n_curves);
                 let checked = ctx
-                    .bump([MarketBump::DiscountCurve {
-                        id: target.clone(),
-                        spec: BumpSpec::parallel_bp(1.0),
-                    }])
+                    .bump([MarketDataTarget::DiscountCurve(target.clone())
+                        .into_bump(BumpSpec::parallel_bp(1.0))])
                     .expect("preflight bump");
                 check_bump(&ctx, &checked, &target, n_curves);
                 drop(checked);
                 b.iter(|| {
                     let bumped = black_box(&ctx)
-                        .bump([MarketBump::DiscountCurve {
-                            id: target.clone(),
-                            spec: BumpSpec::parallel_bp(1.0),
-                        }])
+                        .bump([MarketDataTarget::DiscountCurve(target.clone())
+                            .into_bump(BumpSpec::parallel_bp(1.0))])
                         .expect("bump");
                     black_box(bumped)
                 });
@@ -194,23 +190,18 @@ fn mixed_context(n_curves: usize) -> MarketContext {
 
 fn mixed_bump(target: MixedTarget) -> MarketBump {
     match target {
-        MixedTarget::Money => MarketBump::PriceScalar {
-            id: CurveId::from("SPX-SPOT"),
-            spec: BumpSpec::multiplier(1.01),
-        },
-        MixedTarget::Surface => MarketBump::VolSurface {
-            id: CurveId::from("EQ-VOL"),
-            spec: BumpSpec {
+        MixedTarget::Money => MarketDataTarget::PriceScalar(CurveId::from("SPX-SPOT"))
+            .into_bump(BumpSpec::multiplier(1.01)),
+        MixedTarget::Surface => {
+            MarketDataTarget::VolSurface(CurveId::from("EQ-VOL")).into_bump(BumpSpec {
                 mode: BumpMode::Additive,
                 units: BumpUnits::Fraction,
                 value: 0.01,
                 bump_type: BumpType::Parallel,
-            },
-        },
-        MixedTarget::Series => MarketBump::Series {
-            id: CurveId::from("SPX-CLOSE"),
-            spec: BumpSpec::multiplier(1.01),
-        },
+            })
+        }
+        MixedTarget::Series => MarketDataTarget::Series(CurveId::from("SPX-CLOSE"))
+            .into_bump(BumpSpec::multiplier(1.01)),
         MixedTarget::TypedVol => MarketBump::VolBucketPct {
             vol_surface_id: CurveId::from("EQ-VOL"),
             expiries: None,

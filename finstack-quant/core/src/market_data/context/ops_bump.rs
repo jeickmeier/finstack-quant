@@ -215,9 +215,8 @@ impl MarketContext {
     /// Apply a heterogeneous list of market bumps (curves, surfaces, scalars, series, FX).
     ///
     /// This is the **single canonical** entry point for market bumping. It supports:
-    /// - Family-typed curve, surface, scalar, and series bumps (`DiscountCurve`, `ForwardCurve`,
-    ///   `ParametricCurve`, `HazardCurve`, `InflationCurve`, `PriceCurve`,
-    ///   `VolIndexCurve`, `BaseCorrelation`, `VolSurface`, `PriceScalar`, `UnitlessScalar`, `Series`)
+    /// - Curve, surface, scalar and series bumps (via [`MarketBump::Target`], for every
+    ///   [`MarketDataTarget`] kind)
     /// - FX percentage shocks (via [`MarketBump::FxPct`])
     /// - Volatility surface bucket bumps (via [`MarketBump::VolBucketPct`])
     /// - Base correlation bucket bumps (via [`MarketBump::BaseCorrBucketPts`])
@@ -243,59 +242,38 @@ impl MarketContext {
         for bump in bumps {
             processed_bumps += 1;
             match bump {
-                MarketBump::DiscountCurve { id, spec } => {
-                    needs_credit_rebind |=
-                        ctx.bump_typed_curve(&MarketDataTarget::DiscountCurve(id), spec)?;
-                }
-                MarketBump::ForwardCurve { id, spec } => {
-                    needs_credit_rebind |=
-                        ctx.bump_typed_curve(&MarketDataTarget::ForwardCurve(id), spec)?;
-                }
-                MarketBump::ParametricCurve { id, spec } => {
-                    needs_credit_rebind |=
-                        ctx.bump_typed_curve(&MarketDataTarget::ParametricCurve(id), spec)?;
-                }
-                MarketBump::HazardCurve { id, spec } => {
-                    needs_credit_rebind |=
-                        ctx.bump_typed_curve(&MarketDataTarget::HazardCurve(id), spec)?;
-                }
-                MarketBump::InflationCurve { id, spec } => {
-                    needs_credit_rebind |=
-                        ctx.bump_typed_curve(&MarketDataTarget::InflationCurve(id), spec)?;
-                }
-                MarketBump::PriceCurve { id, spec } => {
-                    needs_credit_rebind |=
-                        ctx.bump_typed_curve(&MarketDataTarget::PriceCurve(id), spec)?;
-                }
-                MarketBump::VolIndexCurve { id, spec } => {
-                    needs_credit_rebind |=
-                        ctx.bump_typed_curve(&MarketDataTarget::VolIndexCurve(id), spec)?;
-                }
-                MarketBump::BaseCorrelation { id, spec } => {
-                    needs_credit_rebind |=
-                        ctx.bump_typed_curve(&MarketDataTarget::BaseCorrelation(id), spec)?;
-                }
-                MarketBump::VolSurface { id, spec } => {
-                    ctx.bump_surface(&id, "volatility surface bump", |surface| {
-                        surface.apply_bump(spec)
-                    })?;
-                }
-                MarketBump::PriceScalar { id, spec } => {
-                    ctx.apply_typed_scalar_bump(id, spec, true)?;
-                }
-                MarketBump::UnitlessScalar { id, spec } => {
-                    ctx.apply_typed_scalar_bump(id, spec, false)?;
-                }
-                MarketBump::Series { id, spec } => {
-                    if id.as_str().starts_with(FIXING_PREFIX) {
-                        return Err(crate::Error::Validation(format!(
-                            "Cannot bump historical fixing series '{id}'"
-                        )));
+                MarketBump::Target { target, spec } => match target {
+                    MarketDataTarget::DiscountCurve(_)
+                    | MarketDataTarget::ForwardCurve(_)
+                    | MarketDataTarget::ParametricCurve(_)
+                    | MarketDataTarget::HazardCurve(_)
+                    | MarketDataTarget::InflationCurve(_)
+                    | MarketDataTarget::PriceCurve(_)
+                    | MarketDataTarget::VolIndexCurve(_)
+                    | MarketDataTarget::BaseCorrelation(_) => {
+                        needs_credit_rebind |= ctx.bump_typed_curve(&target, spec)?;
                     }
-                    let original = ctx.get_series(id.as_str())?;
-                    let bumped = original.apply_bump(spec)?;
-                    super::market_context::opt_map_mut(&mut ctx.series).insert(id, bumped);
-                }
+                    MarketDataTarget::VolSurface(id) => {
+                        ctx.bump_surface(&id, "volatility surface bump", |surface| {
+                            surface.apply_bump(spec)
+                        })?;
+                    }
+                    MarketDataTarget::PriceScalar(id) => {
+                        ctx.apply_typed_scalar_bump(id, spec, true)?;
+                    }
+                    MarketDataTarget::UnitlessScalar(id) => {
+                        ctx.apply_typed_scalar_bump(id, spec, false)?;
+                    }
+                    MarketDataTarget::Series(id) => {
+                        if id.as_str().starts_with(FIXING_PREFIX) {
+                            return Err(crate::Error::Validation(format!(
+                                "Cannot bump historical fixing series '{id}'"
+                            )));
+                        }
+                        let bumped = ctx.get_series(id.as_str())?.apply_bump(spec)?;
+                        super::market_context::opt_map_mut(&mut ctx.series).insert(id, bumped);
+                    }
+                },
                 MarketBump::FxPct {
                     base,
                     quote,
@@ -464,12 +442,12 @@ impl MarketContext {
         let original = self.get_price(id.as_str())?;
         if expect_price && original.is_unitless() {
             return Err(crate::Error::Validation(format!(
-                "MarketBump::PriceScalar target '{id}' expected Price scalar, found Unitless"
+                "MarketBump target '{id}' expected Price scalar, found Unitless"
             )));
         }
         if !expect_price && original.is_price() {
             return Err(crate::Error::Validation(format!(
-                "MarketBump::UnitlessScalar target '{id}' expected Unitless scalar, found Price"
+                "MarketBump target '{id}' expected Unitless scalar, found Price"
             )));
         }
         let bumped = original.apply_bump(spec)?;

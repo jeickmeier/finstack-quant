@@ -51,12 +51,10 @@ fn test_mapping_to_market_bumps_curve_parallel() -> Result<()> {
     let bumps = mapping_to_market_bumps(&market, &mapping, 1.0, BumpUnits::RateBp, as_of)?;
 
     assert_eq!(bumps.len(), 1);
-    assert!(matches!(bumps[0], MarketBump::DiscountCurve { .. }));
-    if let MarketBump::DiscountCurve { id, spec } = &bumps[0] {
-        assert_eq!(id.as_str(), "USD-OIS");
-        assert_eq!(spec.value, 1.0);
-        assert_eq!(spec.units, BumpUnits::RateBp);
-    }
+    let (target, spec) = bumps[0].target_and_spec().expect("curve bump");
+    assert_eq!(target, &MarketDataTarget::DiscountCurve("USD-OIS".into()));
+    assert_eq!(spec.value, 1.0);
+    assert_eq!(spec.units, BumpUnits::RateBp);
     Ok(())
 }
 
@@ -72,18 +70,17 @@ fn test_mapping_to_market_bumps_curve_bucketed() -> Result<()> {
     let bumps = mapping_to_market_bumps(&market, &mapping, 1.0, BumpUnits::RateBp, as_of)?;
 
     assert_eq!(bumps.len(), 3);
-    assert!(matches!(bumps[1], MarketBump::DiscountCurve { .. }));
-    if let MarketBump::DiscountCurve { spec, .. } = &bumps[1] {
-        assert_eq!(spec.value, 1.0);
-        assert_eq!(
-            spec.bump_type,
-            BumpType::TriangularKeyRate {
-                prev_bucket: Some(2.0),
-                target_bucket: 5.0,
-                next_bucket: Some(10.0),
-            }
-        );
-    }
+    let (target, spec) = bumps[1].target_and_spec().expect("curve bump");
+    assert_eq!(target, &MarketDataTarget::DiscountCurve("USD-OIS".into()));
+    assert_eq!(spec.value, 1.0);
+    assert_eq!(
+        spec.bump_type,
+        BumpType::TriangularKeyRate {
+            prev_bucket: Some(2.0),
+            target_bucket: 5.0,
+            next_bucket: Some(10.0),
+        }
+    );
     Ok(())
 }
 
@@ -140,7 +137,10 @@ fn equity_spot_converts_any_unit_to_fractional_multiplier() -> Result<()> {
     for bumps in [&pct, &frac] {
         assert_eq!(bumps.len(), 1);
         let spec = match &bumps[0] {
-            MarketBump::UnitlessScalar { spec, .. } => spec,
+            MarketBump::Target {
+                target: MarketDataTarget::UnitlessScalar(_),
+                spec,
+            } => spec,
             other => {
                 return Err(Error::Validation(format!(
                     "expected UnitlessScalar bump, got {other:?}"

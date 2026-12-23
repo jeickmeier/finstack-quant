@@ -7,7 +7,7 @@ use crate::recalibration::{
     provider_missing,
 };
 use finstack_quant_core::Result;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
 use std::cmp::Ordering;
@@ -75,7 +75,7 @@ pub fn apply_market_scenario(
                 grid_years,
             } => {
                 let (id, spec) = key_rate_bp_bump(curve_id, *tenor_years, grid_years, shift.shift)?;
-                MarketBump::DiscountCurve { id, spec }
+                MarketDataTarget::DiscountCurve(id).into_bump(spec)
             }
             RiskFactorType::ForwardRate {
                 curve_id,
@@ -83,7 +83,7 @@ pub fn apply_market_scenario(
                 grid_years,
             } => {
                 let (id, spec) = key_rate_bp_bump(curve_id, *tenor_years, grid_years, shift.shift)?;
-                MarketBump::ForwardCurve { id, spec }
+                MarketDataTarget::ForwardCurve(id).into_bump(spec)
             }
             RiskFactorType::CreditSpread {
                 curve_id,
@@ -110,9 +110,9 @@ pub fn apply_market_scenario(
                 let id = CurveId::from(ticker.as_str());
                 let spec = BumpSpec::multiplier(1.0 + shift.shift);
                 if base_market.get_price(id.as_str())?.is_price() {
-                    MarketBump::PriceScalar { id, spec }
+                    MarketDataTarget::PriceScalar(id).into_bump(spec)
                 } else {
-                    MarketBump::UnitlessScalar { id, spec }
+                    MarketDataTarget::UnitlessScalar(id).into_bump(spec)
                 }
             }
             RiskFactorType::FxSpot { base, quote } => MarketBump::FxPct {

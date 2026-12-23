@@ -19,7 +19,7 @@
 use std::marker::PhantomData;
 
 use finstack_quant_core::Result;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -46,10 +46,11 @@ pub(crate) fn bumped_inflation_market(
     id: &CurveId,
     shift_pct: f64,
 ) -> Result<MarketContext> {
-    context.curves.as_ref().bump([MarketBump::InflationCurve {
-        id: id.clone(),
-        spec: BumpSpec::inflation_shift_pct(shift_pct),
-    }])
+    context
+        .curves
+        .as_ref()
+        .bump([MarketDataTarget::InflationCurve(id.clone())
+            .into_bump(BumpSpec::inflation_shift_pct(shift_pct))])
 }
 
 /// Inflation01 of an inflation swap: the PV change for a 1bp parallel

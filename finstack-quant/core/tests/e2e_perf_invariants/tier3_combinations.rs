@@ -705,10 +705,8 @@ fn t3_fa4_fa7_parametric_curve_as_discounting_in_npv_and_context_bump() {
     );
 
     let bumped_par = ctx
-        .bump([MarketBump::ParametricCurve {
-            id: CurveId::new("USD-NSS"),
-            spec: BumpSpec::parallel_bp(10.0),
-        }])
+        .bump([MarketDataTarget::ParametricCurve(CurveId::new("USD-NSS"))
+            .into_bump(BumpSpec::parallel_bp(10.0))])
         .expect("bpar");
     let pc_par = bumped_par
         .curve("USD-NSS")
@@ -722,10 +720,11 @@ fn t3_fa4_fa7_parametric_curve_as_discounting_in_npv_and_context_bump() {
         "parallel NSS PV",
     );
     let bumped_kr = ctx
-        .bump([MarketBump::ParametricCurve {
-            id: CurveId::new("USD-NSS"),
-            spec: BumpSpec::triangular_key_rate_bucket_bp(Some(2.0), 5.0, Some(10.0), 10.0),
-        }])
+        .bump([
+            MarketDataTarget::ParametricCurve(CurveId::new("USD-NSS")).into_bump(
+                BumpSpec::triangular_key_rate_bucket_bp(Some(2.0), 5.0, Some(10.0), 10.0),
+            ),
+        ])
         .expect("bkr");
     let pc_kr = bumped_kr
         .curve("USD-NSS")
@@ -1029,18 +1028,14 @@ fn t3_fa7_fa8_market_context_condition_bump_and_canonical_digest() {
     let c1 = build_ctx(false)
         .condition(horizon)
         .expect("c1")
-        .bump([MarketBump::DiscountCurve {
-            id: CurveId::new("USD-OIS"),
-            spec: BumpSpec::parallel_bp(5.0),
-        }])
+        .bump([MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS"))
+            .into_bump(BumpSpec::parallel_bp(5.0))])
         .expect("b1");
     let c2 = build_ctx(true)
         .condition(horizon)
         .expect("c2")
-        .bump([MarketBump::DiscountCurve {
-            id: CurveId::new("USD-OIS"),
-            spec: BumpSpec::parallel_bp(5.0),
-        }])
+        .bump([MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS"))
+            .into_bump(BumpSpec::parallel_bp(5.0))])
         .expect("b2");
 
     let b1 = to_canonical_bytes(&c1).expect("b1");
