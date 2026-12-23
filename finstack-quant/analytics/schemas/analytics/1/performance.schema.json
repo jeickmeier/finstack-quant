@@ -78,6 +78,24 @@
         "2025-01-10",
         "2025-01-13"
       ],
+      "prices": [
+        [
+          100.0,
+          101.0,
+          99.5,
+          100.5,
+          102.0,
+          101.5
+        ],
+        [
+          100.0,
+          100.6,
+          99.8,
+          100.3,
+          101.2,
+          101.0
+        ]
+      ],
       "return_spans": [
         {
           "end": 5,
@@ -140,6 +158,21 @@
         "$ref": "#/$defs/DateWire"
       },
       "type": "array"
+    },
+    "prices": {
+      "default": null,
+      "description": "Observed levels per ticker for a price panel, from the opening of its\nspan; omitted for a return panel. They must derive `returns` exactly.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
     },
     "return_spans": {
       "items": {

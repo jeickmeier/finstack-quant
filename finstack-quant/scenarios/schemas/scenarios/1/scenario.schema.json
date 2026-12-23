@@ -1541,7 +1541,7 @@
           "description": "Equity price percent shock.\n\n`pct >= -100`: exactly -100% wipes the price to zero (a default-style\nstress); below -100% is rejected at validation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::EquityPricePct {\n    ids: vec![\"SPY\".into(), \"QQQ\".into()],\n    pct: -10.0, // -10% price drop\n};\n```",
           "properties": {
             "ids": {
-              "description": "Equity identifiers to shock.",
+              "description": "Equity identifiers to shock, each listed once. Historical fixings\n(`FIXING:` identifiers) cannot be shocked.",
               "items": {
                 "type": "string"
               },
@@ -1939,7 +1939,7 @@
               ]
             },
             "tenors": {
-              "description": "Optional tenor strings (e.g., \"1M\", \"3M\").",
+              "description": "Optional tenor strings (e.g., \"1M\", \"3M\"). Each must fall exactly on\na stored expiry on the surface's clock; there is no snapping.",
               "items": {
                 "type": "string"
               },
@@ -2062,7 +2062,7 @@
           "description": "Instrument price shock by type.\n\n`pct >= -100`: exactly -100% is a full write-down; below -100% is\nrejected at validation.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\nuse finstack_quant_valuations::pricer::InstrumentType;\n\nlet op = OperationSpec::InstrumentPricePctByType {\n    instrument_types: vec![InstrumentType::Bond, InstrumentType::TermLoan],\n    pct: -5.0,\n};\n```",
           "properties": {
             "instrument_types": {
-              "description": "Instrument types to shock.",
+              "description": "Instrument types to shock; at least one.",
               "items": {
                 "$ref": "#/$defs/InstrumentType"
               },
@@ -2095,7 +2095,7 @@
               "type": "number"
             },
             "instrument_types": {
-              "description": "Instrument types to shock.",
+              "description": "Instrument types to shock; at least one.",
               "items": {
                 "$ref": "#/$defs/InstrumentType"
               },

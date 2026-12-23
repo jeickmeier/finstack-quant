@@ -11,7 +11,7 @@ use finstack_quant_core::math::stats::{
 };
 use finstack_quant_core::{Error, Result};
 
-use super::{VariancePhase, VariancePublication};
+use super::{VariancePayment, VariancePhase, VariancePublication};
 
 /// Upper bound on contractual variance observation dates accepted in a single schedule.
 pub const MAX_VARIANCE_OBSERVATION_DATES: usize = 100_000;
@@ -182,6 +182,9 @@ pub struct VarianceTheta {
     pub opening: Option<Date>,
     /// Isolated positive simulated close levels in contractual order.
     pub closes: Vec<(Date, f64)>,
+    /// Publication and payment evidence as the contract states them, kept by a
+    /// copy that was restated at another date.
+    pub record: Option<(VariancePublication, VariancePayment)>,
 }
 
 /// Positive-time span of a contractual return that remains to be projected.

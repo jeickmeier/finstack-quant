@@ -7,7 +7,7 @@ use crate::bindings::core::dates::periods::PyFiscalConfig;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
     DataFramePanel, extract_dataframe_panel, extract_f64_vec, extract_selected_dated_panel,
-    integer, is_bool_scalar, is_dataframe_like, optional_real, real,
+    index_integer, integer, is_bool_scalar, is_dataframe_like, optional_real, real,
 };
 use crate::bindings::date_utils::dates_to_pylist;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
@@ -21,7 +21,6 @@ use finstack_quant_core::Error;
 use finstack_quant_core::dates::{Date, DayCountContext, PeriodKind};
 use finstack_quant_core::table::TableEnvelope;
 use pyo3::prelude::*;
-use pyo3::types::PyInt;
 
 type PyPeriodicReturnPanel<'py> = Vec<Vec<(Bound<'py, PyAny>, f64)>>;
 
@@ -115,8 +114,9 @@ impl PyPerformance {
                 "ticker_idx must be an int column index or a str ticker name",
             ));
         }
-        if ticker.is_instance_of::<PyInt>() {
-            return ticker.extract::<usize>().map_err(|_| {
+        // NumPy integers, such as an `argmax` result, are indices too.
+        if let Some(index) = index_integer(ticker)? {
+            return index.extract::<usize>().map_err(|_| {
                 analytics_to_py(Error::Validation(format!(
                     "ticker_idx {ticker} is out of range; loaded {} ticker(s)",
                     self.inner.get_ticker_names().len()
@@ -138,7 +138,7 @@ impl PyPerformance {
     ) -> PyResult<TableEnvelope> {
         // The 23-metric table is assembled in Rust (`Performance::summary`),
         // so summary(), to_pandas(), to_polars(), to_arrow(), and WASM read the same
-        // rows; release the GIL for the O(22 * n * m) walk.
+        // rows; release the GIL for the O(23 * n * m) walk.
         py.detach(|| {
             self.inner
                 .summary(risk_free_rate, mar, omega_threshold, confidence)

@@ -150,11 +150,12 @@ test('reciprocal NDF quotes preserve the long-base loss', () => {
   s.contract_rate = 7;
   s.observed_fixing = 8;
   s.notional.amount = '7000000';
-  assert.ok(Math.abs(value(f) + 125000) < 1e-8);
+  // The recorded fixing is known from its own date.
+  assert.ok(Math.abs(value(f, s.fixing_date) + 125000) < 1e-8);
   s.quote_convention = 'settlement_per_base';
   s.contract_rate = 0.14285714285714285;
   s.observed_fixing = 0.125;
-  assert.ok(Math.abs(value(f) + 125000) < 1e-8);
+  assert.ok(Math.abs(value(f, s.fixing_date) + 125000) < 1e-8);
 });
 
 test('known expiry rebate is a total trade amount', () => {

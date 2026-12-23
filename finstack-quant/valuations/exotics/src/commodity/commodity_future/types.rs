@@ -7,6 +7,7 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::ListedFutureTerms;
+use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 
 /// Final-settlement price fixing rule for a linear commodity future: which
 /// observations set the official settlement price and how they are averaged.
@@ -375,6 +376,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityFuture
         Some(self.terms.settlement_date)
     }
 
+    fn has_settlement_record(&self) -> bool {
+        self.terms.settlement_price.is_some()
+    }
+
     fn theta_observed_state(
         &self,
         market: &MarketContext,
@@ -386,20 +391,19 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityFuture
     > {
         let mut observed = self.clone();
         let mut changed = false;
-        let curve = market.get_price_curve(self.forward_curve_id.as_str()).ok();
+        let level = |date: Date| {
+            market
+                .get_price_curve(self.forward_curve_id.as_str())?
+                .price_on_date(date)
+        };
         match &mut observed.fixing {
             CommodityFutureFixing::Single {
                 observation_date,
                 realized_price,
             } => {
-                if realized_price.is_none()
-                    && *observation_date >= as_of
-                    && *observation_date < rolled_date
-                {
-                    let price = market
-                        .get_price_curve(self.forward_curve_id.as_str())?
-                        .price_on_date(*observation_date)?;
-                    *realized_price = Some(price);
+                let known = realized_price.is_some() && *observation_date <= as_of;
+                if !known && *observation_date >= as_of && *observation_date < rolled_date {
+                    *realized_price = Some(level(*observation_date)?);
                     changed = true;
                 }
             }
@@ -407,30 +411,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityFuture
                 fixing_dates,
                 past_fixings,
             } => {
-                let mut added = false;
-                for &date in fixing_dates.iter() {
-                    if date >= as_of
-                        && date < rolled_date
-                        && !past_fixings.iter().any(|(d, _)| *d == date)
-                    {
-                        let price = match curve.as_ref() {
-                            Some(c) => c.price_on_date(date)?,
-                            None => market
-                                .get_price_curve(self.forward_curve_id.as_str())?
-                                .price_on_date(date)?,
-                        };
-                        past_fixings.push((date, price));
-                        added = true;
-                    }
-                }
-                if added {
-                    past_fixings.sort_by_key(|(d, _)| *d);
-                    changed = true;
-                }
+                let crossed = fixing_dates
+                    .iter()
+                    .copied()
+                    .filter(|date| *date >= as_of && *date < rolled_date);
+                changed |= hold_observations(past_fixings, crossed, as_of, level)?;
             }
         }
-        if observed.terms.settlement_price.is_none()
-            && as_of <= observed.terms.last_trading_date
+        if as_of <= observed.terms.last_trading_date
             && rolled_date > observed.terms.last_trading_date
             && rolled_date <= observed.terms.settlement_date
         {

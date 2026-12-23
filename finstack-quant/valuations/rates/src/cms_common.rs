@@ -72,6 +72,35 @@ pub struct CmsReferenceSwap<'a> {
 }
 
 impl CmsReferenceSwap<'_> {
+    /// CMS rate a coupon settles on: the recorded fixing once it is observed,
+    /// else the forward swap rate at `as_of`.
+    ///
+    /// A rate fixed before `as_of` is observed. So is one fixed up to the date
+    /// through which `curves` knows later fixings.
+    pub(crate) fn settled_rate(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+        fixing_date: Date,
+        tenor: Tenor,
+        fixing_index_id: Option<&IndexId>,
+    ) -> Result<f64> {
+        let known = curves.get_fixings_known_through();
+        if fixing_date < as_of || known.is_some_and(|known| known >= fixing_date) {
+            return historical_cms_fixing(
+                curves,
+                fixing_index_id,
+                self.forward_curve_id,
+                self.index_id,
+                fixing_date,
+            );
+        }
+        let months = cms_tenor_months(tenor, self.label)?;
+        Ok(self
+            .forward_at_fixing(curves, as_of, fixing_date, months)?
+            .1)
+    }
+
     fn market_convention(
         &self,
     ) -> Result<&'static finstack_quant_valuations_core::market::conventions::RateIndexConventions>

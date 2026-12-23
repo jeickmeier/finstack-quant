@@ -103,7 +103,7 @@ impl RateSpec {
                     Some(calendar_id),
                 )?;
                 let index_id = spec.index_id.as_str();
-                let cutoff = crate::builder::rate_helpers::fixing_cutoff(market, as_of);
+                let cutoff = market.get_information_date(as_of);
                 let fixings = market
                     .get_series(finstack_quant_core::market_data::fixings::fixing_series_id(
                         index_id,
@@ -189,7 +189,7 @@ impl RateSpec {
             Some(calendar_id),
         )?;
         let index_id = spec.index_id.as_str();
-        let cutoff = crate::builder::rate_helpers::fixing_cutoff(market, as_of);
+        let cutoff = market.get_information_date(as_of);
         let series_id = finstack_quant_core::market_data::fixings::fixing_series_id(index_id);
         let fixings = market.get_series(&series_id).ok();
         let publication = crate::builder::rate_publication_date(index_id, reset_date)?;

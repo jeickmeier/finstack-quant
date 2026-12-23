@@ -118,6 +118,17 @@ impl<'de> serde::Deserialize<'de> for DatedSeries {
     ) -> std::result::Result<Self, D::Error> {
         let wire = DatedSeriesWire::deserialize(deserializer)?;
         validate_alignment(&wire.values, &wire.dates).map_err(serde::de::Error::custom)?;
+        let admitted = |value: &f64| match wire.value_column {
+            RollingMetric::Volatility => value.is_nan() || (value.is_finite() && *value >= 0.0),
+            RollingMetric::Return => value.is_finite() && *value >= -1.0,
+            RollingMetric::Sortino | RollingMetric::Sharpe => true,
+        };
+        if !wire.values.iter().all(admitted) {
+            return Err(serde::de::Error::custom(format!(
+                "rolling {} holds a value outside its domain: volatility is nonnegative or undefined, and a compounded return is finite and at least -1",
+                wire.value_column
+            )));
+        }
         Ok(Self {
             values: wire.values,
             dates: wire.dates,
@@ -797,6 +808,12 @@ fn log_sum(window: &[f64]) -> Result<(NeumaierAccumulator, usize, f64)> {
     Ok((sum, terminals, abs_sum))
 }
 
+/// Compound one nonempty window on its original observations.
+fn exact_window_return(window: &[f64]) -> Result<f64> {
+    finstack_quant_core::math::growth::compound_total(window)?
+        .ok_or_else(|| Error::Internal("rolling return window holds no observations".into()))
+}
+
 /// Compounded return from each trailing window's own unit baseline.
 pub(crate) fn rolling_returns(
     returns: &[f64],
@@ -843,11 +860,11 @@ pub(crate) fn rolling_returns(
         } else {
             let total_log = state.get_total()?;
             if total_log.abs() <= 1e-4 * abs_sum || total_log == 0.0 && abs_sum > 0.0 {
-                finstack_quant_core::math::growth::compound_total(current)?.unwrap_or(-1.0)
+                exact_window_return(current)?
             } else {
                 let candidate = expm1(total_log);
                 if !candidate.is_finite() || candidate <= -1.0 {
-                    finstack_quant_core::math::growth::compound_total(current)?.unwrap_or(-1.0)
+                    exact_window_return(current)?
                 } else {
                     candidate
                 }

@@ -89,7 +89,10 @@ Observed choice: a scenario is an ordered list of typed operations, not a vector
 4. Each execution validates nonblank scenario ID, at most one roll, and each operation. `from_json` also performs semantic validation; direct serde construction does not call `validate` automatically.
 
 Live composition rejects differing hierarchy modes, and live volatility
-percentage validation rejects requests below `−100%`.
+percentage validation rejects requests below `−100%`. Since 2026-12-22 live
+validation also parses node and volatility-bucket tenors (`0Y` still names the
+curve origin) and rejects an empty instrument-type list and a repeated equity
+ID.
 
 Finite changes are mandatory. FX base and quote must differ and FX percentage must be greater than -100%; price percentages permit exactly -100% but reject lower values. Correlation changes are decimal points bounded to [-2,2], where 0.01 means one percentage point. Rate/commodity node lists must be nonempty and contain nonblank tenor text with finite values; actual tenor parsing occurs in adapters. Curve IDs, statement IDs and binding IDs must be nonblank. Instrument attribute maps must be nonempty to prevent accidental universal matching. Empty instrument-type lists are permitted and match nothing. Hierarchy paths must contain at least one element. Rate-binding and roll tenors are parsed at validation; the forward-only roll constraint is checked after dates are resolved.
 

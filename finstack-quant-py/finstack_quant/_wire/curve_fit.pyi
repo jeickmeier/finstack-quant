@@ -592,9 +592,10 @@ Transform of the response from the published scale to the fitting scale.
 
 Unseen: TypeAlias = Literal["error", "zero"]
 """
-What a categorical level absent from the term's training rows means: a
-cohort's rows under scope `per_cohort`, the rows of every fitted cohort
-under scope `shared`.
+What predicting or serving a categorical level absent from the term's
+training rows means: a cohort's rows under scope `per_cohort`, the rows of
+every fitted cohort under scope `shared`. A constraint that names such a
+level is skipped under either policy.
 """
 
 class WeightsRaw(TypedDict):

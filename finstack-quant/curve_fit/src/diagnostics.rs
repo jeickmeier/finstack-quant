@@ -226,10 +226,9 @@ pub enum SkipReason {
     /// place.
     CohortNotFitted,
     /// It names a level that the term did not see in the rows it was fitted
-    /// on, and the term's `unseen` policy is `error`: the level cannot be
-    /// served for that cohort, so there is no value to compare. Under
-    /// `unseen: zero` the level is compared at an effect of zero, as it is
-    /// served.
+    /// on, so there is no estimate of the level's effect to compare. The
+    /// term's `unseen` policy governs prediction and serving and does not
+    /// change this.
     UnseenLevel,
     /// Its stepped grid has no point, because the supported ranges of its
     /// two sides do not overlap, or has a single point under the

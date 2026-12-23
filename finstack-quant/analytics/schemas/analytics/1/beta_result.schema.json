@@ -1,38 +1,42 @@
 {
   "$defs": {
-    "NonFiniteF64Wire": {
+    "FiniteOrNanWireForNonNegativeF64Wire": {
       "anyOf": [
         {
-          "description": "A finite value, written as a JSON number.",
+          "$ref": "#/$defs/NonNegativeF64Wire",
+          "description": "A JSON number in the domain of the selected numeric representation."
+        },
+        {
+          "$ref": "#/$defs/NanSentinel",
+          "description": "An unavailable result, written as `\"nan\"`."
+        }
+      ],
+      "description": "A finite numeric representation or the undefined-result sentinel `\"nan\"`.\n\nUse `f64` for an unrestricted JSON number, or a validated numeric wire type\nsuch as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.\nUnlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings."
+    },
+    "FiniteOrNanWireFordouble": {
+      "anyOf": [
+        {
+          "description": "A JSON number in the domain of the selected numeric representation.",
           "format": "double",
           "type": "number"
         },
         {
-          "$ref": "#/$defs/NonFiniteSentinel",
-          "description": "A non-finite value, written as its sentinel string."
+          "$ref": "#/$defs/NanSentinel",
+          "description": "An unavailable result, written as `\"nan\"`."
         }
       ],
-      "description": "An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,\notherwise one of the strings `\"inf\"`, `\"-inf\"` or `\"nan\"`.\n\nContract types store plain `f64` fields with\n`#[serde(with = \"finstack_quant_core::wire::non_finite_f64\")]` and name this\ntype in `#[schemars(with = ...)]`, so the generated schema describes the\nsentinel strings the serializer actually writes."
+      "description": "A finite numeric representation or the undefined-result sentinel `\"nan\"`.\n\nUse `f64` for an unrestricted JSON number, or a validated numeric wire type\nsuch as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.\nUnlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings."
     },
-    "NonFiniteSentinel": {
-      "description": "Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.",
-      "oneOf": [
-        {
-          "const": "inf",
-          "description": "`+∞`, written as `\"inf\"`.",
-          "type": "string"
-        },
-        {
-          "const": "-inf",
-          "description": "`-∞`, written as `\"-inf\"`.",
-          "type": "string"
-        },
-        {
-          "const": "nan",
-          "description": "`NaN`, written as `\"nan\"`.",
-          "type": "string"
-        }
-      ]
+    "NanSentinel": {
+      "const": "nan",
+      "description": "The undefined-result token accepted by [`FiniteOrNanWire`].",
+      "type": "string"
+    },
+    "NonNegativeF64Wire": {
+      "description": "Finite JSON number greater than or equal to zero.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/analytics/1/beta_result.schema.json",
@@ -51,15 +55,15 @@
   ],
   "properties": {
     "beta": {
-      "$ref": "#/$defs/NonFiniteF64Wire",
+      "$ref": "#/$defs/FiniteOrNanWireFordouble",
       "description": "Estimated beta coefficient, or [`f64::NAN`] when fewer than two pairs or a constant benchmark makes it unidentified."
     },
     "ci_lower": {
-      "$ref": "#/$defs/NonFiniteF64Wire",
+      "$ref": "#/$defs/FiniteOrNanWireFordouble",
       "description": "Lower bound of the 95% confidence interval, or [`f64::NAN`] when\nundefined."
     },
     "ci_upper": {
-      "$ref": "#/$defs/NonFiniteF64Wire",
+      "$ref": "#/$defs/FiniteOrNanWireFordouble",
       "description": "Upper bound of the 95% confidence interval, or [`f64::NAN`] when\nundefined."
     },
     "confidence_level": {
@@ -74,7 +78,7 @@
       "type": "integer"
     },
     "std_err": {
-      "$ref": "#/$defs/NonFiniteF64Wire",
+      "$ref": "#/$defs/FiniteOrNanWireForNonNegativeF64Wire",
       "description": "Standard error of the beta estimate, or [`f64::NAN`] when undefined."
     }
   },

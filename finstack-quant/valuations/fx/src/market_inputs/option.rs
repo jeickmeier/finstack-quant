@@ -225,6 +225,27 @@ pub(crate) fn collect_fx_option_inputs(
     collect_fx_option_inputs_at_spot(request, spot)
 }
 
+/// Opening effective volatility an option holds over a roll to `rolled_date`.
+///
+/// The opening quote is read in model units at the opening date, because a
+/// dated or delta-quoted surface prices only on its own clock date. `None`
+/// when the option expires by `rolled_date` or already quotes a volatility.
+pub(crate) fn held_volatility(
+    request: FxOptionInputRequest<'_>,
+    rolled_date: Date,
+) -> finstack_quant_core::Result<Option<f64>> {
+    if rolled_date >= request.expiry
+        || request
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility
+            .is_some()
+    {
+        return Ok(None);
+    }
+    Ok(Some(collect_fx_option_inputs(request)?.sigma))
+}
+
 /// [`collect_fx_option_inputs`] with the spot already resolved by the caller.
 pub(crate) fn collect_fx_option_inputs_at_spot(
     request: FxOptionInputRequest<'_>,

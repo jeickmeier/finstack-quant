@@ -13,6 +13,26 @@ export type {
 } from '../_common.js';
 
 /**
+ * A finite numeric representation or the undefined-result sentinel `"nan"`.
+ *
+ * Use `f64` for an unrestricted JSON number, or a validated numeric wire type
+ * such as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.
+ * Unlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings.
+ */
+export type FiniteOrNanWireFordouble = number | NanSentinel;
+/**
+ * The undefined-result token accepted by [`FiniteOrNanWire`].
+ */
+export type NanSentinel = "nan";
+/**
+ * A finite numeric representation or the undefined-result sentinel `"nan"`.
+ *
+ * Use `f64` for an unrestricted JSON number, or a validated numeric wire type
+ * such as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.
+ * Unlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings.
+ */
+export type FiniteOrNanWireForNonNegativeF64Wire = _common.NonNegativeF64Wire | NanSentinel;
+/**
  * Day-count convention for CAGR annualization over explicit calendar dates.
  */
 export type CagrDayCount =
@@ -35,26 +55,6 @@ export type RollingMetric = "volatility" | "sortino" | "sharpe" | "return";
  * Unlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings.
  */
 export type FiniteOrNanWireForClosedUnitIntervalF64Wire = _common.ClosedUnitIntervalF64Wire | NanSentinel;
-/**
- * The undefined-result token accepted by [`FiniteOrNanWire`].
- */
-export type NanSentinel = "nan";
-/**
- * A finite numeric representation or the undefined-result sentinel `"nan"`.
- *
- * Use `f64` for an unrestricted JSON number, or a validated numeric wire type
- * such as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.
- * Unlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings.
- */
-export type FiniteOrNanWireForNonNegativeF64Wire = _common.NonNegativeF64Wire | NanSentinel;
-/**
- * A finite numeric representation or the undefined-result sentinel `"nan"`.
- *
- * Use `f64` for an unrestricted JSON number, or a validated numeric wire type
- * such as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.
- * Unlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings.
- */
-export type FiniteOrNanWireFordouble = number | NanSentinel;
 /**
  * Whether a panel's series are prices or simple returns.
  */
@@ -82,17 +82,17 @@ export interface BetaResult {
   /**
    * Estimated beta coefficient, or [`f64::NAN`] when fewer than two pairs or a constant benchmark makes it unidentified.
    */
-  beta: _common.NonFiniteF64Wire;
+  beta: FiniteOrNanWireFordouble;
   /**
    * Lower bound of the 95% confidence interval, or [`f64::NAN`] when
    * undefined.
    */
-  ci_lower: _common.NonFiniteF64Wire;
+  ci_lower: FiniteOrNanWireFordouble;
   /**
    * Upper bound of the 95% confidence interval, or [`f64::NAN`] when
    * undefined.
    */
-  ci_upper: _common.NonFiniteF64Wire;
+  ci_upper: FiniteOrNanWireFordouble;
   /**
    * Two-sided confidence level of `ci_lower`/`ci_upper` as a decimal
    * probability (`0.95` = 95%). The interval is
@@ -107,7 +107,7 @@ export interface BetaResult {
   /**
    * Standard error of the beta estimate, or [`f64::NAN`] when undefined.
    */
-  std_err: _common.NonFiniteF64Wire;
+  std_err: FiniteOrNanWireForNonNegativeF64Wire;
 }
 /**
  * Common-sample Pearson correlation with ticker and sample provenance.
@@ -186,16 +186,16 @@ export interface GreeksResult {
   /**
    * Adjusted R-squared of the regression, or [`f64::NAN`] when undefined.
    */
-  adjusted_r_squared: _common.NonFiniteF64Wire;
+  adjusted_r_squared: FiniteOrNanWireFordouble;
   /**
    * Annualized Jensen alpha, or [`f64::NAN`] when the regression slope is
    * undefined.
    */
-  alpha: _common.NonFiniteF64Wire;
+  alpha: FiniteOrNanWireFordouble;
   /**
    * Beta (slope) of portfolio vs benchmark, or [`f64::NAN`] when undefined.
    */
-  beta: _common.NonFiniteF64Wire;
+  beta: FiniteOrNanWireFordouble;
   /**
    * Number of paired observations the regression used: the exact equal-length position-paired sample. Reported even when the
    * estimates are [`f64::NAN`]. Required in the serialized result.
@@ -204,7 +204,7 @@ export interface GreeksResult {
   /**
    * R-squared of the regression, or [`f64::NAN`] when undefined.
    */
-  r_squared: _common.NonFiniteF64Wire;
+  r_squared: FiniteOrNanWireForClosedUnitIntervalF64Wire;
 }
 /**
  * Lookback returns for each period horizon.
@@ -318,6 +318,11 @@ export interface Performance {
   end_idx: number;
   frequency?: _common.PeriodKind | null;
   price_dates: _common.DateWire[];
+  /**
+   * Observed levels per ticker for a price panel, from the opening of its
+   * span; omitted for a return panel. They must derive `returns` exactly.
+   */
+  prices?: number[][] | null;
   return_spans: TickerSpan[];
   returns: number[][];
   start_idx: number;

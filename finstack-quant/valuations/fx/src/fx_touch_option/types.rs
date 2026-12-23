@@ -281,44 +281,86 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
         ))
     }
 
-    /// Roll the observed touch state with spot held at its `as_of` level.
+    /// Roll the observed touch state and the volatility at their `as_of` levels.
     ///
     /// When the roll passes `monitoring_start_date` (or reaches expiry) and
     /// no state is recorded, the copy records the barrier as touched exactly
     /// when the `as_of` FX spot is at or beyond it in `barrier_direction`.
+    /// Before expiry the copy also holds the opening effective volatility.
     ///
     /// # Arguments
     /// * `market` - Market at `as_of` supplying the FX spot held over the roll.
     /// * `as_of` - Valuation date the roll starts from.
     /// * `rolled_date` - Date theta reprices at, capped at expiry.
-    /// * `_model` - Selected pricing model. This observation rule uses the instrument's lifecycle terms.
+    /// * `model` - Selected pricing model. Every model reads the same held state.
     fn theta_observed_state(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
         rolled_date: Date,
-        _model: finstack_quant_valuations_core::pricer::ModelKey,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if self.observed_barrier_breached.is_some() || as_of > self.expiry {
+        self.horizon_observed_state(
+            market,
+            as_of,
+            rolled_date,
+            model,
+            finstack_quant_valuations_core::instruments::HorizonHold {
+                observations: true,
+                volatility: true,
+            },
+        )
+    }
+
+    fn horizon_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+        hold: finstack_quant_valuations_core::instruments::HorizonHold,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if as_of > self.expiry {
             return Ok(None);
         }
+        let mut held = self.clone();
+        let mut changed = false;
         let monitored = rolled_date >= self.expiry
             || self
                 .monitoring_start_date
                 .is_some_and(|start| start < rolled_date);
-        if !monitored {
-            return Ok(None);
+        if hold.observations && monitored && self.observed_barrier_breached.is_none() {
+            let spot = pricer::fx_spot(self, market, as_of)?;
+            held.observed_barrier_breached = Some(match self.barrier_direction {
+                BarrierDirection::Up => spot >= self.barrier,
+                BarrierDirection::Down => spot <= self.barrier,
+            });
+            changed = true;
         }
-        let spot = pricer::fx_spot(self, market, as_of)?;
-        let touched = match self.barrier_direction {
-            BarrierDirection::Up => spot >= self.barrier,
-            BarrierDirection::Down => spot <= self.barrier,
-        };
-        let mut observed = self.clone();
-        observed.observed_barrier_breached = Some(touched);
-        Ok(Some(Box::new(observed)))
+        if hold.volatility
+            && let Some(sigma) = crate::market_inputs::held_volatility(
+                pricer::input_request(self, market, as_of),
+                rolled_date,
+            )?
+        {
+            held.instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(sigma);
+            changed = true;
+        }
+        Ok(changed.then(|| {
+            Box::new(held) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
+    }
+
+    /// The recorded touch state fixes the payout, which does not depend on
+    /// where spot ends.
+    fn has_settlement_record(&self) -> bool {
+        self.observed_barrier_breached.is_some()
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

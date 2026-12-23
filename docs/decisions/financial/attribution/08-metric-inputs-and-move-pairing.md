@@ -25,6 +25,31 @@
 
 Exact examples verified that a `(+3, −3) bp` credit twist with sensitivities of `(2, 5)` currency per bp explains `−9` despite a zero mean move. A separate carry example reconciled `+6` headline P&L to `+1` gross carry, `+3` market price effect and `+2` of changed cash. Reusing the held ledger for headline cash gave `+4`.
 
+## Implementation update on 2026-12-22
+
+A declared source that moved without a supplied sensitivity to pair it with now
+makes the result invalid and is named in a note. With strict validation, the
+default, that is an error. The sources are SABR cubes, FX delta surfaces,
+volatility-index curves, base correlations, market scalars other than the first,
+forward price curves that did not move with the spot, and grids, scalars, FX
+pairs and inflation curves whose metric is missing. Before this change the move
+stayed in the residual of a result reported as valid.
+
+Rate and credit curves keep their existing notes. A hazard curve without quotes
+leaves its P&L in the residual of a valid result, as the amendment of 2026-12-11
+decides.
+
+The default menu leaves out Vega, Volga and their cross gammas when a declared
+volatility source is neither a grid nor a scalar. FX barrier and quanto options
+that name a spot scalar no longer declare the FX matrix pair, which they do not
+read.
+
+A level observed inside the window still pairs the opening sensitivity with the
+move to the closing market, not to the observed level. An NDF that fixed at 7.00
+before spot closed at 6.90 reports 60,377 of FX P&L against 39,454 and leaves
+-20,922 in a valid result's residual, with a note. The first pairing rule still accepts an aggregate sensitivity for a curve
+move that is not parallel, with a note.
+
 ## Observed choice and execution
 
 The direct metrics entry consumes caller-provided opening and closing valuation results, using opening sensitivities only. The request adapter prices a cloned opening-parameter instrument with theta horizon set to the exact positive calendar-day window when overrides are supported; closing price requests no metrics. The default metric menu is narrowed to the instrument registry's applicable subset; explicitly named metrics remain strict. If any opening hazard dependency lacks calibration provenance, the default menu drops CS01, BucketedCs01, SpreadGamma and rate/spot/vol credit cross metrics with a note; explicit requests do not receive this fallback. There is no alternate intensity-risk substitution.

@@ -943,8 +943,8 @@ export type ShockMagnitude =
     }
   | {
       /**
-       * Surface grid expiries the shock was restricted to, in years, after
-       * snapping the requested tenors to the grid. Absent when every
+       * Surface grid expiries the shock was restricted to, in years. Each
+       * requested tenor matched a grid expiry exactly. Absent when every
        * expiry is shocked.
        */
       expiries_years?: number[] | null;
@@ -8224,8 +8224,8 @@ export interface ApplicationReport {
   changes: ScenarioChangeManifest;
   /**
    * Number of direct (non-hierarchy) operations produced after hierarchy
-   * expansion and resolution-mode deduplication. No-match expansion and
-   * deduplication can make this smaller than `user_operations`. Because
+   * expansion and resolution-mode deduplication. Deduplication can make
+   * this smaller than `user_operations`. Because
    * `operations_applied` counts effects rather than operations, the two
    * counters are not directly comparable.
    */
@@ -12143,9 +12143,13 @@ export interface TaylorAttributionConfig {
    */
   rate_bump_bp?: number;
   /**
-   * Vol bump size for vega computation (absolute vol points, e.g. 0.01 = 1%).
+   * Vol bump size for vega, in the unit the surface is quoted in: `0.01` is
+   * one Black vol point and `0.0001` is one normal basis point. It must be
+   * below the lowest quote on the surface. When absent, a Black surface is
+   * bumped by one vol point and a normal surface by one basis point, or by
+   * half the lowest quote if that is smaller.
    */
-  vol_bump?: number;
+  vol_bump?: number | null;
 }
 /**
  * Autocallable structured product instrument.

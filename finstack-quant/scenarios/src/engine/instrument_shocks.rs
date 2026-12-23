@@ -41,13 +41,13 @@ pub(super) fn apply_instrument_operation(
             InstrumentFilter::Types(instrument_types),
             ShockKind::Price,
             *pct,
-        ),
+        )?,
         OperationSpec::InstrumentPricePctByAttr { attrs, pct } => apply_instrument_shock(
             inventory(instruments)?,
             InstrumentFilter::Attrs(attrs),
             ShockKind::Price,
             *pct,
-        ),
+        )?,
         OperationSpec::InstrumentSpreadBpByType {
             instrument_types,
             bp,
@@ -56,13 +56,13 @@ pub(super) fn apply_instrument_operation(
             InstrumentFilter::Types(instrument_types),
             ShockKind::Spread,
             *bp,
-        ),
+        )?,
         OperationSpec::InstrumentSpreadBpByAttr { attrs, bp } => apply_instrument_shock(
             inventory(instruments)?,
             InstrumentFilter::Attrs(attrs),
             ShockKind::Spread,
             *bp,
-        ),
+        )?,
         OperationSpec::AssetCorrelationPts { delta_pts } => {
             apply_asset_correlation_shock(*delta_pts, inventory(instruments)?)
         }

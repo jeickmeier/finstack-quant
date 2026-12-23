@@ -109,6 +109,33 @@ pub(crate) fn to_drawdown_series(returns: &[f64]) -> Result<Vec<f64>> {
     to_drawdown_series_validated(returns)
 }
 
+/// Construct one peak-relative drawdown per level observed after the opening.
+///
+/// Observed levels need no compounding, so a level back at its running peak is
+/// exactly zero and every loss carries one subtraction and one division.
+///
+/// # Arguments
+///
+/// * `levels` - Validated price or wealth levels, opening level first; positive
+///   except for an optional final zero.
+pub(crate) fn level_drawdowns(levels: &[f64]) -> Vec<f64> {
+    let Some((&opening, observed)) = levels.split_first() else {
+        return Vec::new();
+    };
+    let mut peak = opening;
+    observed
+        .iter()
+        .map(|&level| {
+            if level >= peak {
+                peak = level;
+                0.0
+            } else {
+                (level - peak) / peak
+            }
+        })
+        .collect()
+}
+
 /// Construct one peak-relative drawdown for an already-validated return slice.
 pub(crate) fn to_drawdown_series_validated(returns: &[f64]) -> Result<Vec<f64>> {
     let mut path = Vec::with_capacity(returns.len());

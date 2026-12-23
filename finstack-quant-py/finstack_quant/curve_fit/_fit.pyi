@@ -186,9 +186,9 @@ class Diagnostics(_FactoryOnly):
             of the fit, or ``{"status": "skipped", "reason":
             "cohort_not_fitted" | "unseen_level" | "empty_grid"}``: a cohort
             it names has no converged fit; it names a level a term did not
-            see for that cohort and the term's ``unseen`` policy is
-            ``"error"``; or its stepped grid has no point because the two
-            ranges do not overlap); ``rows`` (one entry per grid row, empty
+            see for that cohort, whatever the term's ``unseen`` policy; or
+            its stepped grid has no point because the two ranges do not
+            overlap); ``rows`` (one entry per grid row, empty
             when skipped, each with ``high_x`` and ``low_x``, where the two
             sides are read, in the units of the spline's ``x`` column;
             ``slack``, which is ``high - low - gap`` on the fitting scale;

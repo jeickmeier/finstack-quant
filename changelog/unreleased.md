@@ -17,6 +17,58 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### P&L attribution counts every payment inside the window
+
+- **Option and cap settlements** were missing from total P&L in all four
+  methods. A USD 10m 3% cap that receives 25,000 on a caplet fixed at 4%
+  reported a total of -25,027.63 with markets unchanged. It is -27.63. A
+  thousand calls struck at 100 that expire at 115 and pay two days later
+  reported -10,010.96 over that window. They earn 4,989.04.
+- **Payments fixed by a price observed inside the window** were booked at the
+  opening projection. A commodity forward delivered at 80 against a contract
+  price of 65 reported 0.55 instead of 9,992.88. A USD 5m bond index total
+  return swap reported 47,505 instead of 144,411. The difference from the
+  projected amount is now booked to the factor that was observed, and a note
+  states both amounts.
+- **Missing records are errors.** An NDF past its fixing date without a
+  recorded fixing, or an option without its settlement record, no longer
+  returns a total without the payment.
+- **Products that fix on the closing date** no longer count the move twice. A
+  commodity forward maturing that day put 9,988 of spot P&L into rates as well,
+  offset in the residual.
+- **Fixings observed inside the window** are spot P&L, not carry. For an Asian
+  option whose spot moves from 100 to 110, carry was +717 and is -58.
+- **Pull to par** discounts the bond's flows at its own opening yield. A par
+  bond with a 200 bp credit spread reported +2,899 per USD 1m over 90 days. It
+  is -115. The rest moves to roll-down, and total carry does not change.
+- **FX touch, barrier and digital options, and variance swaps** can be
+  attributed. They failed when the surface carried an expiry clock, or when the
+  window contained an observation. A variance swap paid inside the window needs
+  its payment state recorded as `Discharged`.
+- **Metrics-based attribution (breaking)** flags a result invalid when a
+  declared market source moved and no metric measures it, for example a SABR
+  cube, an FX delta surface or a total return swap's index. With strict
+  validation, the default, that is an error. The move used to sit in the
+  residual of a valid result.
+- **Taylor attribution (breaking, Rust):** `TaylorAttributionConfig::vol_bump`
+  is an `Option` in the surface's own quote unit. By default it is 0.01 for
+  Black quotes and 0.0001 for normal quotes. The old default of 0.01 failed for
+  normal volatilities below 100 bp and left about a fifth of the volatility P&L
+  unexplained just above it.
+- **Autocallable theta** counts a redemption paid on the roll date. In the test
+  case with a 100,000 redemption and a 2,000 coupon, theta was -103,140 and is
+  -1,140.
+- **A scenario time roll** that includes a cap or floor records the fixings it
+  crosses at their opening projections, as it does for swaps. The rolled market
+  used to fail for a missing fixing.
+- **NDFs, commodity forwards and total return swaps** use a recorded fixing or
+  level only from its own date. An NDF with a later fixing recorded used to
+  show no FX risk before it.
+- **New in Rust:** `AttributionRequest` gains `simulated_closing`, for a
+  scenario horizon without recorded closes, and `prepared_measures`.
+  `Instrument::horizon_observed_state` takes a `HorizonHold`, and
+  `Instrument::with_bumped_fx_quote` takes the valuation date.
+
 ### American and Bermudan option theta and gamma with dated events
 
 - **Equity and commodity options on the tree model** no longer change tree
@@ -42,6 +94,42 @@
 - **New in Rust:** `core::math::special_functions::log_beta_quantile` returns
   the log of a Beta quantile for a log probability, including tails too small
   for `beta_quantile`.
+
+### Performance analytics: drawdowns, period statistics and regressions
+
+- **Drawdowns of a price panel now end when the price is back at its peak.**
+  `Performance` compounded rounded returns, so a full recovery could stop about
+  1e-17 short and the drawdown stayed open. Prices of 100, 96, 100, 90, 100, 86,
+  100 and 105 were one seven-day drawdown; they are now three two-day ones.
+  Episode lists, longest duration, and the Burke and Sterling ratios change where
+  this happened. Drawdown depths move only by rounding.
+- **A return panel cannot see prices,** so it still compounds. Build the panel
+  from prices when you have them.
+- **`Performance` JSON** of a price panel has a new `prices` field, which must
+  reproduce `returns` exactly. JSON saved by an earlier version restores as a
+  return panel.
+- **`period_stats` no longer fails on equal returns.** Three or more periods
+  of, for example, 0.6% gave "extrema, mean or win rate are inconsistent",
+  because the rounded mean fell just outside the range of the returns. Such a
+  mean is now the nearest return it averages, so `avg_win`, `avg_loss` and the
+  payoff ratio can also move in the last digit.
+- **Regressions on nearly collinear factors return a result.**
+  `multi_factor_greeks` and `constrained_least_squares` rejected valid fits of
+  factors that differ by about one part in 100,000 or less. Those fits are now
+  refined in higher precision. Against exact solutions the loadings are right to
+  at least nine digits down to one part in ten billion, and to seven at one part
+  in a trillion. An error that remains gives the condition number of the factors.
+  Other regressions move only by rounding: at most 3e-16 in absolute terms in
+  2,460 values checked.
+- **Faster:** `skewness`, `kurtosis`, `parametric_var`, `cornish_fisher_var`,
+  `treynor` and `summary` run at least 100 times faster, and `beta` and `greeks`
+  at least 50 times. They do the same exact arithmetic on integers, so results
+  are unchanged to the last bit. A summary of four series with 2,500 returns
+  takes 4 ms instead of 450 ms.
+- **Restored results are checked.** `BetaResult`, `GreeksResult` and rolling
+  `DatedSeries` JSON with impossible values, such as a negative standard error,
+  an R-squared of 3 or a negative volatility, is rejected.
+- **Python:** `ticker_idx` accepts NumPy integers.
 
 ### Range accruals with bounds relative to the initial spot
 
@@ -70,6 +158,37 @@
   to maturity. For a one-month bond near its barrier with 100,000 paths, 57 of
   100 nominal 95% intervals missed the exact price; now 3 do. The one-year
   bond measured was close to correct before.
+
+### Constrained curve fits: weight scale, response unit and levels not held
+
+- **`curve_fit.fit` under constraints** no longer depends on the scale of the
+  weights or the unit of the response. With `raw` weights near `1e8`, such as
+  amounts outstanding in USD, constraints a curve can meet were often refused
+  as constraints that "cannot all hold". Weights near `1e-6` lost the binding
+  flags and multipliers, and spreads stated as decimals often ended as
+  `solve_failed`. The rare `solve_failed` outcomes at ordinary weights are gone
+  from the samples tested as well, except for some fits with two pins very close
+  together.
+- **Changed rule:** a constraint or ladder step that names a level its cohort
+  holds no rows of is skipped with the reason `unseen_level` under
+  `unseen: "zero"` too. The level was compared at an effect of zero, so a
+  ladder over notches set every notch effect of a rating to zero when the
+  rating held no bond in the first or last notch, an error of 5 to 20 bp in the
+  cases measured. `unseen` still governs prediction and serving. A rating that
+  lacks an end notch is not ordered against its neighbor on that side; the
+  diagnostics list the skipped step.
+- **Two sides that are the same observation**, such as a cohort's average and
+  the mix of its own level shares, ask nothing at a gap of zero and are refused
+  by name at a positive gap.
+- **An answer the solver could not improve**, just short of its own target, is
+  accepted when every row holds within `feasibility_tolerance`. It was reported
+  as `solve_failed`.
+- When constraints cannot all hold, the error may name another of the rows that
+  conflict than before. Where rows depend on one another, as on a grid with more
+  points than the curve has coefficients, the multipliers may be another valid
+  set.
+- Constrained fits otherwise move in their last digits. Fits without
+  constraints, and fits whose constraints do not bind, are unchanged.
 
 ### Exact node shocks apply a repeated pillar once
 
@@ -116,6 +235,31 @@
   models.
 - **`Grid1D::derivatives` and `PdeSolution::derivatives`** (Rust) return the
   first two derivatives of a solution at any point of its domain.
+
+### Scenario checks and failures from the December 22 review
+
+- **An FX shock warns about every cross it leaves out of line with its pivot
+  legs.** Before, the check read only quotes set on the matrix. It missed
+  crosses quoted by the provider and pairs with no quote of their own, which a
+  shock fixes at the shocked level. It also no longer reports a cross the shock
+  cannot affect. An exposure simulation stops on any scenario warning. With a
+  pivot currency set, one that simulates an unquoted cross, or a leg of a cross
+  only the provider quotes, therefore now stops, as it already did when the
+  matrix quotes the cross.
+- **`horizon_breakeven` refuses two scenarios it cannot solve**: one that
+  already moves the same curve in parallel, directly or through the hierarchy
+  (it returned only the extra move), and
+  one whose roll has `apply_shocks=False` (it failed with a solver error).
+- **Validation rejects** node and volatility-bucket tenors that do not parse, an
+  empty `instrument_types` list, and an equity id listed twice. A repeated id
+  used to compound: -20% named twice gave -36%.
+- **An equity shock of exactly -100% can no longer overwrite a historical
+  fixing.** Smaller shocks were already refused.
+- **A composite leg that cannot be rebuilt fails the instrument shock** and is
+  named in the error. Before, it was skipped and the other legs were shocked.
+- **A failed scenario leaves the caller's instruments unchanged** (Rust; Python
+  and WASM work on copies). A forecast shock that fails in one period leaves the
+  whole node unchanged; before, the earlier periods kept their shocked values.
 
 ### Labelled tables for transition, generator and covariance matrices
 

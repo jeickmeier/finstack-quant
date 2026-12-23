@@ -258,6 +258,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSpot {
     fn with_bumped_fx_quote(
         &self,
         relative: f64,
+        _as_of: Date,
     ) -> Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>> {
         let mut bumped = self.clone();
         *bumped.quoted_spot.as_mut()? *= 1.0 + relative;

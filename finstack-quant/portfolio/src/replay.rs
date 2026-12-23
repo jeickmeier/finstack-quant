@@ -9,7 +9,9 @@
 //! payments. A coupon or redemption therefore creates an expected difference
 //! between these explicitly distinct measures; cash is not reinvested here.
 
-use crate::attribution::{PortfolioAttribution, attribution_endpoint_profile, reduce_prepared};
+use crate::attribution::{
+    PortfolioAttribution, attribution_endpoint_profile, recorded_portfolio, reduce_prepared,
+};
 use crate::error::{Error, Result};
 use crate::evaluation::{EvaluationMetricProfile, EvaluationProfile, PortfolioEvaluationPlan};
 use crate::valuation::{PortfolioValuation, RequestedMetrics};
@@ -289,9 +291,16 @@ fn evaluate_snapshots<'m>(
         .into_iter()
         .map(|(date, market)| {
             let market_state = plan.register_market(std::borrow::Cow::Borrowed(market), date);
+            // A contract with a dated record is restated on every replay date.
+            let stated = match recorded_portfolio(portfolio, date)? {
+                std::borrow::Cow::Borrowed(_) => portfolio_state,
+                std::borrow::Cow::Owned(restated) => {
+                    plan.register_portfolio(std::borrow::Cow::Owned(restated))
+                }
+            };
             plan.register_evaluation(
                 market_state,
-                portfolio_state,
+                stated,
                 profile.clone(),
                 crate::evaluation::PositionExecution::Auto,
             )
@@ -596,8 +605,8 @@ pub fn replay_portfolio(
                                 (prev_step.date, date),
                                 finstack_config,
                                 &config.attribution_method,
-                                prev_endpoint,
-                                endpoint,
+                                (prev_endpoint, endpoint),
+                                false,
                             )
                         });
                 match (attempt, config.on_error) {

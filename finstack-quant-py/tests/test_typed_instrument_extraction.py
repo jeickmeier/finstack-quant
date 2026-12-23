@@ -388,15 +388,30 @@ def test_attribution_typed_equal_envelope(cls: type) -> None:
         as_of_t1=end.report.effective_as_of(day),
         method="parallel",
     )
-    expected_errors = {
-        CapFloor: "requires fixings for index 'USD-SOFR-3M' on 2023-12-29",
-    }
     _assert_same(
         lambda: attribute_pnl(instrument, inputs),
         lambda: attribute_pnl(_envelope(instrument), inputs),
-        error=expected_errors.get(cls),
     )
     _assert_text_refused(lambda: attribute_pnl(instrument.to_json(), inputs))
+
+
+def test_cap_attribution_requires_the_fixing_the_window_crosses() -> None:
+    instrument, market, day, _ = typed_pricing_inputs(CapFloor)
+    roll = ScenarioSpec("roll", [OperationSpec.time_roll_forward("7D", roll_mode="calendar_days")])
+    # Rolled without the cap, the market records no projected fixing for it.
+    end = apply_scenario(roll, market, day)
+    inputs = AttributionInputs(
+        market_t0=market,
+        market_t1=end.market,
+        as_of_t0=datetime.date.fromisoformat(day),
+        as_of_t1=end.report.effective_as_of(day),
+        method="parallel",
+    )
+    _assert_same(
+        lambda: attribute_pnl(instrument, inputs),
+        lambda: attribute_pnl(_envelope(instrument), inputs),
+        error="requires fixings for index 'USD-SOFR-3M' on 2023-12-29",
+    )
 
 
 def test_equity_attribution_refuses_an_unrolled_volatility_clock() -> None:

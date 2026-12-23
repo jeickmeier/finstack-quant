@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/beta_result.schema.json",
-      "bytes": 3277,
+      "bytes": 3766,
       "kind": "output",
       "path": "schemas/analytics/1/beta_result.schema.json",
       "summary": "OLS beta result with standard error and 95% confidence interval.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/greeks_result.schema.json",
-      "bytes": 2936,
+      "bytes": 3477,
       "kind": "output",
       "path": "schemas/analytics/1/greeks_result.schema.json",
       "summary": "Greeks (alpha, beta, R-squared, adjusted R-squared) from a single-factor regression.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/performance.schema.json",
-      "bytes": 4563,
+      "bytes": 5235,
       "kind": "input",
       "path": "schemas/analytics/1/performance.schema.json",
       "summary": "Central performance analytics engine.",

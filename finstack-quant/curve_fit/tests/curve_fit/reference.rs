@@ -941,6 +941,79 @@ fn a_curve_held_rising_capped_and_pinned_equals_an_independent_quadratic_program
     }
 }
 
+/// The `shape` case with every weight and the penalty times `weight` and
+/// every number on the response's scale times `unit`, fitted and read back
+/// in the reference's own units.
+fn assert_shape_at_scale(weight: f64, unit: f64) {
+    let fixture = fixture(include_str!("../data/reference/constrained_fit.json"));
+    let tolerance = &fixture["tolerance"];
+    let relative = number(&tolerance["relative"]);
+    let (inputs, expected) = (&fixture["shape"]["inputs"], &fixture["shape"]["expected"]);
+    let label = format!("weights times {weight:e}, responses times {unit:e}");
+    let times = |values: Vec<f64>, by: f64| -> Vec<f64> {
+        values.into_iter().map(|value| by * value).collect()
+    };
+
+    let mut constraints = shape_constraints(inputs);
+    for pointer in ["/1/high/value", "/2/low/value"] {
+        let value = constraints.pointer_mut(pointer).expect("a constant side");
+        *value = json!(unit * number(value));
+    }
+    let mut spec_json = pooled(
+        &numbers(&inputs["knots"]),
+        weight * number(&inputs["lambda"]),
+    );
+    spec_json["constraints"] = constraints;
+    spec_json["control"]["feasibility_tolerance"] = json!(unit * 1e-9);
+    let data = xyw(
+        &numbers(&inputs["x"]),
+        &times(numbers(&inputs["y"]), unit),
+        &times(numbers(&inputs["weight"]), weight),
+    );
+    let model = fit(&spec(spec_json), &data).unwrap_or_else(|error| panic!("{label}: {error}"));
+
+    let diagnostics = model.get_diagnostics();
+    assert_eq!(
+        diagnostics.cohorts[0].outcome,
+        Outcome::Converged {},
+        "{label}"
+    );
+    let fitted = numbers(&expected["fitted"]);
+    assert_close(
+        &times(model.predict(&data).expect("predict"), 1.0 / unit),
+        &fitted,
+        relative,
+        &label,
+    );
+    for (summary, report) in diagnostics
+        .constraints
+        .iter()
+        .zip(["rising", "cap", "pinned"])
+    {
+        let report = &expected[report];
+        let mut summary = summary.clone();
+        for row in &mut summary.rows {
+            row.slack /= unit;
+            row.multiplier /= weight * unit;
+        }
+        assert_rows(&summary, report, tolerance, largest(&fitted));
+        assert_duals(&summary, &numbers(&report["multiplier"]), tolerance);
+    }
+}
+
+#[test]
+fn the_scale_of_the_weights_and_the_unit_of_the_response_leave_a_constrained_fit_unchanged() {
+    // Weights that sum to one, face amounts, and the ends of what a column
+    // might hold; and a spread as a decimal in place of basis points.
+    for weight in [1e-12, 1e-8, 1.0 / 60.0, 1e4, 1e9, 1e12] {
+        assert_shape_at_scale(weight, 1.0);
+    }
+    for unit in [1e-4, 1e4] {
+        assert_shape_at_scale(1.0, unit);
+        assert_shape_at_scale(1e9, unit);
+    }
+}
+
 #[test]
 fn a_huber_fit_held_rising_equals_the_reference_loop_and_an_independent_minimizer() {
     let fixture = fixture(include_str!("../data/reference/constrained_fit.json"));

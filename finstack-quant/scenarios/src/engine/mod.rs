@@ -14,6 +14,7 @@ pub(crate) mod types;
 mod tests;
 
 pub(crate) use effects::ScenarioEffect;
+pub(crate) use hierarchy::expand_hierarchy_operations;
 #[cfg(test)]
 pub(super) use runner::ScenarioEngine;
 pub(crate) use types::HazardApplyEnv;

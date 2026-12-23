@@ -204,6 +204,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxFuture {
     fn with_bumped_fx_quote(
         &self,
         relative: f64,
+        _as_of: Date,
     ) -> Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>> {
         let mut bumped = self.clone();
         *bumped.quoted_spot.as_mut()? *= 1.0 + relative;
@@ -254,6 +255,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxFuture {
         Some(self.terms.settlement_date)
     }
 
+    fn has_settlement_record(&self) -> bool {
+        self.terms.settlement_price.is_some()
+    }
+
     fn theta_observed_state(
         &self,
         market: &MarketContext,
@@ -263,8 +268,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxFuture {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if self.terms.settlement_price.is_some()
-            || as_of > self.terms.last_trading_date
+        if as_of > self.terms.last_trading_date
             || rolled_date <= self.terms.last_trading_date
             || rolled_date > self.terms.settlement_date
         {

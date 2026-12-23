@@ -99,12 +99,15 @@ fn fx01_follows_active_spot_and_forward_overrides() {
             result.measures
         );
     }
+    // The recorded fixing replaces the quote from its own date, not before.
     let mut fixed = ndf;
     fixed.observed_fixing = Some(1.1);
-    let result = fixed
-        .price_with_metrics(&market, as_of, &[MetricId::Fx01], PricingOptions::default())
-        .expect("observed fixing risk");
-    assert_eq!(result.measures["fx01"], 0.0);
+    for (date, expected) in [(as_of, 1.1), (fixed.fixing_date, 0.0)] {
+        let result = fixed
+            .price_with_metrics(&market, date, &[MetricId::Fx01], PricingOptions::default())
+            .expect("observed fixing risk");
+        assert!((result.measures["fx01"] - expected).abs() < 1e-10, "{date}");
+    }
 
     let bare = MarketContext::new()
         .insert(
@@ -129,15 +132,14 @@ fn fx01_follows_active_spot_and_forward_overrides() {
                 .expect("curve"),
         )
         .expect("insert market curve");
-    for instrument in [&forward as &dyn Instrument, &spot, &fixed] {
+    for (instrument, date, expected) in [
+        (&forward as &dyn Instrument, as_of, 1.1),
+        (&spot, as_of, 1.1),
+        (&fixed, fixed.fixing_date, 0.0),
+    ] {
         let result = instrument
-            .price_with_metrics(&bare, as_of, &[MetricId::Fx01], PricingOptions::default())
+            .price_with_metrics(&bare, date, &[MetricId::Fx01], PricingOptions::default())
             .expect("override requires no FX matrix");
-        let expected = if instrument.id() == fixed.id() {
-            0.0
-        } else {
-            1.1
-        };
         assert!((result.measures["fx01"] - expected).abs() < 1e-10);
     }
 }

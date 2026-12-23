@@ -576,33 +576,29 @@ pub fn exact_pair(x: &[f64], y: &[f64]) -> crate::Result<ExactPair> {
             "exact paired statistics require nonempty equal-length arrays".into(),
         ));
     }
-    let xs: Vec<_> = x
-        .iter()
-        .map(|&value| rational(value))
-        .collect::<crate::Result<_>>()?;
-    let ys: Vec<_> = y
-        .iter()
-        .map(|&value| rational(value))
-        .collect::<crate::Result<_>>()?;
-    let count = BigRational::from_integer(BigInt::from(xs.len()));
-    let mean_x = xs.iter().cloned().sum::<BigRational>() / &count;
-    let mean_y = ys.iter().cloned().sum::<BigRational>() / count;
-    let mut sxx = BigRational::zero();
-    let mut sxy = BigRational::zero();
-    let mut syy = BigRational::zero();
-    for (xi, yi) in xs.iter().zip(&ys) {
-        let dx = xi - &mean_x;
-        let dy = yi - &mean_y;
-        sxx += &dx * &dx;
-        sxy += &dx * &dy;
-        syy += &dy * &dy;
-    }
+    super::validate_finite_slice(x)?;
+    super::validate_finite_slice(y)?;
+    // Accumulate integers on one binary grid per series and reduce each
+    // fraction once. `n * Σab - Σa * Σb` is the centered sum times `n`, so no
+    // observation needs its own rational subtraction and GCD.
+    let n = BigInt::from(x.len());
+    let sum_x = GridSum::accumulate(x.iter().copied(), 0.0);
+    let sum_y = GridSum::accumulate(y.iter().copied(), 0.0);
+    let (total_x, total_y) = (sum_x.units(), sum_y.units());
+    let centered = |a: &[f64], b: &[f64], totals: BigInt, exp: i32| {
+        let (products, base) = product_units(a.iter().zip(b).map(|(&a, &b)| (a, b, 0)));
+        // Every product lies on the product grid of the two series. An empty
+        // product sum is zero, for which the shift is irrelevant.
+        let products = products << ((base - exp).max(0) as usize);
+        scaled_fraction(products * &n - totals, n.clone(), exp)
+    };
+    let (ex, ey) = (sum_x.exp, sum_y.exp);
     Ok(ExactPair {
-        mean_x,
-        mean_y,
-        sxx,
-        sxy,
-        syy,
+        mean_x: sum_x.ratio(x.len()),
+        mean_y: sum_y.ratio(y.len()),
+        sxx: centered(x, x, &total_x * &total_x, 2 * ex),
+        sxy: centered(x, y, &total_x * &total_y, ex + ey),
+        syy: centered(y, y, &total_y * &total_y, 2 * ey),
     })
 }
 
@@ -877,58 +873,66 @@ pub fn exact_central_moments(xs: &[f64], shape_order: u8) -> crate::Result<Exact
             "exact_central_moments requires at least one observation".into(),
         ));
     }
+    super::validate_finite_slice(xs)?;
     let magnitude = xs.iter().map(|x| x.abs()).fold(0.0, f64::max);
     let exponent = if magnitude == 0.0 {
         0
     } else {
         (((magnitude.to_bits() >> 52) & 0x7ff) as i32 - 1023).max(-1022)
     };
-    let scale = BigRational::from_integer(BigInt::from(2)).pow(exponent);
-    let data: Vec<BigRational> = xs
+    // Deviations are the integers `n * x_i - Σx` in units of `2^grid / n`.
+    // The unit cancels from every normalized power sum, so each fraction is
+    // reduced once instead of once per observation.
+    let grid = GridSum::accumulate(xs.iter().copied(), 0.0);
+    let total = grid.units();
+    let n = BigInt::from(xs.len());
+    let deviations: Vec<BigInt> = xs
         .iter()
-        .map(|&x| rational(x).map(|r| r / &scale))
-        .collect::<crate::Result<_>>()?;
-    let count = BigRational::from_integer(BigInt::from(xs.len()));
-    let mean = data.iter().cloned().sum::<BigRational>() / &count;
-    let deviations: Vec<BigRational> = data.iter().map(|x| x - &mean).collect();
-    let max_deviation = deviations
+        .map(|&x| {
+            let (mant, shift) = term(x, grid.exp);
+            (BigInt::from(mant) << (shift as usize)) * &n - &total
+        })
+        .collect();
+    let largest = deviations
         .iter()
         .map(Signed::abs)
         .max()
-        .unwrap_or_else(BigRational::zero);
-    if max_deviation.is_zero() {
+        .unwrap_or_else(BigInt::zero);
+    let count = BigRational::from_integer(n.clone());
+    let mean = scaled_fraction(total, n.clone(), grid.exp - exponent);
+    if largest.is_zero() {
         return Ok(ExactCentralMoments {
             exponent,
             count,
             mean,
-            max_deviation,
+            max_deviation: BigRational::zero(),
             second: BigRational::zero(),
             third: BigRational::zero(),
             fourth: BigRational::zero(),
         });
     }
-    let mut second = BigRational::zero();
-    let mut third = BigRational::zero();
-    let mut fourth = BigRational::zero();
-    for deviation in deviations {
-        let delta = deviation / &max_deviation;
-        let square = &delta * &delta;
-        second += &square;
+    let mut second = BigInt::zero();
+    let mut third = BigInt::zero();
+    let mut fourth = BigInt::zero();
+    for deviation in &deviations {
+        let square = deviation * deviation;
         if shape_order >= 3 {
-            third += &square * &delta;
+            third += &square * deviation;
         }
         if shape_order >= 4 {
             fourth += &square * &square;
         }
+        second += square;
     }
+    let normalized = |sum: BigInt, power: u32| BigRational::new(sum, largest.pow(power));
     Ok(ExactCentralMoments {
         exponent,
         count,
         mean,
-        max_deviation,
-        second,
-        third,
-        fourth,
+        second: normalized(second, 2),
+        third: normalized(third, 3),
+        fourth: normalized(fourth, 4),
+        max_deviation: scaled_fraction(largest, n, grid.exp - exponent),
     })
 }
 
@@ -1343,6 +1347,63 @@ mod tests {
         assert_eq!(sum(&xs).expect("exact sum"), rational(u).expect("finite"));
         assert!(sum(&[1.0, f64::NAN]).is_err());
         assert!(sum(&[f64::INFINITY]).is_err());
+    }
+
+    #[test]
+    fn paired_and_central_sums_match_offline_fractions() {
+        // Python `fractions.Fraction`, from the definitions: subtract the
+        // exact mean from every observation, then sum the products.
+        let fraction = |text: &str| text.parse::<BigRational>().unwrap();
+        for (x, y, expected) in [
+            (
+                &[0.5, -0.25, 3.0][..],
+                &[0.0, 0.125, -1.5][..],
+                ["13/12", "-11/24", "139/24", "-73/24", "157/96"],
+            ),
+            // Grids 60 and 63 binary orders wide, with zero products.
+            (
+                &[1_099_511_627_776.0, 0.0, -(-20_f64).exp2(), 1.0],
+                &[(-30_f64).exp2(), 7.0, 0.0, 8_589_934_592.0],
+                [
+                    "1152921504607895551/4194304",
+                    "9223372044370968577/4294967296",
+                    "3987683987352329769378038230242295811/4398046511104",
+                    "-10633823974915893025883112047501115391/4503599627370496",
+                    "255211775052054563348601081873588813827/4611686018427387904",
+                ],
+            ),
+        ] {
+            let pair = exact_pair(x, y).unwrap();
+            let actual = [pair.mean_x, pair.mean_y, pair.sxx, pair.sxy, pair.syy];
+            assert_eq!(actual, expected.map(fraction));
+        }
+        for (xs, exponent, expected) in [
+            (
+                &[0.5, -0.25, 3.0, 0.0][..],
+                1,
+                ["13/32", "35/32", "244/175", "7128/8575", "230476/214375"],
+            ),
+            (
+                &[1_099_511_627_776.0, 0.0, -(-20_f64).exp2()],
+                40,
+                [
+                    "384307168202282325/1152921504606846976",
+                    "768614336404564651/1152921504606846976",
+                    "886151997189943916037819043258127702/590767998126629277358546028838751801",
+                    "443075998594971958018909521629063850/590767998126629277358546028838751801",
+                    "392632681061863185032953018327710274784858208562441099194744141269900402/349006827610545053362624905180186910526028631082194792156297439680743601",
+                ],
+            ),
+        ] {
+            let m = exact_central_moments(xs, 4).unwrap();
+            assert_eq!(m.exponent, exponent);
+            let actual = [m.mean, m.max_deviation, m.second, m.third, m.fourth];
+            assert_eq!(actual, expected.map(fraction));
+        }
+        let constant = exact_central_moments(&[0.006; 6], 4).unwrap();
+        assert!(constant.max_deviation.is_zero() && constant.second.is_zero());
+        assert!(exact_pair(&[f64::NAN], &[0.0]).is_err());
+        assert!(exact_central_moments(&[f64::INFINITY], 2).is_err());
     }
 
     #[test]

@@ -112,10 +112,7 @@ pub(crate) fn resolve_optioned_coupon(
         };
         // A realized-forward theta scenario may carry a later fixing vintage.
         // This affects publication lookup only, never pricing or discount time.
-        let cutoff = market
-            .get_fixings_known_through()
-            .unwrap_or(as_of)
-            .max(as_of);
+        let cutoff = market.get_information_date(as_of);
         let projection = project_overnight_coupon(OvernightCouponProjectionInput {
             published_today: market.get_fixing_published(cap_floor.contractual_index(), cutoff),
             curve: projection_curve,
@@ -178,12 +175,13 @@ pub(in crate::cap_floor) fn term_index_rate(
 ) -> finstack_quant_core::Result<f64> {
     let index_id = cap_floor.contractual_index();
     let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
+    let cutoff = market.get_information_date(as_of);
     let fixing = finstack_quant_cashflows::builder::observed_index_fixing(
         fixing_date,
         crate::swap_legs::optional_fixing_series(market, index_id)?,
         index_id,
-        as_of,
-        market.get_fixing_published(index_id, as_of),
+        cutoff,
+        market.get_fixing_published(index_id, cutoff),
     )?;
     if let Some(observed) = fixing {
         Ok(observed)

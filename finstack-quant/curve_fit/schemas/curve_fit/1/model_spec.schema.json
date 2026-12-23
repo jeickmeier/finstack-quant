@@ -852,7 +852,7 @@
       "type": "string"
     },
     "Unseen": {
-      "description": "What a categorical level absent from the term's training rows means: a\ncohort's rows under scope `per_cohort`, the rows of every fitted cohort\nunder scope `shared`.",
+      "description": "What predicting or serving a categorical level absent from the term's\ntraining rows means: a cohort's rows under scope `per_cohort`, the rows of\nevery fitted cohort under scope `shared`. A constraint that names such a\nlevel is skipped under either policy.",
       "oneOf": [
         {
           "const": "error",

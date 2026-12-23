@@ -367,6 +367,23 @@ impl finstack_quant_valuations_core::instruments::Instrument for Snowball {
         ))
     }
 
+    fn period_cash_override(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: finstack_quant_core::dates::Date,
+        end_date: finstack_quant_core::dates::Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        crate::exotics::hw1f_note::no_coupon_cash(
+            &self.id,
+            &self.payment_dates,
+            (start_date, end_date),
+            base_currency,
+        )
+        .map(Some)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
