@@ -4779,3 +4779,11 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `DiscountCurveRecalibrationRequest` no longer carries `recipe`, which is read from the curve.
 - **calibration:** hazard recovery-rate and dependency-market replays are cached like spread
   replays. A horizon replay with a deal quote override is rejected before any curve is solved.
+- **valuations rates (breaking):** `InterestRateSwap::from_conventions` (Python
+  `InterestRateSwap.from_conventions`, WASM `InterestRateSwap.fromConventions`) rolls both legs at
+  month end when the index convention sets `swap_end_of_month`, the start is the last business day
+  of its month and the maturity is a calendar month end. The 2028 coupon of a SOFR swap from
+  28 February 2025 to 28 February 2030 now ends on 29 February, not 28 February. Calibration swap
+  quotes with explicit dates follow the same rule.
+- **valuations rates (breaking, Rust):** `IrsLegConventions` is removed; read
+  `RateIndexConventions`, which gains `rolls_at_month_end`.

@@ -3,7 +3,7 @@
 use super::isda_cds::IsdaQuote;
 use crate::CalibrationReport;
 use crate::api::schema::HazardCurveParams;
-use crate::build::context::BuildCtx;
+use crate::build::context::CreditBuildCtx;
 use crate::build::prepared::PreparedQuote;
 use crate::config::{CalibrationConfig, CalibrationMethod, HazardCurveSolveConfig};
 use crate::constants::WEIGHT_MIN_FLOOR;
@@ -14,7 +14,6 @@ use crate::solver::global;
 use crate::solver::traits::TimeGridAndGuesses;
 use crate::solver::traits::{BootstrapTarget, GlobalSolveTarget};
 use crate::targets::setup::{scheme_factor, sorted_knot_grid};
-use finstack_quant_core::FxHashMap;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
@@ -102,7 +101,7 @@ pub(crate) fn index_settlement(
 /// Requote a dated CDS under its original settlement and premium conventions.
 pub(crate) fn pillar_par_spread(
     quote: &CdsQuote,
-    build: &BuildCtx,
+    build: &CreditBuildCtx,
     market: &MarketContext,
     recovery_rate: f64,
 ) -> Result<f64> {
@@ -110,7 +109,7 @@ pub(crate) fn pillar_par_spread(
     // original conventional spread needs a flat-hazard conversion.
     let mut cds = crate::build::cds::build_cds_instrument(quote, build)?;
     cds.protection_leg.recovery_rate = recovery_rate;
-    cds.zero_upfront_spread(market, build.as_of())
+    cds.zero_upfront_spread(market, build.as_of)
 }
 
 impl std::fmt::Debug for PreparedHazardQuote {
@@ -194,11 +193,13 @@ pub(crate) fn validate_hazard_recipe_bindings(
     }
     let quote_refs: Vec<&CdsQuote> = quotes.iter().map(|(_, _, quote)| quote).collect();
     let conventions = resolve_hazard_conventions(params, &quote_refs)?;
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), params.discount_curve_id.to_string());
-    curve_ids.insert("credit".to_string(), params.curve_id.to_string());
-    let build_ctx = BuildCtx::new(params.base_date, params.notional, curve_ids)
-        .with_cds_valuation_convention(params.cds_valuation_convention);
+    let build_ctx = CreditBuildCtx::new(
+        params.base_date,
+        params.notional,
+        params.discount_curve_id.clone(),
+        params.curve_id.clone(),
+    )
+    .with_cds_valuation_convention(params.cds_valuation_convention);
 
     let mut calibration = Vec::new();
     let mut spread_risk = Vec::new();
@@ -207,7 +208,6 @@ pub(crate) fn validate_hazard_recipe_bindings(
             quote.clone(),
             &build_ctx,
             conventions.day_count,
-            params.base_date,
         )?;
         let time_scale = prepared
             .pillar_time
@@ -385,11 +385,13 @@ impl HazardCurveTarget {
             HazardCurveTarget::new(params.clone(), context.clone(), config.clone(), &cds_quotes)?;
 
         let mut prepared_quotes: Vec<PreparedHazardQuote> = Vec::with_capacity(cds_quotes.len());
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), params.discount_curve_id.to_string());
-        curve_ids.insert("credit".to_string(), params.curve_id.to_string());
-        let build_ctx = BuildCtx::new(params.base_date, params.notional, curve_ids)
-            .with_cds_valuation_convention(params.cds_valuation_convention);
+        let build_ctx = CreditBuildCtx::new(
+            params.base_date,
+            params.notional,
+            params.discount_curve_id.clone(),
+            params.curve_id.clone(),
+        )
+        .with_cds_valuation_convention(params.cds_valuation_convention);
         for q in cds_quotes {
             prepared_quotes.push(target.prepare_contract(q, &build_ctx)?);
         }
@@ -498,13 +500,13 @@ impl HazardCurveTarget {
         Ok((curve, report))
     }
 
-    fn prepare_contract(&self, quote: CdsQuote, ctx: &BuildCtx) -> Result<PreparedHazardQuote> {
-        let source = crate::build::prepared::prepare_cds_quote(
-            quote,
-            ctx,
-            self.cds_conventions.day_count,
-            self.params.base_date,
-        )?;
+    fn prepare_contract(
+        &self,
+        quote: CdsQuote,
+        ctx: &CreditBuildCtx,
+    ) -> Result<PreparedHazardQuote> {
+        let source =
+            crate::build::prepared::prepare_cds_quote(quote, ctx, self.cds_conventions.day_count)?;
         let cds = prepared_cds(&source)?;
         let pricer = if self.config.hazard_curve.index_settlement {
             HazardPricer::FixedCoupon(Arc::new(IsdaQuote::new(

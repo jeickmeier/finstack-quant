@@ -24,7 +24,8 @@
 
 use crate::CalibrationReport;
 use crate::api::schema::XccyBasisParams;
-use crate::build::prepared::PreparedQuote;
+use crate::build::prepared::{PreparedQuote, prepare_rate_quote};
+use crate::build::{RatesBuildCtx, XccyBuildCtx};
 use crate::config::CalibrationConfig;
 use crate::quotes::ExtractQuotes;
 use crate::quotes::MarketQuote;
@@ -32,9 +33,7 @@ use crate::quotes::RateQuote;
 use crate::quotes::XccyQuote;
 use crate::solver::bootstrap;
 use crate::solver::traits::BootstrapTarget;
-use crate::targets::setup::{
-    ContextScratch, discount_and_forward_curve_ids, prepare_rate_calibration_quotes,
-};
+use crate::targets::setup::ContextScratch;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -221,36 +220,24 @@ impl XccyBasisTarget {
                     )));
                 }
             };
-            let ids =
-                discount_and_forward_curve_ids(schema_params.curve_id.as_str(), projection_id);
-            let prepared = prepare_rate_calibration_quotes(
-                &[MarketQuote::Rates(quote)],
+            let ctx = RatesBuildCtx::new(
                 schema_params.base_date,
-                ids,
-                Some(curve_day_count),
                 XCCY_RESIDUAL_NOTIONAL,
-                schema_params.conventions.ois_compounding,
-            )?;
-            for anchor in &prepared.quotes {
-                anchor.require_discount_cash_dates()?;
-            }
-            prepared_quotes.extend(prepared.quotes.into_iter().map(XccyCalibrationQuote::Rates));
+                schema_params.curve_id.clone(),
+                projection_id,
+            )
+            .with_ois_compounding_override(schema_params.conventions.ois_compounding);
+            let anchor = prepare_rate_quote(quote, &ctx, curve_day_count)?;
+            anchor.require_discount_cash_dates()?;
+            prepared_quotes.push(XccyCalibrationQuote::Rates(anchor));
         }
 
         {
-            let mut xccy_curve_ids = finstack_quant_core::FxHashMap::default();
-            xccy_curve_ids.insert(
-                "foreign_discount".to_string(),
-                schema_params.curve_id.to_string(),
-            );
-            xccy_curve_ids.insert(
-                "domestic_discount".to_string(),
-                schema_params.domestic_discount_id.to_string(),
-            );
-            let xccy_build_ctx = crate::build::context::BuildCtx::new(
+            let xccy_build_ctx = XccyBuildCtx::new(
                 schema_params.base_date,
                 XCCY_RESIDUAL_NOTIONAL,
-                xccy_curve_ids,
+                schema_params.domestic_discount_id.clone(),
+                schema_params.curve_id.clone(),
             );
             for mut q in xccy_quotes {
                 if q.spot_fx.is_none() {
@@ -260,7 +247,6 @@ impl XccyBasisTarget {
                     q,
                     &xccy_build_ctx,
                     curve_day_count,
-                    schema_params.base_date,
                 )?;
                 prepared_quotes.push(XccyCalibrationQuote::XccyBasis(prepared));
             }

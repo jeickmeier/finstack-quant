@@ -4,7 +4,7 @@ use crate::api::engine;
 use crate::api::schema::{
     CalibrationEnvelope, CalibrationPlan, CalibrationStep, HazardCurveParams, StepParams,
 };
-use crate::build::BuildCtx;
+use crate::build::CreditBuildCtx;
 use crate::build::cds::build_cds_instrument;
 use crate::quotes::CdsQuote;
 use crate::quotes::MarketQuote;
@@ -676,15 +676,11 @@ fn hazard_calibration_upfront_reprices_to_zero_clean_pv() {
     let calibrated = engine::calibrate(&envelope).expect("upfront hazard calibration");
     let market =
         MarketContext::try_from(calibrated.result.final_market).expect("calibrated market");
-    let build = BuildCtx::new(
+    let build = CreditBuildCtx::new(
         base,
         cal_utils::STANDARD_NOTIONAL,
-        [
-            ("discount".to_string(), "TEST-DISC".to_string()),
-            ("credit".to_string(), "UPFRONT-SENIOR".to_string()),
-        ]
-        .into_iter()
-        .collect(),
+        "TEST-DISC",
+        "UPFRONT-SENIOR",
     );
     let MarketQuote::Cds(quote) = &quotes[0] else {
         panic!("expected CDS quote");
@@ -1222,10 +1218,7 @@ fn hazard_calibration_reprices_par_spread() {
     let result = engine::calibrate(&envelope).expect("execute");
     let ctx = MarketContext::try_from(result.result.final_market).expect("restore context");
 
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "TEST-DISC".to_string());
-    curve_ids.insert("credit".to_string(), hazard_id.as_str().to_string());
-    let build_ctx = BuildCtx::new(base, cal_utils::STANDARD_NOTIONAL, curve_ids);
+    let build_ctx = CreditBuildCtx::new(base, cal_utils::STANDARD_NOTIONAL, "TEST-DISC", hazard_id);
 
     let instrument = build_cds_instrument(&cds_quote, &build_ctx).expect("cds instrument build");
 

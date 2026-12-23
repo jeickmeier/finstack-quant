@@ -342,17 +342,8 @@ fn projection_swap(
     years: u32,
     rate: f64,
     maturity: Date,
-) -> std::result::Result<Box<dyn Instrument>, Box<dyn std::error::Error>> {
-    let ctx = crate::build::BuildCtx::new(
-        as_of,
-        1_000_000.,
-        [
-            ("discount".into(), "USD-OIS".into()),
-            ("forward".into(), "USD-SOFR-3M".into()),
-        ]
-        .into_iter()
-        .collect(),
-    );
+) -> std::result::Result<Arc<dyn Instrument>, Box<dyn std::error::Error>> {
+    let ctx = crate::build::RatesBuildCtx::new(as_of, 1_000_000., "USD-OIS", "USD-SOFR-3M");
     let quote = RateQuote::Swap {
         id: QuoteId::new(format!("FWD-{years}Y")),
         index: IndexId::new("USD-SOFR-3M"),
@@ -360,7 +351,7 @@ fn projection_swap(
         rate,
         spread_decimal: None,
     };
-    let (swap, pillar) = crate::build::rates::build_rate_instrument_with_dates(&quote, &ctx)?;
-    assert_eq!(pillar, maturity);
-    Ok(swap)
+    let swap = crate::build::prepared::prepare_rate_quote(quote, &ctx, DayCount::Act365F)?;
+    assert_eq!(swap.pillar_date, maturity);
+    Ok(swap.instrument)
 }

@@ -1021,14 +1021,8 @@ fn replay_checks_source_unit_cashflow_before_publishing_target() {
         pillar: Pillar::Date(maturity),
         rate: 0.052742393936203946,
     };
-    let ctx = crate::build::BuildCtx::new(
-        base,
-        1.0,
-        [("discount".into(), "GBP-SONIA".into())]
-            .into_iter()
-            .collect(),
-    );
-    let deposit = crate::build::rates::build_rate_instrument(&quote, &ctx).unwrap();
+    let ctx = crate::build::RatesBuildCtx::new(base, 1.0, "GBP-SONIA", "GBP-SONIA");
+    let deposit = crate::build::prepared::build_rate_instrument(&quote, &ctx).unwrap();
     let replay = MarketContext::new().insert(replayed).unwrap();
     // After the inception cash transfer the holder owns a unit claim.
     // Trade NPV must include the T+0 transfer for the par check.

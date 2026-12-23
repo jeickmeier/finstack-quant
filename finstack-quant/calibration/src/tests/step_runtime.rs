@@ -131,10 +131,7 @@ fn student_t_fixture_upfront_matches_default_pricer() {
     let base_date = Date::from_calendar_date(2025, Month::March, 20).expect("valid date");
     let market = build_student_t_market(base_date, 0.3);
     let quote = build_student_t_quote(STUDENT_T_FIXTURE_UPFRONT_FRACTION);
-    let mut curve_ids = finstack_quant_core::FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("credit".to_string(), "CDX.NA.IG".to_string());
-    let build_context = crate::build::BuildCtx::new(base_date, 25.0, curve_ids);
+    let build_context = crate::build::CreditBuildCtx::new(base_date, 25.0, "USD-OIS", "CDX.NA.IG");
     let instrument = crate::build::cds_tranche::build_cds_tranche_instrument(
         &quote,
         &build_context,

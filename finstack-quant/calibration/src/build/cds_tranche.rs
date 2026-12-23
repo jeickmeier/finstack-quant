@@ -1,6 +1,6 @@
 //! Builders for CDS Tranche instruments from market quotes.
 
-use crate::build::BuildCtx;
+use crate::build::CreditBuildCtx;
 use crate::build::cds::cds_accrual_start;
 use crate::build::spot_date::resolve_spot_date;
 use crate::quotes::CdsTrancheQuote;
@@ -8,7 +8,7 @@ use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor, is_cds_date};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
@@ -64,7 +64,7 @@ impl CdsTrancheBuildOverrides {
 /// Build a CDS Tranche instrument from a [`CdsTrancheQuote`].
 pub(crate) fn build_cds_tranche_instrument(
     quote: &CdsTrancheQuote,
-    ctx: &BuildCtx,
+    ctx: &CreditBuildCtx,
     overrides: &CdsTrancheBuildOverrides,
 ) -> Result<CdsTranche> {
     tracing::debug!(quote_id = %quote.id(), "building CDS tranche instrument");
@@ -80,12 +80,7 @@ pub(crate) fn build_cds_tranche_instrument(
     let upfront_fraction = quote.upfront_fraction;
 
     let conv = registry.resolve_cds(convention_key)?;
-    let discount_id = ctx.require_curve_id("discount")?.to_string();
-
-    // Index curve ID: usually defaulted to index name if not mapped
-    let credit_id = ctx.require_curve_id("credit")?.to_string();
-
-    let pool = Money::new(ctx.notional(), convention_key.currency)?;
+    let pool = Money::new(ctx.notional, convention_key.currency)?;
     if pool.amount_decimal() <= rust_decimal::Decimal::ZERO {
         return Err(Error::Validation(
             "tranche pool notional must be positive".into(),
@@ -93,7 +88,7 @@ pub(crate) fn build_cds_tranche_instrument(
     }
     let notional = pool.checked_mul(width)?;
 
-    if quote.settlement_date < ctx.as_of() {
+    if quote.settlement_date < ctx.as_of {
         return Err(Error::Validation(format!(
             "tranche quote {} settled before the valuation date",
             quote.id
@@ -112,10 +107,10 @@ pub(crate) fn build_cds_tranche_instrument(
                     quote.id
                 )));
             }
-            cds_accrual_start(ctx.as_of())?
+            cds_accrual_start(ctx.as_of)?
         }
         CdsDateRegime::Bespoke => resolve_spot_date(
-            ctx.as_of(),
+            ctx.as_of,
             &conv.calendar_id,
             i32::from(conv.settlement_days),
             conv.business_day_convention,
@@ -162,12 +157,12 @@ pub(crate) fn build_cds_tranche_instrument(
         &tranche_params,
         &schedule_params,
         overrides.date_regime,
-        CurveId::new(discount_id),
-        CurveId::new(credit_id),
+        ctx.discount_curve_id.clone(),
+        ctx.credit_curve_id.clone(),
         side,
     )?;
     instrument.start_date = Some(effective_date);
-    let elapsed = instrument.clean_quote_accrual(ctx.as_of())?;
+    let elapsed = instrument.clean_quote_accrual(ctx.as_of)?;
     let cash = match quote.upfront_basis {
         crate::quotes::CdsUpfrontBasis::Clean => upfront_fraction - coupon_bp / 10_000.0 * elapsed,
         crate::quotes::CdsUpfrontBasis::ActualCash => upfront_fraction,
@@ -186,7 +181,6 @@ mod tests {
     use super::*;
     use crate::quotes::CdsTrancheQuote;
     use crate::quotes::QuoteId;
-    use finstack_quant_core::FxHashMap;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::Date;
     use finstack_quant_valuations_core::market::conventions::ids::{
@@ -197,10 +191,7 @@ mod tests {
     #[test]
     fn build_non_imm_tranche_allows_custom_schedule() {
         let as_of = Date::from_calendar_date(2024, Month::January, 2).expect("valid date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("credit".to_string(), "CDX.NA.IG".to_string());
-        let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+        let ctx = CreditBuildCtx::new(as_of, 1_000_000.0, "USD-OIS", "CDX.NA.IG");
 
         let convention_key = CdsConventionKey {
             currency: Currency::USD,
@@ -252,10 +243,7 @@ mod tests {
     fn clean_tranche_upfront_uses_dated_outstanding_and_original_face() {
         use finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent;
         use time::macros::date;
-        let mut ids = FxHashMap::default();
-        ids.insert("discount".to_owned(), "USD-OIS".to_owned());
-        ids.insert("credit".to_owned(), "CDX.NA.IG".to_owned());
-        let ctx = BuildCtx::new(date!(2025 - 01 - 18), 100_000_000.0, ids);
+        let ctx = CreditBuildCtx::new(date!(2025 - 01 - 18), 100_000_000.0, "USD-OIS", "CDX.NA.IG");
         let quote = CdsTrancheQuote {
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
@@ -300,11 +288,8 @@ mod tests {
     #[test]
     fn test_upfront_decimal_fraction_semantics() {
         let as_of = Date::from_calendar_date(2024, Month::January, 2).expect("valid date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("credit".to_string(), "CDX.NA.IG".to_string());
         // Base notional of 100M -> tranche notional = 100M * (0.07 - 0.03) = 4M
-        let ctx = BuildCtx::new(as_of, 100_000_000.0, curve_ids);
+        let ctx = CreditBuildCtx::new(as_of, 100_000_000.0, "USD-OIS", "CDX.NA.IG");
 
         let convention_key = CdsConventionKey {
             currency: Currency::USD,
@@ -376,10 +361,7 @@ mod tests {
     #[test]
     fn test_upfront_rejects_percentage_point_notation() {
         let as_of = Date::from_calendar_date(2024, Month::January, 2).expect("valid date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("credit".to_string(), "CDX.NA.IG".to_string());
-        let ctx = BuildCtx::new(as_of, 100_000_000.0, curve_ids);
+        let ctx = CreditBuildCtx::new(as_of, 100_000_000.0, "USD-OIS", "CDX.NA.IG");
 
         let convention_key = CdsConventionKey {
             currency: Currency::USD,
@@ -425,10 +407,7 @@ mod tests {
     #[test]
     fn test_zero_upfront_no_payment() {
         let as_of = Date::from_calendar_date(2024, Month::January, 2).expect("valid date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("credit".to_string(), "CDX.NA.IG".to_string());
-        let ctx = BuildCtx::new(as_of, 100_000_000.0, curve_ids);
+        let ctx = CreditBuildCtx::new(as_of, 100_000_000.0, "USD-OIS", "CDX.NA.IG");
 
         let convention_key = CdsConventionKey {
             currency: Currency::USD,

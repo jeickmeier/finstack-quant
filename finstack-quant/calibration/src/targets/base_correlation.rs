@@ -3,13 +3,12 @@
 use crate::CalibrationReport;
 use crate::api::schema::BaseCorrelationParams;
 use crate::build::cds_tranche::{CdsTrancheBuildOverrides, build_cds_tranche_instrument};
-use crate::build::context::BuildCtx;
+use crate::build::context::CreditBuildCtx;
 use crate::config::CalibrationConfig;
 use crate::quotes::CdsTrancheQuote;
 use crate::quotes::{ExtractQuotes, MarketQuote};
 use crate::solver::bootstrap;
 use crate::solver::traits::BootstrapTarget;
-use finstack_quant_core::FxHashMap;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::BaseCorrelationCurve;
@@ -110,14 +109,13 @@ impl BaseCorrelationTarget {
         })
     }
 
-    fn build_ctx(&self) -> BuildCtx {
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert(
-            "discount".to_string(),
-            self.params.discount_curve_id.to_string(),
-        );
-        curve_ids.insert("credit".to_string(), self.params.index_id.clone());
-        BuildCtx::new(self.params.base_date, self.params.notional, curve_ids)
+    fn build_ctx(&self) -> CreditBuildCtx {
+        CreditBuildCtx::new(
+            self.params.base_date,
+            self.params.notional,
+            self.params.discount_curve_id.clone(),
+            self.params.index_id.clone(),
+        )
     }
 
     fn build_overrides(&self) -> CdsTrancheBuildOverrides {
@@ -134,7 +132,7 @@ impl BaseCorrelationTarget {
     fn build_calibration_quote(
         &self,
         quote: &CdsTrancheQuote,
-        build_ctx: &BuildCtx,
+        build_ctx: &CreditBuildCtx,
         overrides: &CdsTrancheBuildOverrides,
     ) -> Result<CdsTrancheCalibrationQuote> {
         // Retain the contractual upfront so pricing discounts it to settlement
@@ -607,8 +605,8 @@ mod tests {
                 .is_err()
         );
         let ctx = target.build_ctx();
-        assert_eq!(ctx.as_of(), target.params.base_date);
-        assert!((ctx.notional() - 1_000_000.0).abs() < 1e-12);
+        assert_eq!(ctx.as_of, target.params.base_date);
+        assert!((ctx.notional - 1_000_000.0).abs() < 1e-12);
 
         let overrides = target.build_overrides();
         assert_eq!(overrides.day_count, target.params.day_count);

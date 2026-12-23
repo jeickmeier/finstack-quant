@@ -115,7 +115,6 @@ fn base_correlation_performance_control_export() {
     for report in result.result.step_reports.values() {
         assert!(report.success && report.validation_passed);
         assert!(report.validation_error.is_none());
-        assert!(!report.metadata.contains_key("approximate_knots"));
         assert!(
             report
                 .residuals

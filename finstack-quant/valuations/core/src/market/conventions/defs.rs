@@ -7,8 +7,11 @@
 
 use crate::market::conventions::ids::CdsDocClause;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
+use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor, calendar_by_id_strict,
+};
 use finstack_quant_core::types::IndexId;
 use serde::{Deserialize, Serialize};
 
@@ -91,6 +94,28 @@ pub struct RateIndexConventions {
     pub swap_end_of_month: bool,
     /// Stub rule for the fixed and floating coupon grids of a benchmark swap.
     pub swap_stub: finstack_quant_core::dates::StubKind,
+}
+
+impl RateIndexConventions {
+    /// Whether this index's swap market rolls `date` at month end.
+    ///
+    /// True when [`Self::swap_end_of_month`] is set and no business day of the
+    /// market calendar is left in the month after `date`.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Swap start, already adjusted to a business day or not.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown market calendar or a date outside its range.
+    pub fn rolls_at_month_end(&self, date: Date) -> Result<bool> {
+        if !self.swap_end_of_month {
+            return Ok(false);
+        }
+        let calendar = calendar_by_id_strict(&self.market_calendar_id)?;
+        Ok(date.add_business_days(1, calendar)?.month() != date.month())
+    }
 }
 
 /// Regional ISDA CDS schedule family.

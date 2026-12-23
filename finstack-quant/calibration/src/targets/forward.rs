@@ -2,18 +2,16 @@
 
 use crate::CalibrationReport;
 use crate::api::schema::ForwardCurveParams;
-use crate::build::prepared::PreparedQuote;
+use crate::build::RatesBuildCtx;
+use crate::build::prepared::{PreparedQuote, prepare_rate_quotes};
 use crate::config::CalibrationConfig;
-use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
+use crate::quotes::{ExtractQuotes, MarketQuote};
 use crate::solver::global;
 use crate::solver::traits::GlobalSolveTarget;
 use crate::solver::traits::TimeGridAndGuesses;
 use crate::targets::rate_recipe::rate_calibration_recipe;
-use crate::targets::setup::{
-    ContextScratch, discount_and_forward_curve_ids, prepare_rate_calibration_quotes,
-    pv01_residual_weight,
-};
+use crate::targets::setup::{ContextScratch, curve_day_count_from_quotes, pv01_residual_weight};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Tenor};
@@ -113,19 +111,20 @@ impl ForwardCurveTarget {
                 )));
             }
         }
-        let prepared = prepare_rate_calibration_quotes(
-            quotes,
+        let residual_notional = 1_000_000.0;
+        let build_ctx = RatesBuildCtx::new(
             params.base_date,
-            discount_and_forward_curve_ids(
-                params.discount_curve_id.as_ref(),
-                params.curve_id.as_ref(),
-            ),
-            params.conventions.curve_day_count,
-            1_000_000.0,
-            params.conventions.ois_compounding,
-        )?;
-        let prepared_quotes = prepared.quotes;
-        let curve_day_count = prepared.curve_day_count;
+            residual_notional,
+            params.discount_curve_id.clone(),
+            params.curve_id.clone(),
+        )
+        .with_ois_compounding_override(params.conventions.ois_compounding);
+        let rate_quotes: Vec<RateQuote> = quotes.extract_quotes();
+        let curve_day_count = match params.conventions.curve_day_count {
+            Some(day_count) => day_count,
+            None => curve_day_count_from_quotes(&rate_quotes)?,
+        };
+        let prepared_quotes = prepare_rate_quotes(rate_quotes, &build_ctx, curve_day_count)?;
 
         let config = global_config.clone();
 
@@ -139,7 +138,7 @@ impl ForwardCurveTarget {
                 solve_interp: params.interpolation,
                 config: config.clone(),
                 time_day_count: curve_day_count,
-                residual_notional: 1_000_000.0,
+                residual_notional,
             },
             context.clone(),
         );

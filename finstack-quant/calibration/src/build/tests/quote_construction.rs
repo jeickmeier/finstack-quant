@@ -1,10 +1,10 @@
 //! Quote-to-instrument construction coverage for every quote class.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use crate::build::BuildCtx;
 use crate::build::cds::build_cds_instrument;
 use crate::build::cds_tranche::{CdsTrancheBuildOverrides, build_cds_tranche_instrument};
-use crate::build::rates::build_rate_instrument;
+use crate::build::prepared::build_rate_instrument;
+use crate::build::{CreditBuildCtx, RatesBuildCtx};
 use crate::quotes::CdsQuote;
 use crate::quotes::CdsTrancheQuote;
 use crate::quotes::InflationQuote;
@@ -24,7 +24,6 @@ use time::Month;
 // Comprehensive quote-to-instrument construction test for canonical calibration engine.
 // Verifies that all quote types can be successfully converted to calibration instruments.
 
-use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DateExt; // Imports DateExt
 use rust_decimal::Decimal;
@@ -183,11 +182,8 @@ fn test_all_quote_types_instrument_construction() {
     ];
 
     // Build instruments using current builders to ensure quote compatibility.
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("forward".to_string(), "USD-LIBOR-3M".to_string());
-    curve_ids.insert("credit".to_string(), "NA-HY-Curve".to_string());
-    let build_ctx = BuildCtx::new(base_date, 1_000_000.0, curve_ids);
+    let credit_ctx = CreditBuildCtx::new(base_date, 1_000_000.0, "USD-OIS", "NA-HY-Curve");
+    let build_ctx = RatesBuildCtx::new(base_date, 1_000_000.0, "USD-OIS", "USD-LIBOR-3M");
 
     for q in &discount_quotes {
         if let MarketQuote::Rates(rq) = q {
@@ -203,7 +199,7 @@ fn test_all_quote_types_instrument_construction() {
 
     for q in &hazard_quotes {
         if let MarketQuote::Cds(cds_q) = q {
-            build_cds_instrument(cds_q, &build_ctx).expect("cds instrument build");
+            build_cds_instrument(cds_q, &credit_ctx).expect("cds instrument build");
         }
     }
 
@@ -246,7 +242,7 @@ fn test_all_quote_types_instrument_construction() {
             let overrides = CdsTrancheBuildOverrides::for_regime(
                 finstack_quant_valuations_credit::CdsDateRegime::Standard,
             );
-            build_cds_tranche_instrument(tranche, &build_ctx, &overrides)
+            build_cds_tranche_instrument(tranche, &credit_ctx, &overrides)
                 .expect("cds tranche instrument build");
         }
     }

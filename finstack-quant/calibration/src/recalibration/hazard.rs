@@ -278,11 +278,13 @@ fn par_quotes_at(
     market: &MarketContext,
     as_of: finstack_quant_core::dates::Date,
 ) -> finstack_quant_core::Result<Vec<Option<CdsQuote>>> {
-    let mut curve_ids = finstack_quant_core::FxHashMap::default();
-    curve_ids.insert("discount".to_string(), params.discount_curve_id.to_string());
-    curve_ids.insert("credit".to_string(), params.curve_id.to_string());
-    let build_ctx = crate::build::BuildCtx::new(as_of, params.notional, curve_ids)
-        .with_cds_valuation_convention(params.cds_valuation_convention);
+    let build_ctx = crate::build::CreditBuildCtx::new(
+        as_of,
+        params.notional,
+        params.discount_curve_id.clone(),
+        params.curve_id.clone(),
+    )
+    .with_cds_valuation_convention(params.cds_valuation_convention);
     quotes
         .iter()
         .map(|input| {

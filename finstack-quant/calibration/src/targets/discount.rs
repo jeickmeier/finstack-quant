@@ -2,7 +2,8 @@
 //!
 use crate::CalibrationReport;
 use crate::api::schema::DiscountCurveParams;
-use crate::build::prepared::PreparedQuote;
+use crate::build::RatesBuildCtx;
+use crate::build::prepared::{PreparedQuote, prepare_rate_quotes};
 use crate::config::{CalibrationConfig, CalibrationMethod};
 use crate::constants::*;
 use crate::quotes::ExtractQuotes;
@@ -13,10 +14,7 @@ use crate::solver::global;
 use crate::solver::traits::TimeGridAndGuesses;
 use crate::solver::traits::{BootstrapTarget, GlobalSolveTarget};
 use crate::targets::rate_recipe::rate_calibration_recipe;
-use crate::targets::setup::{
-    ContextScratch, discount_and_forward_curve_ids, prepare_rate_calibration_quotes,
-    pv01_residual_weight, sorted_knot_grid,
-};
+use crate::targets::setup::{ContextScratch, pv01_residual_weight, sorted_knot_grid};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -378,15 +376,14 @@ impl DiscountCurveTarget {
         // bootstrap-internal swaps for OvernightRfr indices use the step-level
         // selection instead of the registry default.
         let residual_notional: f64 = 1_000_000.0;
-        let prepared = prepare_rate_calibration_quotes(
-            quotes,
+        let build_ctx = RatesBuildCtx::new(
             params.base_date,
-            discount_and_forward_curve_ids(discount_id.as_ref(), forward_id.as_ref()),
-            Some(curve_day_count),
             residual_notional,
-            params.conventions.ois_compounding,
-        )?;
-        let prepared_quotes = prepared.quotes;
+            discount_id.clone(),
+            forward_id.clone(),
+        )
+        .with_ois_compounding_override(params.conventions.ois_compounding);
+        let prepared_quotes = prepare_rate_quotes(raw_rates_quotes, &build_ctx, curve_day_count)?;
         if params.pricing_forward_id.is_some() {
             for quote in &prepared_quotes {
                 quote.require_discount_cash_dates()?;
@@ -1018,12 +1015,8 @@ mod tests {
     }
 
     fn prepare(base_date: Date, notional: f64, quote: RateQuote) -> PreparedQuote<RateQuote> {
-        let ctx = crate::build::BuildCtx::new(
-            base_date,
-            notional,
-            discount_and_forward_curve_ids("USD-OIS", "USD-OIS"),
-        );
-        crate::build::prepared::prepare_rate_quote(quote, &ctx, DayCount::Act365F, base_date)
+        let ctx = RatesBuildCtx::new(base_date, notional, "USD-OIS", "USD-OIS");
+        crate::build::prepared::prepare_rate_quote(quote, &ctx, DayCount::Act365F)
             .expect("prepare rate quote")
     }
 

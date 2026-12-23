@@ -1,15 +1,13 @@
 //! Calibration target construction and shared input validation.
 //!
 use crate::api::schema::FittedExpiryExtrapolation;
-use crate::build::context::BuildCtx;
 use crate::build::prepared::PreparedQuote;
 use crate::config::ResidualWeightingScheme;
 use crate::constants::{OrderedF64, TOLERANCE_DUP_KNOTS, WEIGHT_MIN_FLOOR};
+use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
 use crate::quotes::VolQuote;
-use crate::quotes::{ExtractQuotes, MarketQuote};
 use crate::solver::traits::TimeGridAndGuesses;
-use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
@@ -339,69 +337,6 @@ pub(crate) fn curve_day_count_from_quotes(quotes: &[RateQuote]) -> Result<DayCou
             "Unable to resolve curve day count: no rate quotes provided".to_string(),
         )
     })
-}
-
-/// Result of preparing rate quotes for a calibration target.
-pub(crate) struct PreparedRateQuotes {
-    /// Prepared quotes ready for the solver.
-    pub(crate) quotes: Vec<PreparedQuote<RateQuote>>,
-    /// Day count convention used for curve time-axis.
-    pub(crate) curve_day_count: DayCount,
-}
-
-/// Common preflight for rates calibration targets: extract `RateQuote`s, resolve day count,
-/// build a `BuildCtx`, and convert each quote into a [`PreparedQuote`].
-///
-/// Pass `curve_ids` as the role -> id mapping the underlying instruments expect (typically
-/// "discount" and, for projection-aware quotes, "forward"). Pass `explicit_curve_day_count = None`
-/// to derive the curve time-axis day count from the quote indices.
-/// `ois_compounding_override` threads a step-level OIS compounding selection through
-/// `BuildCtx`; pass `None` to use the index conventions.
-pub(crate) fn prepare_rate_calibration_quotes(
-    quotes: &[MarketQuote],
-    base_date: Date,
-    curve_ids: finstack_quant_core::FxHashMap<String, String>,
-    explicit_curve_day_count: Option<DayCount>,
-    residual_notional: f64,
-    ois_compounding_override: Option<FloatingLegCompounding>,
-) -> Result<PreparedRateQuotes> {
-    let rates_quotes: Vec<RateQuote> = quotes.extract_quotes();
-    if rates_quotes.is_empty() {
-        return Err(finstack_quant_core::Error::Input(
-            finstack_quant_core::InputError::TooFewPoints,
-        ));
-    }
-
-    let curve_day_count = match explicit_curve_day_count {
-        Some(day_count) => day_count,
-        None => curve_day_count_from_quotes(&rates_quotes)?,
-    };
-
-    let build_ctx = BuildCtx::new(base_date, residual_notional, curve_ids)
-        .with_ois_compounding_override(ois_compounding_override);
-
-    let mut prepared = Vec::with_capacity(rates_quotes.len());
-    for q in rates_quotes {
-        let pq =
-            crate::build::prepared::prepare_rate_quote(q, &build_ctx, curve_day_count, base_date)?;
-        prepared.push(pq);
-    }
-
-    Ok(PreparedRateQuotes {
-        quotes: prepared,
-        curve_day_count,
-    })
-}
-
-/// Convenience: `{ "discount" => discount_id, "forward" => forward_id }` curve-ids map.
-pub(crate) fn discount_and_forward_curve_ids(
-    discount_id: &str,
-    forward_id: &str,
-) -> finstack_quant_core::FxHashMap<String, String> {
-    let mut m = finstack_quant_core::FxHashMap::default();
-    m.insert("discount".to_string(), discount_id.to_string());
-    m.insert("forward".to_string(), forward_id.to_string());
-    m
 }
 
 /// Closed-form proxy for a par instrument's fixed-leg annuity (PV01) at maturity
