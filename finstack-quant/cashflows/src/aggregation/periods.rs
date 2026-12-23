@@ -7,8 +7,8 @@ use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
-use crate::scaled::{add_scaled_i128, scaled_money};
 use indexmap::IndexMap;
+use std::collections::BTreeMap;
 
 /// Per-period, per-currency totals produced by [`aggregate_by_period`].
 ///
@@ -115,23 +115,14 @@ impl PeriodAggregation {
     ///
     /// Returns a validation error if the table columns cannot be constructed.
     pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
-        let total_rows: usize = self.0.values().map(IndexMap::len).sum();
-        let mut period_col = Vec::with_capacity(total_rows);
-        let mut currency_col = Vec::with_capacity(total_rows);
-        let mut amount_col = Vec::with_capacity(total_rows);
-        for (period, per_currency) in &self.0 {
-            let mut iter = per_currency.iter();
-            if let Some((&last_currency, &last_amount)) = iter.next_back() {
-                let label = period.to_string();
-                for (&currency, &amount) in iter {
-                    period_col.push(label.clone());
-                    currency_col.push(currency.code().to_owned());
-                    amount_col.push(amount.amount());
-                }
-                period_col.push(label);
-                currency_col.push(last_currency.code().to_owned());
-                amount_col.push(last_amount.amount());
-            }
+        let rows = self.rows();
+        let mut period_col = Vec::with_capacity(rows.len());
+        let mut currency_col = Vec::with_capacity(rows.len());
+        let mut amount_col = Vec::with_capacity(rows.len());
+        for (period, currency, amount) in rows {
+            period_col.push(period.to_string());
+            currency_col.push(currency.code().to_owned());
+            amount_col.push(amount.amount());
         }
         TableEnvelope::new(
             vec![
@@ -197,86 +188,8 @@ impl std::ops::Deref for PeriodAggregation {
     }
 }
 
-const STACK_CCY_SLOTS: usize = 4;
-
+/// Total one period's flows by currency, in first-seen currency order.
 fn aggregate_bucket(
-    bucket: &[(Date, Money)],
-) -> finstack_quant_core::Result<IndexMap<Currency, Money>> {
-    if let [(_, single)] = bucket {
-        let mut totals = IndexMap::with_capacity(1);
-        totals.insert(single.currency(), *single);
-        return Ok(totals);
-    }
-
-    let mut slots = [(Currency::USD, 0_i128, 0_u32); STACK_CCY_SLOTS];
-    let mut len = 0usize;
-    for (idx, &(_, amount)) in bucket.iter().enumerate() {
-        let ccy = amount.currency();
-        let dec = amount.amount_decimal();
-        let dec_m = dec.mantissa();
-        let dec_s = dec.scale();
-        if let Some(slot) = slots[..len].iter_mut().find(|(c, _, _)| *c == ccy) {
-            let Some((next_m, next_s)) = add_scaled_i128(slot.1, slot.2, dec_m, dec_s) else {
-                return aggregate_bucket_wide(bucket);
-            };
-            slot.1 = next_m;
-            slot.2 = next_s;
-        } else if len < STACK_CCY_SLOTS {
-            slots[len] = (ccy, dec_m, dec_s);
-            len += 1;
-        } else {
-            return aggregate_bucket_many_currencies(&slots, &bucket[idx..], bucket);
-        }
-    }
-
-    let mut totals = IndexMap::with_capacity(len);
-    for &(ccy, mantissa, scale) in &slots[..len] {
-        let Some(money) = scaled_money(mantissa, scale, ccy) else {
-            return aggregate_bucket_wide(bucket);
-        };
-        totals.insert(ccy, money);
-    }
-    Ok(totals)
-}
-
-#[cold]
-fn aggregate_bucket_many_currencies(
-    prefix: &[(Currency, i128, u32); STACK_CCY_SLOTS],
-    rest: &[(Date, Money)],
-    full_bucket: &[(Date, Money)],
-) -> finstack_quant_core::Result<IndexMap<Currency, Money>> {
-    let mut accum: IndexMap<Currency, (i128, u32)> = IndexMap::with_capacity(STACK_CCY_SLOTS + 2);
-    for &(ccy, mantissa, scale) in prefix {
-        accum.insert(ccy, (mantissa, scale));
-    }
-    for &(_, amount) in rest {
-        let ccy = amount.currency();
-        let dec = amount.amount_decimal();
-        let dec_m = dec.mantissa();
-        let dec_s = dec.scale();
-        if let Some(existing) = accum.get_mut(&ccy) {
-            let Some((next_m, next_s)) = add_scaled_i128(existing.0, existing.1, dec_m, dec_s)
-            else {
-                return aggregate_bucket_wide(full_bucket);
-            };
-            *existing = (next_m, next_s);
-        } else {
-            accum.insert(ccy, (dec_m, dec_s));
-        }
-    }
-    let mut totals = IndexMap::with_capacity(accum.len());
-    for (ccy, (mantissa, scale)) in accum {
-        let Some(money) = scaled_money(mantissa, scale, ccy) else {
-            return aggregate_bucket_wide(full_bucket);
-        };
-        totals.insert(ccy, money);
-    }
-    Ok(totals)
-}
-
-#[cold]
-#[inline(never)]
-fn aggregate_bucket_wide(
     bucket: &[(Date, Money)],
 ) -> finstack_quant_core::Result<IndexMap<Currency, Money>> {
     let mut grouped: IndexMap<Currency, Vec<Money>> = IndexMap::new();
@@ -472,40 +385,7 @@ pub fn aggregate_cashflows_checked(
     flows: &[(Date, Money)],
     target: Currency,
 ) -> finstack_quant_core::Result<Money> {
-    let Some(&(_, first)) = flows.first() else {
-        return Ok(Money::zero(target));
-    };
-    if first.currency() != target {
-        return Err(finstack_quant_core::Error::CurrencyMismatch {
-            expected: target,
-            actual: first.currency(),
-        });
-    }
-    if flows.len() == 1 {
-        return Ok(first);
-    }
-    let first_dec = first.amount_decimal();
-    let mut acc_m = first_dec.mantissa();
-    let mut acc_s = first_dec.scale();
-    for &(_, amount) in &flows[1..] {
-        if amount.currency() != target {
-            return Err(finstack_quant_core::Error::CurrencyMismatch {
-                expected: target,
-                actual: amount.currency(),
-            });
-        }
-        let dec = amount.amount_decimal();
-        let Some((next_m, next_s)) = add_scaled_i128(acc_m, acc_s, dec.mantissa(), dec.scale())
-        else {
-            return Money::zero(target).checked_sum(flows.iter().map(|(_, m)| *m));
-        };
-        acc_m = next_m;
-        acc_s = next_s;
-    }
-    if let Some(money) = scaled_money(acc_m, acc_s, target) {
-        return Ok(money);
-    }
-    Money::zero(target).checked_sum(flows.iter().map(|(_, m)| *m))
+    Money::zero(target).checked_sum(flows.iter().map(|&(_, amount)| amount))
 }
 
 /// Calendar-year non-principal / principal / PV totals for one reporting year.
@@ -583,150 +463,29 @@ pub fn calendar_year_ladder(
         )));
     }
 
-    let mut cache: [Option<(&str, CFKind)>; 4] = [None; 4];
-    let mut next_slot = 0usize;
-
     calendar_year_ladder_rows(dates.iter().zip(kind_labels).zip(amounts).zip(pvs).map(
-        |(((&date, &kind_label), &amount), &pv)| {
-            let kind = if let Some((_, cached)) = cache
-                .iter()
-                .flatten()
-                .find(|(label, _)| *label == kind_label)
-            {
-                Ok(*cached)
-            } else {
-                let parsed = kind_label
-                    .trim()
-                    .parse::<CFKind>()
-                    .map_err(|err| match err {
-                        finstack_quant_core::Error::Validation(message) => {
-                            finstack_quant_core::Error::Validation(format!(
-                                "calendar_year_ladder {message}"
-                            ))
-                        }
-                        other => other,
-                    });
-                if let Ok(resolved) = parsed {
-                    cache[next_slot] = Some((kind_label, resolved));
-                    next_slot = (next_slot + 1) & 3;
-                }
-                parsed
-            };
+        |(((&date, kind_label), &amount), &pv)| {
+            let kind = kind_label
+                .trim()
+                .parse::<CFKind>()
+                .map_err(|err| match err {
+                    finstack_quant_core::Error::Validation(message) => {
+                        finstack_quant_core::Error::Validation(format!(
+                            "calendar_year_ladder {message}"
+                        ))
+                    }
+                    other => other,
+                });
             (date, kind, amount, pv)
         },
     ))
-}
-
-#[inline]
-fn new_year_accumulators() -> [NeumaierAccumulator; 3] {
-    [
-        NeumaierAccumulator::new(),
-        NeumaierAccumulator::new(),
-        NeumaierAccumulator::new(),
-    ]
-}
-
-#[inline]
-fn add_to_year_slot(
-    slot: &mut [NeumaierAccumulator; 3],
-    is_principal: bool,
-    amount: f64,
-    pv: f64,
-) -> finstack_quant_core::Result<()> {
-    if is_principal {
-        slot[1].add(amount)?;
-    } else {
-        slot[0].add(amount)?;
-    }
-    slot[2].add(pv)
-}
-
-enum YearBuckets {
-    Sorted(Vec<(i32, [NeumaierAccumulator; 3])>),
-    Map(std::collections::BTreeMap<i32, [NeumaierAccumulator; 3]>),
-}
-
-impl YearBuckets {
-    fn new() -> Self {
-        Self::Sorted(Vec::new())
-    }
-
-    fn add_row(
-        &mut self,
-        year: i32,
-        is_principal: bool,
-        amount: f64,
-        pv: f64,
-    ) -> finstack_quant_core::Result<()> {
-        match self {
-            Self::Sorted(entries) => {
-                if let Some((last_year, slot)) = entries.last_mut()
-                    && *last_year == year
-                {
-                    return add_to_year_slot(slot, is_principal, amount, pv);
-                }
-                if entries
-                    .last()
-                    .is_none_or(|(last_year, _)| year > *last_year)
-                {
-                    entries.push((year, new_year_accumulators()));
-                    if let Some((_, slot)) = entries.last_mut() {
-                        return add_to_year_slot(slot, is_principal, amount, pv);
-                    }
-                    return Ok(());
-                }
-                match entries.binary_search_by_key(&year, |&(y, _)| y) {
-                    Ok(idx) => {
-                        if let Some((_, slot)) = entries.get_mut(idx) {
-                            return add_to_year_slot(slot, is_principal, amount, pv);
-                        }
-                        Ok(())
-                    }
-                    Err(idx) if entries.len() < 64 => {
-                        entries.insert(idx, (year, new_year_accumulators()));
-                        if let Some((_, slot)) = entries.get_mut(idx) {
-                            return add_to_year_slot(slot, is_principal, amount, pv);
-                        }
-                        Ok(())
-                    }
-                    Err(_) => {
-                        let mut map: std::collections::BTreeMap<i32, [NeumaierAccumulator; 3]> =
-                            std::mem::take(entries).into_iter().collect();
-                        let slot = map.entry(year).or_insert_with(new_year_accumulators);
-                        add_to_year_slot(slot, is_principal, amount, pv)?;
-                        *self = Self::Map(map);
-                        Ok(())
-                    }
-                }
-            }
-            Self::Map(map) => {
-                let slot = map.entry(year).or_insert_with(new_year_accumulators);
-                add_to_year_slot(slot, is_principal, amount, pv)
-            }
-        }
-    }
-
-    fn into_rows(self) -> finstack_quant_core::Result<Vec<CalendarYearLadderRow>> {
-        let finalize = |(year, [non_principal, principal, pv]): (i32, [NeumaierAccumulator; 3])| {
-            Ok(CalendarYearLadderRow {
-                year,
-                non_principal: non_principal.get_total()?,
-                principal: principal.get_total()?,
-                pv: pv.get_total()?,
-            })
-        };
-        match self {
-            Self::Sorted(entries) => entries.into_iter().map(finalize).collect(),
-            Self::Map(map) => map.into_iter().map(finalize).collect(),
-        }
-    }
 }
 
 /// Accumulate typed rows in input order, preserving compensated summation.
 pub(crate) fn calendar_year_ladder_rows(
     rows: impl IntoIterator<Item = (Date, finstack_quant_core::Result<CFKind>, f64, f64)>,
 ) -> finstack_quant_core::Result<Vec<CalendarYearLadderRow>> {
-    let mut by_year = YearBuckets::new();
+    let mut by_year: BTreeMap<i32, [NeumaierAccumulator; 3]> = BTreeMap::new();
     for (date, kind, amount, pv) in rows {
         if !amount.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -742,8 +501,26 @@ pub(crate) fn calendar_year_ladder_rows(
         if !kind.is_cash_settlement() {
             continue;
         }
-        by_year.add_row(date.year(), kind.is_principal_like(), amount, pv)?;
+        let [non_principal, principal, total_pv] = by_year
+            .entry(date.year())
+            .or_insert_with(|| std::array::from_fn(|_| NeumaierAccumulator::new()));
+        if kind.is_principal_like() {
+            principal.add(amount)?;
+        } else {
+            non_principal.add(amount)?;
+        }
+        total_pv.add(pv)?;
     }
 
-    by_year.into_rows()
+    by_year
+        .into_iter()
+        .map(|(year, [non_principal, principal, pv])| {
+            Ok(CalendarYearLadderRow {
+                year,
+                non_principal: non_principal.get_total()?,
+                principal: principal.get_total()?,
+                pv: pv.get_total()?,
+            })
+        })
+        .collect()
 }
