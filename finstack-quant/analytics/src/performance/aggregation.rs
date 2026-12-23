@@ -3,8 +3,7 @@
 
 use super::{LookbackReturns, Performance, invalid_return_series};
 use crate::aggregation::{
-    LookbackSample, PeriodStats, PeriodicReturn, group_period_bucket_values_prevalidated,
-    group_period_buckets, period_stats_slice,
+    LookbackSample, PeriodStats, PeriodicReturn, group_period_buckets, period_stats_slice,
 };
 use crate::drawdown::{DrawdownEpisode, drawdown_details};
 use crate::returns::{comp_total, excess_returns, finite_result, validate_cash};
@@ -314,13 +313,14 @@ impl Performance {
         fiscal_config: Option<FiscalConfig>,
     ) -> finstack_quant_core::Result<PeriodStats> {
         self.ensure_ticker_idx(ticker_idx)?;
-        let grouped = group_period_bucket_values_prevalidated(
+        let buckets = group_period_buckets(
             self.active_dates_for_ticker_unchecked(ticker_idx),
             self.active_returns(ticker_idx),
             aggregation_frequency,
             fiscal_config,
         )?;
-        period_stats_slice(&grouped)
+        let values: Vec<f64> = buckets.iter().map(|bucket| bucket.value).collect();
+        period_stats_slice(&values)
     }
 
     /// Calendar-bucketed compounded returns per ticker.
