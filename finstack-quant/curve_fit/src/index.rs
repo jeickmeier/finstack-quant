@@ -91,23 +91,24 @@ impl CoefficientIndex {
     /// each cohort's own penalty at its positions, with the penalty of a
     /// shared term entered once.
     ///
-    /// `cohorts` gives the label and the prepared terms of each cohort of
-    /// the problem, in the order the index was built from.
+    /// `labels` and `designs` give the label and the prepared terms of each
+    /// cohort of the problem, in the order the index was built from.
     pub(crate) fn penalty(
         &self,
         spec: &ModelSpec,
-        cohorts: &[(&str, &CohortDesign)],
+        labels: &[&str],
+        designs: &[CohortDesign],
     ) -> Result<Vec<f64>> {
         let width = self.width();
         let mut penalty = vec![0.0; width * width];
-        for (cohort, (label, design)) in cohorts.iter().enumerate() {
+        for (cohort, (label, design)) in labels.iter().zip(designs).enumerate() {
             let local = design.penalty(spec, label)?;
             let columns = &self.columns[cohort];
             let size = columns.len();
             for row in 0..size {
                 // A penalty couples coefficients of one term only, and a
                 // shared term's penalty is the same in every cohort.
-                if cohort > 0 && self.owners[columns[row]] == cohorts.len() {
+                if cohort > 0 && self.owners[columns[row]] == designs.len() {
                     continue;
                 }
                 for column in 0..size {

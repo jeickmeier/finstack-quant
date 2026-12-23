@@ -15,7 +15,7 @@ use crate::publish::{
     CohortCurve, PublishedCohort, PublishedConstraint, PublishedCurve, PublishedCurveSchema,
     tabulate,
 };
-use crate::solve::{Block, Fit, System, dot, solve_problem};
+use crate::solve::{Block, Fit, ProblemSolve, System, dot, solve_problem};
 use crate::spec::{ModelSpec, Scope, Term};
 use crate::terms::{CategoricalState, KnotPolicy, SplineState};
 use crate::weights::{fitting_weights, summarize};
@@ -53,12 +53,12 @@ struct FittedCohort {
 struct Member<'a> {
     /// Position among the declared cohorts.
     cohort: usize,
+    /// The declared label.
+    label: &'a str,
     /// The cohort's training rows, as row indices of the frame.
     rows: &'a [usize],
-    /// The weights the cohort is fitted with.
-    weights: Vec<f64>,
-    /// The spline on the cohort's knots and range.
-    spline: SplineState,
+    /// What the cohort is fitted with.
+    admitted: Admitted,
 }
 
 /// What every problem of a fit reads.
@@ -66,8 +66,6 @@ struct Member<'a> {
 struct Inputs<'a> {
     spec: &'a ModelSpec,
     frame: &'a Frame<'a>,
-    /// The declared cohort labels.
-    labels: &'a [&'a str],
     /// The plain comparisons of the spec's constraints, in declared order.
     comparisons: &'a [Comparison],
 }
@@ -81,6 +79,36 @@ struct Outputs {
     cohorts: Vec<Option<FittedCohort>>,
     /// What each comparison came to, for those a converged problem holds.
     constraints: Vec<Option<ConstraintSummary>>,
+}
+
+impl Outputs {
+    /// Write how the solve of `problem` ended into the summary of each of
+    /// its cohorts.
+    fn record_solve(&mut self, problem: &[Member<'_>], solve: &ProblemSolve) {
+        for (position, member) in problem.iter().enumerate() {
+            let summary = &mut self.summaries[member.cohort];
+            summary.outcome = solve.outcome;
+            summary.iterations = solve.iterations;
+            summary.min_pivot = solve.min_pivot;
+            if let Some(scales) = &solve.scales {
+                let (scale, threshold) = scales[position];
+                summary.scale = Some(scale);
+                summary.threshold = Some(threshold);
+            }
+        }
+    }
+
+    /// Keep what the comparisons of a converged problem came to, each with
+    /// its position among the spec's comparisons, and return how many of
+    /// the problem's rows bind.
+    fn record_constraints(&mut self, reports: Vec<(usize, ConstraintSummary)>) -> usize {
+        let mut binding = 0;
+        for (comparison, summary) in reports {
+            binding += summary.rows.iter().filter(|row| row.binding).count();
+            self.constraints[comparison] = Some(summary);
+        }
+        binding
+    }
 }
 
 /// Fit `spec` to `data`.
@@ -158,21 +186,18 @@ pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     for (cohort, (label, rows)) in labels.iter().zip(&rows).enumerate() {
         let (summary, admitted) = admit(spec, &knots, &frame, label, rows)?;
         summaries.push(summary);
-        if let Some(Admitted { weights, spline }) = admitted {
-            members.push(Member {
-                cohort,
-                rows,
-                weights,
-                spline,
-            });
-        }
+        members.extend(admitted.map(|admitted| Member {
+            cohort,
+            label,
+            rows,
+            admitted,
+        }));
     }
 
     let comparisons = spec.comparisons();
     let inputs = Inputs {
         spec,
         frame: &frame,
-        labels: &labels,
         comparisons: &comparisons,
     };
     let mut outputs = Outputs {
@@ -279,106 +304,53 @@ fn fit_problem(
     outputs: &mut Outputs,
 ) -> Result<Option<f64>> {
     let Inputs {
-        spec,
-        frame,
-        labels,
-        comparisons,
+        spec, comparisons, ..
     } = *inputs;
-    let Outputs {
-        summaries,
-        cohorts,
-        constraints,
-    } = outputs;
-    let shared = shared_levels(spec, frame, problem);
-    let designs: Vec<CohortDesign> = problem
-        .iter()
-        .map(|member| {
-            CohortDesign::prepare(
-                spec,
-                &member.spline,
-                frame,
-                member.rows,
-                &member.weights,
-                &shared,
-            )
-        })
-        .collect();
+    let designs = prepare_terms(inputs, problem);
     let index = CoefficientIndex::new(spec, &designs);
-
-    let mut matrices = Vec::with_capacity(problem.len());
-    let mut responses = Vec::with_capacity(problem.len());
-    for (member, design) in problem.iter().zip(&designs) {
-        let width = design.width();
-        let mut matrix = vec![0.0; member.rows.len() * width];
-        for (row, out) in member.rows.iter().zip(matrix.chunks_exact_mut(width)) {
-            // Every training level was seen when the terms were prepared.
-            design.row(spec, frame, *row, out)?;
-        }
-        matrices.push(matrix);
-        let response: Vec<f64> = member
-            .rows
-            .iter()
-            .map(|row| spec.response.transform.forward(frame.response[*row]))
-            .collect();
-        responses.push(response);
-    }
-    let labelled: Vec<(&str, &CohortDesign)> = problem
-        .iter()
-        .zip(&designs)
-        .map(|(member, design)| (labels[member.cohort], design))
-        .collect();
-    let penalty = index.penalty(spec, &labelled)?;
-    let blocks = problem
-        .iter()
-        .enumerate()
-        .map(|(position, member)| Block {
-            design: &matrices[position],
-            response: &responses[position],
-            weights: &member.weights,
-            columns: index.columns(position).to_vec(),
-        })
-        .collect();
-
-    let Some(system) = System::new(blocks, &penalty, spec.control.min_pivot)? else {
-        for member in problem {
-            let summary = &mut summaries[member.cohort];
-            summary.outcome = Outcome::Unidentified {
-                check: IdentifiabilityCheck::Pivot,
-            };
-            summary.min_pivot = Some(0.0);
-        }
-        return Ok(None);
-    };
     let held = Problem {
         spec,
-        labels: problem.iter().map(|member| labels[member.cohort]).collect(),
+        labels: problem.iter().map(|member| member.label).collect(),
         designs: &designs,
         index: &index,
     };
+    let data: Vec<(Vec<f64>, Vec<f64>)> = problem
+        .iter()
+        .zip(&designs)
+        .map(|(member, design)| observations(inputs, member, design))
+        .collect::<Result<_>>()?;
+    let blocks = problem
+        .iter()
+        .zip(&data)
+        .enumerate()
+        .map(|(position, (member, (matrix, response)))| Block {
+            design: matrix,
+            response,
+            weights: &member.admitted.weights,
+            columns: index.columns(position).to_vec(),
+        })
+        .collect();
+    let penalty = index.penalty(spec, &held.labels, &designs)?;
+    let Some(system) = System::new(blocks, &penalty, spec.control.min_pivot)? else {
+        outputs.record_solve(problem, &ProblemSolve::unidentified(0, None, 0.0));
+        return Ok(None);
+    };
+
     let plan = plan(&held, comparisons)?;
     let solve = match solve_problem(&system, &spec.loss, &spec.control, &plan.rows)? {
         Fit::Ended(solve) => *solve,
         Fit::Refused(refusal) => return Err(plan.refusal(comparisons, refusal)),
     };
-    for (position, member) in problem.iter().enumerate() {
-        let summary = &mut summaries[member.cohort];
-        summary.outcome = solve.outcome;
-        summary.iterations = solve.iterations;
-        summary.min_pivot = solve.min_pivot;
-        if let Some(scales) = &solve.scales {
-            let (scale, threshold) = scales[position];
-            summary.scale = Some(scale);
-            summary.threshold = Some(threshold);
-        }
-    }
+    outputs.record_solve(problem, &solve);
     let Some(solution) = solve.solution else {
         return Ok(None);
     };
+
     let (slacks, multipliers) = solve
         .rows
         .map(|rows| (rows.slacks, rows.multipliers))
         .unwrap_or_default();
-    let reports = plan.report(
+    let binding = outputs.record_constraints(plan.report(
         &held,
         comparisons,
         &Fitted {
@@ -387,15 +359,7 @@ fn fit_problem(
             multipliers: &multipliers,
             tolerance: spec.control.feasibility_tolerance,
         },
-    );
-    let binding = reports
-        .iter()
-        .flat_map(|(_, summary)| &summary.rows)
-        .filter(|row| row.binding)
-        .count();
-    for (comparison, summary) in reports {
-        constraints[comparison] = Some(summary);
-    }
+    ));
     let trace = solution.degrees_of_freedom(index.owners(), problem.len() + 1)?;
     for (position, (member, design)) in problem.iter().zip(designs).enumerate() {
         let coefficients: Vec<f64> = index
@@ -404,18 +368,53 @@ fn fit_problem(
             .map(|column| solution.coefficients[*column])
             .collect();
         let tabulated = tabulate(spec, &design, &coefficients)?;
-        let summary = &mut summaries[member.cohort];
+        let summary = &mut outputs.summaries[member.cohort];
         summary.degrees_of_freedom = Some(trace[position]);
         summary.binding_rows = Some(binding);
         summary.min_curve_value = Some(tabulated.min_value);
         summary.tabulation_error = Some(tabulated.tabulation_error);
-        cohorts[member.cohort] = Some(FittedCohort {
+        outputs.cohorts[member.cohort] = Some(FittedCohort {
             design,
             coefficients,
             curve: tabulated.curve,
         });
     }
     Ok(Some(trace[problem.len()]))
+}
+
+/// The prepared terms of each cohort of `problem`, in problem order.
+fn prepare_terms(inputs: &Inputs<'_>, problem: &[Member<'_>]) -> Vec<CohortDesign> {
+    let Inputs { spec, frame, .. } = *inputs;
+    let shared = shared_levels(spec, frame, problem);
+    problem
+        .iter()
+        .map(|member| {
+            let Admitted { weights, spline } = &member.admitted;
+            CohortDesign::prepare(spec, spline, frame, member.rows, weights, &shared)
+        })
+        .collect()
+}
+
+/// The design of a cohort's training rows, row-major, and their response on
+/// the fitting scale.
+fn observations(
+    inputs: &Inputs<'_>,
+    member: &Member<'_>,
+    design: &CohortDesign,
+) -> Result<(Vec<f64>, Vec<f64>)> {
+    let Inputs { spec, frame, .. } = *inputs;
+    let width = design.width();
+    let mut matrix = vec![0.0; member.rows.len() * width];
+    for (row, out) in member.rows.iter().zip(matrix.chunks_exact_mut(width)) {
+        // Every training level was seen when the terms were prepared.
+        design.row(spec, frame, *row, out)?;
+    }
+    let response = member
+        .rows
+        .iter()
+        .map(|row| spec.response.transform.forward(frame.response[*row]))
+        .collect();
+    Ok((matrix, response))
 }
 
 /// The state of each categorical term that is shared, prepared on the rows
@@ -441,7 +440,7 @@ fn shared_levels(
                         member
                             .rows
                             .iter()
-                            .zip(&member.weights)
+                            .zip(&member.admitted.weights)
                             .map(|(row, weight)| (levels[*row], *weight))
                     }),
                     unseen,

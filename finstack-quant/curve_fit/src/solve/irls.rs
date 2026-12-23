@@ -83,6 +83,39 @@ pub(crate) struct ProblemSolve {
     pub(crate) rows: Option<RowValues>,
 }
 
+impl ProblemSolve {
+    /// A converged fit with no row held.
+    fn converged(solution: Solution, iterations: u32, scales: Option<Vec<(f64, f64)>>) -> Self {
+        Self {
+            outcome: Outcome::Converged {},
+            min_pivot: Some(solution.min_pivot),
+            solution: Some(solution),
+            iterations,
+            scales,
+            rows: None,
+        }
+    }
+
+    /// A fit that ended at a matrix the data cannot identify, with `pivot`
+    /// the pivot that failed.
+    pub(crate) fn unidentified(
+        iterations: u32,
+        scales: Option<Vec<(f64, f64)>>,
+        pivot: f64,
+    ) -> Self {
+        Self {
+            outcome: Outcome::Unidentified {
+                check: IdentifiabilityCheck::Pivot,
+            },
+            solution: None,
+            iterations,
+            scales,
+            min_pivot: Some(pivot),
+            rows: None,
+        }
+    }
+}
+
 /// The rows of a problem at its fit.
 #[derive(Debug)]
 pub(crate) struct RowValues {
@@ -146,7 +179,7 @@ pub(crate) fn solve_problem(
 fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Result<ProblemSolve> {
     let start = match system.solve(None)? {
         Solve::Solved(solution) => solution,
-        Solve::Unidentified { pivot } => return Ok(unidentified(0, None, pivot)),
+        Solve::Unidentified { pivot } => return Ok(ProblemSolve::unidentified(0, None, pivot)),
     };
     let Loss::Huber {
         multiple,
@@ -154,7 +187,7 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
         burn_in,
     } = loss
     else {
-        return Ok(converged(start, 0, None));
+        return Ok(ProblemSolve::converged(start, 0, None));
     };
 
     // Each block's scale with the threshold it gives.
@@ -188,7 +221,7 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
         let solution = match system.solve(Some(&robust))? {
             Solve::Solved(solution) => solution,
             Solve::Unidentified { pivot } => {
-                return Ok(unidentified(
+                return Ok(ProblemSolve::unidentified(
                     iteration,
                     Some(with_thresholds(&scales)?),
                     pivot,
@@ -199,7 +232,8 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
         if iteration <= *burn_in {
             scales = block_scales(&solution.coefficients);
         } else if change(&current, &solution.coefficients) <= control.tolerance {
-            let mut solve = converged(solution, iteration, Some(with_thresholds(&scales)?));
+            let mut solve =
+                ProblemSolve::converged(solution, iteration, Some(with_thresholds(&scales)?));
             solve.min_pivot = Some(min_pivot);
             return Ok(solve);
         }
@@ -253,7 +287,7 @@ fn constrained(
             solution = match system.solve(Some(&robust))? {
                 Solve::Solved(solution) => solution,
                 Solve::Unidentified { pivot } => {
-                    let ended = unidentified(fit.iterations, Some(scales), pivot);
+                    let ended = ProblemSolve::unidentified(fit.iterations, Some(scales), pivot);
                     return Ok(Fit::Ended(Box::new(ended)));
                 }
             };
@@ -326,30 +360,6 @@ fn change(previous: &[f64], next: &[f64]) -> f64 {
             acc.max((after - before).abs())
         });
     if moved == 0.0 { 0.0 } else { moved / largest }
-}
-
-fn converged(solution: Solution, iterations: u32, scales: Option<Vec<(f64, f64)>>) -> ProblemSolve {
-    ProblemSolve {
-        outcome: Outcome::Converged {},
-        min_pivot: Some(solution.min_pivot),
-        solution: Some(solution),
-        iterations,
-        scales,
-        rows: None,
-    }
-}
-
-fn unidentified(iterations: u32, scales: Option<Vec<(f64, f64)>>, pivot: f64) -> ProblemSolve {
-    ProblemSolve {
-        outcome: Outcome::Unidentified {
-            check: IdentifiabilityCheck::Pivot,
-        },
-        solution: None,
-        iterations,
-        scales,
-        min_pivot: Some(pivot),
-        rows: None,
-    }
 }
 
 #[cfg(test)]

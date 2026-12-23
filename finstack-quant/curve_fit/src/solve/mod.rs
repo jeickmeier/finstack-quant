@@ -9,6 +9,6 @@ mod qp;
 mod scale;
 mod system;
 
-pub(crate) use irls::{Fit, Refusal, solve_problem};
+pub(crate) use irls::{Fit, ProblemSolve, Refusal, solve_problem};
 pub(crate) use qp::{Row, dot};
 pub(crate) use system::{Block, System};
