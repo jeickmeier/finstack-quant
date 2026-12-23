@@ -1,11 +1,11 @@
 //! The holder uses one fixed strike-centered polynomial, trained on eligible legs.
+use super::super::lsq::solve_full_rank;
 use super::types::{ExerciseBoundaryPoint, LsmcSettings, reserve};
 use crate::types::OptionMarketParams;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::{Error, Result};
-use nalgebra::{DMatrix, DVector};
 use num_rational::BigRational;
 use num_traits::{ToPrimitive, Zero};
 
@@ -83,7 +83,8 @@ impl ExerciseBoundaryPoint {
             point.response_scale = Some(1.);
             return Ok(point);
         }
-        let mut data = reserve(n * p)?;
+        // Column-major [X | y].
+        let mut data = reserve(n * (p + 1))?;
         data.resize(n * p, 0.);
         let mut scales = vec![0.0_f64; p];
         for (i, &spot) in spots.iter().enumerate() {
@@ -102,45 +103,21 @@ impl ExerciseBoundaryPoint {
             }
         }
         let scale = responses.iter().map(|v| v.abs()).fold(0., f64::max);
-        let mut rhs = reserve(n)?;
         for &v in responses {
-            rhs.push(if scale == 0. {
+            data.push(if scale == 0. {
                 0.
             } else {
                 checked_power(v / scale, v != 0.)?
             });
         }
-        let svd = DMatrix::from_vec(n, p, data)
-            .try_svd(true, true, f64::EPSILON, config.max_iterations)
-            .ok_or_else(|| Error::Validation("LSMC SVD did not converge".into()))?;
-        let ratio = svd.singular_values[p - 1] / svd.singular_values[0];
-        if !ratio.is_finite()
-            || ratio <= config.rank_tolerance
-            || svd
-                .singular_values
-                .iter()
-                .any(|x| !x.is_finite() || *x <= 0.)
-            || svd
-                .u
-                .as_ref()
-                .is_none_or(|u| u.iter().any(|x| !x.is_finite()))
-            || svd
-                .v_t
-                .as_ref()
-                .is_none_or(|v| v.iter().any(|x| !x.is_finite()))
-        {
-            return Err(Error::Validation(format!(
-                "LSMC rank admission failed (ratio {ratio}, tolerance {})",
-                config.rank_tolerance
-            )));
-        }
-        let coeffs = svd
-            .solve(&DVector::from_vec(rhs), 0.)
-            .map_err(|e| Error::Validation(e.into()))?;
-        if coeffs.iter().any(|c| !c.is_finite()) {
-            return Err(Error::Validation("nonfinite LSMC coefficients".into()));
-        }
-        point.continuation_coeffs = coeffs.as_slice().to_vec();
+        let (coeffs, ratio) = solve_full_rank(
+            &mut data,
+            n,
+            p,
+            config.rank_tolerance,
+            config.max_iterations,
+        )?;
+        point.continuation_coeffs = coeffs;
         point.column_scales = scales;
         point.response_scale = Some(scale);
         point.rank_ratio = Some(ratio);

@@ -1,8 +1,9 @@
 //! Shared SVD least-squares solver for LSMC regression.
 
 use crate::monte_carlo::rng::fbm::dot_product;
-use finstack_quant_core::Result;
-use nalgebra::{DMatrix, DVector, SMatrix, SVector};
+use finstack_quant_core::math::linalg::{BoundedSvd, SvdOptions};
+use finstack_quant_core::{Error, Result};
+use nalgebra::DMatrix;
 
 /// Exact IEEE-754 power of two `2^512` (~1.34e154) for zero-rounding extreme-scale normalization.
 const POW2_512: f64 = f64::from_bits((1023 + 512) << 52);
@@ -10,11 +11,9 @@ const POW2_512: f64 = f64::from_bits((1023 + 512) << 52);
 const POW2_NEG_512: f64 = f64::from_bits((1023 - 512) << 52);
 
 #[inline]
-fn svd_failed_err() -> finstack_quant_core::Error {
+fn svd_failed_err() -> Error {
     tracing::warn!("LSMC regression failed (singular matrix)");
-    finstack_quant_core::Error::Internal(
-        "LSMC regression SVD solve failed for the design matrix".into(),
-    )
+    Error::Internal("LSMC regression SVD solve failed for the design matrix".into())
 }
 
 #[inline]
@@ -82,8 +81,6 @@ fn rescale_power_of_two(slice: &mut [f64], max_abs: f64) -> i32 {
     }
 }
 
-#[cold]
-#[inline(never)]
 fn apply_pow512_scale(values: &mut [f64], pow512: i32) {
     let factor = if pow512 > 0 { POW2_512 } else { POW2_NEG_512 };
     for _ in 0..pow512.unsigned_abs() {
@@ -93,76 +90,13 @@ fn apply_pow512_scale(values: &mut [f64], pow512: i32) {
     }
 }
 
-/// Solve `min || R β - c1 ||²` via stack-allocated `K × K` SVD for concrete
-/// `K ∈ 1..=6`, preserving the original `n.max(K)` relative singular-value cutoff.
-macro_rules! solve_small_r_svd {
-    ($k:literal, $scratch:expr, $n:expr, $x_pow512:expr, $y_pow512:expr) => {{
-        let n: usize = $n;
-        let scratch: &[f64] = $scratch;
-        let mut r_mat = SMatrix::<f64, $k, $k>::zeros();
-        let mut r_max = 0.0_f64;
-        for c in 0..$k {
-            let col = &scratch[c * n..(c + 1) * n];
-            for r in 0..=c {
-                let v = col[r];
-                if !v.is_finite() {
-                    return Err(svd_failed_err());
-                }
-                r_max = r_max.max(v.abs());
-                r_mat[(r, c)] = v;
-            }
-        }
-        let rhs_col = &scratch[$k * n..($k + 1) * n];
-        let mut c1 = SVector::<f64, $k>::zeros();
-        let mut c1_max = 0.0_f64;
-        for r in 0..$k {
-            let v = rhs_col[r];
-            if !v.is_finite() {
-                return Err(svd_failed_err());
-            }
-            c1_max = c1_max.max(v.abs());
-            c1[r] = v;
-        }
-
-        let r_pow512 = if needs_extreme_rescale(r_max) {
-            rescale_power_of_two(r_mat.as_mut_slice(), r_max)
-        } else {
-            0
-        };
-        let c1_pow512 = if needs_extreme_rescale(c1_max) {
-            rescale_power_of_two(c1.as_mut_slice(), c1_max)
-        } else {
-            0
-        };
-
-        let svd = r_mat.svd(true, true);
-        let sigma_max = svd.singular_values.iter().copied().fold(0.0_f64, f64::max);
-        let eps = sigma_max * f64::EPSILON * n.max($k) as f64;
-        match svd.solve(&c1, eps) {
-            Ok(beta) => {
-                let mut out = beta.as_slice().to_vec();
-                let net_pow512 = ($x_pow512 + r_pow512) - ($y_pow512 + c1_pow512);
-                if net_pow512 != 0 {
-                    apply_pow512_scale(&mut out, net_pow512);
-                }
-                if out.iter().all(|v| v.is_finite()) {
-                    Ok(out)
-                } else {
-                    Err(svd_failed_err())
-                }
-            }
-            Err(_) => Err(svd_failed_err()),
-        }
-    }};
-}
-
 /// Extract the `k × k` upper-triangular factor `R` and top-`k` rotated RHS `c1`
 /// from a column-major `[X | y]` buffer reduced by [`reduce_thin_qr_in_place`].
-pub(crate) fn extract_upper_triangular_and_rhs(
+fn extract_upper_triangular_and_rhs(
     scratch: &[f64],
     n: usize,
     k: usize,
-) -> Result<(DMatrix<f64>, DVector<f64>)> {
+) -> Result<(DMatrix<f64>, DMatrix<f64>)> {
     let mut r_mat = DMatrix::<f64>::zeros(k, k);
     for c in 0..k {
         let col = &scratch[c * n..(c + 1) * n];
@@ -175,7 +109,7 @@ pub(crate) fn extract_upper_triangular_and_rhs(
         }
     }
     let rhs_col = &scratch[k * n..(k + 1) * n];
-    let mut c1 = DVector::<f64>::zeros(k);
+    let mut c1 = DMatrix::<f64>::zeros(k, 1);
     for r in 0..k {
         let v = rhs_col[r];
         if !v.is_finite() {
@@ -188,7 +122,7 @@ pub(crate) fn extract_upper_triangular_and_rhs(
 
 /// Apply Chan's in-place thin Householder QR reduction `Q^T [X | y] = [R | c1; 0 | c2]`
 /// directly on a column-major `n × (k + 1)` augmented buffer without allocating `Q`.
-pub(crate) fn reduce_thin_qr_in_place(scratch: &mut [f64], n: usize, k: usize) -> Result<()> {
+fn reduce_thin_qr_in_place(scratch: &mut [f64], n: usize, k: usize) -> Result<()> {
     if k == 0 || n < k || scratch.len() != n * (k + 1) {
         return Err(svd_failed_err());
     }
@@ -268,47 +202,43 @@ pub(crate) fn reduce_thin_qr_in_place(scratch: &mut [f64], n: usize, k: usize) -
     Ok(())
 }
 
-/// Dynamic `k × k` SVD fallback for `k > 6`.
-fn solve_dynamic_r_svd(
-    scratch: &[f64],
+/// Least squares on a column-major `[X | y]` buffer whose columns are scaled near one,
+/// admitted only when the smallest singular value of `X` exceeds `rank_tolerance` times
+/// the largest. Returns the coefficients and that ratio, and overwrites the buffer.
+pub(crate) fn solve_full_rank(
+    scratch: &mut [f64],
     n: usize,
     k: usize,
-    x_pow512: i32,
-    y_pow512: i32,
-) -> Result<Vec<f64>> {
-    let (mut r_mat, mut c1) = extract_upper_triangular_and_rhs(scratch, n, k)?;
-    let r_max = max_abs_or_nonfinite(r_mat.as_slice());
-    let c1_max = max_abs_or_nonfinite(c1.as_slice());
-
-    let r_pow512 = if needs_extreme_rescale(r_max) {
-        rescale_power_of_two(r_mat.as_mut_slice(), r_max)
-    } else {
-        0
+    rank_tolerance: f64,
+    max_iters: usize,
+) -> Result<(Vec<f64>, f64)> {
+    reduce_thin_qr_in_place(scratch, n, k)?;
+    let (r_mat, c1) = extract_upper_triangular_and_rhs(scratch, n, k)?;
+    let options = SvdOptions {
+        max_iters,
+        ..SvdOptions::thin()
     };
-    let c1_pow512 = if needs_extreme_rescale(c1_max) {
-        rescale_power_of_two(c1.as_mut_slice(), c1_max)
-    } else {
-        0
-    };
-
-    let svd = r_mat.svd(true, true);
-    let sigma_max = svd.singular_values.iter().copied().fold(0.0_f64, f64::max);
-    let eps = sigma_max * f64::EPSILON * n.max(k) as f64;
-    match svd.solve(&c1, eps) {
-        Ok(beta) => {
-            let mut out = beta.as_slice().to_vec();
-            let net_pow512 = (x_pow512 + r_pow512) - (y_pow512 + c1_pow512);
-            if net_pow512 != 0 {
-                apply_pow512_scale(&mut out, net_pow512);
-            }
-            if out.iter().all(|v| v.is_finite()) {
-                Ok(out)
-            } else {
-                Err(svd_failed_err())
-            }
-        }
-        Err(_) => Err(svd_failed_err()),
+    let svd = BoundedSvd::compute(r_mat, options)?;
+    let ratio = svd.singular_values()[k - 1] / svd.singular_values()[0];
+    if !ratio.is_finite() || ratio <= rank_tolerance {
+        return Err(Error::Validation(format!(
+            "rank-deficient continuation design (ratio {ratio}, tolerance {rank_tolerance})"
+        )));
     }
+    Ok((svd.solve(&c1, 0.0)?.as_slice().to_vec(), ratio))
+}
+
+/// Solve the reduced system `min || R β - c1 ||²`, dropping singular values at or below
+/// `n.max(k)` machine epsilons relative to the largest.
+fn solve_reduced(scratch: &[f64], n: usize, k: usize) -> Result<DMatrix<f64>> {
+    let (r_mat, c1) = extract_upper_triangular_and_rhs(scratch, n, k)?;
+    let options = SvdOptions {
+        common_scale: true,
+        ..SvdOptions::thin_analytics()
+    };
+    let svd = BoundedSvd::compute(r_mat, options)?;
+    let cutoff = svd.singular_values()[0] * f64::EPSILON * n.max(k) as f64;
+    svd.solve(&c1, cutoff)
 }
 
 /// Least squares `min || Xβ - y ||²` via Chan's thin Householder QR + `k × k` SVD,
@@ -321,17 +251,17 @@ pub(crate) fn solve_least_squares_with_scratch(
     scratch: &mut Vec<f64>,
 ) -> Result<Vec<f64>> {
     if n < k {
-        return Err(finstack_quant_core::Error::Internal(
+        return Err(Error::Internal(
             "LSMC regression requires at least as many observations as basis functions".into(),
         ));
     }
     let Some(expected_len) = n.checked_mul(k) else {
-        return Err(finstack_quant_core::Error::Validation(
+        return Err(Error::Validation(
             "LSMC design matrix dimensions overflow".into(),
         ));
     };
     if design.len() != expected_len || y.len() != n {
-        return Err(finstack_quant_core::Error::Validation(format!(
+        return Err(Error::Validation(format!(
             "LSMC least-squares dimension mismatch: expected design len {expected_len} and y len {n}, got {} and {}",
             design.len(),
             y.len()
@@ -349,7 +279,7 @@ pub(crate) fn solve_least_squares_with_scratch(
         return Err(svd_failed_err());
     }
     let Some(total_len) = n.checked_mul(k + 1) else {
-        return Err(finstack_quant_core::Error::Validation(
+        return Err(Error::Validation(
             "LSMC least-squares workspace size overflow".into(),
         ));
     };
@@ -378,14 +308,12 @@ pub(crate) fn solve_least_squares_with_scratch(
     // materializing Q.
     reduce_thin_qr_in_place(scratch, n, k)?;
 
-    match k {
-        1 => solve_small_r_svd!(1, scratch, n, x_pow512, y_pow512),
-        2 => solve_small_r_svd!(2, scratch, n, x_pow512, y_pow512),
-        3 => solve_small_r_svd!(3, scratch, n, x_pow512, y_pow512),
-        4 => solve_small_r_svd!(4, scratch, n, x_pow512, y_pow512),
-        5 => solve_small_r_svd!(5, scratch, n, x_pow512, y_pow512),
-        6 => solve_small_r_svd!(6, scratch, n, x_pow512, y_pow512),
-        _ => solve_dynamic_r_svd(scratch, n, k, x_pow512, y_pow512),
+    let mut beta = solve_reduced(scratch, n, k)?.as_slice().to_vec();
+    apply_pow512_scale(&mut beta, x_pow512 - y_pow512);
+    if beta.iter().all(|v| v.is_finite()) {
+        Ok(beta)
+    } else {
+        Err(svd_failed_err())
     }
 }
 
@@ -708,43 +636,55 @@ mod tests {
         assert!((b_y_ext[1] - 3e307).abs() < 1e295, "beta={b_y_ext:?}");
     }
 
-    #[test]
-    fn shared_thin_qr_matches_direct_svd_across_tall_and_rank_deficient_designs() {
-        // Tall full-rank 8x3 design.
-        let n = 8;
-        let k = 3;
-        let mut design = Vec::with_capacity(n * k);
-        let mut y = Vec::with_capacity(n);
-        for i in 0..n {
-            let x = (i as f64 + 1.0) * 0.25;
-            design.extend_from_slice(&[1.0, x, x * x]);
-            y.push(2.0 - 0.5 * x + 1.5 * x * x + if i % 2 == 0 { 0.01 } else { -0.01 });
+    fn assert_beta(design: &[f64], y: &[f64], expected: &[f64], tolerance: f64) {
+        let beta = solve_least_squares(design, y, y.len(), expected.len()).unwrap();
+        for (actual, expected) in beta.iter().zip(expected) {
+            assert!(
+                (actual - expected).abs() < tolerance,
+                "{actual} vs {expected}"
+            );
         }
-        let beta_qr = solve_least_squares(&design, &y, n, k).unwrap();
-        let mat = DMatrix::from_row_slice(n, k, &design);
-        let rhs = DVector::from_column_slice(&y);
-        let svd = mat.try_svd(true, true, f64::EPSILON, 1000).unwrap();
-        let cutoff = svd.singular_values.amax() * f64::EPSILON * n.max(k) as f64;
-        let beta_svd = svd.solve(&rhs, cutoff).unwrap();
-        for (a, b) in beta_qr.iter().zip(beta_svd.iter()) {
-            assert!((a - b).abs() < 1e-12, "qr={a} vs svd={b}");
-        }
+    }
 
-        // Exact rank-deficient 5x3 design (col 2 = 2 * col 1).
-        let rank_def = vec![
+    // Expected values solve the normal equations in exact rational arithmetic.
+    #[test]
+    fn tall_design_matches_exact_rational_solution() {
+        let x: Vec<f64> = (1..=8).map(|i| f64::from(i) * 0.25).collect();
+        let design: Vec<f64> = x.iter().flat_map(|x| [1.0, *x, x * x]).collect();
+        let y = [1.97875, 2.115, 2.47875, 2.99, 3.72875, 4.615, 5.72875, 6.99];
+        let expected = [2.0042857142857144, -0.5038095238095238, 1.5];
+        assert_beta(&design, &y, &expected, 1e-13);
+    }
+
+    // Expected values are the exact minimum-norm solutions.
+    #[test]
+    fn proportional_columns_give_the_minimum_norm_solution() {
+        let design = [
             1.0, 1.0, 2.0, 1.0, 2.0, 4.0, 1.0, 3.0, 6.0, 1.0, 4.0, 8.0, 1.0, 5.0, 10.0,
         ];
-        let y_def = vec![3.0, 5.0, 7.0, 9.0, 11.0];
-        let beta_qr_def = solve_least_squares(&rank_def, &y_def, 5, 3).unwrap();
-        let svd_def = DMatrix::from_row_slice(5, 3, &rank_def)
-            .try_svd(true, true, f64::EPSILON, 1000)
-            .unwrap();
-        let cutoff_def = svd_def.singular_values.amax() * f64::EPSILON * 5.0;
-        let beta_svd_def = svd_def
-            .solve(&DVector::from_column_slice(&y_def), cutoff_def)
-            .unwrap();
-        for (a, b) in beta_qr_def.iter().zip(beta_svd_def.iter()) {
-            assert!((a - b).abs() < 1e-12, "qr_def={a} vs svd_def={b}");
-        }
+        assert_beta(
+            &design,
+            &[3.0, 5.0, 7.0, 9.0, 11.0],
+            &[1.0, 0.4, 0.8],
+            1e-13,
+        );
+
+        // A full quadratic in one state and its double. nalgebra's own SVD misses these
+        // fitted values by 0.25.
+        let states = [-3.0, 3.0, -1.0, 0.0, 1.0, -1.0, 1.0, -1.0, 1.0];
+        let design: Vec<f64> = states
+            .iter()
+            .flat_map(|x| [1.0, *x, 2.0 * x, x * x, 2.0 * x * x, 4.0 * x * x])
+            .collect();
+        let y = [-3.0, 8.0, 5.0, -2.0, -4.0, 2.0, 5.0, -2.0, 0.0];
+        let expected = [
+            4.0 / 13.0,
+            29.0 / 120.0,
+            29.0 / 60.0,
+            9.0 / 728.0,
+            9.0 / 364.0,
+            9.0 / 182.0,
+        ];
+        assert_beta(&design, &y, &expected, 1e-13);
     }
 }

@@ -12,8 +12,14 @@ use crate::{
     series::adf::{tau_critical_values, tau_probability, tau_statistic},
 };
 use finstack_quant_core::math::elementary;
-use finstack_quant_core::{Error, Result, math::stats::LeastSquares};
-use nalgebra::{DMatrix, Dyn, linalg::SVD};
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        linalg::{BoundedSvd, SvdOptions},
+        stats::LeastSquares,
+    },
+};
+use nalgebra::DMatrix;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -230,21 +236,22 @@ fn singular() -> Error {
     )
 }
 
-fn decomposition_error() -> Error {
-    Error::Internal("Johansen SVD failed to converge or returned invalid values".into())
+fn missing_factor() -> Error {
+    Error::Internal("Johansen SVD omitted its singular vectors".into())
 }
 
 // Thin singular vectors avoid forming the normal matrices, their inverses
 // or the T x T residual projection matrix. Require full column rank only
 // on the nuisance and residual blocks. Canonical correlations can be zero.
-fn decompose(matrix: DMatrix<f64>, full_rank: bool) -> Result<SVD<f64, Dyn, Dyn>> {
+fn decompose(matrix: DMatrix<f64>, full_rank: bool) -> Result<BoundedSvd> {
     let precision = 8.0 * f64::EPSILON * matrix.nrows() as f64;
-    let svd =
-        SVD::try_new(matrix, full_rank, true, precision, 1000).ok_or_else(decomposition_error)?;
-    let s = &svd.singular_values;
-    if !s.iter().all(|x| x.is_finite()) {
-        return Err(decomposition_error());
-    }
+    let options = SvdOptions {
+        compute_u: full_rank,
+        eps: precision,
+        ..SvdOptions::thin()
+    };
+    let svd = BoundedSvd::compute(matrix, options)?;
+    let s = svd.singular_values();
     if full_rank && s[s.len() - 1] <= precision * s[0] {
         return Err(singular());
     }
@@ -350,14 +357,13 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
             }
         });
         normalize(&mut nuisance)?;
-        let u = decompose(nuisance, true)?
-            .u
-            .ok_or_else(decomposition_error)?;
+        let nuisance = decompose(nuisance, true)?;
+        let u = nuisance.u().ok_or_else(missing_factor)?;
         for block in [&mut d, &mut l] {
             let scores = u.tr_mul(block);
-            *block -= &u * scores;
+            *block -= u * scores;
             let correction = u.tr_mul(block);
-            *block -= &u * correction;
+            *block -= u * correction;
             if block
                 .column_iter()
                 .any(|c| c.norm() <= 8.0 * f64::EPSILON * n as f64)
@@ -366,21 +372,24 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
             }
         }
     }
-    let delta = decompose(d, true)?.u.ok_or_else(decomposition_error)?;
+    let delta = decompose(d, true)?;
     let lagged = decompose(l, true)?;
-    let cross = delta.tr_mul(&lagged.u.ok_or_else(decomposition_error)?);
+    let cross = delta
+        .u()
+        .ok_or_else(missing_factor)?
+        .tr_mul(lagged.u().ok_or_else(missing_factor)?);
     let canonical = decompose(cross, false)?;
-    let eigenvalues: Vec<_> = canonical.singular_values.iter().map(|s| s * s).collect();
+    let eigenvalues: Vec<_> = canonical.singular_values().iter().map(|s| s * s).collect();
     if eigenvalues[0] >= 1.0 - 64.0 * f64::EPSILON {
         return Err(singular());
     }
     // The right canonical axes refer to orthonormal level scores. Undo
     // the levels SVD and both scaling operations to recover hedge weights.
-    let mut axes = canonical.v_t.ok_or_else(decomposition_error)?;
-    for (mut col, s) in axes.column_iter_mut().zip(lagged.singular_values.iter()) {
+    let mut axes = canonical.v_t().ok_or_else(missing_factor)?.clone();
+    for (mut col, s) in axes.column_iter_mut().zip(lagged.singular_values()) {
         col /= *s;
     }
-    let weights = axes * lagged.v_t.ok_or_else(decomposition_error)?;
+    let weights = axes * lagged.v_t().ok_or_else(missing_factor)?;
     let (min_exp, max_exp) = scales.iter().fold((i32::MAX, i32::MIN), |(lo, hi), &s| {
         let (_, exp) = libm::frexp(s);
         (lo.min(exp), hi.max(exp))

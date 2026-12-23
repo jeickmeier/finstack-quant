@@ -12,11 +12,13 @@ use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
-        linalg::rows_of, special_functions::chi_squared_survival, stats::LeastSquares,
+        linalg::{BoundedSvd, SvdOptions, rows_of},
+        special_functions::chi_squared_survival,
+        stats::LeastSquares,
         summation::neumaier_sum,
     },
 };
-use nalgebra::{DMatrix, DVector, linalg::SVD};
+use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -236,20 +238,13 @@ fn ivx(
     let lag = z.rows(0, m);
     let cross = lag.tr_mul(&xb);
     let cutoff = 8. * f64::EPSILON * (m as f64) * lag.norm() * xb.norm();
-    let svd = SVD::try_new(cross, true, true, f64::EPSILON, 1000)
-        .ok_or_else(|| Error::Internal("IVX decomposition did not converge".into()))?;
-    if svd
-        .singular_values
-        .iter()
-        .any(|v| *v <= cutoff || !v.is_finite())
-    {
+    let svd = BoundedSvd::compute(cross, SvdOptions::thin())?;
+    if svd.singular_values().iter().any(|v| *v <= cutoff) {
         return Err(Error::Validation(
             "IVX instruments do not identify all predictors".into(),
         ));
     }
-    let mut map = svd
-        .solve(&DMatrix::identity(p, p), cutoff)
-        .map_err(|err| Error::Internal(format!("IVX solve failed: {err}")))?;
+    let mut map = svd.solve(&DMatrix::identity(p, p), cutoff)?;
     for (j, scale) in scales.iter().enumerate() {
         map.row_mut(j).unscale_mut(*scale);
     }

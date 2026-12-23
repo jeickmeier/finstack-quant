@@ -205,9 +205,7 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
     } else {
         contrasts
     };
-    // Deflate a numerically zero diagonal before the final two-by-two
-    // rotation. A unit-roundoff cutoff alone can divide by roundoff on
-    // proportional columns, corrupting even the leading singular value.
+    // Converge to the relative rank cutoff applied below.
     let precision = 8.0 * f64::EPSILON * n.max(p) as f64;
     let svd = BoundedSvd::compute(
         data,

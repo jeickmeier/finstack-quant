@@ -259,6 +259,20 @@
 - One loading in the `multi_factor_result` schema example differs in its
   twelfth digit.
 
+### Monte Carlo exercise regressions with dependent state variables
+
+- **Wrong continuation values:** the regression behind Bermudan swaptions and
+  bonds with stochastic rates and credit could return a wrong fit, with no
+  error, when some state variables were proportional or took only two values.
+  About 1 fit in 140 of that kind was off, by up to 0.8% of the response. One
+  nine-row example missed its fitted values by 0.25 and is now exact.
+- **One solver:** these regressions, the standalone early-exercise and issuer
+  call regressions, `johansen`, the IVX test in `predictive` and the large
+  margin step in `logit` now use core's `BoundedSvd` instead of calling
+  nalgebra directly. For the last five the change is at rounding level.
+- **Iteration limit:** the shared regression stops with an error after 1,000
+  iterations. It had no limit before.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each
