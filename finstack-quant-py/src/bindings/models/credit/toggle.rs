@@ -1,6 +1,5 @@
 //! Credit state and PIK toggle exercise model Python bindings.
 
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::optional_real;
 use crate::bindings::extract;
 use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
@@ -35,17 +34,11 @@ impl PyCreditState {
 
 serde_repr!(PyCreditState, "CreditState");
 
-impl PyCreditState {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyCreditState,
     "CreditState",
-    module = "finstack_quant.models.credit._toggle"
+    module = "finstack_quant.models.credit._toggle",
+    table = to_table
 );
 wire_methods!(
     PyCreditState,

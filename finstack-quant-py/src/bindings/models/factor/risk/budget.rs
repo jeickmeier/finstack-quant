@@ -1,5 +1,4 @@
 use super::contributions::PyPositionRiskDecomposition;
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::real;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
@@ -43,17 +42,11 @@ py_getters!(PyPositionBudgetEntry("PositionBudgetEntry", module = "finstack_quan
 
 serde_repr!(PyPositionBudgetEntry, "PositionBudgetEntry");
 
-impl PyPositionBudgetEntry {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyPositionBudgetEntry,
     "PositionBudgetEntry",
-    module = "finstack_quant.models.factor.risk._budget"
+    module = "finstack_quant.models.factor.risk._budget",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "RiskBudgetResult")]
@@ -96,17 +89,11 @@ py_getters!(PyRiskBudgetResult("RiskBudgetResult", module = "finstack_quant.mode
 
 serde_repr!(PyRiskBudgetResult, "RiskBudgetResult");
 
-impl PyRiskBudgetResult {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyRiskBudgetResult,
     "RiskBudgetResult",
-    module = "finstack_quant.models.factor.risk._budget"
+    module = "finstack_quant.models.factor.risk._budget",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._budget", "evaluate_risk_budget")]

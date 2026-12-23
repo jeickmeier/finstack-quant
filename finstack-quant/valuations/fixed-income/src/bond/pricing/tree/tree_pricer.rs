@@ -766,6 +766,11 @@ impl OasPricer<'_> {
     ///   OAS discounts at `1 + (z + oas) / 2` per half year.
     pub(crate) fn price(&self, oas_bp: f64) -> Result<TreePriceOutcome> {
         let compounding = self.quote_compounding;
+        let oas = |in_factor| LatticeSpread {
+            bp: oas_bp,
+            compounding,
+            in_factor,
+        };
         let amount = match &self.model {
             PreparedTree::Zero => 0.0,
             PreparedTree::Deterministic(valuator) => {
@@ -777,12 +782,8 @@ impl OasPricer<'_> {
                 bond,
                 spread_in_factor,
             } => {
-                let oas = LatticeSpread {
-                    bp: oas_bp,
-                    compounding,
-                    in_factor: *spread_in_factor,
-                };
-                let config = BondLsmcConfig::for_bond(bond, oas, self.credit_factor)?;
+                let config =
+                    BondLsmcConfig::for_bond(bond, oas(*spread_in_factor), self.credit_factor)?;
                 let simulate = if self.exercise_today {
                     price_bond_lsmc
                 } else {
@@ -800,9 +801,7 @@ impl OasPricer<'_> {
             PreparedTree::HullWhite(tree, valuator) => {
                 valuator.price_with_hw_tree(tree, oas_bp, compounding)?
             }
-            PreparedTree::ShortRate { tree, valuator } => {
-                tree.price(oas_bp, compounding, valuator)?
-            }
+            PreparedTree::ShortRate { tree, valuator } => tree.price(oas(0.0), valuator)?,
         };
         finstack_quant_models::capture::update_tree(|data| {
             data.currency = Some(self.currency.to_string());

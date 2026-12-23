@@ -142,25 +142,7 @@ struct ExchangeOfferWire {
     old_par: Option<Money>,
 }
 
-impl serde::Serialize for ExchangeOffer {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        analyze_exchange_offer(self).map_err(serde::ser::Error::custom)?;
-        ExchangeOfferWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for ExchangeOffer {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let offer = ExchangeOfferWire::deserialize(deserializer)?;
-        analyze_exchange_offer(&offer).map_err(serde::de::Error::custom)?;
-        Ok(offer)
-    }
-}
+finstack_quant_core::checked_wire!(ExchangeOffer, ExchangeOfferWire, analyze_exchange_offer);
 
 /// Comparison of tender and holdout PVs for one identified holder position.
 #[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
@@ -206,25 +188,11 @@ impl ExchangeOfferAnalysis {
     }
 }
 
-impl serde::Serialize for ExchangeOfferAnalysis {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        ExchangeOfferAnalysisWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for ExchangeOfferAnalysis {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let analysis = ExchangeOfferAnalysisWire::deserialize(deserializer)?;
-        analysis.validate().map_err(serde::de::Error::custom)?;
-        Ok(analysis)
-    }
-}
+finstack_quant_core::checked_wire!(
+    ExchangeOfferAnalysis,
+    ExchangeOfferAnalysisWire,
+    ExchangeOfferAnalysis::validate
+);
 
 /// Compare the resolved tender and holdout PVs using exact monetary arithmetic.
 ///
@@ -390,25 +358,7 @@ enum LmeTermsWire {
     },
 }
 
-impl serde::Serialize for LmeTerms {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        analyze_lme(self).map_err(serde::ser::Error::custom)?;
-        LmeTermsWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for LmeTerms {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let terms = LmeTermsWire::deserialize(deserializer)?;
-        analyze_lme(&terms).map_err(serde::de::Error::custom)?;
-        Ok(terms)
-    }
-}
+finstack_quant_core::checked_wire!(LmeTerms, LmeTermsWire, analyze_lme);
 
 impl LmeTerms {
     /// Identify the transaction structure of these terms.

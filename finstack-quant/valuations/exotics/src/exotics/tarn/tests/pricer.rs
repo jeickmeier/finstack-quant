@@ -170,8 +170,8 @@ fn payoff_caps_final_coupon_and_redeems() {
     let mut payoff = TarnPayoff::new(0.06, 0.0, 0.10, 1_000_000.0, Arc::from(events), true);
 
     let mut state = PathState::new(0, 1.0);
-    state.set_key(StateKey::ShortRate, 0.01);
-    state.set_key(StateKey::BankAccount, 1.0);
+    state.set(StateKey::ShortRate, 0.01);
+    state.set(StateKey::BankAccount, 1.0);
     payoff.on_event(&mut state).expect("valid payoff event");
     payoff.on_event(&mut state).expect("valid payoff event");
 

@@ -6,7 +6,7 @@ use super::vanilla::{Digital, European};
 use crate::capture::{CapturedPath, PathRequest};
 use crate::monte_carlo::pricer::path_dependent::{PathDependentPricer, PathDependentPricerConfig};
 use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
-use crate::monte_carlo::traits::{PathState, Payoff, state_keys};
+use crate::monte_carlo::traits::{PathState, Payoff, StateKey};
 use crate::types::OptionType;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::time_grid::TimeGrid;
@@ -19,7 +19,7 @@ fn replay(mut payoff: impl Payoff) -> CapturedPath {
         crate::monte_carlo::traits::PayoffCapture::new(&mut path, &request, &budget, Some(0.97));
     for (step, spot) in [100.0, 140.0, 80.0].into_iter().enumerate() {
         let mut node = PathState::new(step, [0., 0.5, 1.][step]);
-        node.set(state_keys::SPOT, spot);
+        node.set(StateKey::Spot, spot);
         payoff.on_event(&mut node).unwrap();
         payoff.capture(&node, Currency::USD, &mut writer).unwrap();
     }

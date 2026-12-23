@@ -258,26 +258,14 @@ impl ImpactEstimate {
         use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
         TableEnvelope::new(
             vec![
-                TableColumn::new(
-                    "permanent_impact",
-                    TableColumnData::Float64(vec![self.permanent_impact]),
-                ),
-                TableColumn::new(
-                    "temporary_impact",
-                    TableColumnData::Float64(vec![self.temporary_impact]),
-                ),
-                TableColumn::new(
-                    "total_cost",
-                    TableColumnData::Float64(vec![self.total_cost]),
-                ),
+                TableColumn::float64("permanent_impact", [self.permanent_impact]),
+                TableColumn::float64("temporary_impact", [self.temporary_impact]),
+                TableColumn::float64("total_cost", [self.total_cost]),
                 TableColumn::new(
                     "cost_bp",
                     TableColumnData::NullableFloat64(vec![self.cost_bp]),
                 ),
-                TableColumn::new(
-                    "execution_risk",
-                    TableColumnData::Float64(vec![self.execution_risk]),
-                ),
+                TableColumn::float64("execution_risk", [self.execution_risk]),
             ],
             Default::default(),
         )
@@ -370,7 +358,7 @@ impl ExecutionTrajectory {
     pub fn to_table(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::table::{TableColumn, TableEnvelope};
         let mut trade = Vec::with_capacity(self.remaining.len());
         if !self.remaining.is_empty() {
             trade.push(0.0);
@@ -378,9 +366,9 @@ impl ExecutionTrajectory {
         trade.extend(self.quantities.iter().copied());
         TableEnvelope::new(
             vec![
-                TableColumn::new("t", TableColumnData::Float64(self.time_points.clone())),
-                TableColumn::new("holdings", TableColumnData::Float64(self.remaining.clone())),
-                TableColumn::new("trade", TableColumnData::Float64(trade)),
+                TableColumn::float64("t", self.time_points.clone()),
+                TableColumn::float64("holdings", self.remaining.clone()),
+                TableColumn::float64("trade", trade),
             ],
             Default::default(),
         )

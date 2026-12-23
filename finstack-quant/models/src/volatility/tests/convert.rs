@@ -1,6 +1,7 @@
 use super::VolatilityConvention;
 use super::*;
-use crate::closed_form::{bachelier_call, black_call};
+use crate::closed_form::{bachelier_unit_price, black_unit_price};
+use crate::types::OptionType;
 
 // Offline references use Python NormalDist.inv_cdf on the analytic ATM
 // premium. The effective Black levels are explicit market inputs. A 1e-12
@@ -89,8 +90,15 @@ fn normal_and_black_quotes_match_independent_atm_references() {
             convert_atm_volatility(expected, target, Normal, forward, expiry, 1e-12, 1e-9).unwrap();
         assert!((black - expected).abs() < 1e-10);
         assert!((converted - normal).abs() < 1e-10);
-        assert!((black_call(level, level, black, expiry) - premium).abs() <= 1e-12);
-        assert!((bachelier_call(forward, forward, converted, expiry) - premium).abs() <= 1e-12);
+        assert!(
+            (black_unit_price(level, level, black, expiry, OptionType::Call) - premium).abs()
+                <= 1e-12
+        );
+        assert!(
+            (bachelier_unit_price(forward, forward, converted, expiry, OptionType::Call) - premium)
+                .abs()
+                <= 1e-12
+        );
     }
 }
 
@@ -125,8 +133,14 @@ fn black_displacements_match_independent_atm_references() {
             convert_atm_volatility(expected, target, source, forward, 1.0, 1e-12, 1e-9).unwrap();
         assert!((to - expected).abs() < 1e-10);
         assert!((from - from_vol).abs() < 1e-10);
-        assert!((black_call(from_level, from_level, from, 1.0) - premium).abs() <= 1e-12);
-        assert!((black_call(to_level, to_level, to, 1.0) - premium).abs() <= 1e-12);
+        assert!(
+            (black_unit_price(from_level, from_level, from, 1.0, OptionType::Call) - premium).abs()
+                <= 1e-12
+        );
+        assert!(
+            (black_unit_price(to_level, to_level, to, 1.0, OptionType::Call) - premium).abs()
+                <= 1e-12
+        );
     }
 }
 

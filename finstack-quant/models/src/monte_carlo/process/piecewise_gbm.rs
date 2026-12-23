@@ -12,7 +12,7 @@
 //! `interval_end_{i}` (model years), `r_{i}` and `q_{i}` (annual decimal
 //! rates), and `sigma_{i}` (annualized decimal volatility) keys.
 
-use crate::monte_carlo::discretization::exact::{flat_drift, gbm_spot};
+use crate::monte_carlo::discretization::exact::{GbmStep, GbmSteps, flat_drift};
 use crate::monte_carlo::paths::ProcessParams;
 use crate::monte_carlo::traits::ProcessMetadata;
 use crate::monte_carlo::traits::{Discretization, StepInterval, StochasticProcess};
@@ -53,6 +53,19 @@ impl PiecewiseGbmProcess {
     fn interval(&self, t: f64) -> usize {
         let idx = self.times.partition_point(|&time| time <= t);
         idx.min(self.times.len() - 1)
+    }
+
+    /// Exact step constants from the coefficients that apply at `t`.
+    #[inline]
+    fn step(&self, t: f64, dt: f64) -> GbmStep {
+        let idx = self.interval(t);
+        let sigma = self.sigmas[idx];
+        GbmStep {
+            t,
+            dt,
+            drift: flat_drift(self.rs[idx], self.qs[idx], sigma, dt),
+            vol_sqrt_dt: sigma * dt.sqrt(),
+        }
     }
 }
 
@@ -115,23 +128,13 @@ impl ProcessMetadata for PiecewiseGbmProcess {
     }
 }
 
-/// Precomputed exact-step constants for one piecewise-GBM grid interval.
-#[derive(Debug, Clone, Copy)]
-struct PreparedPiecewiseGbmStep {
-    t: f64,
-    dt: f64,
-    drift: f64,
-    vol_sqrt_dt: f64,
-}
-
 /// Exact (log-Euler) discretization for [`PiecewiseGbmProcess`].
 ///
 /// Within an interval the GBM step is exact:
 /// `S(t+dt) = S(t)·exp((r − q − ½σ²)·dt + σ·√dt·Z)`.
 #[derive(Debug, Clone, Default)]
 pub struct PiecewiseExactGbm {
-    process_id: Option<u64>,
-    prepared: Vec<PreparedPiecewiseGbmStep>,
+    prepared: Option<GbmSteps>,
 }
 
 impl PiecewiseExactGbm {
@@ -148,28 +151,10 @@ impl Discretization<PiecewiseGbmProcess> for PiecewiseExactGbm {
         process: &PiecewiseGbmProcess,
         time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) {
-        self.prepared.clear();
-        self.process_id = None;
-        if process.validate_time_grid(time_grid).is_err() {
-            return;
-        }
-        self.process_id = Some(process.id);
-        self.prepared = (0..time_grid.num_steps())
-            .map(|step| {
-                let t = time_grid.time(step);
-                let dt = time_grid.dt(step);
-                let idx = process.interval(t);
-                let r = process.rs[idx];
-                let q = process.qs[idx];
-                let sigma = process.sigmas[idx];
-                PreparedPiecewiseGbmStep {
-                    t,
-                    dt,
-                    drift: flat_drift(r, q, sigma, dt),
-                    vol_sqrt_dt: sigma * dt.sqrt(),
-                }
-            })
-            .collect();
+        self.prepared = process
+            .validate_time_grid(time_grid)
+            .ok()
+            .and_then(|()| GbmSteps::new(process.id, time_grid, |t, _, dt| process.step(t, dt)));
     }
 
     #[inline]
@@ -181,12 +166,10 @@ impl Discretization<PiecewiseGbmProcess> for PiecewiseExactGbm {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        if self.process_id == Some(process.id)
-            && let Some(c) = self.prepared.get(interval.index)
-            && c.t.to_bits() == interval.t.to_bits()
-            && c.dt.to_bits() == interval.dt.to_bits()
+        if let Some(steps) = &self.prepared
+            && let Some(step) = steps.get(process.id, interval)
         {
-            x[0] = gbm_spot(x[0], c.drift + c.vol_sqrt_dt * z[0])?;
+            x[0] = step.next(x[0], z[0])?;
             return Ok(());
         }
         self.step(process, interval.t, interval.dt, x, z, work)
@@ -207,12 +190,7 @@ impl Discretization<PiecewiseGbmProcess> for PiecewiseExactGbm {
                 "piecewise GBM step crosses a coefficient change".into(),
             ));
         }
-        let r = process.rs[idx];
-        let q = process.qs[idx];
-        let sigma = process.sigmas[idx];
-
-        let drift = flat_drift(r, q, sigma, dt);
-        x[0] = gbm_spot(x[0], drift + sigma * dt.sqrt() * z[0])?;
+        x[0] = process.step(t, dt).next(x[0], z[0])?;
         Ok(())
     }
 

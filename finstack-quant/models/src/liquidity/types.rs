@@ -411,11 +411,8 @@ pub fn liquidation_table(
                 "position_id",
                 TableColumnData::String(position_ids.to_vec()),
             ),
-            TableColumn::new("quantity", TableColumnData::Float64(quantities.to_vec())),
-            TableColumn::new(
-                "daily_volume",
-                TableColumnData::Float64(daily_volumes.to_vec()),
-            ),
+            TableColumn::float64("quantity", quantities.iter().copied()),
+            TableColumn::float64("daily_volume", daily_volumes.iter().copied()),
             TableColumn::new("days_to_exit", TableColumnData::NullableFloat64(days)),
             TableColumn::new("tier", TableColumnData::NullableString(tiers)),
         ],

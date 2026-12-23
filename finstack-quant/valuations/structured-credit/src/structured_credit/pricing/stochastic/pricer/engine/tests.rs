@@ -799,7 +799,13 @@ mod per_name_copula_tests {
         num_paths: usize,
     ) -> StochasticPricerConfig {
         copula_config_with_spec(
-            StochasticDefaultSpec::student_t_copula(base_cdr, correlation, degrees_of_freedom),
+            StochasticDefaultSpec::Copula {
+                base_cdr,
+                copula_spec: finstack_quant_models::correlation::CopulaSpec::StudentT {
+                    degrees_of_freedom,
+                },
+                correlation,
+            },
             num_periods,
             granularity,
             num_paths,

@@ -42,16 +42,11 @@ py_getters!(PyStressPositionEntry("StressPositionEntry", module = "finstack_quan
 
 serde_repr!(PyStressPositionEntry, "StressPositionEntry");
 
-impl PyStressPositionEntry {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyStressPositionEntry,
     "StressPositionEntry",
-    module = "finstack_quant.models.factor.risk._stress"
+    module = "finstack_quant.models.factor.risk._stress",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "TailScenarioBreakdown")]
@@ -164,16 +159,11 @@ impl PyStressAttribution {
     }
 }
 
-impl PyStressAttribution {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyStressAttribution,
     "StressAttribution",
-    module = "finstack_quant.models.factor.risk._stress"
+    module = "finstack_quant.models.factor.risk._stress",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._stress", "build_stress_attribution")]

@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
 
@@ -8,7 +10,7 @@ use super::{ShortRateModel, ShortRateTreeConfig};
 ///
 /// Provides diagnostic information about calibration quality, allowing
 /// users to assess whether the tree is suitable for their use case.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct TreeCalibrationResult {
     /// Maximum calibration error in basis points.
     pub max_error_bp: f64,
@@ -22,6 +24,35 @@ impl TreeCalibrationResult {
     pub fn is_acceptable(&self) -> bool {
         self.max_error_bp < 1.0
     }
+
+    /// Keep the largest relative curve error, in basis points, and return this
+    /// step's.
+    pub(super) fn record(&mut self, step: usize, model_df: f64, target_df: f64) -> f64 {
+        let error_bp = ((model_df - target_df) / target_df).abs() * 10_000.0;
+        if error_bp > self.max_error_bp {
+            self.max_error_bp = error_bp;
+            self.max_error_step = step;
+        }
+        error_bp
+    }
+}
+
+/// Nodes a level's drift solve needs: each tail left out holds less than
+/// `1e-22` of the target, far below the rounding of the sum it belongs to.
+pub(super) fn active_nodes(state_prices: &[f64], target_df: f64) -> Range<usize> {
+    fn tail<'a>(prices: impl Iterator<Item = &'a f64>, budget: f64) -> usize {
+        let mut mass = 0.0;
+        prices
+            .take_while(|&&price| {
+                mass += price;
+                mass <= budget
+            })
+            .count()
+    }
+    let budget = 1e-22 * target_df;
+    let low = tail(state_prices.iter(), budget);
+    let high = tail(state_prices[low..].iter().rev(), budget);
+    low..state_prices.len() - high
 }
 
 /// Short-rate tree for valuing bonds with embedded options
@@ -173,6 +204,26 @@ impl ShortRateTree {
         candidate.rates = rates;
         *self = candidate;
 
+        Ok(())
+    }
+
+    /// Keep the fit of a finished calibration, or reject a lattice that misses
+    /// the curve by more than the configured tolerance.
+    pub(super) fn accept_fit(
+        &mut self,
+        model: &str,
+        fit: TreeCalibrationResult,
+        note: &str,
+    ) -> Result<()> {
+        let tolerance = self.config.curve_fit_tolerance_bp;
+        if !fit.max_error_bp.is_finite() || fit.max_error_bp > tolerance {
+            return Err(Error::Validation(format!(
+                "{model} calibration did not converge: max curve error {:.4} bp at step {}, \
+                 tolerance {tolerance:.4} bp.{note}",
+                fit.max_error_bp, fit.max_error_step
+            )));
+        }
+        self.calibration_quality = Some(fit);
         Ok(())
     }
 

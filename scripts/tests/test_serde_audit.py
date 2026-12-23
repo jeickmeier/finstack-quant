@@ -45,6 +45,26 @@ def test_parser_handles_multiline_qualified_and_manual_traits() -> None:
     assert by_name["ManualResult"].capabilities == frozenset({"Serialize", "Deserialize", "JsonSchema"})
 
 
+def test_checked_wire_macro_writes_both_serde_impls(tmp_path: Path) -> None:
+    """Core's macro counts as both impls, unless its attributes disable it."""
+    crate = _write_crate(
+        tmp_path,
+        """
+pub struct CheckedResult { pub value: f64 }
+some_core::checked_wire!(CheckedResult, CheckedResultWire, CheckedResult::validate);
+
+pub struct TestOnlyResult { pub value: f64 }
+#[cfg(test)]
+some_core::checked_wire!(TestOnlyResult, TestOnlyResultWire, TestOnlyResult::validate);
+""",
+    )
+    declarations = _MODULE.scan_rust_file(crate / "src" / "lib.rs", crate="sample", source_root=tmp_path)
+    by_name = {declaration.name: declaration for declaration in declarations}
+
+    assert by_name["CheckedResult"].capabilities == frozenset({"Serialize", "Deserialize"})
+    assert by_name["TestOnlyResult"].capabilities == frozenset()
+
+
 def test_crate_scan_resolves_modules_reexports_aliases_and_cross_file_impls() -> None:
     """Only externally reachable declarations are gated and aliases inherit support."""
     declarations = _MODULE.scan_crate(

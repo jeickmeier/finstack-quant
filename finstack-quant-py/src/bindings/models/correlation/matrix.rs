@@ -270,16 +270,11 @@ py_getters!(PyPortfolioLossResult("PortfolioLossResult", module = "finstack_quan
     confidence -> f64 = s.inner.confidence;
 });
 
-impl PyPortfolioLossResult {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyPortfolioLossResult,
     "PortfolioLossResult",
-    module = "finstack_quant.models.correlation._matrix"
+    module = "finstack_quant.models.correlation._matrix",
+    table = to_table
 );
 wire_methods!(
     PyPortfolioLossResult,
@@ -315,16 +310,11 @@ py_getters!(PyTrancheLossStatistics("TrancheLossStatistics", module = "finstack_
     prob_full_writedown -> f64 = s.inner.prob_full_writedown;
 });
 
-impl PyTrancheLossStatistics {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyTrancheLossStatistics,
     "TrancheLossStatistics",
-    module = "finstack_quant.models.correlation._matrix"
+    module = "finstack_quant.models.correlation._matrix",
+    table = to_table
 );
 wire_methods!(
     PyTrancheLossStatistics,

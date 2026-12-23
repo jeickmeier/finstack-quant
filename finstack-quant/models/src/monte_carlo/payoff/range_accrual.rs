@@ -233,19 +233,7 @@ impl RangeAccrualPayoff {
 }
 
 impl Payoff for RangeAccrualPayoff {
-    fn observation_dates(&self) -> &[Option<time::Date>] {
-        self.calendar.as_deref().unwrap_or_default()
-    }
-
-    fn capture_settlement(
-        &self,
-        step: usize,
-        time: f64,
-        amount: Money,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        super::record_settlement(path, step, time, None, amount, "range_coupon")
-    }
+    observation_methods!("range_coupon");
 
     fn capture(
         &self,
@@ -326,7 +314,7 @@ impl Payoff for RangeAccrualPayoff {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monte_carlo::traits::state_keys;
+    use crate::monte_carlo::traits::StateKey;
 
     #[test]
     fn test_range_accrual_creation() {
@@ -352,17 +340,17 @@ mod tests {
             .expect("valid range accrual inputs");
 
         let mut early = PathState::new(9, 0.25_f64.next_down());
-        early.set(state_keys::SPOT, 120.0);
+        early.set(StateKey::Spot, 120.0);
         accrual.on_event(&mut early).unwrap();
         assert_eq!(accrual.next_obs_idx, 0);
 
         // Both observations in range
         let mut state1 = PathState::new(10, 0.25);
-        state1.set(state_keys::SPOT, 100.0);
+        state1.set(StateKey::Spot, 100.0);
         accrual.on_event(&mut state1).expect("valid payoff event");
 
         let mut state2 = PathState::new(20, 0.5);
-        state2.set(state_keys::SPOT, 98.0);
+        state2.set(StateKey::Spot, 98.0);
         accrual.on_event(&mut state2).expect("valid payoff event");
 
         let value = accrual.value(Currency::EUR).expect("valid payoff");
@@ -380,15 +368,15 @@ mod tests {
 
         // Only 2 out of 3 in range
         let mut state1 = PathState::new(10, 0.25);
-        state1.set(state_keys::SPOT, 100.0); // In range
+        state1.set(StateKey::Spot, 100.0); // In range
         accrual.on_event(&mut state1).expect("valid payoff event");
 
         let mut state2 = PathState::new(20, 0.5);
-        state2.set(state_keys::SPOT, 110.0); // Out of range
+        state2.set(StateKey::Spot, 110.0); // Out of range
         accrual.on_event(&mut state2).expect("valid payoff event");
 
         let mut state3 = PathState::new(30, 0.75);
-        state3.set(state_keys::SPOT, 98.0); // In range
+        state3.set(StateKey::Spot, 98.0); // In range
         accrual.on_event(&mut state3).expect("valid payoff event");
 
         let value = accrual.value(Currency::USD).expect("valid payoff");
@@ -405,14 +393,14 @@ mod tests {
 
         // Exactly at lower boundary (should be in range)
         let mut state = PathState::new(10, 0.25);
-        state.set(state_keys::SPOT, 95.0);
+        state.set(StateKey::Spot, 95.0);
         accrual.on_event(&mut state).expect("valid payoff event");
 
         assert_eq!(accrual.days_in_range, 1);
 
         // Exactly at upper boundary (should be in range)
         accrual.reset();
-        state.set(state_keys::SPOT, 105.0);
+        state.set(StateKey::Spot, 105.0);
         accrual.on_event(&mut state).expect("valid payoff event");
 
         assert_eq!(accrual.days_in_range, 1);
@@ -425,7 +413,7 @@ mod tests {
             .expect("valid range accrual inputs");
 
         let mut state = PathState::new(10, 0.25);
-        state.set(state_keys::SPOT, 100.0);
+        state.set(StateKey::Spot, 100.0);
         accrual.on_event(&mut state).expect("valid payoff event");
 
         assert_eq!(accrual.days_in_range, 1);
@@ -454,12 +442,12 @@ mod tests {
 
         // Simulate 1 future observation in range
         let mut state1 = PathState::new(10, 0.25);
-        state1.set(state_keys::SPOT, 100.0); // In range
+        state1.set(StateKey::Spot, 100.0); // In range
         accrual.on_event(&mut state1).expect("valid payoff event");
 
         // Simulate 1 future observation out of range
         let mut state2 = PathState::new(20, 0.5);
-        state2.set(state_keys::SPOT, 110.0); // Out of range
+        state2.set(StateKey::Spot, 110.0); // Out of range
         accrual.on_event(&mut state2).expect("valid payoff event");
 
         let value = accrual.value(Currency::USD).expect("valid payoff");
@@ -483,7 +471,7 @@ mod tests {
         .expect("valid range accrual inputs");
 
         let mut state = PathState::new(10, 0.25);
-        state.set(state_keys::SPOT, 100.0);
+        state.set(StateKey::Spot, 100.0);
         accrual.on_event(&mut state).expect("valid payoff event");
 
         accrual.reset();
@@ -502,7 +490,7 @@ mod tests {
             RangeAccrualPayoff::new(vec![0.25, 0.5], 95.0, 105.0, 0.08, 100_000.0).unwrap();
         assert!(payoff.on_event(&mut PathState::new(1, 0.25)).is_err());
         let mut state = PathState::new(2, 0.5);
-        state.set(state_keys::SPOT, 100.0);
+        state.set(StateKey::Spot, 100.0);
         assert!(payoff.on_event(&mut state).is_err());
         assert!(payoff.value(Currency::USD).is_err());
         assert_eq!(payoff.next_obs_idx, 0);
@@ -548,7 +536,7 @@ mod tests {
         for _ in 0..2 {
             payoff.reset();
             let mut state = PathState::new(1, 0.5);
-            state.set(state_keys::SPOT, 100.0);
+            state.set(StateKey::Spot, 100.0);
             payoff.on_event(&mut state).expect("observations");
             assert!(payoff.on_event(&mut state).is_err());
             assert_eq!(payoff.next_obs_idx, 2);

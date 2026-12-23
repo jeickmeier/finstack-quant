@@ -245,19 +245,7 @@ impl CliquetCallPayoff {
 }
 
 impl Payoff for CliquetCallPayoff {
-    fn observation_dates(&self) -> &[Option<time::Date>] {
-        self.calendar.as_deref().unwrap_or_default()
-    }
-
-    fn capture_settlement(
-        &self,
-        step: usize,
-        time: f64,
-        amount: Money,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        super::record_settlement(path, step, time, None, amount, "cliquet")
-    }
+    observation_methods!("cliquet");
 
     fn capture(
         &self,
@@ -330,7 +318,7 @@ mod tests {
         assert_eq!(payoff.reset_dates.len(), spots.len());
         for (index, &spot) in spots.iter().enumerate() {
             let mut state = PathState::new(index + 1, payoff.reset_dates[index]);
-            state.set(crate::monte_carlo::traits::state_keys::SPOT, spot);
+            state.set(crate::monte_carlo::traits::StateKey::Spot, spot);
             payoff.on_event(&mut state).unwrap();
         }
     }
@@ -433,7 +421,7 @@ mod tests {
 
     #[test]
     fn skipped_reset_is_not_replaced_with_a_later_spot() {
-        use crate::monte_carlo::traits::state_keys;
+        use crate::monte_carlo::traits::StateKey;
         let reset_dates = vec![0.25, 0.5, 0.75, 1.0];
         let mut cliquet = CliquetCallPayoff::new(CliquetCallParams {
             reset_dates,
@@ -448,7 +436,7 @@ mod tests {
         .expect("test fixture is well-formed");
 
         let mut state = PathState::new(1, 0.5);
-        state.set(state_keys::SPOT, 110.0);
+        state.set(StateKey::Spot, 110.0);
         assert!(cliquet.on_event(&mut state).is_err());
         assert!(cliquet.reset_spots.is_empty());
         assert!(cliquet.value(Currency::USD).is_err());

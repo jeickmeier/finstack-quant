@@ -14,7 +14,7 @@ Per-item detail is in the rustdoc (`cargo doc -p finstack-quant-models --open`).
 | `discretization/` | Time-stepping and exact transitions | all except `qe_common` (`pub(crate)`); no flat re-exports |
 | `engine/` | Generic simulation loop, config, path capture, fractional-noise path loop | files are private `mod`s; `McEngine`, `McPricingInputs`, `McEngineConfig`, `MAX_NUM_PATHS`, `MAX_CAPTURED_PATHS`, `FractionalPath`, `simulate_path_fractional` are re-exported from `engine/mod.rs` |
 | `greeks/` | Likelihood-ratio and paired spot estimators | `lrm`, `finite_diff` (explicit grids and `FiniteDiffEstimate`), `gbm_european` (one exact step) |
-| `payoff/` | Contract definitions evaluated on `PathState`; `barrier` also owns the Brownian-bridge crossing test and `GOBET_MIRI_BETA` | `vanilla`, `asian`, `barrier`, `lookback`, `autocallable`, `cliquet`, `range_accrual` |
+| `payoff/` | Contract definitions evaluated on `PathState`; `barrier` also owns the Brownian-bridge crossing test | `vanilla`, `asian`, `barrier`, `lookback`, `autocallable`, `cliquet`, `range_accrual` |
 | `pricer/` | Higher-level workflows over `McEngine` | `european`, `path_dependent`, `lsmc`, `heston`, `basis`, `lsq`, `polynomial` |
 | `process/` | SDE definitions | all model modules (including Dupire `local_vol`); no flat re-exports |
 | `rng/` | Random and quasi-random generation | `philox`, `fbm`, `volterra` and core Sobol points via `pricer::path_dependent::SobolProfile`; `poisson` lives in `finstack_quant_core::math::random`; Brownian-bridge construction is in `pricer/path_dependent/sobol_bridge.rs` |
@@ -24,7 +24,7 @@ Per-item detail is in the rustdoc (`cargo doc -p finstack-quant-models --open`).
 | File | Role |
 |------|------|
 | `mod.rs` | Module declarations and Monte Carlo usage documentation |
-| `traits.rs` | `RandomStream`, `StochasticProcess`, `ProcessMetadata`, `Discretization`, `Payoff`, `PathState`, `StateKey`, `state_keys`, `ProportionalDiffusion` |
+| `traits.rs` | `RandomStream`, `StochasticProcess`, `ProcessMetadata`, `Discretization`, `Payoff`, `PathState`, `StateKey`, `ProportionalDiffusion` |
 | `control_variate.rs` | `apply_control_variate` — antithetic pairing lives in the engine loop, not here |
 | `estimate.rs` | `Estimate` with raw f64 mean, standard error, interval, counts and standard deviation |
 | `results.rs` | `MoneyEstimate`, `Sampling`, `MonteCarloResult`, `RunMetadata` — currency-tagged outputs and sampling diagnostics |

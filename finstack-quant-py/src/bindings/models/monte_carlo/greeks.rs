@@ -79,7 +79,7 @@ fn finite_diff_gamma(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<PyFini
         .map_err(core_to_py)
 }
 
-pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyFiniteDiffEstimate>()?;
     m.add_function(wrap_pyfunction!(finite_diff_delta, m)?)?;
     m.add_function(wrap_pyfunction!(finite_diff_gamma, m)?)?;

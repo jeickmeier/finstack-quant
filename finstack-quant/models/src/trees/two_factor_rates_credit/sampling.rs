@@ -117,34 +117,20 @@ impl RatesCreditTree {
                 Some(t) => t,
                 None => self.fallback_hazard_terms(step, hazard_node, dt),
             };
-            output.push(RatesCreditPathState {
+            output.push(RatesCreditPathState::new(
                 step,
                 time,
-                rate_node,
-                hazard_node,
-                short_rate: rate.level,
-                hazard_rate: hazard.level,
-                discount_to_next: rate.decay_to_next,
-                survival_to_next: hazard.decay_to_next,
-                default_to_next: hazard.complement_to_next,
-            });
+                [rate_node, hazard_node],
+                rate,
+                hazard,
+            ));
 
             std::hint::black_box(self.rate_terms.get(step + 1, r_lookup));
             std::hint::black_box(self.hazard_terms.get(step + 1, h_lookup));
-            let p_r = rate.up_prob;
-            let p_h = hazard.up_prob;
-            let (up_up, up_down, down_up, down_down) = self.joint_probabilities(p_r, p_h);
+            let moves = self.joint_probabilities(rate.up_prob, hazard.up_prob);
             let u01 = rng.next_u01();
             let draw = if antithetic { 1.0 - u01 } else { u01 };
-            let (rate_up, hazard_up) = Self::sampled_moves(
-                RatesCreditTransition {
-                    up_up,
-                    up_down,
-                    down_up,
-                    down_down,
-                },
-                draw,
-            );
+            let (rate_up, hazard_up) = Self::sampled_moves(moves, draw);
             rate_node += usize::from(rate_up);
             hazard_node += usize::from(hazard_up);
         }
@@ -152,17 +138,13 @@ impl RatesCreditTree {
         // Terminal step `end_step` (no RNG draw or transition needed).
         let rate = self.cached_rate_terms(end_step, rate_node, dt);
         let hazard = self.cached_hazard_terms(end_step, hazard_node, dt);
-        output.push(RatesCreditPathState {
-            step: end_step,
-            time: times[end_step],
-            rate_node,
-            hazard_node,
-            short_rate: rate.level,
-            hazard_rate: hazard.level,
-            discount_to_next: rate.decay_to_next,
-            survival_to_next: hazard.decay_to_next,
-            default_to_next: hazard.complement_to_next,
-        });
+        output.push(RatesCreditPathState::new(
+            end_step,
+            times[end_step],
+            [rate_node, hazard_node],
+            rate,
+            hazard,
+        ));
         Ok(())
     }
 
@@ -190,17 +172,13 @@ impl RatesCreditTree {
         let raw_hazard = self.hazard_at_node(step, hazard_node)?;
         let rate = self.rate_node_terms(step, raw_rate, dt);
         let hazard = self.hazard_node_terms(step, raw_hazard, dt);
-        Ok(RatesCreditPathState {
+        Ok(RatesCreditPathState::new(
             step,
             time,
-            rate_node,
-            hazard_node,
-            short_rate: rate.level,
-            hazard_rate: hazard.level,
-            discount_to_next: rate.decay_to_next,
-            survival_to_next: hazard.decay_to_next,
-            default_to_next: hazard.complement_to_next,
-        })
+            [rate_node, hazard_node],
+            rate,
+            hazard,
+        ))
     }
 
     /// Rate nodes of row `step` that sampled paths usually visit.
@@ -290,16 +268,30 @@ impl RatesCreditTree {
     }
 
     #[inline]
-    pub(super) fn sampled_moves(probabilities: RatesCreditTransition, draw: f64) -> (bool, bool) {
-        let up_up_cutoff = probabilities.up_up;
-        let up_down_cutoff = up_up_cutoff + probabilities.up_down;
-        let down_up_cutoff = up_down_cutoff + probabilities.down_up;
+    pub(super) fn sampled_moves(
+        (up_up, up_down, down_up, _): (f64, f64, f64, f64),
+        draw: f64,
+    ) -> (bool, bool) {
+        let up_up_cutoff = up_up;
+        let up_down_cutoff = up_up_cutoff + up_down;
+        let down_up_cutoff = up_down_cutoff + down_up;
         let both_up = draw < up_up_cutoff;
         let rate_up = draw < up_down_cutoff;
         (rate_up, both_up | (!rate_up & (draw < down_up_cutoff)))
     }
 
-    /// Couple the two marginal up-probabilities into joint cell probabilities.
+    /// Couple the two marginal up-probabilities into joint cell probabilities
+    /// at the configured correlation; see [`Self::joint_moves`].
+    #[inline]
+    pub(super) fn joint_probabilities(&self, p_r: f64, p_h: f64) -> (f64, f64, f64, f64) {
+        let var_r = p_r * (1.0 - p_r);
+        let var_h = p_h * (1.0 - p_h);
+        Self::joint_moves(p_r, p_h, self.config.correlation * (var_r * var_h).sqrt())
+    }
+
+    /// Joint probabilities `(up_up, up_down, down_up, down_down)` of the two
+    /// factors' moves, the rate factor first, from each factor's
+    /// up-probability and the moves' covariance.
     ///
     /// The joint law of two Bernoullis has exactly one degree of freedom once
     /// the marginals are fixed, so it is built from the single joint-up
@@ -319,9 +311,7 @@ impl RatesCreditTree {
     /// `p_uu + p_ud = p_r` and `p_uu + p_du = p_h` hold identically — which is
     /// what keeps the forward Arrow-Debreu recursion and the backward
     /// induction exact duals, so the calibrated tree still reprices both input
-    /// curves. The previous formulation clamped all four cells independently
-    /// and renormalised, which silently perturbed the marginals (and hence the
-    /// curve repricing) whenever a cell hit the clamp.
+    /// curves.
     ///
     /// `a` is confined to the Fréchet interval
     /// `[max(0, p_r + p_h − 1), min(p_r, p_h)]` purely as a numerical guard:
@@ -334,26 +324,17 @@ impl RatesCreditTree {
     /// 1 the two bounds are the same number in exact arithmetic, but
     /// `1 + p − 1` can round one ulp above `p`. The upper bound wins, since it
     /// keeps `p_ud` and `p_du` non-negative.
-    #[inline]
-    pub(super) fn joint_probabilities(&self, p_r: f64, p_h: f64) -> (f64, f64, f64, f64) {
-        let a_target = if self.config.correlation == 0.0 {
-            p_r * p_h
-        } else {
-            let var_r = p_r * (1.0 - p_r);
-            let var_h = p_h * (1.0 - p_h);
-            p_r * p_h + self.config.correlation * (var_r * var_h).sqrt()
-        };
-
-        let a_hi = p_r.min(p_h);
-        let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
+    #[inline(always)]
+    pub(super) fn joint_moves(p_r: f64, p_h: f64, covariance: f64) -> (f64, f64, f64, f64) {
+        let target = p_r * p_h + covariance;
+        let hi = p_r.min(p_h);
+        let lo = (p_r + p_h - 1.0).max(0.0).min(hi);
         debug_assert!(
-            a_target >= a_lo - 1e-9 && a_target <= a_hi + 1e-9,
+            target >= lo - 1e-9 && target <= hi + 1e-9,
             "calibration must have rejected an infeasible correlation before \
-             pricing: p_r={p_r}, p_h={p_h}, a={a_target}, bounds=[{a_lo}, {a_hi}]"
+             pricing: p_r={p_r}, p_h={p_h}, a={target}, bounds=[{lo}, {hi}]"
         );
-        let a = a_target.clamp(a_lo, a_hi);
-
-        // Marginals are exact by construction.
+        let a = target.max(lo).min(hi);
         (a, p_r - a, p_h - a, 1.0 - p_r - p_h + a)
     }
 

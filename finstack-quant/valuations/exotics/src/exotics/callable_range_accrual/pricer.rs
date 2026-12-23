@@ -129,7 +129,7 @@ impl Payoff for CallableRangeAccrualPayoff {
         if event.payment_date.is_some() {
             self.bank_at_final_payment = Some(
                 state
-                    .get_key(StateKey::BankAccount)
+                    .get(StateKey::BankAccount)
                     .filter(|b| b.is_finite() && *b > 0.0)
                     .ok_or_else(|| {
                         finstack_quant_core::Error::Validation(
@@ -143,7 +143,7 @@ impl Payoff for CallableRangeAccrualPayoff {
             // The accrual range is tested against the *term* reference rate
             // reconstructed from the simulated short rate via the HW1F affine
             // bond formula, not the instantaneous short rate r(t) directly.
-            let short_rate = state.get_key(StateKey::ShortRate).ok_or_else(|| {
+            let short_rate = state.get(StateKey::ShortRate).ok_or_else(|| {
                 finstack_quant_core::Error::Validation("missing observation short rate".into())
             })?;
             let reference_rate = event.forward_coeffs.simple_forward(short_rate);
@@ -169,7 +169,7 @@ impl Payoff for CallableRangeAccrualPayoff {
         let event = self.events[index];
         if path.request().events
             && event.is_observation
-            && let Some(rate) = state.get_key(StateKey::ShortRate)
+            && let Some(rate) = state.get(StateKey::ShortRate)
         {
             let reference = event.forward_coeffs.simple_forward(rate);
             let kind = if self.is_in_range(reference) {

@@ -396,16 +396,12 @@ impl JsWorkoutLgdBuilder {
     }
 }
 
-/// Validate one collateral piece for workout recovery.
-/// @param piece - Object or JSON text with a collateral type such as `real_estate`, finite nonnegative `book_value` in the claim currency and a fractional `haircut` in [0, 1].
-/// @returns The checked piece in canonical wire form.
-/// @throws FinstackError for unknown types, missing or extra fields or invalid amounts or haircuts.
-#[wasm_bindgen(js_name = collateralPiece, unchecked_return_type = "generated.models.CollateralPiece")]
-pub fn collateral_piece(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.CollateralPiece | string")]
-    piece: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&from_js_json::<CollateralPiece>(&piece, "piece")?)
+checked_inputs! {
+    /// Validate one collateral piece for workout recovery.
+    /// @param piece - Object or JSON text with a collateral type such as `real_estate`, finite nonnegative `book_value` in the claim currency and a fractional `haircut` in [0, 1].
+    /// @returns The checked piece in canonical wire form.
+    /// @throws FinstackError for unknown types, missing or extra fields or invalid amounts or haircuts.
+    fn collateral_piece(piece: CollateralPiece => "generated.models.CollateralPiece | string") -> "generated.models.CollateralPiece" as collateralPiece;
 }
 
 /// Net liquidation value of a collateral piece after its haircut.

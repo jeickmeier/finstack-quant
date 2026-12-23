@@ -292,7 +292,7 @@ pub fn price_bermudan_lmm(
             // (Hard-coding `start_idx = 0` would make the numerator the
             // `T_0`-referenced `P(T_0,t)·Swap_t`, leaving a spurious
             // `P(T_0,t)` factor against this `t`-referenced deflator.)
-            let numeraire = pathwise_terminal_numeraire(forwards, params, t_exercise);
+            let numeraire = params.bond_ratio(forwards, first_alive, n);
             let deflated = if numeraire > 0.0 {
                 intrinsic / numeraire
             } else {
@@ -386,7 +386,7 @@ pub fn price_bermudan_lmm(
             let forwards = &all_paths[i][step];
             let alive = first_alive_forward(&params.tenors[..n], t);
             let inputs = compute_swap_rate_and_annuity(forwards, &params.accrual_factors, alive, n);
-            let bond = pathwise_terminal_numeraire(forwards, params, t);
+            let bond = params.bond_ratio(forwards, alive, n);
             (inputs, bond)
         };
         capture.finish(
@@ -644,34 +644,6 @@ fn compute_swap_rate_and_annuity(
 /// the co-terminal swap.
 pub(crate) fn first_alive_forward(tenors: &[f64], t: f64) -> usize {
     tenors.partition_point(|&tenor| tenor + 1e-8 < t)
-}
-
-/// Pathwise terminal-measure numéraire `P(t, T_N)` at time `t`.
-///
-/// Under the LMM terminal measure the numéraire is the zero-coupon bond
-/// `P(t, T_N)`. From the forward rates still *alive* at time `t` it is the
-/// product of single-period discount factors
-///
-/// ```text
-/// P(t, T_N) = Π_{j = first_alive(t)}^{N-1} 1 / (1 + τ_j F_j(t))
-/// ```
-///
-/// A forward `j` is alive while its fixing date `T_j >= t`. This matches
-/// the numéraire `LmmProcess::populate_path_state` records as
-/// `"lmm_numeraire"`; it is recomputed here because the engine works with
-/// raw forward-rate path states rather than `PathState`.
-fn pathwise_terminal_numeraire(forwards: &[f64], params: &LmmParams, t: f64) -> f64 {
-    let n = params.num_forwards;
-    // First alive forward: the first index with tenor T_j >= t.
-    let first_alive = first_alive_forward(&params.tenors[..n], t);
-    let mut numeraire = 1.0;
-    for (fwd, tau) in forwards[first_alive..n]
-        .iter()
-        .zip(&params.accrual_factors[first_alive..n])
-    {
-        numeraire /= 1.0 + tau * fwd;
-    }
-    numeraire
 }
 
 #[cfg(test)]

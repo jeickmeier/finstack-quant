@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 impl CdsTranchePricer {
     #[cfg(test)]
-    pub(super) fn copula(&self) -> Box<dyn finstack_quant_models::correlation::Copula> {
+    pub(super) fn copula(&self) -> finstack_quant_models::correlation::Copula {
         self.copula_spec.build().expect("validated copula")
     }
 

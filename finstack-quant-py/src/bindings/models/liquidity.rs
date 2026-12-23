@@ -162,17 +162,11 @@ py_getters!(PyImpactEstimate("ImpactEstimate", module = "finstack_quant.models.l
     execution_risk -> f64 = s.inner.execution_risk();
 });
 
-impl PyImpactEstimate {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyImpactEstimate,
     "ImpactEstimate",
-    module = "finstack_quant.models.liquidity"
+    module = "finstack_quant.models.liquidity",
+    table = to_table
 );
 #[pymethods]
 impl PyImpactEstimate {
@@ -212,17 +206,11 @@ py_getters!(PyExecutionTrajectory("ExecutionTrajectory", module = "finstack_quan
     cost_variance -> f64 = s.inner.cost_variance();
 });
 
-impl PyExecutionTrajectory {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyExecutionTrajectory,
     "ExecutionTrajectory",
-    module = "finstack_quant.models.liquidity"
+    module = "finstack_quant.models.liquidity",
+    table = to_table
 );
 #[pymethods]
 impl PyExecutionTrajectory {
@@ -271,17 +259,11 @@ py_getters!(PyLvarBangiaScalar("LvarBangiaScalar", module = "finstack_quant.mode
     lvar_ratio -> Option<f64> = s.inner.lvar_ratio();
 });
 
-impl PyLvarBangiaScalar {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyLvarBangiaScalar,
     "LvarBangiaScalar",
-    module = "finstack_quant.models.liquidity"
+    module = "finstack_quant.models.liquidity",
+    table = to_table
 );
 #[pymethods]
 impl PyLvarBangiaScalar {
@@ -530,13 +512,6 @@ impl PyTradingLiquidity {
     }
 }
 
-impl PyTradingLiquidity {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 wire_methods!(
     PyTradingLiquidity,
     TradingLiquidity,
@@ -547,7 +522,8 @@ wire_methods!(
 tabular_methods!(
     PyTradingLiquidity,
     "TradingLiquidity",
-    module = "finstack_quant.models.liquidity"
+    module = "finstack_quant.models.liquidity",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.liquidity", "trading_liquidity")]
@@ -662,34 +638,12 @@ fn kyle_volume_proxy(
 }
 
 /// Register the `models.liquidity` Python domain.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "liquidity")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "liquidity",
         pydoc!("finstack_quant.models.liquidity", "__module__"),
-    )?;
-    m.add_class::<PyAlmgrenChrissModel>()?;
-    m.add_class::<PyExecutionTrajectory>()?;
-    m.add_class::<PyImpactEstimate>()?;
-    m.add_class::<PyKyleLambdaModel>()?;
-    m.add_class::<PyLiquidationHorizon>()?;
-    m.add_class::<PyLiquidityProfile>()?;
-    m.add_class::<PyLvarBangiaScalar>()?;
-    m.add_class::<PyTradeParams>()?;
-    m.add_class::<PyTradingLiquidity>()?;
-    m.add_function(wrap_pyfunction!(roll_effective_spread, &m)?)?;
-    m.add_function(wrap_pyfunction!(amihud_illiquidity, &m)?)?;
-    m.add_function(wrap_pyfunction!(days_to_liquidate, &m)?)?;
-    m.add_function(wrap_pyfunction!(liquidity_tier, &m)?)?;
-    m.add_function(wrap_pyfunction!(lvar_bangia, &m)?)?;
-    m.add_function(wrap_pyfunction!(lvar_bangia_from_return_var, &m)?)?;
-    m.add_function(wrap_pyfunction!(lvar_bangia_table, &m)?)?;
-    m.add_function(wrap_pyfunction!(liquidation_table, &m)?)?;
-    m.add_function(wrap_pyfunction!(kyle_volume_proxy, &m)?)?;
-    m.add_function(wrap_pyfunction!(trading_liquidity, &m)?)?;
-    let all = pyo3::types::PyList::new(
-        py,
-        [
+        &[
             "AlmgrenChrissModel",
             "ExecutionTrajectory",
             "ImpactEstimate",
@@ -710,8 +664,27 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "roll_effective_spread",
             "trading_liquidity",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-    Ok(())
+        |m| {
+            m.add_class::<PyAlmgrenChrissModel>()?;
+            m.add_class::<PyExecutionTrajectory>()?;
+            m.add_class::<PyImpactEstimate>()?;
+            m.add_class::<PyKyleLambdaModel>()?;
+            m.add_class::<PyLiquidationHorizon>()?;
+            m.add_class::<PyLiquidityProfile>()?;
+            m.add_class::<PyLvarBangiaScalar>()?;
+            m.add_class::<PyTradeParams>()?;
+            m.add_class::<PyTradingLiquidity>()?;
+            m.add_function(wrap_pyfunction!(roll_effective_spread, m)?)?;
+            m.add_function(wrap_pyfunction!(amihud_illiquidity, m)?)?;
+            m.add_function(wrap_pyfunction!(days_to_liquidate, m)?)?;
+            m.add_function(wrap_pyfunction!(liquidity_tier, m)?)?;
+            m.add_function(wrap_pyfunction!(lvar_bangia, m)?)?;
+            m.add_function(wrap_pyfunction!(lvar_bangia_from_return_var, m)?)?;
+            m.add_function(wrap_pyfunction!(lvar_bangia_table, m)?)?;
+            m.add_function(wrap_pyfunction!(liquidation_table, m)?)?;
+            m.add_function(wrap_pyfunction!(kyle_volume_proxy, m)?)?;
+            m.add_function(wrap_pyfunction!(trading_liquidity, m)?)?;
+            Ok(())
+        },
+    )
 }

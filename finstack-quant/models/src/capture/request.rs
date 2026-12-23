@@ -337,8 +337,6 @@ fn score(id: usize, seed: u64) -> u64 {
 /// Immutable selection shared by workers. Ranked entries are ordered by ID.
 #[derive(Debug, Clone)]
 pub enum PathSelection {
-    /// Capture disabled.
-    None,
     /// Full population.
     All,
     /// Pinned score and physical ID.
@@ -352,7 +350,6 @@ impl PathSelection {
     /// * `id` - Zero-based physical trajectory ID.
     pub fn contains(&self, id: usize) -> bool {
         match self {
-            Self::None => false,
             Self::All => true,
             Self::Ranked(ids) => ids.binary_search_by_key(&id, |&(_, i)| i).is_ok(),
         }
@@ -367,7 +364,6 @@ impl PathSelection {
             return Ok(Vec::new());
         }
         let size = match self {
-            Self::None => 0,
             Self::All => range.len(),
             Self::Ranked(ids) => {
                 ids.partition_point(|&(_, i)| i < range.end)

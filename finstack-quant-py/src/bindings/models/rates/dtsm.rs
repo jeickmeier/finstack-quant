@@ -23,7 +23,7 @@ use finstack_quant_models::rates::dtsm::{
 };
 use numpy::{IntoPyArray, PyArray2, ndarray::Array2};
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule, PyType};
+use pyo3::types::{PyModule, PyType};
 
 fn extract_dates(
     dates: Option<&Bound<'_, PyAny>>,
@@ -221,16 +221,11 @@ py_py_getters!(PyYieldPanel("YieldPanel", module = "finstack_quant.models.rates.
     dates -> PyResult<Option<Vec<Bound<'py, PyAny>>>> = dates_to_py(py, s.inner.dates.as_deref());
 });
 
-impl PyYieldPanel {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyYieldPanel,
     "YieldPanel",
     module = "finstack_quant.models.rates.dtsm",
+    table = to_table,
     custom_pandas
 );
 wire_methods!(
@@ -289,16 +284,11 @@ impl PyFactorTimeSeries {
     }
 }
 
-impl PyFactorTimeSeries {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyFactorTimeSeries,
     "FactorTimeSeries",
     module = "finstack_quant.models.rates.dtsm",
+    table = to_table,
     custom_pandas
 );
 wire_methods!(
@@ -430,16 +420,11 @@ py_getters!(PyYieldForecast("YieldForecast", module = "finstack_quant.models.rat
     upper_95 -> Vec<f64> = s.inner.upper_95.clone();
 });
 
-impl PyYieldForecast {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyYieldForecast,
     "YieldForecast",
-    module = "finstack_quant.models.rates.dtsm"
+    module = "finstack_quant.models.rates.dtsm",
+    table = to_table
 );
 wire_methods!(
     PyYieldForecast,
@@ -556,16 +541,11 @@ py_getters!(PyYieldPca("YieldPca", module = "finstack_quant.models.rates.dtsm") 
     mean_offset -> Vec<f64> = s.inner.mean_offset().as_slice().to_vec();
 });
 
-impl PyYieldPca {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyYieldPca,
     "YieldPca",
     module = "finstack_quant.models.rates.dtsm",
+    table = to_table,
     unnamed_index = "tenor"
 );
 wire_methods!(
@@ -618,16 +598,11 @@ py_getters!(PyYieldPcaView("YieldPcaView", module = "finstack_quant.models.rates
     num_components -> usize = s.inner.eigenvalues.len();
 });
 
-impl PyYieldPcaView {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyYieldPcaView,
     "YieldPcaView",
     module = "finstack_quant.models.rates.dtsm",
+    table = to_table,
     unnamed_index = "tenor"
 );
 wire_methods!(
@@ -646,24 +621,12 @@ fn nelson_siegel_yields(lambda_: f64, factors: [f64; 3], tenors: Vec<f64>) -> Py
 }
 
 /// Build the `finstack_quant.models.rates.dtsm` submodule.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "dtsm")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "dtsm",
         pydoc!("finstack_quant.models.rates.dtsm", "__module__"),
-    )?;
-
-    m.add_class::<PyDieboldLi>()?;
-    m.add_class::<PyFactorTimeSeries>()?;
-    m.add_class::<PyYieldForecast>()?;
-    m.add_class::<PyYieldPanel>()?;
-    m.add_class::<PyYieldPca>()?;
-    m.add_class::<PyYieldPcaView>()?;
-    m.add_function(wrap_pyfunction!(nelson_siegel_yields, &m)?)?;
-
-    let all = PyList::new(
-        py,
-        [
+        &[
             "DieboldLi",
             "FactorTimeSeries",
             "YieldForecast",
@@ -672,9 +635,15 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "YieldPcaView",
             "nelson_siegel_yields",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-
-    Ok(())
+        |m| {
+            m.add_class::<PyDieboldLi>()?;
+            m.add_class::<PyFactorTimeSeries>()?;
+            m.add_class::<PyYieldForecast>()?;
+            m.add_class::<PyYieldPanel>()?;
+            m.add_class::<PyYieldPca>()?;
+            m.add_class::<PyYieldPcaView>()?;
+            m.add_function(wrap_pyfunction!(nelson_siegel_yields, m)?)?;
+            Ok(())
+        },
+    )
 }

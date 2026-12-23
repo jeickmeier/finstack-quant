@@ -3,7 +3,9 @@
 //! log-linear discount factors (1y .96, 2y .91, 3y .86, 5y .78) and
 //! exponential survival under constant intensities of 1% and 1.5%.
 
-use finstack_quant_models::trees::tree_framework::{LatticeSpread, NodeState, TreeValuator};
+use finstack_quant_models::trees::tree_framework::{
+    LatticeSpread, NodeClaim, NodeState, TreeValuator,
+};
 use finstack_quant_models::trees::two_factor_rates_credit::{
     NodeCoupon, RatesCreditCalibrationTargets, RatesCreditConfig, RatesCreditTree,
 };
@@ -13,17 +15,17 @@ use finstack_quant_models::trees::two_factor_rates_credit::{
 struct UnitAtMaturity;
 
 impl TreeValuator for UnitAtMaturity {
-    fn value_at_maturity(&self, _state: &NodeState) -> finstack_quant_core::Result<f64> {
-        Ok(1.0)
+    fn claim_at_maturity(&self, _state: &NodeState) -> finstack_quant_core::Result<NodeClaim> {
+        Ok(NodeClaim::settled(1.0))
     }
 
-    fn value_at_node(
+    fn claim_at_node(
         &self,
         _state: &NodeState,
         continuation_value: f64,
         _dt: f64,
-    ) -> finstack_quant_core::Result<f64> {
-        Ok(continuation_value)
+    ) -> finstack_quant_core::Result<NodeClaim> {
+        Ok(NodeClaim::settled(continuation_value))
     }
 }
 

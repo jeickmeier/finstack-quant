@@ -4,7 +4,9 @@
 //! `FactorModelConfig` cross the boundary as plain objects, so their Rust
 //! methods are free functions here.
 
-use crate::utils::input::{from_js_json, js_square_matrix, js_string, js_string_seq};
+use crate::utils::input::{
+    from_js_json, js_square_matrix, js_string, js_string_seq, opt_from_js_json,
+};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_factor::{FactorCovarianceMatrix, FactorId, FactorModelConfig};
 use wasm_bindgen::prelude::*;
@@ -69,21 +71,13 @@ pub fn factor_model_config(
     )]
     unmatched_policy: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let present = |value: Option<JsValue>| value.filter(|v| !v.is_undefined() && !v.is_null());
     let config = FactorModelConfig::new(
         from_js_json(&factors, "factors")?,
         from_js_json(&covariance, "covariance")?,
         from_js_json(&matching, "matching")?,
-        present(risk_measure)
-            .map(|value| from_js_json(&value, "riskMeasure"))
-            .transpose()?
-            .unwrap_or_default(),
-        present(bump_config)
-            .map(|value| from_js_json(&value, "bumpConfig"))
-            .transpose()?,
-        present(unmatched_policy)
-            .map(|value| from_js_json(&value, "unmatchedPolicy"))
-            .transpose()?,
+        opt_from_js_json(risk_measure.as_ref(), "riskMeasure")?.unwrap_or_default(),
+        opt_from_js_json(bump_config.as_ref(), "bumpConfig")?,
+        opt_from_js_json(unmatched_policy.as_ref(), "unmatchedPolicy")?,
     )
     .map_err(to_js_err)?;
     to_js_value(&config)

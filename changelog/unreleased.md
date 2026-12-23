@@ -163,6 +163,53 @@
 - **Rust only:** the `analytics_extended` benchmark target is gone. Its checks
   against fixed values now run in `analytics_coverage`.
 
+### Pricing models: one implementation per calculation
+
+- **Prices do not change.** Copulas, recovery, closed forms, SABR, the PDE
+  solver, the lattices and Monte Carlo each lose their duplicate versions of a
+  calculation, and every probed result matches the old one bit for bit. The one
+  exception needs direct Rust use: `simulate_fractional_batch_philox` with an odd
+  number of steps can differ in the last digit, on about one path in 10,000. The
+  rough-volatility option models always use 100 steps.
+- **`hw_bond_vol` is removed (breaking)** from Rust and Python, and `hwBondVol`
+  from WASM. Use `HullWhiteParams(kappa, sigma).bond_vol(t, expiry, maturity)`.
+- **Lattices are faster.** Pricing on a short-rate tree takes 0.6 to 0.8 of the
+  time it did, calibrating a Black-Derman-Toy tree about 0.65, and pricing a bond
+  on the rates-credit lattice 0.5 to 0.7.
+- **Some building blocks are slower:** a batch of rough-volatility paths by 6% to
+  11%, a single rough Bergomi, Cheyette or QE Heston step by about 5%, and a
+  single implicit time step of the PDE solver by about 16%. Whole PDE solves take
+  1.00 to 1.06 of the time they did.
+- **Trees (Rust, breaking):** `TreeValuator` has two required methods,
+  `claim_at_maturity` and `claim_at_node`. `ShortRateTree::price` takes a
+  `LatticeSpread` and a valuator.
+- **Monte Carlo (Rust, breaking):** `PathState` reads and writes by `StateKey`
+  through `get` and `set`; the text keys in `state_keys` are gone.
+  `finite_diff_from_inputs` with a `FiniteDiffUnit` replaces the separate delta
+  and gamma functions. `LmmParams::bond_ratio` is the one product of forward
+  factors between two tenors.
+- **Correlation (Rust, breaking):** `Copula` is one type built from a
+  `CopulaSpec`. The trait and its four implementations are gone.
+  `RecoveryModel::Constant` holds its rate directly, without
+  `ConstantRecovery`.
+- **Also removed (Rust),** with no production caller:
+  - Monte Carlo: `PhiloxRng::{first_std_normal, at_normal_offset}`,
+    `IndependentEstimatorAccumulator::{get_count, get_simulated_paths,
+    observe_group}`, `GOBET_MIRI_BETA`,
+    `HullWhite1FParams::{theta_times, theta_values}`,
+    `GbmWithDividends::dividends_in_interval` and
+    `CirPlusPlusProcess::with_constant_shift`.
+  - Lattices: `ShortRateTreeConfig::with_curve_fit_tolerance_bp`, and
+    `clamped_share`, `has_clamped_nodes` and `is_saturated` on the rates-credit
+    tree.
+  - Credit and rates: `StochasticPrepaySpec::regime_switching`,
+    `StochasticDefaultSpec::student_t_copula`, the prepayment models'
+    `factor_loading` and `YieldPanel::from_labeled_rows`.
+    `StudentTCopula::mixing_quadrature` is now the function
+    `student_t_mixing_quadrature`, and `DistributionSummary::from_values` is
+    private to the crate.
+- JSON shapes and the other Python and WASM names do not change.
+
 ### Unused core functions removed (Rust)
 
 - **Removed from `finstack_quant_core::math::stats`,** with no production

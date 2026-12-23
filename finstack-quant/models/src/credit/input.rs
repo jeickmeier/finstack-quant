@@ -47,20 +47,7 @@ macro_rules! finite_credit_input {
             }
         }
 
-        impl serde::Serialize for $ty {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-                self.validate_finite().map_err(serde::ser::Error::custom)?;
-                $wire::serialize(self, serializer)
-            }
-        }
-
-        impl<'de> serde::Deserialize<'de> for $ty {
-            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-                let input = $wire::deserialize(deserializer)?;
-                input.validate_finite().map_err(serde::de::Error::custom)?;
-                Ok(input)
-            }
-        }
+        finstack_quant_core::checked_wire!($ty, $wire, <$ty>::validate_finite);
     };
 }
 

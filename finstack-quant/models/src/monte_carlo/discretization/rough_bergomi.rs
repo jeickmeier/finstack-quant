@@ -55,7 +55,7 @@
 //!   pricing for the rough Bergomi model." *Quantitative Finance*, 18(11),
 //!   1877–1886. `docs/REFERENCES.md#mccrickerd-pakkanen-2018`
 
-use super::super::process::rough_bergomi::RoughBergomiProcess;
+use super::super::process::rough_bergomi::{RoughBergomiParams, RoughBergomiProcess};
 use super::super::traits::{Discretization, StepInterval};
 use finstack_quant_core::math::time_grid::TimeGrid;
 
@@ -67,6 +67,21 @@ struct PreparedRoughBergomiStep {
     xi_t: f64,
     sqrt_xi_t: f64,
     convexity: f64,
+}
+
+impl PreparedRoughBergomiStep {
+    #[inline]
+    fn compute(params: &RoughBergomiParams, t: f64, dt: f64) -> finstack_quant_core::Result<Self> {
+        let xi_t = params.xi.get_value(t)?;
+        Ok(Self {
+            t,
+            dt,
+            sqrt_dt: dt.sqrt(),
+            xi_t,
+            sqrt_xi_t: xi_t.sqrt(),
+            convexity: 0.5 * params.eta * params.eta * t.powf(2.0 * params.hurst.get_value()),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -150,40 +165,18 @@ impl Discretization<RoughBergomiProcess> for RoughBergomiEuler {
     }
 
     fn prepare(&mut self, process: &RoughBergomiProcess, time_grid: &TimeGrid) {
-        let num_steps = time_grid.num_steps();
-        if num_steps == 0 {
-            self.prepared = None;
+        self.prepared = None;
+        if time_grid.num_steps() == 0 {
             return;
         }
         let params = process.params();
-        let two_h = 2.0 * params.hurst.get_value();
-        let eta = params.eta;
-        let sqrt_one_minus_rho_sq = (1.0 - params.rho * params.rho).max(0.0).sqrt();
-
-        let mut steps = Vec::with_capacity(num_steps);
-        for i in 0..num_steps {
-            let t = time_grid.time(i);
-            let dt = time_grid.dt(i);
-            let Ok(xi_t) = params.xi.get_value(t) else {
-                self.prepared = None;
-                return;
-            };
-            if !xi_t.is_finite() || xi_t < 0.0 {
-                self.prepared = None;
-                return;
-            }
-            steps.push(PreparedRoughBergomiStep {
-                t,
-                dt,
-                sqrt_dt: dt.sqrt(),
-                xi_t,
-                sqrt_xi_t: xi_t.sqrt(),
-                convexity: 0.5 * eta * eta * t.powf(two_h),
-            });
-        }
-        self.prepared = Some(PreparedRoughBergomi {
+        let steps: finstack_quant_core::Result<Vec<_>> = (0..time_grid.num_steps())
+            .map(|i| PreparedRoughBergomiStep::compute(params, time_grid.time(i), time_grid.dt(i)))
+            .collect();
+        // An invalid forward variance is reported by the direct step.
+        self.prepared = steps.ok().map(|steps| PreparedRoughBergomi {
             process_id: process.id(),
-            sqrt_one_minus_rho_sq,
+            sqrt_one_minus_rho_sq: super::independent_weight(params.rho),
             steps,
         });
     }
@@ -218,20 +211,15 @@ impl Discretization<RoughBergomiProcess> for RoughBergomiEuler {
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
         let params = process.params();
-        let h = params.hurst.get_value();
-        let eta = params.eta;
-        let rho = params.rho;
-        let xi_t = params.xi.get_value(t)?;
-        let c = PreparedRoughBergomiStep {
-            t,
-            dt,
-            sqrt_dt: dt.sqrt(),
-            xi_t,
-            sqrt_xi_t: xi_t.sqrt(),
-            convexity: 0.5 * eta * eta * t.powf(2.0 * h),
-        };
-        let sqrt_one_minus_rho_sq = (1.0 - rho * rho).max(0.0).sqrt();
-        step_with_constants(process, c, sqrt_one_minus_rho_sq, x, z, work)
+        let c = PreparedRoughBergomiStep::compute(params, t, dt)?;
+        step_with_constants(
+            process,
+            c,
+            super::independent_weight(params.rho),
+            x,
+            z,
+            work,
+        )
     }
 
     fn work_size(&self, _process: &RoughBergomiProcess) -> usize {

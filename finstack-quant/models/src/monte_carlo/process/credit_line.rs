@@ -428,13 +428,13 @@ impl StochasticProcess for CreditLineProcess {
     fn populate_path_state(&self, x: &[f64], state: &mut crate::monte_carlo::traits::PathState) {
         use crate::monte_carlo::traits::StateKey;
         if !x.is_empty() {
-            state.set_key(StateKey::Spot, x[0]);
+            state.set(StateKey::Spot, x[0]);
         }
         if x.len() >= 2 {
-            state.set_key(StateKey::ShortRate, x[1]);
+            state.set(StateKey::ShortRate, x[1]);
         }
         if x.len() >= 3 {
-            state.set_key(StateKey::CreditSpread, x[2]);
+            state.set(StateKey::CreditSpread, x[2]);
         }
     }
 }

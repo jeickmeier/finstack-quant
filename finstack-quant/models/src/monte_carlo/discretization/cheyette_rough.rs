@@ -75,7 +75,7 @@
 //!   Brownian semistationary processes." *Finance and Stochastics*, 21(4),
 //!   931–965. `docs/REFERENCES.md#bennedsen-lunde-pakkanen-2017`
 
-use super::super::process::cheyette_rough::CheyetteRoughVolProcess;
+use super::super::process::cheyette_rough::{CheyetteRoughVolParams, CheyetteRoughVolProcess};
 use super::super::traits::{Discretization, StepInterval};
 use finstack_quant_core::math::time_grid::TimeGrid;
 
@@ -86,6 +86,23 @@ struct PreparedCheyetteStep {
     sqrt_dt: f64,
     sigma_base_t: f64,
     convexity: f64,
+}
+
+impl PreparedCheyetteStep {
+    #[inline]
+    fn compute(
+        params: &CheyetteRoughVolParams,
+        t: f64,
+        dt: f64,
+    ) -> finstack_quant_core::Result<Self> {
+        Ok(Self {
+            t,
+            dt,
+            sqrt_dt: dt.sqrt(),
+            sigma_base_t: params.sigma_base.get_value(t)?,
+            convexity: 0.5 * params.eta * params.eta * t.powf(2.0 * params.hurst.get_value()),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -162,35 +179,18 @@ impl Discretization<CheyetteRoughVolProcess> for CheyetteRoughEuler {
     }
 
     fn prepare(&mut self, process: &CheyetteRoughVolProcess, time_grid: &TimeGrid) {
-        let num_steps = time_grid.num_steps();
-        if num_steps == 0 {
-            self.prepared = None;
+        self.prepared = None;
+        if time_grid.num_steps() == 0 {
             return;
         }
-        let p = process.params();
-        let two_h = 2.0 * p.hurst.get_value();
-        let eta = p.eta;
-        let sqrt_one_minus_rho_sq = (1.0 - p.rho * p.rho).max(0.0).sqrt();
-
-        let mut steps = Vec::with_capacity(num_steps);
-        for i in 0..num_steps {
-            let t = time_grid.time(i);
-            let dt = time_grid.dt(i);
-            let Ok(sigma_base_t) = p.sigma_base.get_value(t) else {
-                self.prepared = None;
-                return;
-            };
-            steps.push(PreparedCheyetteStep {
-                t,
-                dt,
-                sqrt_dt: dt.sqrt(),
-                sigma_base_t,
-                convexity: 0.5 * eta * eta * t.powf(two_h),
-            });
-        }
-        self.prepared = Some(PreparedCheyetteRough {
+        let params = process.params();
+        let steps: finstack_quant_core::Result<Vec<_>> = (0..time_grid.num_steps())
+            .map(|i| PreparedCheyetteStep::compute(params, time_grid.time(i), time_grid.dt(i)))
+            .collect();
+        // An invalid base volatility is reported by the direct step.
+        self.prepared = steps.ok().map(|steps| PreparedCheyetteRough {
             process_id: process.id(),
-            sqrt_one_minus_rho_sq,
+            sqrt_one_minus_rho_sq: super::independent_weight(params.rho),
             steps,
         });
     }
@@ -224,19 +224,16 @@ impl Discretization<CheyetteRoughVolProcess> for CheyetteRoughEuler {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        let p = process.params();
-        let h = p.hurst.get_value();
-        let eta = p.eta;
-        let rho = p.rho;
-        let c = PreparedCheyetteStep {
-            t,
-            dt,
-            sqrt_dt: dt.sqrt(),
-            sigma_base_t: p.sigma_base.get_value(t)?,
-            convexity: 0.5 * eta * eta * t.powf(2.0 * h),
-        };
-        let sqrt_one_minus_rho_sq = (1.0 - rho * rho).max(0.0).sqrt();
-        step_with_constants(process, c, sqrt_one_minus_rho_sq, x, z, work)
+        let params = process.params();
+        let c = PreparedCheyetteStep::compute(params, t, dt)?;
+        step_with_constants(
+            process,
+            c,
+            super::independent_weight(params.rho),
+            x,
+            z,
+            work,
+        )
     }
 
     fn work_size(&self, _process: &CheyetteRoughVolProcess) -> usize {

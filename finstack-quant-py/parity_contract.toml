@@ -599,7 +599,6 @@ public = [
     "hw1f_caplet_forward_rate_normal_vol",
     "hw1f_convexity_adjustment",
     "hw1f_zcb_option_price",
-    "hw_bond_vol",
 ]
 
 [crates.models.module_symbols.volatility]
@@ -816,12 +815,10 @@ public = [
 # `ValueError`. `CopulaSpec.student_t(degrees_of_freedom)` mirrors the Rust
 # `StudentT { degrees_of_freedom }` field. Both hosts take marginal PD and
 # complete factor draws. Rust tranche integration reuses PreparedMarginal.
-# Rust-only: the concrete copula
-# structs (`GaussianCopula`, `StudentTCopula`, `RandomFactorLoadingCopula`,
-# `TwoFactorGaussianCopula`) and recovery structs (`ConstantRecovery`,
-# `CorrelatedRecovery`) are reached through `CopulaSpec.build()` /
-# `RecoverySpec.build()`; its removed location shortcut is replaced by the
-# built model mean; sample_recovery and has_idiosyncratic_dispersion map directly.
+# Rust-only: `student_t_mixing_quadrature` and the recovery struct
+# `CorrelatedRecovery`, reached through `RecoverySpec.build()`; its removed
+# location shortcut is replaced by the built model mean; sample_recovery and
+# has_idiosyncratic_dispersion map directly.
 # `NearestCorrelationOpts` is flattened into
 # `nearest_correlation(max_iter=, tol=)`. `PortfolioLossResult` deserializes
 # through `PortfolioLossResult::from_losses` in both hosts, sharing the exact
@@ -2799,7 +2796,6 @@ js = "models.rates.dtsm"
 types = { FactorTimeSeries = "FactorTimeSeries", YieldForecast = "YieldForecast", YieldPcaView = "YieldPcaView" }
 
 [parity.modules."finstack_quant.models.rates.hull_white"]
-# hw_bond_vol and the schedule method share the checked volatility calculation.
 # hw1f_zcb_option_price uses the checked Black-76 kernel in both hosts.
 # HullWhiteParams schedule reads use get_sigma/get_times/get_values in Rust and Python;
 # WASM exposes getSigma/getTimes/getValues methods. The volatility JSON shape is unchanged.

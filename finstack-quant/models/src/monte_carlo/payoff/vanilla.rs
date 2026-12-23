@@ -26,6 +26,84 @@ fn required_fixing(fixing: Option<f64>) -> finstack_quant_core::Result<f64> {
     })
 }
 
+// `Payoff` for an amount read from the one spot at `maturity_step`. The type's
+// `payoff_at` gives the amount, its `event_at` names what happened, and `$money`
+// and `$amount` set how strictly the amount is rounded and checked.
+macro_rules! terminal_payoff {
+    ($payoff:ty, $component:literal, $money:path, $amount:path) => {
+        impl Payoff for $payoff {
+            observation_methods!($component);
+
+            fn capture(
+                &self,
+                state: &PathState,
+                _currency: Currency,
+                path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+            ) -> finstack_quant_core::Result<()> {
+                if path.request().events && state.step == self.maturity_step {
+                    let spot = required_fixing(self.terminal_spot)?;
+                    super::record_event(path, state, self.event_at(spot), spot)?;
+                }
+                Ok(())
+            }
+
+            fn supports_lrm_greeks(&self) -> bool {
+                self.maturity_step > 0
+            }
+
+            /// Store the terminal spot.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error when the process did not populate a finite `SPOT`
+            /// state variable, a wiring bug between process and payoff. A silent
+            /// 0.0 would pay the full strike on a put, make a digital put always
+            /// pay and settle a forward at ±F × N.
+            #[inline]
+            fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
+                if state.step == self.maturity_step {
+                    self.terminal_spot = Some(super::require_finite_state(
+                        state.spot(),
+                        "SPOT",
+                        state.step,
+                    )?);
+                }
+                Ok(())
+            }
+
+            fn max_event_step(&self) -> Option<usize> {
+                Some(self.maturity_step)
+            }
+
+            fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
+                $money(
+                    self.payoff_at(required_fixing(self.terminal_spot)?),
+                    currency,
+                )
+            }
+
+            #[inline]
+            fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
+                $amount(
+                    self.payoff_at(required_fixing(self.terminal_spot)?),
+                    currency,
+                )
+            }
+
+            fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
+                self.terminal_spot
+                    .map(|spot| $amount(self.payoff_at(spot), currency))
+                    .transpose()
+            }
+
+            #[inline]
+            fn reset(&mut self) {
+                self.terminal_spot = None;
+            }
+        }
+    };
+}
+
 /// European option payoff.
 ///
 /// Pays `max(S_T - K, 0) * notional` for a call and `max(K - S_T, 0) *
@@ -76,103 +154,22 @@ impl European {
     fn payoff_at(&self, spot: f64) -> f64 {
         self.option_type.intrinsic(spot, self.strike) * self.notional
     }
+
+    fn event_at(&self, spot: f64) -> &'static str {
+        if self.option_type.intrinsic(spot, self.strike) > 0.0 {
+            "exercise"
+        } else {
+            "expire"
+        }
+    }
 }
 
-impl Payoff for European {
-    fn observation_dates(&self) -> &[Option<time::Date>] {
-        self.calendar.as_deref().unwrap_or_default()
-    }
-
-    fn capture_settlement(
-        &self,
-        step: usize,
-        time: f64,
-        amount: Money,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        super::record_settlement(path, step, time, None, amount, "option")
-    }
-
-    fn capture(
-        &self,
-        state: &PathState,
-        _currency: Currency,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        if !path.request().events {
-            return Ok(());
-        }
-        if state.step == self.maturity_step {
-            let spot = required_fixing(self.terminal_spot)?;
-            super::record_event(
-                path,
-                state,
-                if self.option_type.intrinsic(spot, self.strike) > 0.0 {
-                    "exercise"
-                } else {
-                    "expire"
-                },
-                spot,
-            )?;
-        }
-        Ok(())
-    }
-
-    fn supports_lrm_greeks(&self) -> bool {
-        self.maturity_step > 0
-    }
-
-    /// Process a path event at maturity.
-    ///
-    /// Captures the terminal spot price at maturity.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the process did not populate a finite `SPOT` state
-    /// variable (process/payoff wiring bug) — see `require_finite_state`. A
-    /// silent 0.0 default would pay the full strike on a put.
-    #[inline]
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if state.step == self.maturity_step {
-            self.terminal_spot = Some(super::require_finite_state(
-                state.spot(),
-                "SPOT",
-                state.step,
-            )?);
-        }
-        Ok(())
-    }
-
-    fn max_event_step(&self) -> Option<usize> {
-        Some(self.maturity_step)
-    }
-
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::from_model_value(
-            self.payoff_at(required_fixing(self.terminal_spot)?),
-            currency,
-        )
-    }
-
-    #[inline]
-    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        super::model_value_amount(
-            self.payoff_at(required_fixing(self.terminal_spot)?),
-            currency,
-        )
-    }
-
-    fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
-        self.terminal_spot
-            .map(|spot| super::model_value_amount(self.payoff_at(spot), currency))
-            .transpose()
-    }
-
-    #[inline]
-    fn reset(&mut self) {
-        self.terminal_spot = None;
-    }
-}
+terminal_payoff!(
+    European,
+    "option",
+    Money::from_model_value,
+    super::model_value_amount
+);
 
 /// Digital (binary) option payoff.
 ///
@@ -236,103 +233,17 @@ impl Digital {
     fn payoff_at(&self, spot: f64) -> f64 {
         if self.is_hit(spot) { self.payout } else { 0.0 }
     }
+
+    fn event_at(&self, spot: f64) -> &'static str {
+        if self.is_hit(spot) {
+            "digital_hit"
+        } else {
+            "digital_miss"
+        }
+    }
 }
 
-impl Payoff for Digital {
-    fn observation_dates(&self) -> &[Option<time::Date>] {
-        self.calendar.as_deref().unwrap_or_default()
-    }
-
-    fn capture_settlement(
-        &self,
-        step: usize,
-        time: f64,
-        amount: Money,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        super::record_settlement(path, step, time, None, amount, "digital")
-    }
-
-    fn capture(
-        &self,
-        state: &PathState,
-        _currency: Currency,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        if !path.request().events {
-            return Ok(());
-        }
-        if state.step == self.maturity_step {
-            let spot = required_fixing(self.terminal_spot)?;
-            super::record_event(
-                path,
-                state,
-                if self.is_hit(spot) {
-                    "digital_hit"
-                } else {
-                    "digital_miss"
-                },
-                spot,
-            )?;
-        }
-        Ok(())
-    }
-
-    fn supports_lrm_greeks(&self) -> bool {
-        self.maturity_step > 0
-    }
-
-    /// Process a path event at maturity.
-    ///
-    /// Captures the terminal spot price at maturity.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the process did not populate a finite `SPOT` state variable
-    /// (process/payoff wiring bug) — see `require_finite_state`. A
-    /// silent 0.0 default would make digital puts always pay.
-    #[inline]
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if state.step == self.maturity_step {
-            self.terminal_spot = Some(super::require_finite_state(
-                state.spot(),
-                "SPOT",
-                state.step,
-            )?);
-        }
-        Ok(())
-    }
-
-    fn max_event_step(&self) -> Option<usize> {
-        Some(self.maturity_step)
-    }
-
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::new(
-            self.payoff_at(required_fixing(self.terminal_spot)?),
-            currency,
-        )
-    }
-
-    #[inline]
-    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        super::strict_money_amount(
-            self.payoff_at(required_fixing(self.terminal_spot)?),
-            currency,
-        )
-    }
-
-    fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
-        self.terminal_spot
-            .map(|spot| super::strict_money_amount(self.payoff_at(spot), currency))
-            .transpose()
-    }
-
-    #[inline]
-    fn reset(&mut self) {
-        self.terminal_spot = None;
-    }
-}
+terminal_payoff!(Digital, "digital", Money::new, super::strict_money_amount);
 
 /// Forward contract payoff.
 ///
@@ -386,103 +297,27 @@ impl Forward {
         let diff = spot - self.forward_price;
         (if self.is_long { diff } else { -diff }) * self.notional
     }
-}
 
-impl Payoff for Forward {
-    fn observation_dates(&self) -> &[Option<time::Date>] {
-        self.calendar.as_deref().unwrap_or_default()
-    }
-
-    fn capture_settlement(
-        &self,
-        step: usize,
-        time: f64,
-        amount: Money,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        super::record_settlement(path, step, time, None, amount, "forward")
-    }
-
-    fn capture(
-        &self,
-        state: &PathState,
-        _currency: Currency,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        if !path.request().events {
-            return Ok(());
-        }
-        if state.step == self.maturity_step {
-            let spot = required_fixing(self.terminal_spot)?;
-            super::record_event(path, state, "forward_fixing", spot)?;
-        }
-        Ok(())
-    }
-
-    fn supports_lrm_greeks(&self) -> bool {
-        self.maturity_step > 0
-    }
-
-    /// Process a path event at maturity.
-    ///
-    /// Captures the terminal spot price at maturity.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the process did not populate a finite `SPOT` state variable
-    /// (process/payoff wiring bug) — see `require_finite_state`. A
-    /// silent 0.0 default would pay ±F × N.
-    #[inline]
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if state.step == self.maturity_step {
-            self.terminal_spot = Some(super::require_finite_state(
-                state.spot(),
-                "SPOT",
-                state.step,
-            )?);
-        }
-        Ok(())
-    }
-
-    fn max_event_step(&self) -> Option<usize> {
-        Some(self.maturity_step)
-    }
-
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::from_model_value(
-            self.payoff_at(required_fixing(self.terminal_spot)?),
-            currency,
-        )
-    }
-
-    #[inline]
-    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        super::model_value_amount(
-            self.payoff_at(required_fixing(self.terminal_spot)?),
-            currency,
-        )
-    }
-
-    fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
-        self.terminal_spot
-            .map(|spot| super::model_value_amount(self.payoff_at(spot), currency))
-            .transpose()
-    }
-
-    #[inline]
-    fn reset(&mut self) {
-        self.terminal_spot = None;
+    fn event_at(&self, _spot: f64) -> &'static str {
+        "forward_fixing"
     }
 }
+
+terminal_payoff!(
+    Forward,
+    "forward",
+    Money::from_model_value,
+    super::model_value_amount
+);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monte_carlo::traits::state_keys;
+    use crate::monte_carlo::traits::StateKey;
 
     fn create_terminal_state(step: usize, time: f64, spot: f64) -> PathState {
         let mut state = PathState::new(step, time);
-        state.set(state_keys::SPOT, spot);
+        state.set(StateKey::Spot, spot);
         state
     }
 

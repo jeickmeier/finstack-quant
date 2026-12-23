@@ -267,7 +267,8 @@ marked `skip_typescript` so it is not declared.
    snake_case parameter, `to_js_value` for structured returns, and `to_js_err`
    for failures.
    Use `wasm_getters!` (`macros.rs`) for read-only getters and `enum_factories!`
-   for one static factory per enum value.
+   for one static factory per enum value. `checked_inputs!` writes the free
+   functions that parse one input and return it checked.
 3. Add it to the matching `../../exports/*.js` namespace.
 4. Run `mise run gen-write`: it regenerates `../../index.d.ts` and
    `../../facade-surface.json`.

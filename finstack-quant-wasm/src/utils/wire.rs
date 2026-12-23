@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use wasm_bindgen::JsValue;
 
-use super::input::{from_js_json, js_string};
+use super::input::{from_js_json, js_string, present};
 use super::to_js_err;
 
 /// A wire value of type `T`: a plain object/array, a bare wire string, or
@@ -59,10 +59,9 @@ pub fn js_opt_wire<T: DeserializeOwned>(
     value: Option<&JsValue>,
     label: &str,
 ) -> Result<Option<T>, JsValue> {
-    match value {
-        Some(value) if !value.is_undefined() && !value.is_null() => js_wire(value, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value)
+        .map(|value| js_wire(value, label))
+        .transpose()
 }
 
 /// A string argument parsed by the Rust type's `FromStr`.
@@ -103,12 +102,9 @@ where
     T: std::str::FromStr,
     T::Err: super::IntoJsError,
 {
-    match value {
-        Some(value) if !value.is_undefined() && !value.is_null() => {
-            js_parse(value, label).map(Some)
-        }
-        _ => Ok(None),
-    }
+    present(value)
+        .map(|value| js_parse(value, label))
+        .transpose()
 }
 
 /// A required ISO-8601 calendar date string (`"YYYY-MM-DD"`).
@@ -155,10 +151,9 @@ pub fn js_dated_values(value: &JsValue, label: &str) -> Result<Vec<(Date, f64)>,
 ///
 /// Throws as [`js_date`] does for a supplied value.
 pub fn js_opt_date(value: Option<&JsValue>, label: &str) -> Result<Option<Date>, JsValue> {
-    match value {
-        Some(value) if !value.is_undefined() && !value.is_null() => js_date(value, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value)
+        .map(|value| js_date(value, label))
+        .transpose()
 }
 
 /// An exact decimal carried as a string (`"0.0425"`), as on the wire.

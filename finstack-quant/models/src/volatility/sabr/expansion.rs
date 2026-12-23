@@ -342,49 +342,12 @@ pub(super) fn chi(z: f64, rho: f64) -> Result<f64> {
 }
 
 impl SabrParameters {
-    /// Normal (Bachelier) implied volatility using Hagan's approximation.
-    ///
-    /// Returns the normal/Bachelier implied volatility. This is useful for
-    /// negative rate environments (EUR, CHF, JPY post-2014).
-    ///
-    /// # Arguments
-    ///
-    /// * `f` - Forward rate (may be negative)
-    /// * `k` - Strike rate (may be negative)
-    /// * `t` - Time to expiry in years
-    ///
-    /// # Returns
-    ///
-    /// Normal/Bachelier implied volatility, or `f64::NAN` for non-positive
-    /// expiry, a χ(z) breakdown, or cross-zero inputs (`f·k ≤ 0` after any
-    /// configured shift) with `beta > 0` — the CEV backbone is not
-    /// shift-invariant, so such quotes require an explicit
-    /// [`new_with_shift`](Self::new_with_shift). β = 0 (normal SABR) is shift-invariant
-    /// and prices cross-zero quotes directly. Guard with `is_finite()` or use
-    /// the checked [`implied_vol_normal`](Self::implied_vol_normal)
-    /// on pricing paths.
-    fn implied_vol_normal_unchecked(&self, f: f64, k: f64, t: f64) -> f64 {
+    /// Hagan's normal expansion for `beta > 0` at effective positive rates.
+    fn normal_expansion(&self, f: f64, k: f64, t: f64) -> Result<f64> {
         let alpha = self.alpha;
         let beta = self.beta;
         let rho = self.rho;
         let nu = self.nu;
-
-        if beta == 0.0 {
-            return normal_beta_zero(alpha, nu, rho, f, k, t);
-        }
-
-        let (f, k) = if let Some(s) = self.shift {
-            (f + s, k + s)
-        } else {
-            (f, k)
-        };
-
-        if t <= 0.0 {
-            return f64::NAN;
-        }
-        if beta > 0.0 && (f <= 0.0 || k <= 0.0) {
-            return f64::NAN;
-        }
 
         // No special-case for ν → 0: as in the lognormal expansion, the general
         // formula is continuous in ν (z → 0, z/χ(z) → 1) and retains the full
@@ -392,7 +355,7 @@ impl SabrParameters {
 
         // ATM case
         if (f - k).abs() < 1e-12 * f.abs().max(1e-10) {
-            return self.atm_vol_normal(f, t);
+            return Ok(self.atm_vol_normal(f, t));
         }
 
         let fk = f * k;
@@ -403,9 +366,7 @@ impl SabrParameters {
 
         // z = (ν/α) * (FK)^((1-β)/2) * ln(F/K)
         let z = (nu / alpha) * fk_mid * log_fk;
-        let chi_z = chi(z, rho).unwrap_or(f64::NAN);
-
-        let z_over_chi = self.z_over_chi(z, chi_z).unwrap_or(f64::NAN);
+        let z_over_chi = self.z_over_chi(z, chi(z, rho)?)?;
 
         // Normal vol (Hagan 2002, eq. 2.17b):
         //   σ_N = α·(FK)^(β/2) · [numerator series] / [denominator series]
@@ -432,7 +393,7 @@ impl SabrParameters {
                 + (2.0 - 3.0 * rho * rho) / 24.0 * nu * nu)
                 * t;
 
-        alpha * fk_beta_half * numer_series / denom_series * z_over_chi * correction
+        Ok(alpha * fk_beta_half * numer_series / denom_series * z_over_chi * correction)
     }
 
     /// Lognormal SABR implied volatility with checked error semantics.
@@ -456,10 +417,7 @@ impl SabrParameters {
         t: f64,
     ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        let (effective_f, effective_k) = match self.shift {
-            Some(shift) => (f + shift, k + shift),
-            None => (f, k),
-        };
+        let (effective_f, effective_k) = self.effective_rates(f, k);
 
         if !effective_f.is_finite()
             || !effective_k.is_finite()
@@ -495,8 +453,7 @@ impl SabrParameters {
     /// * `t` - Finite, strictly positive option expiry in years.
     pub fn implied_vol_normal(&self, f: f64, k: f64, t: f64) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        let shift = self.shift.unwrap_or(0.0);
-        let (sf, sk) = (f + shift, k + shift);
+        let (sf, sk) = self.effective_rates(f, k);
         if !sf.is_finite() || !sk.is_finite() || !t.is_finite() || t <= 0.0 {
             return Err(Error::Validation(
                 "SABR requires finite effective rates and positive expiry".into(),
@@ -510,7 +467,12 @@ impl SabrParameters {
                 self.beta
             )));
         }
-        let v = self.implied_vol_normal_unchecked(f, k, t);
+        // Beta-zero dynamics depend on the unshifted difference alone.
+        let v = if self.beta == 0.0 {
+            normal_beta_zero(self.alpha, self.nu, self.rho, f, k, t)
+        } else {
+            self.normal_expansion(sf, sk, t)?
+        };
         if v.is_finite() && v > 0.0 {
             Ok(v)
         } else {

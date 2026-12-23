@@ -155,7 +155,6 @@ mod sampling;
 mod tests;
 mod tree;
 
-pub(crate) use tree::RatesCreditTransition;
 pub use tree::{
     HazardFloorSaturation, KAPPA_MAX, NodeCoupon, RatesCreditCalibrationTargets, RatesCreditConfig,
     RatesCreditPathCheckpoint, RatesCreditPathState, RatesCreditTree, VarianceRetention,

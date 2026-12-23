@@ -11,7 +11,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::credit::pool::{PerNameCopulaDefault, PoolGranularity};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::seed::derive_stream_id;
-#[cfg(test)]
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 use std::ops::Range;
 use std::sync::Arc;
@@ -606,7 +605,7 @@ impl PerNameDefaultEngine {
 
     #[inline]
     fn normal_from_stream_id(&self, period: usize, stream_id: u64) -> Result<f64> {
-        let draw = PhiloxRng::first_std_normal(self.period_seed(period), stream_id)?;
+        let draw = PhiloxRng::with_stream(self.period_seed(period), stream_id).next_std_normal()?;
         Ok(if self.antithetic { -draw } else { draw })
     }
 

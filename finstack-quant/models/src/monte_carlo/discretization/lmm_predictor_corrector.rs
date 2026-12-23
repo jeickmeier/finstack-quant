@@ -36,31 +36,14 @@
 use super::super::process::lmm::LmmProcess;
 use super::super::traits::Discretization;
 
+/// Factor shock `λ·Z` and squared loading norm `|λ|²` over the `z.len()` factors.
 #[inline]
-fn factor_shock_and_norm_sq(lam: &[f64; 3], z: &[f64], nf: usize) -> (f64, f64) {
-    match nf {
-        2 => {
-            let (l0, l1) = (lam[0], lam[1]);
-            (l0 * z[0] + l1 * z[1], l0 * l0 + l1 * l1)
-        }
-        3 => {
-            let (l0, l1, l2) = (lam[0], lam[1], lam[2]);
-            (
-                l0 * z[0] + l1 * z[1] + l2 * z[2],
-                l0 * l0 + l1 * l1 + l2 * l2,
-            )
-        }
-        _ => {
-            let mut diff_sum = 0.0;
-            let mut lam_sq = 0.0;
-            for k in 0..nf {
-                let l = lam[k];
-                diff_sum += l * z[k];
-                lam_sq += l * l;
-            }
-            (diff_sum, lam_sq)
-        }
-    }
+fn factor_shock_and_norm_sq(lam: &[f64; 3], z: &[f64]) -> (f64, f64) {
+    lam.iter()
+        .zip(z)
+        .fold((0.0, 0.0), |(shock, norm_sq), (l, z)| {
+            (shock + l * z, norm_sq + l * l)
+        })
 }
 
 /// Predictor-corrector discretization for the [`LmmProcess`].
@@ -105,7 +88,7 @@ impl Discretization<LmmProcess> for LmmPredictorCorrector {
             return Ok(());
         }
 
-        let nf = params.num_factors;
+        let z = &z[..params.num_factors];
         let sqrt_dt = dt.sqrt();
         let loadings = &params.vol_values[period];
         let displacements = &params.displacements;
@@ -115,7 +98,7 @@ impl Discretization<LmmProcess> for LmmPredictorCorrector {
             let d_i = displacements[first];
             let x_disp = x[first] + d_i;
             if x_disp > 0.0 {
-                let (diff_sum, lam_sq) = factor_shock_and_norm_sq(&loadings[first], z, nf);
+                let (diff_sum, lam_sq) = factor_shock_and_norm_sq(&loadings[first], z);
                 x[first] = x_disp * ((-0.5 * lam_sq) * dt + diff_sum * sqrt_dt).exp() - d_i;
             }
             return Ok(());
@@ -142,7 +125,7 @@ impl Discretization<LmmProcess> for LmmPredictorCorrector {
                 predicted[i] = x[i];
                 continue;
             }
-            let (diff_sum, lam_sq) = factor_shock_and_norm_sq(&loadings[i], z, nf);
+            let (diff_sum, lam_sq) = factor_shock_and_norm_sq(&loadings[i], z);
             let half_lam_sq = 0.5 * lam_sq;
             let stoch = diff_sum * sqrt_dt;
             let m_c = m_curr[i];
@@ -297,7 +280,14 @@ mod tests {
             assert!((value - expected).abs() < tol, "p={p}: {value}");
         }
         // QuantLib blackFormula, 1Y ATM terminal caplet with 50 bp displacement.
-        let premium = crate::closed_form::black_call(0.035, 0.035, 0.1414213562373095, 1.0);
+        let premium = crate::closed_form::black76_price(
+            0.035,
+            0.035,
+            0.1414213562373095,
+            1.0,
+            crate::types::OptionType::Call,
+        )
+        .unwrap();
         assert!((premium - 0.001973019222895583).abs() < 1e-14);
     }
 

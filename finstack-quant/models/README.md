@@ -269,8 +269,8 @@ zero volatility require no pricing draws and have no sample standard error.
 
 ### Finite-difference Greeks with common random numbers
 
-`finite_diff_delta_from_inputs` and `finite_diff_gamma_from_inputs` replay
-the same Philox draws at the represented spot nodes. Each independent group
+`finite_diff_from_inputs` replays the same Philox draws at the represented
+spot nodes for a delta or a gamma, named by its unit. Each independent group
 contributes one complete difference, averaged over the two legs when paired.
 The engine selects serial or parallel execution. The returned
 `FiniteDiffEstimate` includes the mean, standard error, Student-t interval,
@@ -282,7 +282,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
 use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig};
 use finstack_quant_models::monte_carlo::greeks::finite_diff::{
-    finite_diff_delta_from_inputs, FiniteDiffInputs,
+    finite_diff_from_inputs, FiniteDiffInputs, FiniteDiffUnit,
 };
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::types::OptionType;
@@ -306,10 +306,11 @@ let inputs = FiniteDiffInputs {
     currency: Currency::USD,
     discount_factor: (-0.05_f64).exp(),
 };
-let delta = finite_diff_delta_from_inputs(
+let delta = finite_diff_from_inputs(
     &inputs,
     /* initial_spot   = */ 100.0,
     /* relative bump  = */ 0.01,
+    FiniteDiffUnit::CurrencyPerSpot,
 )
 .expect("CRN delta should succeed");
 assert!(delta.ci_95.0 <= delta.mean && delta.mean <= delta.ci_95.1);
@@ -424,7 +425,8 @@ Zero is an observed amount. The final point reuses the undiscounted settlement.
   caller-supplied scalar `discount_factor` per path. `McEngine::price` is
   scalar-DF only and does not apply a pathwise numeraire. Hull-White and LMM
   derivative pricing belongs in the valuations pathwise-numeraire pricers.
-  Do not pass a curve discount factor on top of `lmm_numeraire`.
+  Do not pass a curve discount factor on top of a
+  pathwise numeraire.
 - Confidence intervals are reported on discounted path values.
 - `PathDataset::distribution` describes the retained discounted PVs with
   minimum, interpolated quartiles, median and maximum. Full-run price

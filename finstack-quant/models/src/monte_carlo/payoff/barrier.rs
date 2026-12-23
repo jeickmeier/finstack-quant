@@ -22,31 +22,6 @@ use finstack_quant_core::types::BarrierDirection;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_core::{Error, Result};
 
-/// Continuity-correction coefficient `β = −ζ(1/2)/√(2π)`.
-///
-/// Under discrete monitoring with equal time steps, evaluating a *continuous*
-/// barrier formula at the shifted barrier `B · exp(±β · σ · √Δt)` reproduces
-/// the discretely-monitored price up to `o(1/√n)` error in the number of
-/// monitoring points. The shift moves the barrier *away* from spot (down for
-/// a down barrier, up for an up barrier), because discrete monitoring misses
-/// crossings and so knocks out less often than continuous monitoring.
-///
-/// The adjusted barrier is `B' = B · exp(±β · σ · √Δt)`: `exp(−…)` for a
-/// down barrier, `exp(+…)` for an up barrier.
-///
-/// # Numerical value
-///
-/// Using `ζ(1/2) = -1.4603545088095868…` and `√(2π) = 2.5066282746310002…`
-/// gives `β ≈ 0.5825971579390106`, i.e. full f64 precision.
-///
-/// References:
-/// - Broadie, Glasserman & Kou (1997). "A Continuity Correction for Discrete
-///   Barrier Options." *Mathematical Finance*, 7(4), 325–349.
-/// - Gobet & Miri (2001). "Weak approximation of averaged diffusion
-///   processes" (extension to local-volatility models; same leading
-///   coefficient β).
-pub const GOBET_MIRI_BETA: f64 = 0.582_597_157_939_010_6;
-
 /// Simulation-step representation of a barrier's monitoring contract.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BarrierMonitoring {
@@ -317,7 +292,7 @@ impl BarrierOptionPayoff {
             }
             BarrierBridge::Heston => {
                 let variance = state
-                    .get_key(StateKey::HestonIntegratedVariance)
+                    .get(StateKey::HestonIntegratedVariance)
                     .ok_or_else(|| {
                         Error::Validation("missing Heston integrated variance for barrier".into())
                     })?;
@@ -512,9 +487,7 @@ fn first_passage(left: f64, right: f64, a: f64, c: f64, log_target: f64) -> Resu
 }
 
 impl Payoff for BarrierOptionPayoff {
-    fn observation_dates(&self) -> &[Option<time::Date>] {
-        self.calendar.as_deref().unwrap_or_default()
-    }
+    observation_methods!();
 
     fn capture_settlement(
         &self,

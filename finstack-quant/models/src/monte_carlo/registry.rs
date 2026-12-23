@@ -13,29 +13,8 @@ const PRICER_DEFAULTS: &str = include_str!("../../data/defaults/pricer_defaults.
 const MONTE_CARLO_DEFAULTS_CONTRACT: ContractDescriptor =
     ContractDescriptor::new("finstack_quant.models.monte_carlo_defaults");
 
-static EMBEDDED_DEFAULTS: EmbeddedJsonRegistry<MonteCarloDefaults, DefaultsFile> =
+static EMBEDDED_DEFAULTS: EmbeddedJsonRegistry<ConvenienceDefaults, DefaultsFile> =
     EmbeddedJsonRegistry::new(PRICER_DEFAULTS, "Monte Carlo defaults");
-
-/// Resolved Monte Carlo defaults.
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct MonteCarloDefaults {
-    /// Rust API defaults.
-    pub rust: RustDefaults,
-    /// Convenience-layer defaults shared by hosts and Rust convenience pricers.
-    pub convenience: ConvenienceDefaults,
-}
-
-/// Defaults used by Rust Monte Carlo APIs and read at runtime.
-///
-/// The `rust.european_pricer`, `rust.path_dependent_pricer`, `rust.hw1f` and
-/// `rust.lsmc` sections of the same JSON file are not read here: they are compiled into
-/// the constants of `generated_defaults.rs`, and
-/// `scripts/codegen/generate_embedded_defaults.py` validates their keys and ranges.
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct RustDefaults {
-    /// Generic engine defaults.
-    pub engine: EngineDefaults,
-}
 
 /// Defaults shared by the host bindings and the Rust convenience pricers.
 #[derive(Debug, Clone, Deserialize)]
@@ -61,8 +40,7 @@ pub(crate) struct PricerRuntimeDefaults {
 }
 
 /// Generic engine runtime defaults.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct EngineDefaults {
     /// Whether parallel execution is requested by default.
     pub use_parallel: bool,
@@ -145,11 +123,14 @@ pub(crate) struct ConveniencePricerDefaults {
 struct DefaultsFile {
     schema: String,
     version: u32,
-    rust: RustDefaults,
+    /// Compiled into `generated_defaults.rs` by
+    /// `scripts/codegen/generate_embedded_defaults.py`, which validates it.
+    #[serde(rename = "rust")]
+    _rust: serde::de::IgnoredAny,
     convenience: ConvenienceDefaults,
 }
 
-/// Return the validated, process-wide Monte Carlo defaults embedded in the crate.
+/// Return the validated, process-wide convenience defaults embedded in the crate.
 ///
 /// The defaults are parsed from the compile-time `PRICER_DEFAULTS` asset on the
 /// first call and then cached. The returned reference is shared and must be
@@ -160,16 +141,13 @@ struct DefaultsFile {
 /// Returns an error when the embedded JSON cannot be deserialized or when its
 /// numeric and structural defaults fail the same validation applied to external
 /// configuration. A cached initialization error is cloned for later calls.
-pub(crate) fn embedded_defaults() -> Result<&'static MonteCarloDefaults> {
+pub(crate) fn embedded_defaults() -> Result<&'static ConvenienceDefaults> {
     EMBEDDED_DEFAULTS.load(defaults_from_file)
 }
 
-fn defaults_from_file(file: DefaultsFile) -> Result<MonteCarloDefaults> {
+fn defaults_from_file(file: DefaultsFile) -> Result<ConvenienceDefaults> {
     validate_file(&file)?;
-    Ok(MonteCarloDefaults {
-        rust: file.rust,
-        convenience: file.convenience,
-    })
+    Ok(file.convenience)
 }
 
 fn validate_file(file: &DefaultsFile) -> Result<()> {
@@ -221,20 +199,5 @@ mod tests {
             serde_json::from_str(PRICER_DEFAULTS).expect("embedded defaults JSON");
         missing.as_object_mut().expect("object").remove("schema");
         assert!(serde_json::from_value::<DefaultsFile>(missing).is_err());
-    }
-
-    #[test]
-    fn generated_engine_defaults_match_embedded_json() {
-        use super::super::generated_defaults;
-
-        let parsed = &embedded_defaults().expect("embedded defaults").rust;
-        assert_eq!(
-            generated_defaults::ENGINE_DEFAULTS.use_parallel,
-            parsed.engine.use_parallel
-        );
-        assert_eq!(
-            generated_defaults::ENGINE_DEFAULTS.antithetic,
-            parsed.engine.antithetic
-        );
     }
 }

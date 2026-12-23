@@ -561,7 +561,9 @@ impl BermudanSwaptionPricer {
                     "LSMC exercise is absent from the prepared schedule".into(),
                 )
             })?;
-            prepared_exercises[slot].evaluate_rate(short_rate, terms)
+            let (swap_rate, _, exercise) =
+                prepared_exercises[slot].evaluate_rate(short_rate, terms)?;
+            Ok((swap_rate, exercise))
         };
 
         let mc_paths = self.effective_mc_paths(swaption);

@@ -1,5 +1,5 @@
 use super::*;
-use crate::monte_carlo::traits::state_keys;
+use crate::monte_carlo::traits::StateKey;
 
 #[test]
 fn test_autocallable_creation() {
@@ -44,13 +44,13 @@ fn test_autocallable_early_exercise() {
     .expect("test fixture is well-formed");
 
     let mut early = PathState::new(9, 0.25_f64.next_down());
-    early.set(state_keys::SPOT, 106.0);
+    early.set(StateKey::Spot, 106.0);
     payoff.on_event(&mut early).unwrap();
     assert!(payoff.autocalled_at.is_none());
 
     // Simulate first observation date with spot above barrier
     let mut state = PathState::new(10, 0.25);
-    state.set(state_keys::SPOT, 106.0); // Above 105 barrier
+    state.set(StateKey::Spot, 106.0); // Above 105 barrier
 
     payoff.on_event(&mut state).expect("valid payoff event");
 
@@ -98,7 +98,7 @@ fn capture_preserves_coupon_memory_payment_dates_and_stops_at_call() {
         crate::monte_carlo::traits::PayoffCapture::new(&mut path, &request, &budget, Some(0.95));
     for (step, spot) in [100., 80., 120., 125.].into_iter().enumerate() {
         let mut node = PathState::new(step, [0., 0.25, 0.5, 0.75][step]);
-        node.set(state_keys::SPOT, spot);
+        node.set(StateKey::Spot, spot);
         payoff.on_event(&mut node).unwrap();
         payoff.capture(&node, Currency::USD, &mut writer).unwrap();
     }
@@ -145,7 +145,7 @@ fn test_autocallable_capital_protection() {
 
     // Not autocalled, final spot is below initial
     let mut state = PathState::new(100, 1.0);
-    state.set(state_keys::SPOT, 80.0); // Below initial
+    state.set(StateKey::Spot, 80.0); // Below initial
 
     // Verify spot is set correctly
     assert_eq!(state.spot(), Some(80.0), "Spot should be set to 80.0");
@@ -197,7 +197,7 @@ fn test_autocallable_reset() {
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(10, 0.25);
-    state.set(state_keys::SPOT, 106.0);
+    state.set(StateKey::Spot, 106.0);
     payoff.on_event(&mut state).expect("valid payoff event");
     assert!(payoff.autocalled_at.is_some());
 
@@ -214,7 +214,7 @@ fn test_final_knock_in_barrier_scales_from_initial_spot() {
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(100, 1.0);
-    state.set(state_keys::SPOT, 55.0);
+    state.set(StateKey::Spot, 55.0);
     payoff.on_event(&mut state).expect("valid payoff event");
 
     let value = payoff.value(Currency::USD).expect("valid payoff");
@@ -242,7 +242,7 @@ fn knock_in_put_strike_is_a_ratio_of_initial_spot() {
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(100, 1.0);
-    state.set(state_keys::SPOT, 110.0);
+    state.set(StateKey::Spot, 110.0);
     payoff.on_event(&mut state).expect("valid payoff event");
 
     let value = payoff.value(Currency::USD).expect("valid payoff");
@@ -268,7 +268,7 @@ fn skipped_observations_are_not_filled_from_a_later_spot() {
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(1, 0.75);
-    state.set(state_keys::SPOT, 106.0);
+    state.set(StateKey::Spot, 106.0);
     assert!(payoff.on_event(&mut state).is_err());
     assert_eq!(payoff.next_obs_idx, 0);
     assert!(payoff.value(Currency::USD).is_err());
@@ -294,7 +294,7 @@ fn participation_caps_the_spot_ratio_before_applying_the_rate() {
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(100, 1.0);
-    state.set(state_keys::SPOT, 150.0);
+    state.set(StateKey::Spot, 150.0);
     payoff.on_event(&mut state).expect("valid payoff event");
 
     let value = payoff.value(Currency::USD).expect("valid payoff");
@@ -326,7 +326,7 @@ fn knock_in_barrier_monitored_only_at_discrete_observation_dates() {
     // which is *below* the 60.0 knock-in barrier. Because t = 0.5 is not an
     // observation date, this excursion must be ignored for knock-in.
     let mut mid = PathState::new(1, 0.5);
-    mid.set(state_keys::SPOT, 40.0);
+    mid.set(StateKey::Spot, 40.0);
     payoff.on_event(&mut mid).expect("valid payoff event");
 
     // The dip must NOT have been recorded — discrete monitoring only.
@@ -338,7 +338,7 @@ fn knock_in_barrier_monitored_only_at_discrete_observation_dates() {
 
     // Observation date at t = 1.0 with spot = 95 (well above the barrier).
     let mut obs = PathState::new(1, 1.0);
-    obs.set(state_keys::SPOT, 95.0);
+    obs.set(StateKey::Spot, 95.0);
     payoff.on_event(&mut obs).expect("valid payoff event");
 
     let value = payoff.value(Currency::USD).expect("valid payoff");
@@ -384,11 +384,11 @@ fn memory_coupons_accrue_unpaid_earlier_coupons_on_autocall() {
 
     for (step, time) in [(1, 0.25), (2, 0.5)] {
         let mut state = PathState::new(step, time);
-        state.set(state_keys::SPOT, 100.0);
+        state.set(StateKey::Spot, 100.0);
         payoff.on_event(&mut state).unwrap();
     }
     let mut state = PathState::new(3, 0.75);
-    state.set(state_keys::SPOT, 110.0); // above the 105% barrier at index 2
+    state.set(StateKey::Spot, 110.0); // above the 105% barrier at index 2
     payoff.on_event(&mut state).expect("valid payoff event");
     assert_eq!(payoff.autocalled_at, Some(2));
 
@@ -422,11 +422,11 @@ fn non_memory_autocall_pays_only_the_autocall_date_coupon() {
 
     for (step, time) in [(1, 0.25), (2, 0.5)] {
         let mut state = PathState::new(step, time);
-        state.set(state_keys::SPOT, 100.0);
+        state.set(StateKey::Spot, 100.0);
         payoff.on_event(&mut state).unwrap();
     }
     let mut state = PathState::new(3, 0.75);
-    state.set(state_keys::SPOT, 110.0);
+    state.set(StateKey::Spot, 110.0);
     payoff.on_event(&mut state).expect("valid payoff event");
     assert_eq!(payoff.autocalled_at, Some(2));
 
@@ -460,12 +460,12 @@ fn coupon_barrier_releases_memory_without_autocall() {
     .expect("payoff");
 
     let mut first = PathState::new(1, 0.5);
-    first.set(state_keys::SPOT, 90.0);
+    first.set(StateKey::Spot, 90.0);
     payoff.on_event(&mut first).expect("first observation");
     assert_eq!(payoff.autocalled_at, None);
 
     let mut second = PathState::new(2, 1.0);
-    second.set(state_keys::SPOT, 100.0);
+    second.set(StateKey::Spot, 100.0);
     payoff.on_event(&mut second).expect("second observation");
     assert_eq!(payoff.autocalled_at, None);
     assert_eq!(
@@ -493,7 +493,7 @@ fn autocall_redemption_uses_contractual_payment_discount_ratio() {
     })
     .expect("payoff");
     let mut state = PathState::new(1, 0.5);
-    state.set(state_keys::SPOT, 110.0);
+    state.set(StateKey::Spot, 110.0);
     payoff.on_event(&mut state).expect("autocall observation");
 
     assert_eq!(

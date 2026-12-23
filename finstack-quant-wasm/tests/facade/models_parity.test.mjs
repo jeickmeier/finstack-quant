@@ -876,7 +876,7 @@ const CASES = {
   },
   'hull_white.functions': () => [
     hullWhite.hw1fConvexityAdjustment(0.05, 0.01, 1.0, 1.25),
-    hullWhite.hwBondVol(0.05, 0.01, 0.0, 1.0, 5.0),
+    new hullWhite.HullWhiteParams(0.05, 0.01).bondVol(0.0, 1.0, 5.0),
     hullWhite.hw1fZcbOptionPrice(0.95, 0.8, 0.84, 0.02, true),
     hullWhite.hw1fCapletForwardRateNormalVol(0.05, 0.01, 1.0, 0.25),
     hullWhite.hw1fCapFloorPrice(

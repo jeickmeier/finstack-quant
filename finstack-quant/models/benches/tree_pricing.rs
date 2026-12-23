@@ -76,17 +76,17 @@ const FIVE_YEAR_DF: f64 = 0.798_516_218_759_377_1;
 struct ZeroCouponValuator;
 
 impl TreeValuator for ZeroCouponValuator {
-    fn value_at_maturity(&self, _state: &NodeState) -> finstack_quant_core::Result<f64> {
-        Ok(1.0)
+    fn claim_at_maturity(&self, _state: &NodeState) -> finstack_quant_core::Result<NodeClaim> {
+        Ok(NodeClaim::settled(1.0))
     }
 
-    fn value_at_node(
+    fn claim_at_node(
         &self,
         _state: &NodeState,
         continuation_value: f64,
         _dt: f64,
-    ) -> finstack_quant_core::Result<f64> {
-        Ok(continuation_value)
+    ) -> finstack_quant_core::Result<NodeClaim> {
+        Ok(NodeClaim::settled(continuation_value))
     }
 }
 
@@ -107,16 +107,8 @@ impl Schedule {
 }
 
 impl TreeValuator for Schedule {
-    fn value_at_maturity(&self, state: &NodeState) -> finstack_quant_core::Result<f64> {
-        Ok(self.claims[state.step].value())
-    }
-    fn value_at_node(
-        &self,
-        state: &NodeState,
-        continuation_value: f64,
-        dt: f64,
-    ) -> finstack_quant_core::Result<f64> {
-        Ok(self.claim_at_node(state, continuation_value, dt)?.value())
+    fn claim_at_maturity(&self, state: &NodeState) -> finstack_quant_core::Result<NodeClaim> {
+        Ok(self.claims[state.step])
     }
     fn claim_at_node(
         &self,
@@ -370,7 +362,7 @@ fn bench_short_rate_tree(c: &mut Criterion) {
                 let mut tree = ShortRateTree::new(config.clone());
                 tree.calibrate(curve, maturity)
                     .expect("short-rate calibrate");
-                tree.price(0.0, Compounding::Continuous, &valuator)
+                tree.price(LatticeSpread::continuous(0.0), &valuator)
                     .expect("short-rate price")
             };
 
@@ -385,7 +377,7 @@ fn bench_short_rate_tree(c: &mut Criterion) {
                 cal.max_error_bp
             );
             let zcb = tree
-                .price(0.0, Compounding::Continuous, &ZeroCouponValuator)
+                .price(LatticeSpread::continuous(0.0), &ZeroCouponValuator)
                 .expect("short-rate ZCB");
             let target_zcb = FIVE_YEAR_DF;
             assert!(
@@ -393,7 +385,7 @@ fn bench_short_rate_tree(c: &mut Criterion) {
                 "{label} ZCB mismatch: {zcb} vs {target_zcb}"
             );
             let straight_tree = tree
-                .price(0.0, Compounding::Continuous, &straight_valuator)
+                .price(LatticeSpread::continuous(0.0), &straight_valuator)
                 .expect("short-rate straight bond");
             let straight_analytical = STRAIGHT_FIVE_YEAR;
             assert!(

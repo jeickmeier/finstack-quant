@@ -35,8 +35,8 @@ event tables. See [the capture module](../capture/tree.rs) for field units.
 
 ```text
 TreeValuator
-  ├─ value_at_maturity(&NodeState)
-  └─ value_at_node(&NodeState, continuation_value, dt)
+  ├─ claim_at_maturity(&NodeState)
+  └─ claim_at_node(&NodeState, continuation_value, dt)
 ```
 
 `TreeValuator` owns the instrument: terminal payoff, and the per-node decision
@@ -47,13 +47,13 @@ trait over the trees.
 
 | Tree | Pricing entry point |
 |------|-----------------------------|
-| `ShortRateTree` | `price(oas_bp, oas_compounding, &valuator)` |
-| `RatesCreditTree` | `price_with_node_coupons(oas_bp, &valuator, &node_coupons)` |
+| `ShortRateTree` | `price(spread, &valuator)` |
+| `RatesCreditTree` | `price_with_node_coupons(spread, &valuator, &node_coupons)` |
 | `BinomialTree` | `price_american` / `price_at_nodes` (option payoffs built in) |
 
-Calibrated trees price over the horizon they were calibrated to. `oas_bp` is
-the option-adjusted spread in basis points. Rates-credit uses continuous spreads. The short-rate tree accepts an explicit continuous or periodic spread basis. Pass
-`0.0` to price on the calibrated curve.
+Calibrated trees price over the horizon they were calibrated to. `spread`
+is the option-adjusted spread as a `LatticeSpread`: basis points on a continuous
+or periodic compounding. Zero basis points price on the calibrated curve.
 
 `HullWhiteTree` exposes `backward_induction` and `bond_price` accessors
 instead, because swaption pricing needs the calibrated tree's internals

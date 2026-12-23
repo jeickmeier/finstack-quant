@@ -7,6 +7,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
+use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel;
 use finstack_quant_valuations_fixed_income::bond::pricing::tree::BondValuator;
 use finstack_quant_valuations_fixed_income::bond::{Bond, CallPut, CallPutSchedule};
@@ -82,11 +83,7 @@ fn call_friction_raises_callable_price_toward_straight() {
     let valuator_straight =
         BondValuator::new(straight, &market, as_of, time_to_maturity, steps).unwrap();
     let price_straight = tree
-        .price(
-            oas_bp,
-            finstack_quant_core::math::Compounding::Continuous,
-            &valuator_straight,
-        )
+        .price(LatticeSpread::continuous(oas_bp), &valuator_straight)
         .unwrap();
 
     // Callable with friction = 0
@@ -97,11 +94,7 @@ fn call_friction_raises_callable_price_toward_straight() {
         .call_friction_cents = Some(0.0);
     let valuator0 = BondValuator::new(callable0, &market, as_of, time_to_maturity, steps).unwrap();
     let price0 = tree
-        .price(
-            oas_bp,
-            finstack_quant_core::math::Compounding::Continuous,
-            &valuator0,
-        )
+        .price(LatticeSpread::continuous(oas_bp), &valuator0)
         .unwrap();
 
     // Callable with friction = 200 cents (= 2.00 points)
@@ -113,11 +106,7 @@ fn call_friction_raises_callable_price_toward_straight() {
     let valuator200 =
         BondValuator::new(callable200, &market, as_of, time_to_maturity, steps).unwrap();
     let price200 = tree
-        .price(
-            oas_bp,
-            finstack_quant_core::math::Compounding::Continuous,
-            &valuator200,
-        )
+        .price(LatticeSpread::continuous(oas_bp), &valuator200)
         .unwrap();
 
     assert!(
@@ -169,13 +158,9 @@ fn callable_bond_tree_prices_are_bit_pinned() {
         )
         .unwrap();
         bits.push(
-            tree.price(
-                oas_bp,
-                finstack_quant_core::math::Compounding::Continuous,
-                &valuator,
-            )
-            .unwrap()
-            .to_bits(),
+            tree.price(LatticeSpread::continuous(oas_bp), &valuator)
+                .unwrap()
+                .to_bits(),
         );
     }
     // Through the bond tree pricer: Black-Derman-Toy lattice, then the

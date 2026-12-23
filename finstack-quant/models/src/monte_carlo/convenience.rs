@@ -35,14 +35,10 @@ use finstack_quant_core::{Error, Result};
 use super::engine::MAX_NUM_PATHS;
 use super::pricer::european::EuropeanPricer;
 use super::pricer::path_dependent::{PathDependentPricer, PathDependentPricerConfig};
-use super::registry::{self, ConvenienceDefaults};
+use super::registry::embedded_defaults;
 use super::simulate::TimeGridSpec;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
-
-fn defaults() -> Result<&'static ConvenienceDefaults> {
-    registry::embedded_defaults().map(|defaults| &defaults.convenience)
-}
 
 pub(super) fn validate_estimator_count(groups: usize) -> Result<()> {
     if !(2..=MAX_NUM_PATHS).contains(&groups) {
@@ -154,7 +150,7 @@ pub(crate) fn resolve_currency(currency: Option<Currency>) -> Result<Currency> {
     match currency {
         Some(currency) => Ok(currency),
         None => {
-            let code = &defaults()?.default_currency;
+            let code = &embedded_defaults()?.default_currency;
             Currency::from_str(code).map_err(|err| {
                 Error::Validation(format!("invalid registry default currency '{code}': {err}"))
             })
@@ -181,7 +177,7 @@ pub fn european_pricer(
     seed: Option<u64>,
     use_parallel: Option<bool>,
 ) -> Result<EuropeanPricer> {
-    let defaults = &defaults()?.european_pricer;
+    let defaults = &embedded_defaults()?.european_pricer;
     Ok(
         EuropeanPricer::new(num_paths.unwrap_or(defaults.num_paths))?
             .with_seed(seed.unwrap_or(defaults.seed))
@@ -217,7 +213,7 @@ pub fn path_dependent_pricer(
     let mut config = if let Some(profile) = sobol {
         PathDependentPricerConfig::sobol(profile)?
     } else {
-        let defaults = &defaults()?.path_dependent_pricer;
+        let defaults = &embedded_defaults()?.path_dependent_pricer;
         PathDependentPricerConfig::new(defaults.num_paths)
             .with_seed(defaults.seed)
             .with_parallel(defaults.use_parallel)
@@ -252,7 +248,7 @@ mod tests {
 
     #[test]
     fn omitted_settings_resolve_to_the_registry_defaults() {
-        let defaults = defaults().expect("embedded registry");
+        let defaults = embedded_defaults().expect("embedded registry");
         let european = european_pricer(None, None, None).expect("defaults are valid");
         assert_eq!(european.num_paths(), defaults.european_pricer.num_paths);
         assert_eq!(european.seed(), defaults.european_pricer.seed);

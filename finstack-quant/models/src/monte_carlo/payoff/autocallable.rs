@@ -396,9 +396,7 @@ impl FinalPayoffType {
 }
 
 impl Payoff for AutocallablePayoff {
-    fn observation_dates(&self) -> &[Option<time::Date>] {
-        self.calendar.as_deref().unwrap_or_default()
-    }
+    observation_methods!();
 
     fn economic_end(&self) -> Option<usize> {
         self.call_step

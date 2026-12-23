@@ -3,6 +3,7 @@ use finstack_quant_core::{Error, Result};
 
 use crate::trees::hull_white_tree::HullWhiteTree;
 
+use super::tree::active_nodes;
 use super::{ShortRateTree, TreeCalibrationResult};
 
 /// Calibrated Black-Karasinski trinomial lattice data.
@@ -25,11 +26,23 @@ pub(super) struct BkTrinomialLattice {
 }
 
 impl BkTrinomialLattice {
-    /// Transition probabilities `(p_up, p_mid, p_down)` at signed node index `j_signed`.
+    /// Branches of node `index` on level `step`: storage indices on the next
+    /// level, highest first, and their probabilities.
+    ///
+    /// Once the width is capped, the two edge nodes branch inward.
     #[inline]
-    pub(super) fn probs_at(&self, j_signed: i32) -> (f64, f64, f64) {
-        let idx = (j_signed + self.cap as i32) as usize;
-        self.probs_by_j[idx]
+    pub(super) fn children(&self, step: usize, index: usize) -> [(usize, f64); 3] {
+        let width = step.min(self.j_max) as i32;
+        let next_width = (step + 1).min(self.j_max) as i32;
+        let j = index as i32 - width;
+        let (up, mid, down) = self.probs_by_j[(j + self.cap as i32) as usize];
+        let inward = if width == next_width && j.abs() == width {
+            -j.signum()
+        } else {
+            0
+        };
+        let center = (j + next_width + inward) as usize;
+        [(center + 1, up), (center, mid), (center - 1, down)]
     }
 }
 
@@ -72,39 +85,6 @@ pub(super) fn compute_probabilities(
     HullWhiteTree::normalize_probabilities(p_up, p_mid, p_down, j)
 }
 
-/// Child offsets and probabilities of node `j`, in the branch order
-/// [`compute_probabilities`] stores them.
-#[inline]
-pub(super) fn transition_offsets(j: i32, j_max: usize, probs: (f64, f64, f64)) -> [(i32, f64); 3] {
-    let (p_up, p_mid, p_down) = probs;
-    let j_abs = j.unsigned_abs() as usize;
-    if j_abs >= j_max && j_max > 0 {
-        if j > 0 {
-            [(0, p_up), (-1, p_mid), (-2, p_down)]
-        } else if j < 0 {
-            [(2, p_up), (1, p_mid), (0, p_down)]
-        } else {
-            [(1, p_up), (0, p_mid), (-1, p_down)]
-        }
-    } else {
-        [(1, p_up), (0, p_mid), (-1, p_down)]
-    }
-}
-
-/// Storage index of child `j + offset` on a level of half-width
-/// `next_j_max`, or `None` when the child falls outside that level.
-#[inline]
-pub(super) fn transition_index(j: i32, offset: i32, next_j_max: usize) -> Option<usize> {
-    let next_j = j + offset;
-    let lower = -(next_j_max as i32);
-    let upper = next_j_max as i32;
-    if (lower..=upper).contains(&next_j) {
-        Some((next_j + next_j_max as i32) as usize)
-    } else {
-        None
-    }
-}
-
 impl ShortRateTree {
     /// Calibrate a mean-reverting Black-Karasinski model on a trinomial
     /// lattice in x = ln r.
@@ -115,11 +95,10 @@ impl ShortRateTree {
         dt: f64,
         kappa: f64,
     ) -> Result<()> {
-        let sigma = self.config.volatility;
         let comp = self.config.compounding;
         let steps = self.config.steps;
 
-        let dx = sigma * (3.0 * dt).sqrt();
+        let dx = self.config.volatility * (3.0 * dt).sqrt();
         let j_max = ((0.184 / (kappa * dt)).ceil() as usize).max(1);
         let cap = steps.min(j_max);
         let max_width = 2 * cap + 1;
@@ -132,66 +111,39 @@ impl ShortRateTree {
             probs_by_j.push(compute_probabilities(kappa, dt, dx, j_signed, j_max)?);
             x_by_j.push(j_signed as f64 * dx);
         }
+        let lattice = BkTrinomialLattice {
+            j_max,
+            cap,
+            probs_by_j,
+        };
 
         let solver = BrentSolver::new(1e-12, 100)?;
         let mut curr_q = vec![0.0_f64; max_width];
         let mut next_q = vec![0.0_f64; max_width];
         curr_q[0] = 1.0;
-
         let mut last_alpha = 0.0_f64;
-        let mut max_error_bp = 0.0_f64;
-        let mut max_error_step = 0_usize;
+        let mut fit = TreeCalibrationResult::default();
 
         for step in 0..steps {
-            let curr_j_max = step.min(j_max);
-            let next_j_max = (step + 1).min(j_max);
-            let num_nodes = 2 * curr_j_max + 1;
-            let next_nodes = 2 * next_j_max + 1;
-            let q = &curr_q[..num_nodes];
-
             let target_df = target_dfs[step + 1];
+            let half_width = step.min(j_max);
+            let state_prices = &curr_q[..=2 * half_width];
+            let step_x = &x_by_j[cap - half_width..=cap + half_width];
 
-            // Skip negligible tail nodes whose total probability mass is
-            // strictly below 1e-22 * target_df (well below 1e-6 ULP of
-            // `model_df`, since `tree_df <= 1.0` for positive BK rates).
-            let tail_budget = 1e-22 * target_df;
-            let mut q_lo = 0_usize;
-            let mut left_tail = 0.0_f64;
-            while q_lo < num_nodes && left_tail + q[q_lo] <= tail_budget {
-                left_tail += q[q_lo];
-                q_lo += 1;
-            }
-            let mut q_hi = num_nodes;
-            let mut right_tail = 0.0_f64;
-            while q_hi > q_lo && right_tail + q[q_hi - 1] <= tail_budget {
-                right_tail += q[q_hi - 1];
-                q_hi -= 1;
-            }
-
-            let prob_offset = cap - curr_j_max;
-            let q_active = &q[q_lo..q_hi];
-            let x_active = &x_by_j[prob_offset + q_lo..prob_offset + q_hi];
-
+            let active = active_nodes(state_prices, target_df);
+            let active_q = &state_prices[active.clone()];
+            let active_x = &step_x[active];
             let objective = |a: f64| -> Result<f64> {
                 let mut model_df = 0.0;
-                for (&qj, &x_j) in q_active.iter().zip(x_active) {
-                    model_df += qj * comp.df_from_rate((a + x_j).exp(), dt)?;
+                for (&q, &x) in active_q.iter().zip(active_x) {
+                    model_df += q * comp.df_from_rate((a + x).exp(), dt)?;
                 }
                 Ok(model_df - target_df)
             };
-
-            let prev_df = target_dfs[step];
-            let fwd = comp.rate_from_df(target_df / prev_df, dt)?;
-            let guess = fwd.max(1e-8).ln();
-            let guess_clamped = if guess.is_finite() {
-                guess.clamp(-30.0, 10.0)
-            } else {
-                return Err(Error::Validation(format!(
-                    "Black-Karasinski calibration: non-finite drift guess at step {step}: {guess}"
-                )));
-            };
+            let forward = comp.rate_from_df(target_df / target_dfs[step], dt)?;
+            let guess = forward.max(1e-8).ln().clamp(-30.0, 10.0);
             let a = solver
-                .solve(objective, guess_clamped, -30.0, 10.0, 0.5, 20)
+                .solve(objective, guess, -30.0, 10.0, 0.5, 20)
                 .map_err(|e| {
                     Error::Validation(format!(
                         "Black-Karasinski calibration: drift solve failed at step {step}: {e}"
@@ -199,72 +151,24 @@ impl ShortRateTree {
                 })?;
             last_alpha = a;
 
-            let mut step_rates = Vec::with_capacity(num_nodes);
+            let next_nodes = 2 * (step + 1).min(j_max) + 1;
             next_q[..next_nodes].fill(0.0);
-            let boundary_j_max = if curr_j_max == next_j_max {
-                curr_j_max
-            } else {
-                usize::MAX
-            };
-            let step_x = &x_by_j[prob_offset..prob_offset + num_nodes];
-
-            for (j, (&qj, &x_j)) in q.iter().zip(step_x).enumerate() {
-                let j_signed = j as i32 - curr_j_max as i32;
-                let r_j = (a + x_j).exp();
-                step_rates.push(r_j);
-                let df_j = comp.df_from_rate(r_j, dt)?;
-                let contribution = qj * df_j;
-                let node_probs = probs_by_j[prob_offset + j];
-                for (offset, probability) in
-                    transition_offsets(j_signed, boundary_j_max, node_probs)
-                {
-                    if let Some(idx) = transition_index(j_signed, offset, next_j_max)
-                        && idx < next_nodes
-                    {
-                        next_q[idx] += contribution * probability;
-                    }
+            rates[step].reserve_exact(state_prices.len());
+            for (j, (&q, &x)) in state_prices.iter().zip(step_x).enumerate() {
+                let rate = (a + x).exp();
+                rates[step].push(rate);
+                let contribution = q * comp.df_from_rate(rate, dt)?;
+                for (child, probability) in lattice.children(step, j) {
+                    next_q[child] += contribution * probability;
                 }
             }
-            rates[step] = step_rates;
-
-            let model_df: f64 = next_q[..next_nodes].iter().sum();
-            let error_bp = ((model_df - target_df) / target_df).abs() * 10_000.0;
-            if error_bp > max_error_bp {
-                max_error_bp = error_bp;
-                max_error_step = step;
-            }
-
+            fit.record(step, next_q[..next_nodes].iter().sum(), target_df);
             std::mem::swap(&mut curr_q, &mut next_q);
         }
 
-        let term_j_max = steps.min(j_max);
-        rates[steps] = (0..=(2 * term_j_max))
-            .map(|j| {
-                let x_j = (j as i32 - term_j_max as i32) as f64 * dx;
-                (last_alpha + x_j).exp()
-            })
-            .collect();
-
-        let fit_tolerance_bp = self.config.curve_fit_tolerance_bp;
-        let converged = max_error_bp.is_finite() && max_error_bp <= fit_tolerance_bp;
-        if !converged {
-            return Err(Error::Validation(format!(
-                "Black-Karasinski calibration failed to reprice the discount \
-                 curve: max error {max_error_bp:.2} bp at step {max_error_step} \
-                 exceeds the {fit_tolerance_bp:.4} bp tolerance"
-            )));
-        }
-
-        self.calibration_quality = Some(TreeCalibrationResult {
-            max_error_bp,
-            max_error_step,
-        });
-        self.bk_trinomial = Some(BkTrinomialLattice {
-            j_max,
-            cap,
-            probs_by_j,
-        });
-
+        rates[steps] = x_by_j.iter().map(|&x| (last_alpha + x).exp()).collect();
+        self.accept_fit("Black-Karasinski", fit, "")?;
+        self.bk_trinomial = Some(lattice);
         Ok(())
     }
 }

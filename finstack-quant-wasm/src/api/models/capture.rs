@@ -5,7 +5,9 @@
 //! only data. Binding on the JS side avoids retaining a JS object in a Rust
 //! closure owned by that same object.
 
-use crate::utils::input::{call_sync, from_js_json, invalid_type, js_set_object_prop, js_uint};
+use crate::utils::input::{
+    call_sync, from_js_json, invalid_type, js_set_object_prop, js_uint, present,
+};
 use crate::utils::{to_js_err, to_js_table_numeric, to_js_value};
 use finstack_quant_models::capture::{PathDataset, PricingCapture, TreeDataset};
 use js_sys::{Float64Array, Function, Object, Reflect, Uint8Array};
@@ -55,22 +57,21 @@ pub(crate) fn result_value<T: serde::Serialize>(result: &T) -> Result<JsValue, J
 }
 
 fn attach_capture(capture: &JsValue) -> Result<(), JsValue> {
-    if !capture.is_null() && !capture.is_undefined() {
-        let paths = Reflect::get(capture, &"paths".into())?;
-        if !paths.is_null() && !paths.is_undefined() {
-            attach_paths(&paths)?;
-        }
-        let tree = Reflect::get(capture, &"tree".into())?;
-        if !tree.is_null() && !tree.is_undefined() {
-            attach(
-                &tree,
-                &[
-                    ("nodesTable", tree_nodes_table),
-                    ("edgesTable", tree_edges_table),
-                    ("eventsTable", tree_events_table),
-                ],
-            )?;
-        }
+    let Some(capture) = present(Some(capture)) else {
+        return Ok(());
+    };
+    if let Some(paths) = present(Some(Reflect::get(capture, &"paths".into())?)) {
+        attach_paths(&paths)?;
+    }
+    if let Some(tree) = present(Some(Reflect::get(capture, &"tree".into())?)) {
+        attach(
+            &tree,
+            &[
+                ("nodesTable", tree_nodes_table),
+                ("edgesTable", tree_edges_table),
+                ("eventsTable", tree_events_table),
+            ],
+        )?;
     }
     Ok(())
 }

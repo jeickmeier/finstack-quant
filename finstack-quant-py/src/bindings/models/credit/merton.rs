@@ -4,7 +4,7 @@ use super::paths::PySimulatedPaths;
 use super::pd;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::market_data::curves::PyHazardCurve;
-use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
+use crate::bindings::core::table::PyLabeledSeries;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
@@ -391,16 +391,11 @@ py_getters!(PyMertonModel("MertonModel", module = "finstack_quant.models.credit.
     dynamics -> PyAssetDynamics = PyAssetDynamics::from_inner(*s.inner.dynamics());
 });
 
-impl PyMertonModel {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyMertonModel,
     "MertonModel",
-    module = "finstack_quant.models.credit._merton"
+    module = "finstack_quant.models.credit._merton",
+    table = to_table
 );
 wire_methods!(
     PyMertonModel,
@@ -450,17 +445,11 @@ py_getters!(PyMertonReport("MertonReport", module = "finstack_quant.models.credi
         .collect();
 });
 
-impl PyMertonReport {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyMertonReport,
     "MertonReport",
-    module = "finstack_quant.models.credit._merton"
+    module = "finstack_quant.models.credit._merton",
+    table = to_table
 );
 wire_methods!(
     PyMertonReport,

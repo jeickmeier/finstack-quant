@@ -1,6 +1,5 @@
 //! Python bindings for `finstack_quant_models::credit::migration`.
 
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::matrix_input::extract_labeled_square_matrix;
 use crate::bindings::pydoc::pydoc;
@@ -10,7 +9,7 @@ use finstack_quant_models::credit::migration::{
     TransitionMatrix,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::PyModule;
 
 #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale")]
 #[pyclass(
@@ -261,16 +260,11 @@ py_getters!(PyTransitionMatrix("TransitionMatrix", module = "finstack_quant.mode
     scale -> PyRatingScale = PyRatingScale::from_inner(s.inner.scale().clone());
 });
 
-impl PyTransitionMatrix {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyTransitionMatrix,
     "TransitionMatrix",
     module = "finstack_quant.models.credit.migration",
+    table = to_table,
     unnamed_index = "from_state"
 );
 wire_methods!(
@@ -352,16 +346,11 @@ py_getters!(PyGeneratorMatrix("GeneratorMatrix", module = "finstack_quant.models
     round_trip_error -> f64 = s.inner.round_trip_error();
 });
 
-impl PyGeneratorMatrix {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyGeneratorMatrix,
     "GeneratorMatrix",
     module = "finstack_quant.models.credit.migration",
+    table = to_table,
     unnamed_index = "from_state"
 );
 wire_methods!(
@@ -498,17 +487,11 @@ py_getters!(PyRatingPaths("RatingPaths", module = "finstack_quant.models.credit.
     default_rate -> f64 = s.inner.default_rate();
 });
 
-impl PyRatingPaths {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyRatingPaths,
     "RatingPaths",
-    module = "finstack_quant.models.credit.migration"
+    module = "finstack_quant.models.credit.migration",
+    table = to_table
 );
 wire_methods!(
     PyRatingPaths,
@@ -598,24 +581,12 @@ fn project(py: Python<'_>, generator: &PyGeneratorMatrix, t: f64) -> PyResult<Py
         .map_err(core_to_py)
 }
 
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "migration")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "migration",
         pydoc!("finstack_quant.models.credit.migration", "__module__"),
-    )?;
-
-    m.add_class::<PyRatingScale>()?;
-    m.add_class::<PyTransitionMatrix>()?;
-    m.add_class::<PyGeneratorMatrix>()?;
-    m.add_class::<PyRatingPath>()?;
-    m.add_class::<PyRatingPaths>()?;
-    m.add_class::<PyMigrationSimulator>()?;
-    m.add_function(wrap_pyfunction!(project, &m)?)?;
-
-    let all = PyList::new(
-        py,
-        [
+        &[
             "GeneratorMatrix",
             "MigrationSimulator",
             "RatingPath",
@@ -624,9 +595,15 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "TransitionMatrix",
             "project",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-
-    Ok(())
+        |m| {
+            m.add_class::<PyRatingScale>()?;
+            m.add_class::<PyTransitionMatrix>()?;
+            m.add_class::<PyGeneratorMatrix>()?;
+            m.add_class::<PyRatingPath>()?;
+            m.add_class::<PyRatingPaths>()?;
+            m.add_class::<PyMigrationSimulator>()?;
+            m.add_function(wrap_pyfunction!(project, m)?)?;
+            Ok(())
+        },
+    )
 }

@@ -106,8 +106,10 @@ fn test_hull_white_1f_params_serialization() {
 
     // Compare fields
     assert_eq!(params.model, restored.model);
-    assert_eq!(params.theta_values(), restored.theta_values());
-    assert_eq!(params.theta_times(), restored.theta_times());
+    assert_eq!(
+        serde_json::to_value(&params).unwrap(),
+        serde_json::to_value(&restored).unwrap()
+    );
 
     // Verify theta function behavior is preserved
     assert_eq!(params.theta_at_time(0.0), restored.theta_at_time(0.0));
@@ -131,8 +133,10 @@ fn test_hull_white_1f_params_time_dependent_serialization() {
 
     // Compare fields
     assert_eq!(params.model, restored.model);
-    assert_eq!(params.theta_values(), restored.theta_values());
-    assert_eq!(params.theta_times(), restored.theta_times());
+    assert_eq!(
+        serde_json::to_value(&params).unwrap(),
+        serde_json::to_value(&restored).unwrap()
+    );
 
     // Verify theta at various times
     for t in [0.0, 0.5, 1.0, 1.5, 2.0, 10.0] {

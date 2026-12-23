@@ -260,53 +260,26 @@ impl TrancheLossStatistics {
     ///
     /// Returns a validation error if table construction fails.
     pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::table::{TableColumn, TableEnvelope};
         TableEnvelope::new(
             vec![
-                TableColumn::new(
-                    "attachment",
-                    TableColumnData::Float64(vec![self.attachment]),
-                ),
-                TableColumn::new(
-                    "detachment",
-                    TableColumnData::Float64(vec![self.detachment]),
-                ),
-                TableColumn::new(
-                    "tranche_notional",
-                    TableColumnData::Float64(vec![self.tranche_notional]),
-                ),
-                TableColumn::new(
-                    "expected_loss_fraction",
-                    TableColumnData::Float64(vec![self.expected_loss_fraction]),
-                ),
-                TableColumn::new(
-                    "expected_loss_amount",
-                    TableColumnData::Float64(vec![self.expected_loss_amount]),
-                ),
-                TableColumn::new(
-                    "var_fraction",
-                    TableColumnData::Float64(vec![self.var_fraction]),
-                ),
-                TableColumn::new(
-                    "var_amount",
-                    TableColumnData::Float64(vec![self.var_amount]),
-                ),
-                TableColumn::new(
+                TableColumn::float64("attachment", [self.attachment]),
+                TableColumn::float64("detachment", [self.detachment]),
+                TableColumn::float64("tranche_notional", [self.tranche_notional]),
+                TableColumn::float64("expected_loss_fraction", [self.expected_loss_fraction]),
+                TableColumn::float64("expected_loss_amount", [self.expected_loss_amount]),
+                TableColumn::float64("var_fraction", [self.var_fraction]),
+                TableColumn::float64("var_amount", [self.var_amount]),
+                TableColumn::float64(
                     "expected_shortfall_fraction",
-                    TableColumnData::Float64(vec![self.expected_shortfall_fraction]),
+                    [self.expected_shortfall_fraction],
                 ),
-                TableColumn::new(
+                TableColumn::float64(
                     "expected_shortfall_amount",
-                    TableColumnData::Float64(vec![self.expected_shortfall_amount]),
+                    [self.expected_shortfall_amount],
                 ),
-                TableColumn::new(
-                    "prob_attachment_breached",
-                    TableColumnData::Float64(vec![self.prob_attachment_breached]),
-                ),
-                TableColumn::new(
-                    "prob_full_writedown",
-                    TableColumnData::Float64(vec![self.prob_full_writedown]),
-                ),
+                TableColumn::float64("prob_attachment_breached", [self.prob_attachment_breached]),
+                TableColumn::float64("prob_full_writedown", [self.prob_full_writedown]),
             ],
             Default::default(),
         )
@@ -325,19 +298,10 @@ impl PortfolioLossResult {
             .map_err(|e| invalid_input(format!("num_paths overflow: {e}")))?;
         TableEnvelope::new(
             vec![
-                TableColumn::new(
-                    "expected_loss",
-                    TableColumnData::Float64(vec![self.expected_loss]),
-                ),
-                TableColumn::new("var", TableColumnData::Float64(vec![self.var])),
-                TableColumn::new(
-                    "expected_shortfall",
-                    TableColumnData::Float64(vec![self.expected_shortfall]),
-                ),
-                TableColumn::new(
-                    "confidence",
-                    TableColumnData::Float64(vec![self.confidence]),
-                ),
+                TableColumn::float64("expected_loss", [self.expected_loss]),
+                TableColumn::float64("var", [self.var]),
+                TableColumn::float64("expected_shortfall", [self.expected_shortfall]),
+                TableColumn::float64("confidence", [self.confidence]),
                 TableColumn::new("num_paths", TableColumnData::Int64(vec![num_paths])),
             ],
             Default::default(),
@@ -350,12 +314,9 @@ impl PortfolioLossResult {
     ///
     /// Returns a validation error if table construction fails.
     pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::table::{TableColumn, TableEnvelope};
         TableEnvelope::new(
-            vec![TableColumn::new(
-                "loss",
-                TableColumnData::Float64(self.losses.clone()),
-            )],
+            vec![TableColumn::float64("loss", self.losses.clone())],
             Default::default(),
         )
     }
@@ -665,7 +626,7 @@ struct PreparedName<'a> {
 
 struct ValidatedSimulation<'a> {
     names: Vec<PreparedName<'a>>,
-    mixing: Option<Box<dyn Copula>>,
+    mixing: Option<Copula>,
     mixing_stream: u64,
     factor_streams: Vec<u64>,
     recovery_factor_index: Option<usize>,
@@ -855,10 +816,10 @@ impl<'a> ValidatedSimulation<'a> {
                     };
                     model.sample_loss_amount(exposure.notional, recovery_factor, residual)
                 }
-                Some(RecoveryModel::Constant(model)) => {
-                    super::recovery::fixed_loss_amount(exposure.notional, model.lgd())
+                Some(model @ RecoveryModel::Constant { .. }) => {
+                    super::recovery::spec::fixed_loss_amount(exposure.notional, model.lgd())
                 }
-                None => super::recovery::fixed_loss_amount(exposure.notional, exposure.lgd),
+                None => super::recovery::spec::fixed_loss_amount(exposure.notional, exposure.lgd),
             }
             .map_err(|error| {
                 invalid_input(format!(

@@ -1,5 +1,5 @@
 use super::*;
-use crate::monte_carlo::traits::state_keys;
+use crate::monte_carlo::traits::StateKey;
 
 fn create_state(step: usize, spot: f64) -> PathState {
     let mut state = PathState::new(
@@ -18,7 +18,7 @@ fn create_state(step: usize, spot: f64) -> PathState {
             1.,
         ][step],
     );
-    state.set(state_keys::SPOT, spot);
+    state.set(StateKey::Spot, spot);
     state
 }
 
@@ -517,9 +517,9 @@ fn continuous_bridge_resets_and_samples_both_sides() {
         .unwrap();
     for _ in 0..2 {
         let mut start = PathState::new(0, 0.0);
-        start.set(state_keys::SPOT, 100.0);
+        start.set(StateKey::Spot, 100.0);
         let mut end = PathState::new(1, 1.0);
-        end.set(state_keys::SPOT, 100.0);
+        end.set(StateKey::Spot, 100.0);
         end.set_uniform_random(0.5);
         call.on_event(&mut start).unwrap();
         call.on_event(&mut end).unwrap();

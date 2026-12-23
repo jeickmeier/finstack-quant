@@ -96,6 +96,27 @@ impl RatesCreditTree {
         Ok(())
     }
 
+    /// Up-probability of a rate node and the rate's share of the joint moves'
+    /// covariance, `ρ·√var_r`.
+    #[inline]
+    fn rate_moves(&self, rate: f64) -> (f64, f64) {
+        let p_r = Self::up_prob_from_scale(rate, self.rate_ref, self.rate_prob_scale);
+        (p_r, self.config.correlation * (p_r * (1.0 - p_r)).sqrt())
+    }
+
+    /// Up-probability, `√var_h` and effective hazard of every node on row
+    /// `step`.
+    fn hazard_moves(&self, step: usize) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
+        self.calibrated_hazards[step].values().map(|hazard| {
+            let p_h = Self::up_prob_from_scale(hazard, self.hazard_ref, self.hazard_prob_scale);
+            (
+                p_h,
+                (p_h * (1.0 - p_h)).sqrt(),
+                Self::effective_hazard(hazard),
+            )
+        })
+    }
+
     /// Pricing-measure fold of one node coupon's increment onto its reset
     /// slice (flattened with tight stride `coupon.reset_step + 1`).
     pub(super) fn folded_increment_values(
@@ -104,129 +125,60 @@ impl RatesCreditTree {
         spread: &LatticeSpread,
     ) -> Result<Vec<f64>> {
         let dt = self.calibrated_dt()?;
-        let n = coupon.reset_step;
-        let m = coupon.payment_step;
-        let stride = m + 1;
-        let rho = self.config.correlation;
-        let rate_scale = self.rate_prob_scale;
-        let hazard_scale = self.hazard_prob_scale;
+        let reset = coupon.reset_step;
+        let stride = coupon.payment_step + 1;
 
         // Node-dependent increment amounts from the forward-derivation
         // operator (raw rates, no OAS, no survival).
-        let p_rf = self.conditional_discount_factors(n, m)?;
         let base_composed = calculate_floating_rate(coupon.base_index_rate, &coupon.params);
-        let mut delta_amounts = vec![0.0; n + 1];
-        for (i, slot) in delta_amounts.iter_mut().enumerate() {
-            let node_forward = (1.0 / p_rf[i] - 1.0) / coupon.accrual;
-            let delta_f = node_forward - coupon.base_discount_forward;
-            let bumped = calculate_floating_rate(coupon.base_index_rate + delta_f, &coupon.params);
-            *slot =
-                coupon.notional * coupon.accrual * coupon.timing_scale * (bumped - base_composed);
-        }
+        let increments: Vec<f64> = self
+            .conditional_discount_factors(reset, coupon.payment_step)?
+            .into_iter()
+            .map(|df| {
+                let node_forward = (1.0 / df - 1.0) / coupon.accrual;
+                let delta_f = node_forward - coupon.base_discount_forward;
+                let bumped =
+                    calculate_floating_rate(coupon.base_index_rate + delta_f, &coupon.params);
+                coupon.notional * coupon.accrual * coupon.timing_scale * (bumped - base_composed)
+            })
+            .collect();
 
-        // Unit-claim roll-back on the joint lattice with tight stride `m + 1`.
+        // Roll a unit claim back on the joint lattice. The reset slice scales
+        // it by the node's increment and leaves that interval's survival to
+        // the valuator, which applies it to the whole continuation.
         let mut w = vec![1.0; stride * stride];
         let mut w_next = vec![0.0; stride * stride];
-        let mut p_h_buf = vec![0.0; stride];
-        let mut sqrt_var_h_buf = vec![0.0; stride];
-        let mut p_surv_buf = vec![0.0; stride];
-
-        for k in (n + 1..m).rev() {
-            let haz_row = self.calibrated_hazards[k];
-            for j in 0..=k {
-                let h = haz_row.value_unchecked(j);
-                let p_h = Self::up_prob_from_scale(h, self.hazard_ref, hazard_scale);
-                p_h_buf[j] = p_h;
-                sqrt_var_h_buf[j] = if rho == 0.0 {
-                    0.0
-                } else {
-                    (p_h * (1.0 - p_h)).sqrt()
-                };
-                p_surv_buf[j] = (-Self::effective_hazard(h) * dt).exp();
-            }
-
-            let rate_row = self.calibrated_rates[k];
-            for i in 0..=k {
-                let r = rate_row.value_unchecked(i);
-                let p_r = Self::up_prob_from_scale(r, self.rate_ref, rate_scale);
-                let rho_sqrt_r = if rho == 0.0 {
-                    0.0
-                } else {
-                    rho * (p_r * (1.0 - p_r)).sqrt()
-                };
-                let df = Compounding::Continuous.df_from_rate(r + spread.shift(r)?, dt)?;
-                let w_up = &w[(i + 1) * stride..(i + 1) * stride + k + 2];
-                let w_dn = &w[i * stride..i * stride + k + 2];
-                let dst = &mut w_next[i * stride..i * stride + k + 1];
-
-                for j in 0..=k {
-                    let p_h = p_h_buf[j];
-                    let a_target = if rho == 0.0 {
-                        p_r * p_h
-                    } else {
-                        p_r * p_h + rho_sqrt_r * sqrt_var_h_buf[j]
-                    };
-                    let a_hi = p_r.min(p_h);
-                    let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-                    let a = a_target.max(a_lo).min(a_hi);
-                    let expectation = a * w_up[j + 1]
-                        + (p_r - a) * w_up[j]
-                        + (p_h - a) * w_dn[j + 1]
-                        + (1.0 - p_r - p_h + a) * w_dn[j];
-                    dst[j] = checked_node(p_surv_buf[j] * df * expectation)?;
+        let mut hazards = Vec::with_capacity(stride);
+        for k in (reset..coupon.payment_step).rev() {
+            let at_reset = k == reset;
+            hazards.clear();
+            hazards.extend(self.hazard_moves(k).map(|(p_h, sd_h, hazard)| {
+                let survival = if at_reset { 1.0 } else { (-hazard * dt).exp() };
+                (p_h, sd_h, survival)
+            }));
+            for (i, rate) in self.calibrated_rates[k].values().enumerate() {
+                let (p_r, rho_sd_r) = self.rate_moves(rate);
+                let mut df =
+                    Compounding::Continuous.df_from_rate(rate + spread.shift(rate)?, dt)?;
+                if at_reset {
+                    df *= increments[i];
+                }
+                let up = &w[(i + 1) * stride..][..k + 2];
+                let down = &w[i * stride..][..k + 2];
+                let row = &mut w_next[i * stride..][..k + 1];
+                for (j, (slot, &(p_h, sd_h, survival))) in row.iter_mut().zip(&hazards).enumerate()
+                {
+                    let (uu, ud, du, dd) = Self::joint_moves(p_r, p_h, rho_sd_r * sd_h);
+                    let expected = uu * up[j + 1] + ud * up[j] + du * down[j + 1] + dd * down[j];
+                    *slot = checked_node(survival * df * expected)?;
                 }
             }
             std::mem::swap(&mut w, &mut w_next);
         }
-
-        // Assemble at the reset slice with tight stride `n + 1`.
-        let reset_stride = n + 1;
-        let haz_row_n = self.calibrated_hazards[n];
-        for j in 0..=n {
-            let h = haz_row_n.value_unchecked(j);
-            let p_h = Self::up_prob_from_scale(h, self.hazard_ref, hazard_scale);
-            p_h_buf[j] = p_h;
-            sqrt_var_h_buf[j] = if rho == 0.0 {
-                0.0
-            } else {
-                (p_h * (1.0 - p_h)).sqrt()
-            };
-        }
-
-        let mut folded = vec![0.0; reset_stride * reset_stride];
-        let rate_row_n = self.calibrated_rates[n];
-        for (i, &delta) in delta_amounts.iter().enumerate() {
-            let r = rate_row_n.value_unchecked(i);
-            let p_r = Self::up_prob_from_scale(r, self.rate_ref, rate_scale);
-            let rho_sqrt_r = if rho == 0.0 {
-                0.0
-            } else {
-                rho * (p_r * (1.0 - p_r)).sqrt()
-            };
-            let delta_df =
-                delta * Compounding::Continuous.df_from_rate(r + spread.shift(r)?, dt)?;
-            let w_up = &w[(i + 1) * stride..(i + 1) * stride + n + 2];
-            let w_dn = &w[i * stride..i * stride + n + 2];
-            let dst = &mut folded[i * reset_stride..(i + 1) * reset_stride];
-
-            for j in 0..=n {
-                let p_h = p_h_buf[j];
-                let a_target = if rho == 0.0 {
-                    p_r * p_h
-                } else {
-                    p_r * p_h + rho_sqrt_r * sqrt_var_h_buf[j]
-                };
-                let a_hi = p_r.min(p_h);
-                let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-                let a = a_target.max(a_lo).min(a_hi);
-                let expectation = a * w_up[j + 1]
-                    + (p_r - a) * w_up[j]
-                    + (p_h - a) * w_dn[j + 1]
-                    + (1.0 - p_r - p_h + a) * w_dn[j];
-                dst[j] = checked_node(delta_df * expectation)?;
-            }
-        }
-        Ok(folded)
+        Ok((0..=reset)
+            .flat_map(|i| &w[i * stride..][..=reset])
+            .copied()
+            .collect())
     }
 }
 
@@ -298,28 +250,20 @@ impl RatesCreditTree {
     ) -> Result<(f64, ClaimOutcomes)> {
         let steps = self.config.steps;
         let dt = self.calibrated_dt()?;
-        let rho = self.config.correlation;
-        let rate_scale = self.rate_prob_scale;
-        let hazard_scale = self.hazard_prob_scale;
 
-        let folded_by_step: Vec<Option<Vec<f64>>> = if node_coupons.is_empty() {
-            Vec::new()
-        } else {
-            let mut by_step: Vec<Option<Vec<f64>>> = vec![None; steps];
-            for coupon in node_coupons {
-                coupon.validate(steps)?;
-                let folded = self.folded_increment_values(coupon, &spread)?;
-                match &mut by_step[coupon.reset_step] {
-                    Some(existing) => {
-                        for (slot, add) in existing.iter_mut().zip(folded.iter()) {
-                            *slot = checked_node(*slot + add)?;
-                        }
+        let mut folded_by_step: Vec<Option<Vec<f64>>> = vec![None; steps];
+        for coupon in node_coupons {
+            coupon.validate(steps)?;
+            let folded = self.folded_increment_values(coupon, &spread)?;
+            match &mut folded_by_step[coupon.reset_step] {
+                Some(existing) => {
+                    for (slot, add) in existing.iter_mut().zip(folded) {
+                        *slot = checked_node(*slot + add)?;
                     }
-                    slot @ None => *slot = Some(folded),
                 }
+                slot @ None => *slot = Some(folded),
             }
-            by_step
-        };
+        }
 
         let max_nodes = steps + 1;
         let mut curr_values: Vec<f64> = vec![0.0; max_nodes * max_nodes];
@@ -360,139 +304,72 @@ impl RatesCreditTree {
                 rec.node(node);
             }
         }
-        let mut haz_nodes = vec![(0.0_f64, 0.0_f64, 0.0_f64); max_nodes];
 
+        let mut hazards = Vec::with_capacity(max_nodes);
+        let no_coupon = vec![0.0; max_nodes];
         for k in (0..steps).rev() {
-            let haz_row = self.calibrated_hazards[k];
-            for (j, slot) in haz_nodes[..=k].iter_mut().enumerate() {
-                let h_t = haz_row.value_unchecked(j);
-                let p_h = Self::up_prob_from_scale(h_t, self.hazard_ref, hazard_scale);
-                let sqrt_var_h = if rho == 0.0 {
-                    0.0
-                } else {
-                    (p_h * (1.0 - p_h)).sqrt()
-                };
-                *slot = (p_h, sqrt_var_h, Self::effective_hazard(h_t));
-            }
+            let width = k + 1;
+            let mut level = trace.as_mut().filter(|rec| rec.includes(k));
+            hazards.clear();
+            hazards.extend(self.hazard_moves(k));
 
-            let folded_slice = folded_by_step.get(k).and_then(Option::as_deref);
-            let folded_stride = k + 1;
-            let rate_row = self.calibrated_rates[k];
+            for (i, rate) in self.calibrated_rates[k].values().enumerate() {
+                let (p_r, rho_sd_r) = self.rate_moves(rate);
+                let shift = spread.shift(rate)?;
+                let df = Compounding::Continuous.df_from_rate(rate + shift, dt)?;
 
-            for i in 0..=k {
-                let r_t = rate_row.value_unchecked(i);
-                let p_r = Self::up_prob_from_scale(r_t, self.rate_ref, rate_scale);
-                let rho_sqrt_r = if rho == 0.0 {
-                    0.0
-                } else {
-                    rho * (p_r * (1.0 - p_r)).sqrt()
-                };
-                let shift = spread.shift(r_t)?;
-                let df = Compounding::Continuous.df_from_rate(r_t + shift, dt)?;
-
-                let row_up = &curr_values[(i + 1) * max_nodes..(i + 1) * max_nodes + k + 2];
-                let row_dn = &curr_values[i * max_nodes..i * max_nodes + k + 2];
-                let dst = &mut next_values[i * max_nodes..i * max_nodes + k + 1];
-                let folded_row =
-                    folded_slice.map(|f| &f[i * folded_stride..(i + 1) * folded_stride]);
-
-                let one_minus_pr = 1.0 - p_r;
-                let mut level = trace.as_mut().filter(|rec| rec.includes(k));
-                let mut resolve = |j: usize,
-                                   h_eff: f64,
-                                   cont: f64,
-                                   a: f64,
-                                   p_h: f64|
-                 -> Result<f64> {
+                let up = &curr_values[(i + 1) * max_nodes..][..width + 1];
+                let down = &curr_values[i * max_nodes..][..width + 1];
+                let coupons = folded_by_step[k]
+                    .as_ref()
+                    .map_or(&no_coupon[..width], |folded| &folded[i * width..][..width]);
+                let row = &mut next_values[i * max_nodes..][..width];
+                for (j, ((slot, &(p_h, sd_h, hazard)), &coupon)) in
+                    row.iter_mut().zip(&hazards).zip(coupons).enumerate()
+                {
+                    let moves = Self::joint_moves(p_r, p_h, rho_sd_r * sd_h);
+                    let (uu, ud, du, dd) = moves;
+                    let expected = uu * up[j + 1] + ud * up[j] + du * down[j + 1] + dd * down[j];
                     let state = NodeState {
                         step: k,
                         oas_bp: shift * 10_000.0,
-                        interest_rate: Some(r_t),
-                        hazard_rate: Some(h_eff),
+                        interest_rate: Some(rate),
+                        hazard_rate: Some(hazard),
                         df: Some(df),
                     };
-                    let cont = checked_node(cont)?;
-                    if !OUTCOMES && level.is_none() {
-                        return checked_node(valuator.value_at_node(&state, cont, dt)?);
-                    }
-                    let claim = valuator.claim_at_node(&state, cont, dt)?;
-                    let value = checked_node(claim.value())?;
+                    let continuation = checked_node(df * expected + coupon)?;
+                    let claim = valuator.claim_at_node(&state, continuation, dt)?;
+                    *slot = checked_node(claim.value())?;
                     if OUTCOMES {
                         let low = i * max_nodes + j;
                         let high = low + max_nodes;
                         let held = ClaimOutcomes::held(
                             [
-                                (a, outcomes[high + 1]),
-                                (p_r - a, outcomes[high]),
-                                (p_h - a, outcomes[low + 1]),
-                                (one_minus_pr - p_h + a, outcomes[low]),
+                                (uu, outcomes[high + 1]),
+                                (ud, outcomes[high]),
+                                (du, outcomes[low + 1]),
+                                (dd, outcomes[low]),
                             ],
-                            h_eff,
+                            hazard,
                             dt,
                         );
                         outcomes[low] = held.exercised(&claim, self.calibration_times[k]);
                     }
-                    let Some(rec) = level.as_mut() else {
-                        return Ok(value);
-                    };
-                    let mut node = TreeNode {
-                        step: k,
-                        index: i * (k + 1) + j,
-                        time: self.calibration_times[k],
-                        short_rate: Some(r_t),
-                        hazard_rate: Some(h_eff),
-                        discount_factor: Some(df),
-                        survival_probability: Some((-h_eff * dt).exp()),
-                        value: Some(value),
-                        ..TreeNode::default()
-                    };
-                    node.set_claim(claim);
-                    rec.node(node);
-                    record_branches(rec, k, i, j, (a, p_r - a, p_h - a, one_minus_pr - p_h + a));
-                    Ok(value)
-                };
-                if let Some(f) = folded_row {
-                    for (
-                        j,
-                        ((((dst_val, &(p_h, sqrt_var_h, h_eff)), up_pair), dn_pair), &fold_val),
-                    ) in dst
-                        .iter_mut()
-                        .zip(&haz_nodes[..=k])
-                        .zip(row_up.windows(2))
-                        .zip(row_dn.windows(2))
-                        .zip(f)
-                        .enumerate()
-                    {
-                        let a_target = p_r * p_h + rho_sqrt_r * sqrt_var_h;
-                        let a_hi = p_r.min(p_h);
-                        let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-                        let a = a_target.max(a_lo).min(a_hi);
-                        let cont = df
-                            * (a * up_pair[1]
-                                + (p_r - a) * up_pair[0]
-                                + (p_h - a) * dn_pair[1]
-                                + (one_minus_pr - p_h + a) * dn_pair[0])
-                            + fold_val;
-                        *dst_val = resolve(j, h_eff, cont, a, p_h)?;
-                    }
-                } else {
-                    for (j, (((dst_val, &(p_h, sqrt_var_h, h_eff)), up_pair), dn_pair)) in dst
-                        .iter_mut()
-                        .zip(&haz_nodes[..=k])
-                        .zip(row_up.windows(2))
-                        .zip(row_dn.windows(2))
-                        .enumerate()
-                    {
-                        let a_target = p_r * p_h + rho_sqrt_r * sqrt_var_h;
-                        let a_hi = p_r.min(p_h);
-                        let a_lo = (p_r + p_h - 1.0).max(0.0).min(a_hi);
-                        let a = a_target.max(a_lo).min(a_hi);
-                        let cont = df
-                            * (a * up_pair[1]
-                                + (p_r - a) * up_pair[0]
-                                + (p_h - a) * dn_pair[1]
-                                + (one_minus_pr - p_h + a) * dn_pair[0]);
-                        *dst_val = resolve(j, h_eff, cont, a, p_h)?;
+                    if let Some(rec) = level.as_mut() {
+                        let mut node = TreeNode {
+                            step: k,
+                            index: i * width + j,
+                            time: self.calibration_times[k],
+                            short_rate: Some(rate),
+                            hazard_rate: Some(hazard),
+                            discount_factor: Some(df),
+                            survival_probability: Some((-hazard * dt).exp()),
+                            value: Some(*slot),
+                            ..TreeNode::default()
+                        };
+                        node.set_claim(claim);
+                        rec.node(node);
+                        record_branches(rec, k, i, j, moves);
                     }
                 }
             }

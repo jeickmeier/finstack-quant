@@ -237,25 +237,7 @@ finstack_quant_core::wire_fields! {
     struct TreeDatasetWire;
 }
 
-impl Serialize for TreeDataset {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        TreeDatasetWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for TreeDataset {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let data = TreeDatasetWire::deserialize(deserializer)?;
-        data.validate().map_err(serde::de::Error::custom)?;
-        Ok(data)
-    }
-}
+finstack_quant_core::checked_wire!(TreeDataset, TreeDatasetWire, TreeDataset::validate);
 
 /// Geometry implied by the kernel, including branches of zero mass.
 /// Custom recorders still have to satisfy the common grid and edge checks.

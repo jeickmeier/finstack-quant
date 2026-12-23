@@ -6,7 +6,9 @@
 //!
 //! # Constant vs Stochastic Recovery
 //!
-//! - **Constant**: Simplest model, uses fixed recovery (e.g., 40%)
+//! - **Constant**: Fixed recovery, the usual CDS and CDO assumption. Typical rates
+//!   are 40% for senior unsecured (ISDA standard), 50-60% for senior secured,
+//!   20-30% for subordinated and 30-35% for high-yield debt.
 //! - **Stochastic**: Recovery varies with market conditions
 //!
 //! # Stochastic Recovery Models
@@ -31,16 +33,13 @@
 //! - Stochastic recovery model context: `docs/REFERENCES.md#andersen-sidenius-2005-rfl`
 //!
 
-pub(crate) mod constant;
 pub(crate) mod correlated;
 pub(crate) mod spec;
 #[cfg(test)]
 mod tests;
 
 use super::error::Result;
-pub(crate) use constant::ConstantRecovery;
-pub(super) use constant::fixed_loss_amount;
 pub(crate) use correlated::CorrelatedRecovery;
 #[cfg(test)]
 pub(super) use spec::RecoverySpec;
-use spec::{validate_correlated_inputs, validate_finite_recovery_input, validate_recovery_input};
+use spec::{validate_correlated_inputs, validate_finite_recovery_input};

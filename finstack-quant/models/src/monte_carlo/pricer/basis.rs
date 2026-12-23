@@ -12,17 +12,6 @@ pub trait BasisFunctions: Send + Sync {
     /// * `state` - Primary model coordinate, in the units used for training.
     /// * `out` - Caller-owned output slice with exactly `num_basis()` elements.
     fn evaluate(&self, state: f64, out: &mut [f64]);
-
-    /// Evaluate basis functions with an optional auxiliary state variable.
-    ///
-    /// # Arguments
-    ///
-    /// * `state` - Primary model coordinate, in the units used for training.
-    /// * `_aux` - Secondary coordinate, such as a swap annuity, ignored by scalar bases.
-    /// * `out` - Caller-owned output slice with exactly `num_basis()` elements.
-    fn evaluate_with_aux(&self, state: f64, _aux: Option<f64>, out: &mut [f64]) {
-        self.evaluate(state, out);
-    }
 }
 
 /// Polynomial basis: {1, x, x², ...}.

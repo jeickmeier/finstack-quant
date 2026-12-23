@@ -169,15 +169,9 @@ impl MertonReport {
         let central_pds: Vec<f64> = self.grades.iter().map(|row| row.central_pd).collect();
         TableEnvelope::new(
             vec![
-                TableColumn::new("horizon", TableColumnData::Float64(self.horizons.clone())),
-                TableColumn::new(
-                    "default_probability",
-                    TableColumnData::Float64(self.default_probabilities.clone()),
-                ),
-                TableColumn::new(
-                    "distance_to_default",
-                    TableColumnData::Float64(self.distance_to_default.clone()),
-                ),
+                TableColumn::float64("horizon", self.horizons.clone()),
+                TableColumn::float64("default_probability", self.default_probabilities.clone()),
+                TableColumn::float64("distance_to_default", self.distance_to_default.clone()),
                 TableColumn::new(
                     "implied_spread",
                     TableColumnData::NullableFloat64(per_horizon(&self.implied_spread)),
@@ -187,7 +181,7 @@ impl MertonReport {
                     TableColumnData::NullableFloat64(per_horizon(&self.debt_spread)),
                 ),
                 TableColumn::new("grade", TableColumnData::String(grades)),
-                TableColumn::new("central_pd", TableColumnData::Float64(central_pds)),
+                TableColumn::float64("central_pd", central_pds),
             ],
             Default::default(),
         )

@@ -164,18 +164,16 @@ mod tests;
 mod vanilla;
 
 pub use asian::{AsianPriceParams, AsianProjection, asian_option_price};
-pub(crate) use bachelier::{
-    bachelier_call, bachelier_delta_call, bachelier_delta_put, bachelier_gamma, bachelier_put,
-    bachelier_vega,
-};
+pub(crate) use bachelier::bachelier_unit_greeks;
+#[cfg(test)]
+pub(crate) use bachelier::bachelier_unit_price;
 pub use barrier::pricing::{
     BarrierParams, barrier_price, barrier_rebate, barrier_touch_probability,
     expired_barrier_payoff, validate_rebate_timing,
 };
 pub(crate) use black::{
-    black_call, black_delta_call, black_delta_put, black_gamma, black_put, black_vega,
+    black_log_time_value, black_unit_greeks, black_unit_price, deterministic_log_moneyness,
 };
-pub(crate) use black::{black_log_time_value, deterministic_log_moneyness};
 pub use black::{d1_d2, d1_d2_black76};
 pub(crate) use calculation::price_at;
 pub use calculation::{

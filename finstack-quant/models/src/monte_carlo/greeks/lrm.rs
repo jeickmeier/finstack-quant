@@ -22,7 +22,6 @@ use crate::capture::DistributionSummary;
 use crate::monte_carlo::estimate::Estimate;
 use crate::monte_carlo::results::MoneyEstimate;
 use finstack_quant_core::math::stats::OnlineStats;
-use serde::{Deserialize, Serialize};
 
 finstack_quant_core::wire_fields! {
     /// Price with likelihood-ratio delta and vega, all estimated from one set of
@@ -51,23 +50,7 @@ finstack_quant_core::wire_fields! {
     struct LrmGreeksWire;
 }
 
-impl Serialize for LrmGreeks {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.validate_population()
-            .map_err(serde::ser::Error::custom)?;
-        LrmGreeksWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for LrmGreeks {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let result = LrmGreeksWire::deserialize(deserializer)?;
-        result
-            .validate_population()
-            .map_err(serde::de::Error::custom)?;
-        Ok(result)
-    }
-}
+finstack_quant_core::checked_wire!(LrmGreeks, LrmGreeksWire, LrmGreeks::validate_population);
 
 impl LrmGreeks {
     fn validate_population(&self) -> finstack_quant_core::Result<()> {
@@ -110,33 +93,18 @@ impl LrmGreeks {
                         "vega".to_string(),
                     ]),
                 ),
-                TableColumn::new(
+                TableColumn::float64(
                     "mean",
-                    TableColumnData::Float64(vec![
-                        self.price.mean.amount(),
-                        self.delta.mean,
-                        self.vega.mean,
-                    ]),
+                    [self.price.mean.amount(), self.delta.mean, self.vega.mean],
                 ),
-                TableColumn::new(
-                    "stderr",
-                    TableColumnData::Float64(vec![stderr, self.delta.stderr, self.vega.stderr]),
-                ),
-                TableColumn::new(
+                TableColumn::float64("stderr", [stderr, self.delta.stderr, self.vega.stderr]),
+                TableColumn::float64(
                     "ci_lower",
-                    TableColumnData::Float64(vec![
-                        lo.amount(),
-                        self.delta.ci_95.0,
-                        self.vega.ci_95.0,
-                    ]),
+                    [lo.amount(), self.delta.ci_95.0, self.vega.ci_95.0],
                 ),
-                TableColumn::new(
+                TableColumn::float64(
                     "ci_upper",
-                    TableColumnData::Float64(vec![
-                        hi.amount(),
-                        self.delta.ci_95.1,
-                        self.vega.ci_95.1,
-                    ]),
+                    [hi.amount(), self.delta.ci_95.1, self.vega.ci_95.1],
                 ),
             ],
             Default::default(),

@@ -247,6 +247,18 @@ impl TableColumn {
         Self::new(name, TableColumnData::NullableString(values))
     }
 
+    /// Create a float column whose cells are all present.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Exact column label for table lookup and export.
+    /// * `values` - Ordered cells stored unchanged in a
+    ///   [`TableColumnData::Float64`] column.
+    #[must_use]
+    pub fn float64(name: impl Into<String>, values: impl IntoIterator<Item = f64>) -> Self {
+        Self::new(name, TableColumnData::Float64(values.into_iter().collect()))
+    }
+
     /// Create a nullable float column that treats non-finite observations as missing.
     ///
     /// # Arguments

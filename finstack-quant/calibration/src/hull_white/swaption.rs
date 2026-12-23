@@ -16,7 +16,7 @@ use super::targets::{
 };
 use super::*;
 use finstack_quant_models::rates::hull_white::{
-    fd_instantaneous_forward, hw_b, hw_bond_vol, hw_ln_a,
+    HullWhiteParams, fd_instantaneous_forward, hw_b, hw_ln_a,
 };
 
 /// Calibrate Hull-White 1-factor parameters to European swaption market data.
@@ -669,7 +669,8 @@ pub(super) fn hw1f_swaption_price_prepared(
         ));
     }
     let mut swaption_price = 0.0;
-    let start_bond_vol = hw_bond_vol(kappa, sigma, 0.0, t0, swap_start_time)?;
+    let model = HullWhiteParams::constant(kappa, sigma)?;
+    let start_bond_vol = model.bond_vol(0.0, t0, swap_start_time)?;
 
     for (&(t_i, amount), &(b, ln_a)) in cashflows.iter().zip(&coefficients) {
         let strike = (ln_a - ln_a_start - (b - b_start) * r_star).exp();
@@ -679,7 +680,7 @@ pub(super) fn hw1f_swaption_price_prepared(
                 "Hull-White payment discount factor at {t_i} must be positive and finite"
             )));
         }
-        let sigma_p = (hw_bond_vol(kappa, sigma, 0.0, t0, t_i)? - start_bond_vol).abs();
+        let sigma_p = (model.bond_vol(0.0, t0, t_i)? - start_bond_vol).abs();
 
         if sigma_p < 1e-15 {
             // Degenerate: intrinsic value. `< 0.0` is false for NaN so NaN

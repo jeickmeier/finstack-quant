@@ -457,18 +457,10 @@ impl BondValuator {
 }
 
 impl TreeValuator for BondValuator {
-    fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
-        Ok(self.claim_at_maturity(state)?.value())
-    }
-
     fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
         let final_step = self.time_steps.len() - 1;
         let oas_rate = state.oas_bp / 10_000.0;
         Ok(self.terminal_claim(final_step, oas_rate))
-    }
-
-    fn value_at_node(&self, state: &NodeState, continuation_value: f64, dt: f64) -> Result<f64> {
-        Ok(self.claim_at_node(state, continuation_value, dt)?.value())
     }
 
     fn claim_at_node(

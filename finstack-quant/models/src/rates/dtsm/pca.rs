@@ -287,10 +287,7 @@ fn pca_loadings_table(
 ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
     use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
     let mut columns = Vec::with_capacity(n_components + 1);
-    columns.push(TableColumn::new(
-        "tenor",
-        TableColumnData::Float64(tenors.to_vec()),
-    ));
+    columns.push(TableColumn::float64("tenor", tenors.iter().copied()));
     for k in 0..n_components {
         let col: Vec<f64> = (0..tenors.len()).map(|i| value(i, k)).collect();
         columns.push(TableColumn::new(

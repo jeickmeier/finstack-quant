@@ -10,40 +10,9 @@
 //! cached in `finstack_quant::schema`, so nothing can drift from the installed
 //! wheel and the extension module carries no copy of the checked-in JSON.
 
-use crate::bindings::module_utils::{attach_submodule, new_submodule};
 use crate::errors::{core_to_py, serde_json_to_py};
 use finstack_quant_core::schema::SchemaArtifact;
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
-
-/// Install a scoped schema registry as a compiled Python submodule.
-///
-/// # Arguments
-///
-/// * `parent` - Importable domain package that owns the schema namespace.
-/// * `doc` - Help text for the resulting module.
-/// * `exports` - Public attribute names in their published order.
-/// * `add_functions` - Registers the domain's registry endpoints and any
-///   specialized validators on the newly created module.
-///
-/// # Errors
-///
-/// Returns a Python exception if module creation or registration fails.
-pub(crate) fn register_schema_namespace(
-    parent: &Bound<'_, PyModule>,
-    doc: &str,
-    exports: &[&str],
-    add_functions: impl FnOnce(&Bound<'_, PyModule>) -> PyResult<()>,
-) -> PyResult<()> {
-    let module = new_submodule(parent, "schema")?;
-    module.setattr("__doc__", doc)?;
-    add_functions(&module)?;
-    module.setattr(
-        "__all__",
-        PyList::new(parent.py(), exports.iter().copied())?,
-    )?;
-    attach_submodule(parent, &module)
-}
 
 /// Render the workspace index or the index for a single domain.
 pub(crate) fn index_json(py: Python<'_>, domain: Option<&str>) -> PyResult<String> {
@@ -175,8 +144,9 @@ macro_rules! domain_schema {
             _py: ::pyo3::Python<'_>,
             parent: &::pyo3::Bound<'_, ::pyo3::types::PyModule>,
         ) -> ::pyo3::PyResult<()> {
-            $crate::bindings::schema_registry::register_schema_namespace(
+            $crate::bindings::module_utils::register_submodule(
                 parent,
+                "schema",
                 $crate::bindings::pydoc::pydoc!($module, "__module__"),
                 &["get", "index", "validate"],
                 add_registry_functions,

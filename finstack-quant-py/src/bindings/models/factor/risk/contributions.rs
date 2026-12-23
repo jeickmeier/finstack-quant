@@ -56,17 +56,11 @@ py_getters!(PyFactorContribution("FactorContribution", module = "finstack_quant.
 
 serde_repr!(PyFactorContribution, "FactorContribution");
 
-impl PyFactorContribution {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyFactorContribution,
     "FactorContribution",
-    module = "finstack_quant.models.factor.risk._contributions"
+    module = "finstack_quant.models.factor.risk._contributions",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionFactorContribution")]
@@ -102,17 +96,11 @@ py_getters!(PyPositionFactorContribution("PositionFactorContribution", module = 
 
 serde_repr!(PyPositionFactorContribution, "PositionFactorContribution");
 
-impl PyPositionFactorContribution {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyPositionFactorContribution,
     "PositionFactorContribution",
-    module = "finstack_quant.models.factor.risk._contributions"
+    module = "finstack_quant.models.factor.risk._contributions",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionResidualContribution")]
@@ -152,17 +140,11 @@ serde_repr!(
     "PositionResidualContribution"
 );
 
-impl PyPositionResidualContribution {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyPositionResidualContribution,
     "PositionResidualContribution",
-    module = "finstack_quant.models.factor.risk._contributions"
+    module = "finstack_quant.models.factor.risk._contributions",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "RiskDecomposition")]
@@ -303,17 +285,11 @@ py_getters!(PyPositionVarContribution("PositionVarContribution", module = "finst
 
 serde_repr!(PyPositionVarContribution, "PositionVarContribution");
 
-impl PyPositionVarContribution {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyPositionVarContribution,
     "PositionVarContribution",
-    module = "finstack_quant.models.factor.risk._contributions"
+    module = "finstack_quant.models.factor.risk._contributions",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionEsContribution")]
@@ -350,17 +326,11 @@ py_getters!(PyPositionEsContribution("PositionEsContribution", module = "finstac
 
 serde_repr!(PyPositionEsContribution, "PositionEsContribution");
 
-impl PyPositionEsContribution {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyPositionEsContribution,
     "PositionEsContribution",
-    module = "finstack_quant.models.factor.risk._contributions"
+    module = "finstack_quant.models.factor.risk._contributions",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._contributions", "PositionRiskDecomposition")]
@@ -416,15 +386,9 @@ py_getters!(PyPositionRiskDecomposition("PositionRiskDecomposition", module = "f
 
 serde_repr!(PyPositionRiskDecomposition, "PositionRiskDecomposition");
 
-impl PyPositionRiskDecomposition {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyPositionRiskDecomposition,
     "PositionRiskDecomposition",
-    module = "finstack_quant.models.factor.risk._contributions"
+    module = "finstack_quant.models.factor.risk._contributions",
+    table = to_table
 );

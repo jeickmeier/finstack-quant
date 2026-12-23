@@ -66,9 +66,8 @@ fn payoff_sees_the_full_qe_cell_variance_in_plain_paired_and_captured_paths() {
             scheme
                 .step_at_with_state(interval, &process, &mut state, &z, &mut [], &mut node)
                 .unwrap();
-            let cell = node.get_key(StateKey::HestonIntegratedVariance);
+            let cell = node.get(StateKey::HestonIntegratedVariance);
             assert!((cell.unwrap() - expected).abs() < 1e-14);
-            assert_eq!(node.get("heston_integrated_variance"), cell);
         }
         let payoff = BarrierOptionPayoff::new(BarrierOptionParams {
             strike: 90.,
@@ -145,7 +144,7 @@ fn invalid_cell_does_not_publish_a_variance_or_mutate_the_state() {
                 )
                 .is_err()
         );
-        assert_eq!(node.get_key(StateKey::HestonIntegratedVariance), None);
+        assert_eq!(node.get(StateKey::HestonIntegratedVariance), None);
         assert_eq!(state, [100.0, 0.12]);
     }
 }

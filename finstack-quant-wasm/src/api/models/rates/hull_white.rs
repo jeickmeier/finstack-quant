@@ -204,41 +204,11 @@ pub fn hw1f_convexity_adjustment(
     ))
 }
 
-/// Forward zero-coupon bond price volatility under constant Hull-White parameters.
-/// @param kappa - Mean-reversion speed per year.
-/// @param sigma - Short-rate volatility per square-root year, as a decimal.
-/// @param t - Valuation time in years.
-/// @param expiry - Option expiry in years.
-/// @param maturity - Bond maturity in years.
-/// @returns The integrated bond-price volatility (total standard deviation of the log bond price).
-///
-/// # Errors
-///
-/// @throws `TypeError` for non-numbers, a validation error for negative or nonfinite
-/// parameters or unordered times, and a computation error for unrepresentable results.
-#[wasm_bindgen(js_name = hwBondVol)]
-pub fn hw_bond_vol(
-    #[wasm_bindgen(unchecked_param_type = "number")] kappa: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] sigma: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] maturity: JsValue,
-) -> Result<f64, JsValue> {
-    hull_white::hw_bond_vol(
-        js_f64(&kappa, "kappa")?,
-        js_f64(&sigma, "sigma")?,
-        js_f64(&t, "t")?,
-        js_f64(&expiry, "expiry")?,
-        js_f64(&maturity, "maturity")?,
-    )
-    .map_err(to_js_err)
-}
-
 /// Price of a European option on a zero-coupon bond (Jamshidian 1989).
 /// @param p0Expiry - Positive finite discount factor to the option expiry.
 /// @param p0Maturity - Positive finite discount factor to the bond maturity.
 /// @param strike - Positive finite strike price of the bond per unit of face value.
-/// @param bondVol - Finite nonnegative total bond-price volatility, as returned by `hwBondVol`.
+/// @param bondVol - Finite nonnegative total bond-price volatility, as returned by `HullWhiteParams.bondVol`.
 /// @param isCall - `true` for a call on the bond, `false` for a put.
 /// @returns The option price per unit of face value.
 ///

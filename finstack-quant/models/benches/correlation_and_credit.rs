@@ -8,9 +8,8 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::math::integration::GaussHermiteQuadrature;
 use finstack_quant_core::math::stats::mean;
 use finstack_quant_models::correlation::{
-    Copula, CopulaSpec, CreditExposure, GaussianCopula, PortfolioLossConfig, PortfolioLossResult,
-    PreparedMarginal, RandomFactorLoadingCopula, RecoverySpec, StudentTCopula,
-    TwoFactorGaussianCopula, simulate_portfolio_loss,
+    CopulaSpec, CreditExposure, PortfolioLossConfig, PortfolioLossResult, PreparedMarginal,
+    RecoverySpec, simulate_portfolio_loss, student_t_mixing_quadrature,
 };
 use finstack_quant_models::credit::lgd::{
     CollateralPiece, WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
@@ -100,8 +99,8 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
 
     group.bench_function("gaussian_125", |b| {
         let (pds, avg_pd, rho) = copula_pds_fixture();
-        let copula = GaussianCopula::new();
         let spec = CopulaSpec::gaussian();
+        let copula = spec.build().expect("valid copula");
         let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
         let prepared: Vec<_> = pds
             .iter()
@@ -141,10 +140,10 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
 
     group.bench_function("student_t_125", |b| {
         let (pds, avg_pd, rho) = copula_pds_fixture();
-        let copula = StudentTCopula::new(5.0).expect("valid Student-t copula");
         let spec = CopulaSpec::student_t(5.0).expect("valid Student-t spec");
+        let copula = spec.build().expect("valid copula");
         let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
-        let mixing = StudentTCopula::mixing_quadrature(5.0, 20).expect("mixing quadrature");
+        let mixing = student_t_mixing_quadrature(5.0, 20).expect("mixing quadrature");
         let weights =
             DVector::from_iterator(mixing.len(), mixing.iter().map(|&(_, weight)| weight));
         let prepared: Vec<_> = pds
@@ -191,8 +190,8 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
 
     group.bench_function("rfl_125", |b| {
         let (pds, avg_pd, rho) = copula_pds_fixture();
-        let copula = RandomFactorLoadingCopula::new(0.15).expect("valid RFL copula");
         let spec = CopulaSpec::random_factor_loading(0.15).expect("valid volatility");
+        let copula = spec.build().expect("valid copula");
         let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
         let prepared: Vec<_> = pds
             .iter()
@@ -234,8 +233,8 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
 
     group.bench_function("two_factor_gaussian_125", |b| {
         let (pds, avg_pd, rho) = copula_pds_fixture();
-        let copula = TwoFactorGaussianCopula::new(0.4).expect("valid share");
         let spec = CopulaSpec::two_factor_gaussian(0.4).expect("valid share");
+        let copula = spec.build().expect("valid copula");
         let rule = GaussHermiteQuadrature::new(10).expect("Gauss-Hermite rule");
         let prepared: Vec<_> = pds
             .iter()

@@ -1616,12 +1616,6 @@
       "reason": "Credit-model formula, validation, or API text; mutable PD/recovery/LGD defaults live in credit registries."
     },
     {
-      "path": "finstack-quant/models/src/correlation/recovery/constant.rs",
-      "category": "credit_assumption",
-      "contains": "\"Constant Recovery\"",
-      "reason": "Credit-model formula, validation, or API text; mutable PD/recovery/LGD defaults live in credit registries."
-    },
-    {
       "path": "finstack-quant/models/src/correlation/recovery/correlated.rs",
       "category": "credit_assumption",
       "contains": "\"Market-Correlated Stochastic Recovery\"",

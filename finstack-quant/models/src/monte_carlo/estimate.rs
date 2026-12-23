@@ -4,8 +4,6 @@
 //! values. Pricing-facing APIs usually convert it into
 //! [`crate::monte_carlo::results::MoneyEstimate`] once the output currency is known.
 
-use serde::{Deserialize, Serialize};
-
 /// Streaming accumulator of independent Monte Carlo path estimators.
 ///
 /// Supports either ungrouped single-path observations or complete adjacent
@@ -26,8 +24,7 @@ impl IndependentEstimatorAccumulator {
     /// # Arguments
     ///
     /// * `antithetic` - When `true`, consecutive observations via [`Self::observe`]
-    ///   are paired in groups of two using `f64::midpoint` and [`Self::observe_group`]
-    ///   requires a reflected partner.
+    ///   are paired in groups of two using `f64::midpoint`.
     #[must_use]
     pub fn new(antithetic: bool) -> Self {
         Self {
@@ -75,57 +72,6 @@ impl IndependentEstimatorAccumulator {
             self.pending = Some(value);
         }
         Ok(())
-    }
-
-    /// Observe one complete simulation unit `(primary, reflected)`.
-    ///
-    /// # Arguments
-    ///
-    /// * `primary` - Discounted value of the primary path.
-    /// * `reflected` - Discounted value of the antithetic partner (`Some` when
-    ///   `antithetic` is enabled, `None` otherwise).
-    ///
-    /// # Errors
-    ///
-    /// Rejects dangling unpaired legs, mismatches with `antithetic`, and
-    /// non-finite values.
-    pub fn observe_group(
-        &mut self,
-        primary: f64,
-        reflected: Option<f64>,
-    ) -> finstack_quant_core::Result<()> {
-        if self.pending.is_some() {
-            return Err(finstack_quant_core::Error::Validation(
-                "Monte Carlo statistics cannot mix unpaired single legs with grouped observations"
-                    .into(),
-            ));
-        }
-        match (self.antithetic, reflected) {
-            (true, Some(partner)) => {
-                if !primary.is_finite() {
-                    return Err(finstack_quant_core::InputError::NonFiniteValue {
-                        kind: finstack_quant_core::NonFiniteKind::classify(primary),
-                    }
-                    .into());
-                }
-                if !partner.is_finite() {
-                    return Err(finstack_quant_core::InputError::NonFiniteValue {
-                        kind: finstack_quant_core::NonFiniteKind::classify(partner),
-                    }
-                    .into());
-                }
-                let next_sim = self.simulated_paths.checked_add(2).ok_or_else(|| {
-                    finstack_quant_core::Error::Validation("simulated path count overflow".into())
-                })?;
-                self.stats.update(primary.midpoint(partner))?;
-                self.simulated_paths = next_sim;
-                Ok(())
-            }
-            (false, None) => self.observe(primary),
-            _ => Err(finstack_quant_core::Error::Validation(
-                "Monte Carlo group observation does not match antithetic configuration".into(),
-            )),
-        }
     }
 
     /// Observe an already-averaged independent estimator unit while tracking
@@ -179,18 +125,6 @@ impl IndependentEstimatorAccumulator {
         self.stats.merge(&other.stats)?;
         self.simulated_paths = next_sim;
         Ok(())
-    }
-
-    /// Number of independent estimators observed so far.
-    #[must_use]
-    pub fn get_count(&self) -> usize {
-        self.stats.get_count()
-    }
-
-    /// Total number of physical sample paths observed so far.
-    #[must_use]
-    pub fn get_simulated_paths(&self) -> usize {
-        self.simulated_paths
     }
 
     /// Validate pair completion and minimum sample count, returning `(stats, num_simulated_paths)`.
@@ -346,20 +280,7 @@ pub(super) fn validate_spread(
     Ok(())
 }
 
-impl Serialize for Estimate {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        EstimateWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Estimate {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let estimate = EstimateWire::deserialize(deserializer)?;
-        estimate.validate().map_err(serde::de::Error::custom)?;
-        Ok(estimate)
-    }
-}
+finstack_quant_core::checked_wire!(Estimate, EstimateWire, Estimate::validate);
 
 /// Checked dimensionless standard error relative to a nonzero mean.
 pub(crate) fn relative_stderr(mean: f64, stderr: f64) -> Option<f64> {
@@ -540,7 +461,8 @@ mod tests {
 
         // Streamed vs slice vs merged parity and MAX-pair stability.
         let mut left = IndependentEstimatorAccumulator::new(true);
-        left.observe_group(f64::MAX, Some(f64::MAX)).unwrap();
+        left.observe(f64::MAX).unwrap();
+        left.observe(f64::MAX).unwrap();
         let mut right = IndependentEstimatorAccumulator::new(true);
         right.observe(f64::MAX).unwrap();
         right.observe(f64::MAX).unwrap();

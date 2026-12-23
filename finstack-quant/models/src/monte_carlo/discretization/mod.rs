@@ -25,4 +25,4 @@ pub mod schwartz_smith;
 #[cfg(test)]
 mod tests;
 
-use rough::rough_level_with_convexity;
+use rough::{independent_weight, rough_level_with_convexity};

@@ -144,7 +144,7 @@ enum UnitProblem {
 enum UnitSolution {
     /// Zero volatility of variance: the closed form.
     Known(f64),
-    Solved(SolvedHeston),
+    Solved(Box<SolvedHeston>),
 }
 
 /// Solution in carry-adjusted log-spot and the node of the query state.
@@ -375,12 +375,12 @@ impl EquityOptionHestonPdePricer {
             Grid2D::new(gx, gv),
             McsStepper::with_damping(2, self.time_steps),
         );
-        Ok(UnitSolution::Solved(SolvedHeston {
+        Ok(UnitSolution::Solved(Box::new(SolvedHeston {
             solution: solver.solve(&pde, t)?,
             spot_node,
             variance_node,
             carry: (-q * t).exp(),
-        }))
+        })))
     }
 }
 

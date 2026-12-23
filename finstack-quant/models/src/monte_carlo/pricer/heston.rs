@@ -122,7 +122,7 @@ pub fn price_heston(
     contract.validate()?;
     heston.validate()?;
     let expiry = contract.time_to_expiry;
-    let defaults = &registry::embedded_defaults()?.convenience;
+    let defaults = registry::embedded_defaults()?;
     let pricer_defaults = &defaults.european_pricer;
     let num_paths = settings.num_paths.unwrap_or(pricer_defaults.num_paths);
     let seed = settings.seed.unwrap_or(pricer_defaults.seed);
@@ -325,9 +325,7 @@ mod tests {
 
     #[test]
     fn heston_defaults_stamp_registry_currency() {
-        let defaults = &registry::embedded_defaults()
-            .expect("embedded defaults")
-            .convenience;
+        let defaults = registry::embedded_defaults().expect("embedded defaults");
         let expected = defaults.default_currency.parse().expect("valid currency");
         let result = atm_call(7);
         assert_eq!(result.estimate.mean.currency(), expected);

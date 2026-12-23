@@ -67,7 +67,7 @@ impl SabrSmile {
     ///
     /// Propagates implied-volatility evaluation errors from [`Self::generate_smile`].
     pub fn to_table(&self, strikes: &[f64]) -> Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::table::{TableColumn, TableEnvelope};
         let vols = self.generate_smile(strikes)?;
         let axis = if self.quote_type == VolQuoteType::Normal {
             "strike_offset"
@@ -80,9 +80,9 @@ impl SabrSmile {
             .collect::<Result<Vec<_>>>()?;
         TableEnvelope::new(
             vec![
-                TableColumn::new("strike", TableColumnData::Float64(strikes.to_vec())),
-                TableColumn::new("vol", TableColumnData::Float64(vols)),
-                TableColumn::new(axis, TableColumnData::Float64(coordinates)),
+                TableColumn::float64("strike", strikes.iter().copied()),
+                TableColumn::float64("vol", vols),
+                TableColumn::float64(axis, coordinates),
             ],
             Default::default(),
         )

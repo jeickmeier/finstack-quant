@@ -120,16 +120,11 @@ py_getters!(PyFactorCovarianceMatrix("FactorCovarianceMatrix", module = "finstac
     data -> Vec<f64> = s.inner.as_slice().to_vec();
 });
 
-impl PyFactorCovarianceMatrix {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyFactorCovarianceMatrix,
     "FactorCovarianceMatrix",
     module = "finstack_quant.models.factor._config",
+    table = to_table,
     unnamed_index = "factor_id"
 );
 

@@ -1,4 +1,4 @@
-use super::super::tree_framework::{LatticeSpread, NodeState, TreeValuator};
+use super::super::tree_framework::{LatticeSpread, NodeClaim, NodeState, TreeValuator};
 use super::tree::held_node_terms;
 use finstack_quant_core::{Error, Result};
 
@@ -126,8 +126,7 @@ fn extrema_correlation_scan_matches_independent_exhaustive_bounds() {
         ..Default::default()
     });
     tree.calibrate(&market("sloped_5y_16")).expect("calibrate");
-    let dt = tree.calibrated_dt().expect("dt");
-    let (extrema_lo, extrema_hi, _) = tree.scan_correlation_feasibility(dt, None);
+    let (extrema_lo, extrema_hi, _) = tree.scan_correlation_feasibility(None);
 
     // Exhaustive offline Frechet bounds over the independently fitted
     // rate and hazard nodes. Tolerance reflects binary64 probability rounding.
@@ -557,7 +556,7 @@ fn hazard_floor_saturation_reports_binding_floor() {
         .expect("calibrate calm");
     let calm_saturation = calm.hazard_floor_saturation();
     assert!(
-        !calm_saturation.is_saturated(),
+        calm_saturation.max_mass_at_floor == 0.0,
         "a small absolute hazard vol must not floor: {calm_saturation:?}"
     );
     assert_eq!(calm_saturation.unreachable_steps, 0);
@@ -574,7 +573,7 @@ fn hazard_floor_saturation_reports_binding_floor() {
         .expect("calibrate violent");
     let violent_saturation = violent.hazard_floor_saturation();
     assert!(
-        violent_saturation.is_saturated() && violent_saturation.max_mass_at_floor > 0.25,
+        violent_saturation.max_mass_at_floor > 0.25,
         "an absurd absolute hazard vol must report heavy floor saturation: \
          {violent_saturation:?}"
     );
@@ -711,7 +710,7 @@ fn variance_retention_matches_independent_node_scan() {
         tree.calibrate(&market(scenario)).unwrap();
         let retention = tree.rate_variance_retention();
         assert_eq!(retention.total_nodes, count);
-        assert!(!retention.has_clamped_nodes());
+        assert_eq!(retention.clamped_nodes, 0);
         assert!(
             (retention.min_retention - expected).abs() < 1e-12,
             "{scenario} kappa={kappa} {retention:?}"
@@ -761,8 +760,9 @@ fn long_horizon_clamping_is_reported_not_silent() {
     short
         .calibrate(&market("sloped_5y_40"))
         .expect("calibrate short");
-    assert!(
-        !short.rate_variance_retention().has_clamped_nodes(),
+    assert_eq!(
+        short.rate_variance_retention().clamped_nodes,
+        0,
         "kappa*T = 0.75 must not clamp: {:?}",
         short.rate_variance_retention()
     );
@@ -779,7 +779,7 @@ fn long_horizon_clamping_is_reported_not_silent() {
         .expect("calibrate long");
     let retention = long.rate_variance_retention();
     assert!(
-        retention.has_clamped_nodes(),
+        retention.clamped_nodes > 0,
         "kappa*T = 1.5 must clamp the lattice wings: {retention:?}"
     );
     assert_eq!(
@@ -787,9 +787,8 @@ fn long_horizon_clamping_is_reported_not_silent() {
         "a clamped marginal has zero conditional variance"
     );
     assert!(
-        retention.clamped_share() > 0.0 && retention.clamped_share() < 1.0,
-        "clamping must hit the wings, not the whole lattice: {}",
-        retention.clamped_share()
+        retention.clamped_nodes < retention.total_nodes,
+        "clamping must hit the wings, not the whole lattice: {retention:?}"
     );
 }
 
@@ -928,18 +927,18 @@ fn remediation_joint_invalid_oas_is_rejected() {
 }
 
 impl TreeValuator for TerminalClaim {
-    fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
+    fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
         assert_eq!(
             (state.interest_rate, state.hazard_rate, state.df),
             (None, None, None)
         );
-        Ok(self.0)
+        Ok(NodeClaim::settled(self.0))
     }
-    fn value_at_node(&self, state: &NodeState, continuation: f64, _dt: f64) -> Result<f64> {
+    fn claim_at_node(&self, state: &NodeState, continuation: f64, _dt: f64) -> Result<NodeClaim> {
         assert!(state.interest_rate.expect("departing rate").is_finite());
         assert!(state.hazard_rate.expect("departing hazard") >= 0.);
         assert!(state.df.expect("departing discount") > 0.);
-        Ok(continuation)
+        Ok(NodeClaim::settled(continuation))
     }
 }
 

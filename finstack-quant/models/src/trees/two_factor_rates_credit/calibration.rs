@@ -1,6 +1,7 @@
 //! Calibration of the two-factor lattice: Ho-Lee theta fitting, hazard floors,
 //! correlation feasibility and variance-retention diagnostics.
 
+use super::super::tree_framework::LevelDiscounts;
 use super::tree::{FactorGrid, FactorRow, node_terms_table};
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::{Error, Result};
@@ -13,27 +14,20 @@ impl RatesCreditTree {
     /// Visits exactly the `(step, node)` pairs the backward induction visits
     /// (`step in 0..steps`, matching [`Self::scan_correlation_feasibility`] and
     /// `price_with_node_coupons`), evaluating the same per-node marginal
-    /// probability pricing uses. Without mean reversion every `p` is exactly ½
-    /// and retention is uniformly `1.0`, so the scan is skipped.
-    pub(super) fn scan_variance_retention(
+    /// probability pricing uses. Without mean reversion (`scale == 0`) every
+    /// `p` is exactly ½ and retention is uniformly `1.0`, so the scan is
+    /// skipped.
+    pub(super) fn variance_retention(
+        &self,
         levels: &[FactorRow],
-        steps: usize,
         reference: f64,
-        kappa: f64,
-        sigma: f64,
-        dt: f64,
+        scale: f64,
     ) -> VarianceRetention {
-        if kappa <= 0.0 || levels.is_empty() {
-            return VarianceRetention::default();
+        let mut out = VarianceRetention::default();
+        if scale == 0.0 {
+            return out;
         }
-        let mut out = VarianceRetention {
-            min_retention: 1.0,
-            worst_step: 0,
-            clamped_nodes: 0,
-            total_nodes: 0,
-        };
-        let scale = Self::prob_scale(kappa, sigma, dt);
-        for (step, row) in levels.iter().enumerate().take(steps) {
+        for (step, row) in levels.iter().enumerate().take(self.config.steps) {
             for x in row.values() {
                 let p = Self::up_prob_from_scale(x, reference, scale);
                 let retention = 4.0 * p * (1.0 - p);
@@ -260,7 +254,7 @@ impl RatesCreditTree {
         candidate.calibrated_hazards = calibrated_hazards;
         candidate.hazard_floor_saturation = saturation;
 
-        candidate.validate_correlation_feasibility(dt)?;
+        candidate.validate_correlation_feasibility()?;
 
         candidate.rate_terms = node_terms_table(&candidate.calibrated_rates, |step, rate| {
             candidate.rate_node_terms(step, rate, dt)
@@ -291,7 +285,7 @@ impl RatesCreditTree {
     /// Returns [`Error::Validation`] naming the offending step and node pair,
     /// their marginal probabilities, and the largest `|ρ|` feasible across the
     /// whole lattice.
-    pub(super) fn validate_correlation_feasibility(&self, dt: f64) -> Result<()> {
+    pub(super) fn validate_correlation_feasibility(&self) -> Result<()> {
         let rho = self.config.correlation;
         if rho == 0.0 {
             return Ok(());
@@ -302,7 +296,7 @@ impl RatesCreditTree {
             return Ok(());
         }
 
-        let (lattice_lo, lattice_hi, worst) = self.scan_correlation_feasibility(dt, Some(rho));
+        let (lattice_lo, lattice_hi, worst) = self.scan_correlation_feasibility(Some(rho));
         let Some((step, i, j, p_r, p_h, node_lo, node_hi)) = worst else {
             return Ok(());
         };
@@ -330,11 +324,8 @@ impl RatesCreditTree {
     pub(super) fn marginal_probability_extrema(
         row: FactorRow,
         reference: f64,
-        kappa: f64,
-        sigma: f64,
-        dt: f64,
+        scale: f64,
     ) -> Option<((usize, f64), (usize, f64))> {
-        let scale = Self::prob_scale(kappa, sigma, dt);
         let mut minimum: Option<(usize, f64)> = None;
         let mut maximum: Option<(usize, f64)> = None;
         for (index, level) in row.values().enumerate() {
@@ -367,7 +358,6 @@ impl RatesCreditTree {
     #[allow(clippy::type_complexity)]
     pub(super) fn scan_correlation_feasibility(
         &self,
-        dt: f64,
         probe: Option<f64>,
     ) -> (f64, f64, Option<(usize, usize, usize, f64, f64, f64, f64)>) {
         let mut lattice_lo = -1.0_f64;
@@ -378,18 +368,14 @@ impl RatesCreditTree {
             let Some((rate_min, rate_max)) = Self::marginal_probability_extrema(
                 self.calibrated_rates[step],
                 self.rate_ref,
-                self.config.rate_mean_reversion,
-                self.config.rate_vol,
-                dt,
+                self.rate_prob_scale,
             ) else {
                 continue;
             };
             let Some((hazard_min, hazard_max)) = Self::marginal_probability_extrema(
                 self.calibrated_hazards[step],
                 self.hazard_ref,
-                self.config.hazard_mean_reversion,
-                self.config.hazard_vol,
-                dt,
+                self.hazard_prob_scale,
             ) else {
                 continue;
             };
@@ -460,61 +446,26 @@ impl RatesCreditTree {
         }
     }
 
-    /// Weighted sum `Σ_j q[j] * exp(-max_or_raw(row_j + shift) * dt)` using
-    /// 16-node re-anchored geometric `exp` recurrence.
+    /// Model discount factor `Σ_j q[j] * exp(-(row_j + theta) * dt)` of a row
+    /// shifted by `theta`. A floored row counts a node at or below zero as an
+    /// undiscounted one.
     #[inline]
-    fn geometric_weighted_df_sum(
+    fn shifted_row_df(
         state_prices: &[f64],
         row: FactorRow,
         theta: f64,
-        dt: f64,
-        step_df: f64,
+        mut dfs: LevelDiscounts,
         floor_at_zero: bool,
     ) -> f64 {
-        const REANCHOR_STRIDE: usize = 16;
-        let use_geom = row.shift * dt <= 1.0 && step_df.is_finite() && step_df > 0.0;
-        let base_shifted = row.base + theta;
-
-        if !floor_at_zero {
-            let mut sum = 0.0;
-            if use_geom {
-                let mut df = 0.0;
-                for (j, &q) in state_prices.iter().enumerate() {
-                    if j.is_multiple_of(REANCHOR_STRIDE) {
-                        df = (-(base_shifted + j as f64 * row.shift) * dt).exp();
-                    } else {
-                        df *= step_df;
-                    }
-                    sum += q * df;
-                }
-            } else {
-                for (j, &q) in state_prices.iter().enumerate() {
-                    sum += q * (-(base_shifted + j as f64 * row.shift) * dt).exp();
-                }
-            }
-            return sum;
-        }
-
-        // Floored at zero: since `row.shift >= 0`, nodes with `base_shifted + j * shift <= 0`
-        // form a contiguous prefix whose effective hazard is 0 (exp(0) == 1).
+        let base = row.base + theta;
         let mut sum = 0.0;
-        let mut pos_count = 0_usize;
-        let mut df = 0.0;
         for (j, &q) in state_prices.iter().enumerate() {
-            let val = base_shifted + j as f64 * row.shift;
-            if val <= 0.0 {
-                sum += q;
-            } else if use_geom {
-                if pos_count.is_multiple_of(REANCHOR_STRIDE) {
-                    df = (-val * dt).exp();
-                } else {
-                    df *= step_df;
-                }
-                pos_count += 1;
-                sum += q * df;
+            let level = base + j as f64 * row.shift;
+            sum += if floor_at_zero && level <= 0.0 {
+                q
             } else {
-                sum += q * (-val * dt).exp();
-            }
+                q * dfs.at(level)
+            };
         }
         sum
     }
@@ -526,7 +477,6 @@ impl RatesCreditTree {
         targets: &[f64],
         up_prob_fn: impl Fn(f64) -> f64,
     ) -> Result<(Vec<FactorRow>, HazardFloorSaturation)> {
-        const REANCHOR_STRIDE: usize = 16;
         let FactorGrid {
             steps,
             dt,
@@ -537,8 +487,7 @@ impl RatesCreditTree {
         let sqrt_dt = dt.sqrt();
         let one_move = sigma * sqrt_dt;
         let node_shift = 2.0 * one_move;
-        let step_df = (-node_shift * dt).exp();
-        let use_geom = node_shift * dt <= 1.0 && step_df.is_finite() && step_df > 0.0;
+        let level_dfs = LevelDiscounts::new(node_shift, dt);
 
         // Initial rate: r0 = -ln(target(dt)) / dt.
         let r0 = Self::initial_instantaneous(targets[1], dt);
@@ -568,23 +517,14 @@ impl RatesCreditTree {
                 nodes: next_nodes,
             };
 
-            let mut df_i = 0.0;
-            let mut pos_count = 0_usize;
+            let mut dfs = level_dfs;
             for i in 0..current_row.nodes {
                 let current_rate = current_row.value_unchecked(i);
                 let q = curr_q[i];
                 let df = if floor_at_zero && current_rate <= 0.0 {
                     1.0
-                } else if use_geom {
-                    if pos_count.is_multiple_of(REANCHOR_STRIDE) {
-                        df_i = (-current_rate * dt).exp();
-                    } else {
-                        df_i *= step_df;
-                    }
-                    pos_count += 1;
-                    df_i
                 } else {
-                    (-current_rate * dt).exp()
+                    dfs.at(current_rate)
                 };
                 let p_up = up_prob_fn(current_rate);
                 let q_df = q * df;
@@ -597,14 +537,8 @@ impl RatesCreditTree {
             let theta = if next_target_index <= steps {
                 let p_target = targets[next_target_index];
                 if !floor_at_zero {
-                    let p_model_base = Self::geometric_weighted_df_sum(
-                        next_slice,
-                        next_rates_base,
-                        0.0,
-                        dt,
-                        step_df,
-                        false,
-                    );
+                    let p_model_base =
+                        Self::shifted_row_df(next_slice, next_rates_base, 0.0, level_dfs, false);
                     if p_model_base > 0.0 && p_target > 0.0 {
                         -(p_target / p_model_base).ln() / dt
                     } else {
@@ -662,13 +596,12 @@ impl RatesCreditTree {
             return theta_all_floored;
         }
 
-        let step_df = (-base.shift * dt).exp();
+        let level_dfs = LevelDiscounts::new(base.shift, dt);
 
         // Fast path: check closed-form unfloored Ho-Lee theta. When the lowest
         // node remains non-negative, the zero floor is inactive everywhere and
         // the closed-form solution is exact (zero Brent iterations).
-        let p_model_base =
-            Self::geometric_weighted_df_sum(state_prices, base, 0.0, dt, step_df, false);
+        let p_model_base = Self::shifted_row_df(state_prices, base, 0.0, level_dfs, false);
         let theta_unfloored = if p_model_base.is_finite() && p_model_base > 0.0 {
             let candidate = -(target / p_model_base).ln() / dt;
             if candidate.is_finite() {
@@ -683,9 +616,8 @@ impl RatesCreditTree {
             None
         };
 
-        let survival_at = |theta: f64| -> f64 {
-            Self::geometric_weighted_df_sum(state_prices, base, theta, dt, step_df, true)
-        };
+        let survival_at =
+            |theta: f64| Self::shifted_row_df(state_prices, base, theta, level_dfs, true);
 
         // Flooring raises node hazards and lowers survival, so `theta_unfloored`
         // is already an upper bound (survival <= target) when above `lo`.

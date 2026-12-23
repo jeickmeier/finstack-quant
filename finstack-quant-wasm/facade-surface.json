@@ -4051,8 +4051,7 @@
       "hw1fCapFloorPrice",
       "hw1fCapletForwardRateNormalVol",
       "hw1fConvexityAdjustment",
-      "hw1fZcbOptionPrice",
-      "hwBondVol"
+      "hw1fZcbOptionPrice"
     ]
   },
   "models.rates.hullWhite.HullWhiteParams": {
@@ -4072,9 +4071,6 @@
     "getters": ["kappa"]
   },
   "models.rates.hullWhite.hw1fConvexityAdjustment": {
-    "kind": "function"
-  },
-  "models.rates.hullWhite.hwBondVol": {
     "kind": "function"
   },
   "models.rates.hullWhite.hw1fZcbOptionPrice": {

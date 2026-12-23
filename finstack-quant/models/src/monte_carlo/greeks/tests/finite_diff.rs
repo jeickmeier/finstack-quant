@@ -90,7 +90,7 @@ fn state_dependent_uniform_schedule_fails_at_first_group_and_node() {
         currency: Currency::USD,
         discount_factor: 1.0,
     };
-    let error = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01)
+    let error = finite_diff_from_inputs(&inputs, SPOT, 0.01, FiniteDiffUnit::CurrencyPerSpot)
         .unwrap_err()
         .to_string();
     assert!(error.contains("group 0, scenario down, leg 0"), "{error}");
@@ -225,12 +225,24 @@ fn monte_carlo_estimators_match_the_black_scholes_stencil() {
         mean: delta,
         stderr: delta_stderr,
         ..
-    } = finite_diff_delta_from_inputs(&inputs, SPOT, bump_fraction).expect("paired delta");
+    } = finite_diff_from_inputs(
+        &inputs,
+        SPOT,
+        bump_fraction,
+        FiniteDiffUnit::CurrencyPerSpot,
+    )
+    .expect("paired delta");
     let FiniteDiffEstimate {
         mean: gamma,
         stderr: gamma_stderr,
         ..
-    } = finite_diff_gamma_from_inputs(&inputs, SPOT, bump_fraction).expect("paired gamma");
+    } = finite_diff_from_inputs(
+        &inputs,
+        SPOT,
+        bump_fraction,
+        FiniteDiffUnit::CurrencyPerSpotSquared,
+    )
+    .expect("paired gamma");
 
     // Independent Random123 Philox4x32-10 streams, direct lognormal terminal
     // values and NumPy sample standard errors. The final two bounds use
@@ -299,11 +311,21 @@ fn estimators_reject_invalid_or_collapsed_stencils() {
 
     for (spot, bump_fraction, expected) in cases {
         assert_validation_contains(
-            finite_diff_delta_from_inputs(&inputs, spot, bump_fraction),
+            finite_diff_from_inputs(
+                &inputs,
+                spot,
+                bump_fraction,
+                FiniteDiffUnit::CurrencyPerSpot,
+            ),
             expected,
         );
         assert_validation_contains(
-            finite_diff_gamma_from_inputs(&inputs, spot, bump_fraction),
+            finite_diff_from_inputs(
+                &inputs,
+                spot,
+                bump_fraction,
+                FiniteDiffUnit::CurrencyPerSpotSquared,
+            ),
             expected,
         );
     }
@@ -334,8 +356,8 @@ fn paired_greeks_preserve_engine_validation() {
             discount_factor,
         };
         for result in [
-            finite_diff_delta_from_inputs(&inputs, SPOT, 0.01),
-            finite_diff_gamma_from_inputs(&inputs, SPOT, 0.01),
+            finite_diff_from_inputs(&inputs, SPOT, 0.01, FiniteDiffUnit::CurrencyPerSpot),
+            finite_diff_from_inputs(&inputs, SPOT, 0.01, FiniteDiffUnit::CurrencyPerSpotSquared),
         ] {
             assert_validation_contains(result, message);
         }
@@ -363,7 +385,7 @@ fn paired_greeks_reject_missing_dedicated_dividend_scheme() {
         discount_factor: 1.0,
     };
     assert_validation_contains(
-        finite_diff_delta_from_inputs(&inputs, SPOT, 0.01),
+        finite_diff_from_inputs(&inputs, SPOT, 0.01, FiniteDiffUnit::CurrencyPerSpot),
         "dedicated discretization",
     );
 }
@@ -416,12 +438,14 @@ fn paired_greeks_honor_the_same_antithetic_estimator_as_engine_prices() {
     ] {
         assert!((price(spot) - pv).abs() < 1e-12);
     }
-    let delta_paired = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01)
-        .unwrap()
-        .mean;
-    let gamma_paired = finite_diff_gamma_from_inputs(&inputs, SPOT, 0.01)
-        .unwrap()
-        .mean;
+    let delta_paired =
+        finite_diff_from_inputs(&inputs, SPOT, 0.01, FiniteDiffUnit::CurrencyPerSpot)
+            .unwrap()
+            .mean;
+    let gamma_paired =
+        finite_diff_from_inputs(&inputs, SPOT, 0.01, FiniteDiffUnit::CurrencyPerSpotSquared)
+            .unwrap()
+            .mean;
     assert!((0.6221414981629183 - delta_paired).abs() < 1e-12);
     assert!((0.017423382839513932 - gamma_paired).abs() < 1e-12);
 }
@@ -506,8 +530,16 @@ fn crn_replay_matches_independent_references_across_plain_antithetic_and_barrier
             currency: Currency::USD,
             discount_factor,
         };
-        let delta = finite_diff_delta_from_inputs(&fd_eu, SPOT, bump_fraction).expect("eu delta");
-        let gamma = finite_diff_gamma_from_inputs(&fd_eu, SPOT, bump_fraction).expect("eu gamma");
+        let delta =
+            finite_diff_from_inputs(&fd_eu, SPOT, bump_fraction, FiniteDiffUnit::CurrencyPerSpot)
+                .expect("eu delta");
+        let gamma = finite_diff_from_inputs(
+            &fd_eu,
+            SPOT,
+            bump_fraction,
+            FiniteDiffUnit::CurrencyPerSpotSquared,
+        )
+        .expect("eu gamma");
         check(delta, vanilla[0]);
         check(gamma, vanilla[1]);
         let fd_bar = FiniteDiffInputs {
@@ -519,8 +551,20 @@ fn crn_replay_matches_independent_references_across_plain_antithetic_and_barrier
             currency: Currency::USD,
             discount_factor,
         };
-        let delta = finite_diff_delta_from_inputs(&fd_bar, SPOT, bump_fraction).expect("bar delta");
-        let gamma = finite_diff_gamma_from_inputs(&fd_bar, SPOT, bump_fraction).expect("bar gamma");
+        let delta = finite_diff_from_inputs(
+            &fd_bar,
+            SPOT,
+            bump_fraction,
+            FiniteDiffUnit::CurrencyPerSpot,
+        )
+        .expect("bar delta");
+        let gamma = finite_diff_from_inputs(
+            &fd_bar,
+            SPOT,
+            bump_fraction,
+            FiniteDiffUnit::CurrencyPerSpotSquared,
+        )
+        .expect("bar gamma");
         check(delta, barrier[0]);
         check(gamma, barrier[1]);
     }

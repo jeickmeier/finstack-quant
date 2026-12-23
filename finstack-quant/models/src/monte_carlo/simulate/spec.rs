@@ -455,7 +455,7 @@ impl PathSummary {
         }
         let mut columns = Vec::with_capacity(dim + 2);
         columns.push(TableColumn::new("path", TableColumnData::Int64(path_col)));
-        columns.push(TableColumn::new("time", TableColumnData::Float64(time_col)));
+        columns.push(TableColumn::float64("time", time_col));
         for (factor, name) in self.factor_names.iter().enumerate() {
             let column: Vec<f64> = self
                 .values

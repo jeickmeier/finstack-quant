@@ -70,16 +70,11 @@ py_getters!(PySimulatedPaths("SimulatedPaths", module = "finstack_quant.models.c
     values_per_path -> usize = s.inner.values_per_path();
 });
 
-impl PySimulatedPaths {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PySimulatedPaths,
     "SimulatedPaths",
-    module = "finstack_quant.models.credit._paths"
+    module = "finstack_quant.models.credit._paths",
+    table = to_table
 );
 wire_methods!(
     PySimulatedPaths,

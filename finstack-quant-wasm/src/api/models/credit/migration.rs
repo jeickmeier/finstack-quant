@@ -4,8 +4,8 @@
 //! Mirrors `finstack-quant-py/src/bindings/models/credit/migration.rs`.
 
 use crate::utils::input::{
-    from_js_json, js_f64, js_opt_f64, js_opt_string, js_square_matrix, js_string, js_string_seq,
-    js_u64, js_uint,
+    js_f64, js_opt_f64, js_opt_string, js_square_matrix, js_string, js_string_seq, js_u64, js_uint,
+    opt_from_js_json,
 };
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_models::credit::migration::{
@@ -258,10 +258,7 @@ impl JsTransitionMatrix {
         let row_labels = js_string_seq(&row_labels, "rowLabels")?;
         let column_labels = js_string_seq(&column_labels, "columnLabels")?;
         let data = js_square_matrix(&data, row_labels.len(), "data")?;
-        let scale = scale
-            .filter(|value| !value.is_null() && !value.is_undefined())
-            .map(|value| from_js_json::<RatingScale>(&value, "scale"))
-            .transpose()?;
+        let scale: Option<RatingScale> = opt_from_js_json(scale.as_ref(), "scale")?;
         TransitionMatrix::from_labeled(
             &row_labels,
             &column_labels,

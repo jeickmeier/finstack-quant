@@ -4,8 +4,7 @@ use crate::monte_carlo::convenience::check_pricing_work;
 use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::engine::{McEngine, McEngineConfig};
 use crate::monte_carlo::greeks::finite_diff::{
-    FiniteDiffEstimate, FiniteDiffInputs, finite_diff_delta_from_inputs,
-    finite_diff_gamma_from_inputs,
+    FiniteDiffEstimate, FiniteDiffInputs, FiniteDiffUnit, finite_diff_from_inputs,
 };
 use crate::monte_carlo::payoff::vanilla::European;
 use crate::monte_carlo::process::gbm::{GbmParams, GbmProcess};
@@ -60,7 +59,7 @@ pub struct GbmEuropeanFdSpec {
 ///
 /// Rejects invalid market inputs, stencils, run budgets or path arithmetic.
 pub fn finite_diff_delta(spec: GbmEuropeanFdSpec) -> Result<FiniteDiffEstimate> {
-    run_gbm_fd(spec, finite_diff_delta_from_inputs)
+    run_gbm_fd(spec, FiniteDiffUnit::CurrencyPerSpot)
 }
 
 /// Estimate the quadratic interpolant's curvature in PV currency per spot squared.
@@ -74,15 +73,10 @@ pub fn finite_diff_delta(spec: GbmEuropeanFdSpec) -> Result<FiniteDiffEstimate> 
 ///
 /// Rejects invalid market inputs, stencils, run budgets or path arithmetic.
 pub fn finite_diff_gamma(spec: GbmEuropeanFdSpec) -> Result<FiniteDiffEstimate> {
-    run_gbm_fd(spec, finite_diff_gamma_from_inputs)
+    run_gbm_fd(spec, FiniteDiffUnit::CurrencyPerSpotSquared)
 }
 
-type GbmInputs<'a> = FiniteDiffInputs<'a, GbmProcess, ExactGbm, European>;
-
-fn run_gbm_fd(
-    spec: GbmEuropeanFdSpec,
-    estimate: fn(&GbmInputs<'_>, f64, f64) -> Result<FiniteDiffEstimate>,
-) -> Result<FiniteDiffEstimate> {
+fn run_gbm_fd(spec: GbmEuropeanFdSpec, unit: FiniteDiffUnit) -> Result<FiniteDiffEstimate> {
     OptionMarketParams {
         spot: spec.spot,
         strike: spec.strike,
@@ -119,7 +113,7 @@ fn run_gbm_fd(
         currency: spec.currency,
         discount_factor,
     };
-    estimate(&inputs, spec.spot, spec.bump_fraction)
+    finite_diff_from_inputs(&inputs, spec.spot, spec.bump_fraction, unit)
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use crate::errors::core_to_py;
 use finstack_quant_models::rates::clock::ModelDiscountCurve;
 use finstack_quant_models::rates::hull_white::{self, HullWhiteParams};
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule, PyType};
+use pyo3::types::{PyModule, PyType};
 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "HullWhiteParams")]
 #[pyclass(
@@ -114,13 +114,6 @@ fn hw1f_convexity_adjustment(kappa: f64, sigma: f64, t_settle: f64, t_end: f64) 
     hull_white::hw1f_convexity_adjustment(kappa, sigma, t_settle, t_end)
 }
 
-#[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw_bond_vol")]
-#[pyfunction]
-#[pyo3(text_signature = "(kappa, sigma, t, expiry, maturity)")]
-fn hw_bond_vol(kappa: f64, sigma: f64, t: f64, expiry: f64, maturity: f64) -> PyResult<f64> {
-    hull_white::hw_bond_vol(kappa, sigma, t, expiry, maturity).map_err(core_to_py)
-}
-
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw1f_zcb_option_price")]
 #[pyfunction]
 #[pyo3(text_signature = "(p0_expiry, p0_maturity, strike, bond_vol, is_call)")]
@@ -183,30 +176,25 @@ fn hw1f_cap_floor_price(
 }
 
 /// Build the `finstack_quant.models.rates.hull_white` submodule.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "hull_white")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "hull_white",
         pydoc!("finstack_quant.models.rates.hull_white", "__module__"),
-    )?;
-    m.add_class::<PyHullWhiteParams>()?;
-    m.add_function(wrap_pyfunction!(hw1f_cap_floor_price, &m)?)?;
-    m.add_function(wrap_pyfunction!(hw1f_caplet_forward_rate_normal_vol, &m)?)?;
-    m.add_function(wrap_pyfunction!(hw1f_convexity_adjustment, &m)?)?;
-    m.add_function(wrap_pyfunction!(hw1f_zcb_option_price, &m)?)?;
-    m.add_function(wrap_pyfunction!(hw_bond_vol, &m)?)?;
-    let all = PyList::new(
-        py,
-        [
+        &[
             "HullWhiteParams",
             "hw1f_cap_floor_price",
             "hw1f_caplet_forward_rate_normal_vol",
             "hw1f_convexity_adjustment",
             "hw1f_zcb_option_price",
-            "hw_bond_vol",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-    Ok(())
+        |m| {
+            m.add_class::<PyHullWhiteParams>()?;
+            m.add_function(wrap_pyfunction!(hw1f_cap_floor_price, m)?)?;
+            m.add_function(wrap_pyfunction!(hw1f_caplet_forward_rate_normal_vol, m)?)?;
+            m.add_function(wrap_pyfunction!(hw1f_convexity_adjustment, m)?)?;
+            m.add_function(wrap_pyfunction!(hw1f_zcb_option_price, m)?)?;
+            Ok(())
+        },
+    )
 }

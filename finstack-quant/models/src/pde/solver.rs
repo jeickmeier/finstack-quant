@@ -4,7 +4,6 @@
 //! to solve a backward PDE from terminal condition to `t = 0`. Returns a
 //! [`PdeSolution`] with the solution values and interpolation.
 
-use super::boundary::BoundaryCondition;
 use super::exercise::{EarlyExercise, PenaltyScratch};
 use super::grid::Grid1D;
 use super::operator::{ThomasFactor, TridiagOperator};
@@ -176,9 +175,9 @@ impl Solver1D {
         let bc_upper = problem.upper_boundary(0.0);
 
         let last = u.len() - 1;
-        values.push(boundary_value(bc_lower, &self.grid, true, |k| u[k]));
+        values.push(self.grid.lower_edge().value(bc_lower, |k| u[k]));
         values.extend_from_slice(&u);
-        values.push(boundary_value(bc_upper, &self.grid, false, |k| u[last - k]));
+        values.push(self.grid.upper_edge().value(bc_upper, |k| u[last - k]));
 
         if values.iter().any(|value| !value.is_finite()) {
             return Err(Error::Validation("non-finite PDE solution".into()));
@@ -204,103 +203,58 @@ impl Solver1D {
             .transpose()?;
         let n = u.len();
         let mut rhs = vec![0.0; n];
+        let mut scratch = vec![0.0; n];
+        let homogeneous = problem.is_time_homogeneous();
+        let mut factors: Vec<ThomasFactor> = Vec::with_capacity(MAX_FACTOR1D_SLOTS);
+        let mut next_evict = 0_usize;
+        // Holds the operator at the earlier end of the previous interval,
+        // which is the later end of the current one.
+        let mut op = TridiagOperator::assemble(problem, &self.grid, levels[0]);
 
-        if problem.is_time_homogeneous() {
-            let mut cached_op = TridiagOperator::assemble(problem, &self.grid, levels[0]);
-            let mut factor_cache: Vec<ThomasFactor> = Vec::with_capacity(MAX_FACTOR1D_SLOTS);
-            let mut next_evict = 0_usize;
-
-            for (i, pair) in levels.windows(2).enumerate() {
-                let (t_from, t_to) = (pair[0], pair[1]);
-                let dt = t_from - t_to;
-                let theta = self.stepper.theta_at(i);
-                if !dt.is_finite() || dt <= 0.0 || !theta.is_finite() {
-                    return Err(Error::Validation(format!(
-                        "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
-                    )));
-                }
-
-                let beta = (1.0 - theta) * dt;
-                let alpha = theta * dt;
-                if beta != 0.0 {
-                    cached_op.set_boundary_rhs(
-                        problem.lower_boundary(t_from),
-                        problem.upper_boundary(t_from),
-                    );
-                    cached_op.apply_explicit_into(beta, u, &mut rhs);
-                } else {
-                    for (dst, &src) in rhs.iter_mut().zip(u.iter()) {
-                        *dst = src + 0.0;
-                    }
-                }
-
-                cached_op
-                    .set_boundary_rhs(problem.lower_boundary(t_to), problem.upper_boundary(t_to));
-                cached_op.add_implicit_corrections(alpha, &mut rhs);
-
-                let alpha_bits = alpha.to_bits();
-                if let Some(pos) = factor_cache
-                    .iter()
-                    .position(|f| f.alpha_bits() == alpha_bits)
-                {
-                    factor_cache[pos].solve_into(&rhs, u);
-                } else {
-                    let factor = ThomasFactor::factor(&cached_op, alpha)?;
-                    factor.solve_into(&rhs, u);
-                    if factor_cache.len() < MAX_FACTOR1D_SLOTS {
-                        factor_cache.push(factor);
-                    } else {
-                        factor_cache[next_evict] = factor;
-                        next_evict = (next_evict + 1) % MAX_FACTOR1D_SLOTS;
-                    }
-                }
-
-                if let (Some(exercise), Some(steps)) = (&self.exercise, &exercise_steps)
-                    && steps[i]
-                {
-                    exercise.project(u)?;
-                }
+        for (i, pair) in levels.windows(2).enumerate() {
+            let (t_from, t_to) = (pair[0], pair[1]);
+            let dt = t_from - t_to;
+            let theta = self.stepper.theta_at(i);
+            if !dt.is_finite() || dt <= 0.0 || !theta.is_finite() {
+                return Err(Error::Validation(format!(
+                    "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
+                )));
             }
-        } else {
-            let mut op_from = TridiagOperator::empty();
-            let mut op_to = TridiagOperator::empty();
-            let mut op_from_time_bits: Option<u64> = None;
-            let mut thomas_scratch = vec![0.0; n];
+            let alpha = theta * dt;
 
-            for (i, pair) in levels.windows(2).enumerate() {
-                let (t_from, t_to) = (pair[0], pair[1]);
-                let dt = t_from - t_to;
-                let theta = self.stepper.theta_at(i);
-                if !dt.is_finite() || dt <= 0.0 || !theta.is_finite() {
-                    return Err(Error::Validation(format!(
-                        "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
-                    )));
-                }
-
-                let beta = (1.0 - theta) * dt;
-                let alpha = theta * dt;
-                if beta == 0.0 {
-                    for (dst, &src) in rhs.iter_mut().zip(u.iter()) {
-                        *dst = src + 0.0;
+            op.apply_explicit_into((1.0 - theta) * dt, u, &mut rhs);
+            if homogeneous {
+                op.set_boundary_rhs(problem.lower_boundary(t_to), problem.upper_boundary(t_to));
+                op.add_implicit_corrections(alpha, &mut rhs);
+                let cached = factors
+                    .iter()
+                    .position(|f| f.alpha_bits() == alpha.to_bits());
+                let slot = match cached {
+                    Some(slot) => slot,
+                    None => {
+                        let factor = ThomasFactor::factor(&op, alpha)?;
+                        if factors.len() < MAX_FACTOR1D_SLOTS {
+                            factors.push(factor);
+                            factors.len() - 1
+                        } else {
+                            let slot = next_evict;
+                            next_evict = (next_evict + 1) % MAX_FACTOR1D_SLOTS;
+                            factors[slot] = factor;
+                            slot
+                        }
                     }
-                } else {
-                    if op_from_time_bits != Some(t_from.to_bits()) {
-                        op_from.assemble_into(problem, &self.grid, t_from);
-                    }
-                    op_from.apply_explicit_into(beta, u, &mut rhs);
-                }
+                };
+                factors[slot].solve_into(&rhs, u);
+            } else {
+                op.assemble_into(problem, &self.grid, t_to);
+                op.add_implicit_corrections(alpha, &mut rhs);
+                op.solve_thomas_into(alpha, &rhs, u, &mut scratch)?;
+            }
 
-                op_to.assemble_into(problem, &self.grid, t_to);
-                op_to.add_implicit_corrections(alpha, &mut rhs);
-                op_to.solve_thomas_into(alpha, &rhs, u, &mut thomas_scratch)?;
-                std::mem::swap(&mut op_from, &mut op_to);
-                op_from_time_bits = Some(t_to.to_bits());
-
-                if let (Some(exercise), Some(steps)) = (&self.exercise, &exercise_steps)
-                    && steps[i]
-                {
-                    exercise.project(u)?;
-                }
+            if let (Some(exercise), Some(steps)) = (&self.exercise, &exercise_steps)
+                && steps[i]
+            {
+                exercise.project(u)?;
             }
         }
         Ok(())
@@ -375,53 +329,6 @@ impl Solver1D {
             previous_step = Some(step);
         }
         Ok(())
-    }
-}
-
-/// Reconstruct a boundary-node value from a boundary condition and the
-/// interior solution along one grid line.
-///
-/// For Dirichlet, returns the fixed value. For Neumann, extrapolates one-sided
-/// using the derivative value. For Linear / LinearInExp, continues the
-/// interior slope over the boundary-cell width. `interior(k)` returns the
-/// `k`-th interior value counted inward from the boundary (`0` is adjacent to
-/// it); it is only called with `k = 1` when the line has at least two
-/// interior nodes. Shared by the 1D solver and the 2D `fill_boundaries` so the
-/// reconstruction cannot drift from the operator's boundary elimination.
-pub(super) fn boundary_value(
-    bc: BoundaryCondition,
-    grid: &Grid1D,
-    is_lower: bool,
-    interior: impl Fn(usize) -> f64,
-) -> f64 {
-    match bc {
-        BoundaryCondition::Dirichlet(g) => g,
-        BoundaryCondition::Neumann(g) => {
-            if is_lower {
-                let h = grid.h_left(1);
-                interior(0) - h * g
-            } else {
-                let h = grid.h_right(grid.n() - 2);
-                interior(0) + h * g
-            }
-        }
-        BoundaryCondition::Linear | BoundaryCondition::LinearInExp => {
-            let u1 = interior(0);
-            if grid.n_interior() < 2 {
-                return u1;
-            }
-            let u2 = interior(1);
-            let ratio = if is_lower {
-                bc.extrapolation_ratio(grid.h_left(1), grid.h_right(1), true)
-            } else {
-                let last = grid.n() - 2;
-                bc.extrapolation_ratio(grid.h_right(last), grid.h_left(last), false)
-            };
-            u1 + ratio * (u1 - u2)
-        }
-        // A degenerate edge is solved with the interior and has no value to
-        // reconstruct; the solvers never ask for one.
-        BoundaryCondition::Degenerate => f64::NAN,
     }
 }
 

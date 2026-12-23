@@ -56,22 +56,108 @@ pub enum BoundaryCondition {
 }
 
 impl BoundaryCondition {
-    /// Ratio of boundary-cell width to interior-cell width in the coordinate
-    /// in which a linear extrapolation is imposed.
-    pub(super) fn extrapolation_ratio(
-        self,
-        boundary_width: f64,
-        interior_width: f64,
-        is_lower: bool,
-    ) -> f64 {
-        if matches!(self, Self::LinearInExp) {
-            if is_lower {
-                -(-boundary_width).exp_m1() / interior_width.exp_m1()
+    /// Prescribed value or slope; zero for conditions that carry no data.
+    #[inline]
+    pub(super) fn scalar(self) -> f64 {
+        match self {
+            Self::Dirichlet(g) | Self::Neumann(g) => g,
+            Self::Linear | Self::LinearInExp | Self::Degenerate => 0.0,
+        }
+    }
+}
+
+/// Geometry of one end of a grid axis.
+///
+/// Both solvers eliminate a boundary node from the row next to it with
+/// [`Self::eliminate`] and recover its value with [`Self::value`], so the two
+/// cannot disagree.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct GridEdge {
+    /// Signed step from the adjacent interior node to the edge node.
+    outward: f64,
+    /// Extrapolation ratios for [`BoundaryCondition::Linear`] and
+    /// [`BoundaryCondition::LinearInExp`]: boundary-cell over interior-cell
+    /// width in the coordinate the extrapolation is linear in. `None` with a
+    /// single interior node, where both conditions extend it as a constant.
+    ratios: Option<(f64, f64)>,
+}
+
+impl GridEdge {
+    /// Geometry of the edge node `edge`, its neighbour `first` and the next
+    /// interior node `second`, if there is one.
+    pub(super) fn new(edge: f64, first: f64, second: Option<f64>) -> Self {
+        let outward = edge - first;
+        let ratios = second.map(|second| {
+            let inward = second - first;
+            (-outward / inward, -outward.exp_m1() / inward.exp_m1())
+        });
+        Self { outward, ratios }
+    }
+
+    #[inline]
+    fn ratio(&self, bc: BoundaryCondition) -> Option<f64> {
+        self.ratios.map(|(linear, in_exp)| {
+            if matches!(bc, BoundaryCondition::LinearInExp) {
+                in_exp
             } else {
-                boundary_width.exp_m1() / -(-interior_width).exp_m1()
+                linear
             }
-        } else {
-            boundary_width / interior_width
+        })
+    }
+
+    /// Eliminate the edge node from the adjacent row.
+    ///
+    /// `outer` is the row's coupling to the edge node and is cleared; `main`
+    /// and `inner` are its diagonal and its coupling to the next interior
+    /// node. Returns the multiplier that turns [`BoundaryCondition::scalar`]
+    /// into the row's right-hand side.
+    #[inline]
+    pub(super) fn eliminate(
+        &self,
+        bc: BoundaryCondition,
+        outer: &mut f64,
+        main: &mut f64,
+        inner: &mut f64,
+    ) -> f64 {
+        let coupling = std::mem::take(outer);
+        match bc {
+            BoundaryCondition::Dirichlet(_) => coupling,
+            BoundaryCondition::Neumann(_) => {
+                *main += coupling;
+                coupling * self.outward
+            }
+            BoundaryCondition::Linear | BoundaryCondition::LinearInExp => {
+                if let Some(ratio) = self.ratio(bc) {
+                    *main += (1.0 + ratio) * coupling;
+                    *inner -= ratio * coupling;
+                } else {
+                    *main += coupling;
+                }
+                0.0
+            }
+            BoundaryCondition::Degenerate => 0.0,
+        }
+    }
+
+    /// Value at the edge node, where `interior(k)` is the `k`-th interior value
+    /// counted inward from the edge.
+    ///
+    /// `interior(1)` is read only when the line has two interior nodes. A
+    /// [`BoundaryCondition::Degenerate`] edge is solved with the interior and
+    /// has no value to reconstruct; the solvers never ask for one.
+    #[inline]
+    pub(super) fn value(&self, bc: BoundaryCondition, interior: impl Fn(usize) -> f64) -> f64 {
+        match bc {
+            BoundaryCondition::Dirichlet(g) => g,
+            BoundaryCondition::Neumann(g) => interior(0) + self.outward * g,
+            BoundaryCondition::Linear | BoundaryCondition::LinearInExp => {
+                let u1 = interior(0);
+                match self.ratio(bc) {
+                    Some(ratio) => u1 + ratio * (u1 - interior(1)),
+                    None => u1,
+                }
+            }
+            BoundaryCondition::Degenerate => f64::NAN,
         }
     }
 }

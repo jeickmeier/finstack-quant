@@ -106,20 +106,6 @@ impl StochasticDefaultSpec {
         }
     }
 
-    /// Create a copula-based default spec with Student-t copula.
-    ///
-    /// # Arguments
-    /// * `base_cdr` - Unconditional annual default probability in [0, 1], validated on build.
-    /// * `correlation` - Latent asset correlation in [0, 1], validated on build.
-    /// * `degrees_of_freedom` - Shared Student-t scale degrees of freedom in (2, 1e8].
-    pub fn student_t_copula(base_cdr: f64, correlation: f64, degrees_of_freedom: f64) -> Self {
-        StochasticDefaultSpec::Copula {
-            base_cdr,
-            copula_spec: CopulaSpec::StudentT { degrees_of_freedom },
-            correlation,
-        }
-    }
-
     /// Create a pool default specification from an annual hazard intensity.
     ///
     /// # Arguments

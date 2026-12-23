@@ -59,8 +59,8 @@
 
 use super::grid2d::Grid2D;
 use super::operator2d::{
-    EdgeHalo2D, Factor2D, GridRatios2D, HaloView, Operators2D, SolvedRows,
-    add_cross_correction_halo, apply_cross_derivative_halo,
+    EdgeHalo2D, Factor2D, HaloView, Operators2D, SolvedRows, add_change,
+    apply_cross_derivative_halo,
 };
 use super::problem2d::PdeProblem2D;
 use finstack_quant_core::{Error, Result};
@@ -139,14 +139,9 @@ pub(super) struct HomogeneousCache2D {
 }
 
 impl HomogeneousCache2D {
-    pub(super) fn new<P: PdeProblem2D + ?Sized>(
-        problem: &P,
-        grid: &Grid2D,
-        ratios: &GridRatios2D,
-        t0: f64,
-    ) -> Self {
+    pub(super) fn new<P: PdeProblem2D + ?Sized>(problem: &P, grid: &Grid2D, t0: f64) -> Self {
         Self {
-            ops: Operators2D::assemble(problem, grid, ratios, t0),
+            ops: Operators2D::assemble(problem, grid, t0),
             factors: Vec::with_capacity(MAX_FACTOR2D_SLOTS),
             next_evict: 0,
         }
@@ -206,14 +201,9 @@ pub(super) enum StepCache2D {
 }
 
 impl StepCache2D {
-    pub(super) fn for_solve<P: PdeProblem2D + ?Sized>(
-        problem: &P,
-        grid: &Grid2D,
-        ratios: &GridRatios2D,
-        t0: f64,
-    ) -> Self {
+    pub(super) fn for_solve<P: PdeProblem2D + ?Sized>(problem: &P, grid: &Grid2D, t0: f64) -> Self {
         if problem.is_time_homogeneous() {
-            Self::Homogeneous(Box::new(HomogeneousCache2D::new(problem, grid, ratios, t0)))
+            Self::Homogeneous(Box::new(HomogeneousCache2D::new(problem, grid, t0)))
         } else {
             Self::Inhomogeneous(Box::new(InhomogeneousCache2D::new()))
         }
@@ -223,7 +213,6 @@ impl StepCache2D {
 /// Per-step scratch and solve-scoped cache bundled for [`McsStepper`].
 pub(super) struct StepContext2D<'a> {
     pub(super) buffers: &'a mut AdiWorkBuffers,
-    pub(super) ratios: &'a GridRatios2D,
     pub(super) cache: &'a mut StepCache2D,
 }
 
@@ -311,13 +300,12 @@ impl McsStepper {
         super::stepper::backward_time_levels(maturity, self.n_steps, false)
     }
 
-    /// Execute one step using caller-supplied precomputed ratios and a
-    /// solve-scoped operator/factor cache.
+    /// Execute one step using a solve-scoped operator/factor cache.
     pub(super) fn step_with_context<P: PdeProblem2D + ?Sized>(
         &self,
         problem: &P,
         grid: &Grid2D,
-        (u_full, u_int): (&mut [f64], &mut [f64]),
+        u_int: &mut [f64],
         (t_from, t_to): (f64, f64),
         step_index: usize,
         ctx: &mut StepContext2D<'_>,
@@ -331,17 +319,10 @@ impl McsStepper {
 
         if step_index < self.implicit_start_steps {
             let midpoint = t_to + 0.5 * dt;
-            self.step_interval(
-                problem,
-                grid,
-                (u_full, u_int),
-                (t_from, midpoint),
-                true,
-                ctx,
-            )?;
-            self.step_interval(problem, grid, (u_full, u_int), (midpoint, t_to), true, ctx)
+            self.step_interval(problem, grid, u_int, (t_from, midpoint), true, ctx)?;
+            self.step_interval(problem, grid, u_int, (midpoint, t_to), true, ctx)
         } else {
-            self.step_interval(problem, grid, (u_full, u_int), (t_from, t_to), false, ctx)
+            self.step_interval(problem, grid, u_int, (t_from, t_to), false, ctx)
         }
     }
 
@@ -350,7 +331,7 @@ impl McsStepper {
         &self,
         problem: &P,
         grid: &Grid2D,
-        (_u_full, u_int): (&mut [f64], &mut [f64]),
+        u_int: &mut [f64],
         (t_from, t_to): (f64, f64),
         damping: bool,
         ctx: &mut StepContext2D<'_>,
@@ -370,7 +351,6 @@ impl McsStepper {
         let interior = nx_int * ny_int;
 
         ctx.buffers.ensure_len(interior);
-        let ratios = ctx.ratios;
 
         let AdiWorkBuffers {
             y0,
@@ -382,7 +362,7 @@ impl McsStepper {
             halo,
         } = ctx.buffers;
         halo.resize(grid.nx(), grid.ny());
-        fill_edge_halo(problem, grid, ratios, halo, u_int, t_from);
+        fill_edge_halo(problem, grid, halo, u_int, t_from);
 
         // Resolve `(ops_impl, factor)` and evaluate the explicit `t_from` terms.
         let view = HaloView {
@@ -404,14 +384,14 @@ impl McsStepper {
             }
             StepCache2D::Inhomogeneous(inhom) => {
                 if inhom.prev_time_bits != Some(t_from.to_bits()) {
-                    inhom.ops_from.assemble_into(problem, grid, ratios, t_from);
+                    inhom.ops_from.assemble_into(problem, grid, t_from);
                 }
                 apply_cross_derivative_halo(cross, &inhom.ops_from.cross_deriv, &view);
                 if !damping {
                     inhom.ops_from.apply_x(u_int, ax_u);
                     inhom.ops_from.apply_y(u_int, ay_u);
                 }
-                inhom.ops_to.assemble_into(problem, grid, ratios, t_to);
+                inhom.ops_to.assemble_into(problem, grid, t_to);
                 inhom.factor.factor_into(&inhom.ops_to, alpha)?;
                 (&inhom.ops_to, &inhom.factor)
             }
@@ -434,9 +414,9 @@ impl McsStepper {
             factor.solve_x(ops_impl, alpha, y0, Some(ax_u), y1);
 
             factor.solve_y(ops_impl, alpha, y1, Some(ay_u), y2);
-            fill_edge_halo(problem, grid, ratios, halo, y2, t_to);
+            fill_edge_halo(problem, grid, halo, y2, t_to);
 
-            // Fused MCS corrector directly into y0:
+            // MCS corrector, with y1 as scratch until the next x-sweep:
             // Ytld_0 = Y_0 + 0.5*dt*(F_0(Y_2) - F_0(u^n))
             //        + (0.5 - theta)*dt*((F_1(Y_2) - F_1(u^n)) + (F_2(Y_2) - F_2(u^n)))
             let y2_view = HaloView {
@@ -445,13 +425,13 @@ impl McsStepper {
                 grid,
                 rows,
             };
-            add_cross_correction_halo(y0, cross, &ops_impl.cross_deriv, &y2_view, 0.5 * dt);
-            let half_minus_theta = 0.5 - theta;
-            if half_minus_theta != 0.0 {
-                let weight = half_minus_theta * dt;
-                ops_impl.add_x_correction(y2, ax_u, y0, weight);
-                ops_impl.add_y_correction(y2, ay_u, y0, weight);
-            }
+            apply_cross_derivative_halo(y1, &ops_impl.cross_deriv, &y2_view);
+            add_change(y0, 0.5 * dt, y1, cross);
+            let weight = (0.5 - theta) * dt;
+            ops_impl.apply_x(y2, y1);
+            add_change(y0, weight, y1, ax_u);
+            ops_impl.apply_y(y2, y1);
+            add_change(y0, weight, y1, ay_u);
 
             // Second pair of directional implicit sweeps writing final result directly into u_int
             factor.solve_x(ops_impl, alpha, y0, Some(ax_u), y1);
@@ -472,7 +452,6 @@ impl McsStepper {
 pub(super) fn fill_edge_halo<P: PdeProblem2D + ?Sized>(
     problem: &P,
     grid: &Grid2D,
-    ratios: &GridRatios2D,
     halo: &mut EdgeHalo2D,
     u_int: &[f64],
     t: f64,
@@ -487,15 +466,17 @@ pub(super) fn fill_edge_halo<P: PdeProblem2D + ?Sized>(
     for (i, &x) in x_pts.iter().enumerate().take(nx - 1).skip(1) {
         let row_int = &u_int[(i - 1) * rows.count..i * rows.count];
         if rows.first == 1 {
-            halo.y_lo[i] = ratios
-                .y
-                .boundary_value(problem.boundary_y_lower(x, t), true, |k| row_int[k]);
+            halo.y_lo[i] = grid
+                .y()
+                .lower_edge()
+                .value(problem.boundary_y_lower(x, t), |k| row_int[k]);
         } else {
             halo.y_lo[i] = row_int[0];
         }
-        halo.y_hi[i] = ratios
-            .y
-            .boundary_value(problem.boundary_y_upper(x, t), false, |k| {
+        halo.y_hi[i] = grid
+            .y()
+            .upper_edge()
+            .value(problem.boundary_y_upper(x, t), |k| {
                 row_int[rows.count - 1 - k]
             });
     }
@@ -511,74 +492,40 @@ pub(super) fn fill_edge_halo<P: PdeProblem2D + ?Sized>(
                 u_int[(i - 1) * rows.count + (j - rows.first)]
             }
         };
-        halo.x_lo[j] = ratios
-            .x
-            .boundary_value(problem.boundary_x_lower(y, t), true, |k| val_at(1 + k));
-        halo.x_hi[j] = ratios
-            .x
-            .boundary_value(problem.boundary_x_upper(y, t), false, |k| {
-                val_at(nx - 2 - k)
-            });
+        halo.x_lo[j] = grid
+            .x()
+            .lower_edge()
+            .value(problem.boundary_x_lower(y, t), |k| val_at(1 + k));
+        halo.x_hi[j] = grid
+            .x()
+            .upper_edge()
+            .value(problem.boundary_x_upper(y, t), |k| val_at(nx - 2 - k));
     }
 }
 
-/// Fill the full grid from the solved values and the boundary conditions,
-/// reusing precomputed axis extrapolation ratios.
-pub(super) fn fill_boundaries_with_ratios<P: PdeProblem2D + ?Sized>(
+/// Full-grid values (row-major, `nx * ny`) at time `t`: the solved values
+/// surrounded by the edges [`fill_edge_halo`] reconstructs.
+pub(super) fn with_boundaries<P: PdeProblem2D + ?Sized>(
     problem: &P,
     grid: &Grid2D,
-    ratios: &GridRatios2D,
-    u_full: &mut [f64],
     u_int: &[f64],
     t: f64,
-) {
-    let nx = grid.nx();
-    let ny = grid.ny();
-    let nx_int = grid.nx_interior();
+) -> Vec<f64> {
     let rows = SolvedRows::of(problem, grid);
-    let x_pts = grid.x().points();
-    let y_pts = grid.y().points();
+    let mut halo = EdgeHalo2D::default();
+    fill_edge_halo(problem, grid, &mut halo, u_int, t);
 
-    for ii in 0..nx_int {
-        let src = &u_int[ii * rows.count..(ii + 1) * rows.count];
-        let dst_start = (ii + 1) * ny + rows.first;
-        u_full[dst_start..dst_start + rows.count].copy_from_slice(src);
-    }
-
-    // y-boundaries (bottom and top edges): interior x-values only.
-    for (i, &x) in x_pts.iter().enumerate().take(nx - 1).skip(1) {
-        let row = i * ny;
+    let mut values = Vec::with_capacity(grid.total());
+    values.extend_from_slice(&halo.x_lo);
+    for (ii, solved) in u_int.chunks_exact(rows.count).enumerate() {
         if rows.first == 1 {
-            u_full[row] = ratios
-                .y
-                .boundary_value(problem.boundary_y_lower(x, t), true, |k| {
-                    u_full[row + 1 + k]
-                });
+            values.push(halo.y_lo[ii + 1]);
         }
-        u_full[row + ny - 1] =
-            ratios
-                .y
-                .boundary_value(problem.boundary_y_upper(x, t), false, |k| {
-                    u_full[row + ny - 2 - k]
-                });
+        values.extend_from_slice(solved);
+        values.push(halo.y_hi[ii + 1]);
     }
-
-    // x-boundaries last, including corners reconstructed from fresh y-edges.
-    let last_row = (nx - 1) * ny;
-    for j in 0..ny {
-        let y = y_pts[j];
-        u_full[j] = ratios
-            .x
-            .boundary_value(problem.boundary_x_lower(y, t), true, |k| {
-                u_full[(1 + k) * ny + j]
-            });
-        u_full[last_row + j] =
-            ratios
-                .x
-                .boundary_value(problem.boundary_x_upper(y, t), false, |k| {
-                    u_full[(nx - 2 - k) * ny + j]
-                });
-    }
+    values.extend_from_slice(&halo.x_hi);
+    values
 }
 
 #[cfg(test)]
@@ -783,42 +730,25 @@ mod tests {
         let gx = Grid1D::uniform(0.0, pi, 11).expect("valid grid");
         let gy = Grid1D::uniform(0.0, pi, 11).expect("valid grid");
         let grid = Grid2D::new(gx, gy);
-        let nx = grid.nx();
-        let ny = grid.ny();
         let nx_int = grid.nx_interior();
         let ny_int = grid.y().n_interior();
-        let mut u_full = vec![1.0; nx * ny];
         let mut u_int = vec![1.0; nx_int * ny_int];
 
         let stepper = McsStepper::new(10);
         let mut buffers = AdiWorkBuffers::for_problem(&Heat2D, &grid);
-        let ratios = GridRatios2D::new(&grid);
-        let mut cache = StepCache2D::for_solve(&Heat2D, &grid, &ratios, 0.3);
+        let mut cache = StepCache2D::for_solve(&Heat2D, &grid, 0.3);
         let mut context = StepContext2D {
             buffers: &mut buffers,
-            ratios: &ratios,
             cache: &mut cache,
         };
-        let zero = stepper.step_with_context(
-            &Heat2D,
-            &grid,
-            (&mut u_full, &mut u_int),
-            (0.3, 0.3),
-            0,
-            &mut context,
-        );
+        let zero =
+            stepper.step_with_context(&Heat2D, &grid, &mut u_int, (0.3, 0.3), 0, &mut context);
         assert!(
             matches!(zero, Err(Error::Validation(ref msg)) if msg.contains("invalid time step")),
             "dt = 0 must be rejected as Validation, got {zero:?}"
         );
-        let neg = stepper.step_with_context(
-            &Heat2D,
-            &grid,
-            (&mut u_full, &mut u_int),
-            (0.1, 0.4),
-            0,
-            &mut context,
-        );
+        let neg =
+            stepper.step_with_context(&Heat2D, &grid, &mut u_int, (0.1, 0.4), 0, &mut context);
         assert!(
             matches!(neg, Err(Error::Validation(ref msg)) if msg.contains("invalid time step")),
             "dt < 0 must be rejected as Validation, got {neg:?}"
@@ -832,8 +762,7 @@ mod tests {
             Grid1D::uniform(0.0, pi, 9).expect("x"),
             Grid1D::uniform(0.0, pi, 7).expect("y"),
         );
-        let ratios = GridRatios2D::new(&grid);
-        let mut cache = HomogeneousCache2D::new(&Heat2D, &grid, &ratios, 1.0);
+        let mut cache = HomogeneousCache2D::new(&Heat2D, &grid, 1.0);
         // Ten distinct factorizations force eviction from the six-slot cache.
         for alpha in [
             0.001, 0.002, 0.003, 0.004, 0.005, 0.006, 0.007, 0.008, 0.009, 0.010,
@@ -861,27 +790,15 @@ mod tests {
                 );
 
                 // Verify AdiWorkBuffers::default() resizes lazily on direct step calls.
-                let nx = grid.nx();
-                let ny = grid.ny();
-                let mut u_full = vec![0.5; nx * ny];
                 let mut u_int = vec![0.5; nx_int * ny_int];
                 let mut default_bufs = AdiWorkBuffers::default();
-                let ratios = GridRatios2D::new(&grid);
-                let mut cache = StepCache2D::for_solve(&Heat2D, &grid, &ratios, 0.1);
+                let mut cache = StepCache2D::for_solve(&Heat2D, &grid, 0.1);
                 let mut context = StepContext2D {
                     buffers: &mut default_bufs,
-                    ratios: &ratios,
                     cache: &mut cache,
                 };
                 McsStepper::new(4)
-                    .step_with_context(
-                        &Heat2D,
-                        &grid,
-                        (&mut u_full, &mut u_int),
-                        (0.1, 0.05),
-                        0,
-                        &mut context,
-                    )
+                    .step_with_context(&Heat2D, &grid, &mut u_int, (0.1, 0.05), 0, &mut context)
                     .expect("default buffers work");
                 assert!(u_int.iter().all(|v| v.is_finite()));
             }

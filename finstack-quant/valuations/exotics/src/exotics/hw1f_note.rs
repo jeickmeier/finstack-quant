@@ -623,7 +623,7 @@ impl PathwiseCouponLedger {
         mut settle: impl FnMut(&mut Self, CouponEvent, f64),
     ) {
         self.drain_seasoned(&mut settle);
-        let bank = state.get_key(StateKey::BankAccount).unwrap_or(1.0);
+        let bank = state.get(StateKey::BankAccount).unwrap_or(1.0);
         self.last_bank = bank;
         self.paid_event = self.next_event.checked_sub(1);
         self.paid = [self.pending_coupon.take(), self.pending_principal.take()];
@@ -637,7 +637,7 @@ impl PathwiseCouponLedger {
         if !self.redeemed
             && let Some(event) = self.next_event()
         {
-            let short_rate = state.get_key(StateKey::ShortRate).unwrap_or(0.0);
+            let short_rate = state.get(StateKey::ShortRate).unwrap_or(0.0);
             settle(self, event, short_rate);
         }
     }

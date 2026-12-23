@@ -518,24 +518,6 @@ pub fn hw1f_convexity_adjustment(kappa: f64, sigma: f64, t_settle: f64, t_end: f
     0.5 * sigma * sigma * (b_se / tau) * (b_02s * b_se + b_0s * b_0s)
 }
 
-/// Compute total bond-option log standard deviation under constant σ.
-///
-/// # Arguments
-///
-/// * `kappa` - Finite nonnegative mean reversion in inverse model years.
-/// * `sigma` - Finite nonnegative absolute decimal short-rate volatility per square-root year.
-/// * `t` - Nonnegative valuation time in model years.
-/// * `expiry` - Option expiry in model years at or after `t`.
-/// * `maturity` - Bond maturity in model years at or after `expiry`.
-///
-/// # Errors
-///
-/// Rejects invalid parameters, unordered or nonfinite times, and unrepresentable
-/// bond volatility, using the same checks as [`HullWhiteParams::bond_vol`].
-pub fn hw_bond_vol(kappa: f64, sigma: f64, t: f64, expiry: f64, maturity: f64) -> Result<f64> {
-    HullWhiteParams::constant(kappa, sigma)?.bond_vol(t, expiry, maturity)
-}
-
 /// Compute `ln A(t,T)` for the affine Hull-White zero-coupon bond price.
 ///
 /// # Arguments
@@ -585,7 +567,7 @@ pub fn hw_ln_a(
             "Hull-White instantaneous forward is undefined or non-finite at t={t}"
         ))
     })?;
-    let vol = hw_bond_vol(kappa, sigma, 0.0, t, maturity)?;
+    let vol = HullWhiteParams::constant(kappa, sigma)?.bond_vol(0.0, t, maturity)?;
     let var_term = 0.5 * vol * vol;
     let ln_a = p0_maturity.ln() - p0t.ln() + b * f0t - var_term;
     if !ln_a.is_finite() {
@@ -1120,7 +1102,10 @@ mod tests {
                 HullWhiteParams::piecewise(0.0, vec![0.0, 0.5], vec![sigma; 2]).unwrap();
             assert!(scheduled.state_variance(1.0).is_err());
             for vol in [
-                hw_bond_vol(0.0, sigma, 0.0, 1.0, 2.0).unwrap(),
+                HullWhiteParams::constant(0.0, sigma)
+                    .unwrap()
+                    .bond_vol(0.0, 1.0, 2.0)
+                    .unwrap(),
                 scheduled.bond_vol(0.0, 1.0, 2.0).unwrap(),
             ] {
                 assert!((vol / sigma - 1.0).abs() < 1e-13);
@@ -1196,7 +1181,10 @@ mod tests {
     #[test]
     fn subnormal_decay_product_preserves_the_loading_duration() {
         // Rounding 1.5 × 2^-1074 to 2^-1073 before dividing by κ gives 2, not 1.5.
-        let vol = hw_bond_vol(f64::from_bits(1), 1.0, 0.0, 1.0, 2.5).unwrap();
+        let vol = HullWhiteParams::constant(f64::from_bits(1), 1.0)
+            .unwrap()
+            .bond_vol(0.0, 1.0, 2.5)
+            .unwrap();
         assert_eq!(vol, 1.5);
     }
 
@@ -1206,9 +1194,17 @@ mod tests {
             (0.0, 3.162277660168379e-06),
             (1e-10, 3.1622776600102652e-06),
         ] {
-            let vol = hw_bond_vol(kappa, 0.01, 0.0, 1e-7, 1.0000001).unwrap();
+            let vol = HullWhiteParams::constant(kappa, 0.01)
+                .unwrap()
+                .bond_vol(0.0, 1e-7, 1.0000001)
+                .unwrap();
             assert!((vol - expected).abs() < 2e-16);
-            assert!(hw_bond_vol(kappa, 0.01, 1.0, 0.5, 2.0).is_err());
+            assert!(
+                HullWhiteParams::constant(kappa, 0.01)
+                    .unwrap()
+                    .bond_vol(1.0, 0.5, 2.0)
+                    .is_err()
+            );
         }
     }
 
@@ -1289,7 +1285,10 @@ mod tests {
         let scalar = HullWhiteCalibrationParams::new(0.05, 0.01).expect("scalar parameters");
         let model = HullWhiteParams::try_from(scalar).expect("constant model");
         let expected = 0.009_515_267_115_656_556;
-        let constant = hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0).expect("scalar vol");
+        let constant = HullWhiteParams::constant(0.05, 0.01)
+            .unwrap()
+            .bond_vol(0.0, 1.0, 2.0)
+            .expect("scalar vol");
         assert!((constant - expected).abs() < 1e-15);
         let actual = model.bond_vol(0.0, 1.0, 2.0).expect("model vol");
         assert!((actual - expected).abs() < 1.0e-15);
@@ -1460,7 +1459,10 @@ mod tests {
             .expect("caplet");
         let floor = hw1f_term_caplet_price_from_dfs_with_model(&model, &period, 0.025, false)
             .expect("floorlet");
-        let vol = hw_bond_vol(kappa, sigma, 0.0, 1.0, 2.0).expect("bond volatility");
+        let vol = HullWhiteParams::constant(kappa, sigma)
+            .unwrap()
+            .bond_vol(0.0, 1.0, 2.0)
+            .expect("bond volatility");
         let put = hw1f_zcb_option_price(
             period.pf_start,
             period.pf_end,

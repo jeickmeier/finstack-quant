@@ -5,12 +5,15 @@
 //! and finite-bump errors. A sample with no strike crossings can have zero
 //! realized gamma even when population curvature is positive.
 
-use super::super::engine::{McEngine, NoiseHook, adaptive_chunk_size, dispatch, fill_shocks};
+use super::super::engine::{
+    McEngine, McPricingInputs, NoiseHook, PathBuffers, PathLoop, adaptive_chunk_size, fill_shocks,
+    run_path_events,
+};
 use crate::monte_carlo::convenience::{check_pricing_work, validate_estimator_count};
 use crate::monte_carlo::estimate::{Estimate, interval_is_resolved, standard_error_matches};
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::{
-    Discretization, PathState, Payoff, RandomStream, StepInterval, StochasticProcess,
+    Discretization, PathState, Payoff, RandomStream, StochasticProcess,
 };
 use crate::types::invalid_input;
 use finstack_quant_core::Result;
@@ -117,25 +120,11 @@ finstack_quant_core::wire_fields! {
     struct EstimateWire;
 }
 
-impl Serialize for FiniteDiffEstimate {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        EstimateWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for FiniteDiffEstimate {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let result = EstimateWire::deserialize(deserializer)?;
-        result.validate().map_err(serde::de::Error::custom)?;
-        Ok(result)
-    }
-}
+finstack_quant_core::checked_wire!(
+    FiniteDiffEstimate,
+    EstimateWire,
+    FiniteDiffEstimate::validate
+);
 
 impl FiniteDiffEstimate {
     fn validate(&self) -> Result<()> {
@@ -280,94 +269,6 @@ impl Stencil {
     }
 }
 
-struct ReplayContext<'a, P, D> {
-    times: &'a [f64],
-    dts: &'a [f64],
-    process: &'a P,
-    disc: &'a D,
-    shocks: &'a [f64],
-    uniforms: &'a [Option<f64>],
-    currency: Currency,
-    discount_factor: f64,
-}
-
-struct ReplayScratch<F> {
-    payoff: F,
-    z_step: Vec<f64>,
-    work: Vec<f64>,
-    path_state: PathState,
-}
-
-fn replay_single_leg<P, D, F>(
-    ctx: &ReplayContext<'_, P, D>,
-    spot: f64,
-    reflected: bool,
-    scratch: &mut ReplayScratch<F>,
-) -> Result<Money>
-where
-    P: StochasticProcess,
-    D: Discretization<P>,
-    F: Payoff,
-{
-    let nf = ctx.shocks.len() / ctx.dts.len();
-    if ctx.process.num_factors() != nf {
-        return Err(invalid_input(
-            "process changed its innovation count during replay",
-        ));
-    }
-    scratch.payoff.reset();
-    scratch.work.fill(0.0);
-    let mut state = [spot];
-    for (node, &time) in ctx.times.iter().enumerate() {
-        scratch.path_state.reset(node, time);
-        if node > 0 {
-            let step = node - 1;
-            let shocks = &ctx.shocks[step * nf..node * nf];
-            let z = if reflected {
-                for (dst, &src) in scratch.z_step.iter_mut().zip(shocks) {
-                    *dst = -src;
-                }
-                &scratch.z_step[..]
-            } else {
-                shocks
-            };
-            ctx.disc
-                .step_at_with_state(
-                    StepInterval {
-                        index: step,
-                        t: ctx.times[step],
-                        dt: ctx.dts[step],
-                    },
-                    ctx.process,
-                    &mut state,
-                    z,
-                    &mut scratch.work,
-                    &mut scratch.path_state,
-                )
-                .map_err(|e| invalid_input(format!("node {node}: {e}")))?;
-        }
-        let uniform = ctx.uniforms.get(node).copied().flatten();
-        if scratch.payoff.needs_uniform_at(node) != uniform.is_some() {
-            return Err(invalid_input(format!(
-                "state-dependent uniform demand at node {node}"
-            )));
-        }
-        dispatch(
-            ctx.process,
-            &state,
-            &mut scratch.path_state,
-            &mut scratch.payoff,
-            uniform.map(|u| if reflected { 1.0 - u } else { u }),
-        )
-        .map_err(|e| invalid_input(format!("node {node}: {e}")))?;
-    }
-    let cash = scratch.payoff.value(ctx.currency)?;
-    if cash.currency() != ctx.currency {
-        return Err(invalid_input("payoff currency differs from PV currency"));
-    }
-    cash.checked_mul_f64(ctx.discount_factor)
-}
-
 // Running summaries of one chunk: the stencil observation and each spot
 // node's leg-averaged price, in down, base, up order.
 type ChunkStats = (OnlineStats, [OnlineStats; 3]);
@@ -397,7 +298,7 @@ fn replay_budget(
     };
     // A generic process can allocate its correlation matrix when queried.
     // Budget the dense input, Schur workspace, pivoted and unpivoted factors,
-    // permutation and column buffer before prepare_run requests the matrix.
+    // permutation and column buffer before `prepare` requests the matrix.
     let correlation_bytes = factors
         .checked_mul(4 * size_of::<f64>())
         .and_then(|n| n.checked_add(size_of::<usize>() + size_of::<f64>()))
@@ -428,7 +329,23 @@ fn replay_budget(
     Ok(paths)
 }
 
-fn paired_estimate<P, D, F>(
+/// Estimate a spot sensitivity with shared draws at every represented spot:
+/// the endpoint secant for [`FiniteDiffUnit::CurrencyPerSpot`] and the
+/// nonuniform three-point curvature for [`FiniteDiffUnit::CurrencyPerSpotSquared`].
+///
+/// # Arguments
+///
+/// * `inputs` - Frozen model, scheme, grid, payoff, currency, positive
+///   discount factor, Philox seed and explicit fixed-budget settings.
+/// * `initial_spot` - Positive initial underlying price in payoff units.
+/// * `bump_fraction` - Decimal relative bump strictly between zero and one.
+/// * `unit` - Sensitivity to estimate, named by its unit.
+///
+/// # Errors
+///
+/// Rejects collapsed or non-finite nodes, invalid simulation inputs, unsupported
+/// capture or parallel mode, and unresolved path, discount or sampling arithmetic.
+pub fn finite_diff_from_inputs<P, D, F>(
     inputs: &FiniteDiffInputs<'_, P, D, F>,
     initial_spot: f64,
     bump_fraction: f64,
@@ -463,11 +380,8 @@ where
         ));
     }
     validate_grid(times)?;
-    engine.validate_rng(&rng)?;
-    McEngine::validate_scheme_pairing(process, inputs.disc)?;
-    engine.validate_payoff_schedule(payoff)?;
     for spot in [down, initial_spot, up] {
-        engine.validate_runtime(process, &[spot], inputs.discount_factor, None)?;
+        engine.validate_runtime(process, &[spot], inputs.discount_factor)?;
         let mut opening = PathState::new(0, 0.0);
         process.populate_path_state(&[spot], &mut opening);
         if opening.spot() != Some(spot) {
@@ -489,8 +403,15 @@ where
     let needs_uniform = (0..times.len()).any(|i| payoff.needs_uniform_at(i));
     let check = |workspace| replay_budget(cfg, nf, needs_uniform, workspace, workers, scenarios);
     check(inputs.disc.work_size(process))?;
-    inputs.disc.validate_grid(process, &cfg.time_grid)?;
-    let (disc, correlation) = engine.prepare_run(process, inputs.disc)?;
+    let (disc, correlation) = engine.prepare(&McPricingInputs {
+        rng: &rng,
+        process,
+        disc: inputs.disc,
+        initial_state: &[initial_spot],
+        payoff,
+        currency: inputs.currency,
+        discount_factor: inputs.discount_factor,
+    })?;
     disc.validate_grid(process, &cfg.time_grid)?;
     let workspace = disc.work_size(process);
     let num_simulated_paths = check(workspace)?;
@@ -508,12 +429,9 @@ where
             Vec::new()
         };
         let mut z_raw = vec![0.0; if correlation.is_some() { nf } else { 0 }];
-        let mut scratch = ReplayScratch {
-            payoff: payoff.clone(),
-            z_step: vec![0.0; if cfg.antithetic { nf } else { 0 }],
-            work: vec![0.0; workspace],
-            path_state: PathState::new(0, 0.0),
-        };
+        let mut z = vec![0.0; nf];
+        let mut work = vec![0.0; workspace];
+        let mut payoff = payoff.clone();
         let hook = NoiseHook::Correlation(correlation.as_ref());
         let mut stats = OnlineStats::new();
         let mut nodes = [OnlineStats::new(), OnlineStats::new(), OnlineStats::new()];
@@ -532,15 +450,32 @@ where
                     *u = stream.next_u01();
                 }
             }
-            let ctx = ReplayContext {
-                times,
-                dts,
-                process,
-                disc: &disc,
-                shocks: &shocks,
-                uniforms: &uniforms,
-                currency,
-                discount_factor: inputs.discount_factor,
+            let mut replay = |spot: f64, reflected: bool| -> Result<Money> {
+                let path = PathLoop {
+                    time_grid: &cfg.time_grid,
+                    process,
+                    disc: &disc,
+                    initial_state: &[spot],
+                    hook: NoiseHook::Replay {
+                        shocks: &shocks,
+                        uniforms: &uniforms,
+                        reflected,
+                    },
+                    currency,
+                };
+                let buffers = PathBuffers {
+                    state: &mut [spot],
+                    z: &mut z,
+                    z_raw: &mut [],
+                    work: &mut work,
+                };
+                payoff.reset();
+                run_path_events(&mut stream, &path, &mut payoff, buffers, None)?;
+                let cash = payoff.value(currency)?;
+                if cash.currency() != currency {
+                    return Err(invalid_input("payoff currency differs from PV currency"));
+                }
+                cash.checked_mul_f64(inputs.discount_factor)
             };
             let mut legs = [[Money::zero(currency); 3]; 2];
             for (index, (scenario, spot)) in [("down", down), ("base", initial_spot), ("up", up)]
@@ -551,12 +486,11 @@ where
                     continue;
                 }
                 for (leg, values) in legs[..num_legs].iter_mut().enumerate() {
-                    values[index] =
-                        replay_single_leg(&ctx, spot, leg == 1, &mut scratch).map_err(|e| {
-                            invalid_input(format!(
-                                "group {group}, scenario {scenario}, leg {leg}: {e}"
-                            ))
-                        })?;
+                    values[index] = replay(spot, leg == 1).map_err(|e| {
+                        invalid_input(format!(
+                            "group {group}, scenario {scenario}, leg {leg}: {e}"
+                        ))
+                    })?;
                 }
             }
             stencil
@@ -635,68 +569,6 @@ where
     };
     result.validate()?;
     Ok(result)
-}
-
-/// Estimate the endpoint secant with shared draws at both represented spots.
-///
-/// # Arguments
-///
-/// * `inputs` - Frozen model, scheme, grid, payoff, currency, positive
-///   discount factor, Philox seed and explicit fixed-budget settings.
-/// * `initial_spot` - Positive initial underlying price in payoff units.
-/// * `bump_fraction` - Decimal relative bump strictly between zero and one.
-///
-/// # Errors
-///
-/// Rejects collapsed or non-finite nodes, invalid simulation inputs, unsupported
-/// capture or parallel mode, and unresolved path, discount or sampling arithmetic.
-pub fn finite_diff_delta_from_inputs<P, D, F>(
-    inputs: &FiniteDiffInputs<'_, P, D, F>,
-    initial_spot: f64,
-    bump_fraction: f64,
-) -> Result<FiniteDiffEstimate>
-where
-    P: StochasticProcess,
-    D: Discretization<P> + Clone,
-    F: Payoff,
-{
-    paired_estimate(
-        inputs,
-        initial_spot,
-        bump_fraction,
-        FiniteDiffUnit::CurrencyPerSpot,
-    )
-}
-
-/// Estimate the nonuniform three-point curvature with shared scenario draws.
-///
-/// # Arguments
-///
-/// * `inputs` - Frozen model, scheme, grid, payoff, currency, positive
-///   discount factor, Philox seed and explicit fixed-budget settings.
-/// * `initial_spot` - Positive initial underlying price in payoff units.
-/// * `bump_fraction` - Decimal relative bump strictly between zero and one.
-///
-/// # Errors
-///
-/// Rejects invalid nodes, inputs and unresolved arithmetic as in
-/// [`finite_diff_delta_from_inputs`].
-pub fn finite_diff_gamma_from_inputs<P, D, F>(
-    inputs: &FiniteDiffInputs<'_, P, D, F>,
-    initial_spot: f64,
-    bump_fraction: f64,
-) -> Result<FiniteDiffEstimate>
-where
-    P: StochasticProcess,
-    D: Discretization<P> + Clone,
-    F: Payoff,
-{
-    paired_estimate(
-        inputs,
-        initial_spot,
-        bump_fraction,
-        FiniteDiffUnit::CurrencyPerSpotSquared,
-    )
 }
 
 #[cfg(test)]

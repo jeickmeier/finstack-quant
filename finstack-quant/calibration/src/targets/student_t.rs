@@ -17,7 +17,7 @@
 //!
 //! # Calibration Algorithm
 //!
-//! 1. For each candidate `df`, construct a `StudentTCopula(df)`
+//! 1. For each candidate `df`, build a Student-t copula
 //! 2. Price the reference tranche, including the quoted upfront at cash settlement
 //! 3. Normalize its NPV by tranche notional (a discounted upfront fraction)
 //! 4. Solve inside the requested `df` bounds and require the returned parameter

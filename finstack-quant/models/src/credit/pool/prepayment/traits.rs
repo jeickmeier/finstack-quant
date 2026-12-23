@@ -121,15 +121,6 @@ pub trait StochasticPrepayment: Send + Sync + std::fmt::Debug {
     ///   prepayment, including the latent regime distribution where present.
     fn expected_smm(&self, seasoning: u32) -> finstack_quant_core::Result<f64>;
 
-    /// Factor loading for correlation calculation.
-    ///
-    /// The factor loading β determines how sensitive prepayment is
-    /// to the systematic factor:
-    /// ```text
-    /// CPR(Z) ≈ base_cpr × exp(β × Z × σ)
-    /// ```
-    fn factor_loading(&self) -> f64;
-
     /// Whether the model incorporates burnout.
     fn has_burnout(&self) -> bool {
         false

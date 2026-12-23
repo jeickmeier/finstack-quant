@@ -698,7 +698,7 @@ mod tests {
             s: &mut crate::monte_carlo::traits::PathState,
         ) -> finstack_quant_core::Result<()> {
             let bank = s
-                .get_key(crate::monte_carlo::traits::StateKey::BankAccount)
+                .get(crate::monte_carlo::traits::StateKey::BankAccount)
                 .unwrap_or(1.0);
             match self.event_idx {
                 0 => self.bank_c1 = bank,

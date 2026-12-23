@@ -41,7 +41,7 @@ for this crate.
 | `valuations/` | `pub` | Instrument wrappers and pricing in `instruments/`, with shared conversion helpers in `convert.rs`, field metadata in `metadata.rs`, market catalogs and conventions in `market.rs`, and schema access in `schema.rs` |
 | `schema.rs` | `pub` | The workspace-wide `finstack_quant.schema` registry labels each index row with its domain, including `models` |
 | `schema_registry.rs` | `pub(crate)` | `schema_registry_functions!` macro that generates the identical `index` / `get` / `validate` trio for each `finstack_quant.<domain>.schema` |
-| `module_utils.rs` | `pub(crate)` | Submodule registration (`ROOT_PACKAGE`, `new_submodule`, `attach_submodule`) |
+| `module_utils.rs` | `pub(crate)` | Submodule registration (`ROOT_PACKAGE`, `register_submodule` and its two halves `new_submodule`, `attach_submodule`) |
 | `extract.rs` | `pub(crate)` | Shared input extraction: `extract_instrument` (a typed instrument or a decoded envelope mapping), `extract_records` (list / dict / DataFrame records), `parse_label` / `label` / `tag`, exact-Decimal / rate / basis-point / scale / dated-flow coercers. A `str` argument is a value, never JSON text; a class with a typed wrapper is declared as `PyRef<'_, PyX>` / `&PyX` and needs no helper |
 | `date_utils.rs` | `pub(crate)` | `py_to_date`, `opt_py_to_date`, `date_to_py`, `opt_date_to_py`, `extract_date_iso`, `dates_from_py`, `dates_to_pylist`, `dated_values_from_py`, `dated_values_to_py` — accept ISO strings or date-like Python objects and convert Rust dates cleanly |
 | `dataframe_utils.rs` | `pub(crate)` | Polymorphic DataFrame/Series/Arrow PyCapsule extraction (`is_dataframe_like`, `extract_dataframe_panel`, Polars/pandas/Arrow helpers without eager optional imports) |
@@ -62,35 +62,39 @@ same conversion.
 ## Registration
 
 One `register(py, parent) -> PyResult<()>` per domain, called from `register_root`.
-The pattern, from `analytics/mod.rs`:
+The pattern, from `models/rates/mod.rs`:
 
 ```rust
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "analytics")?;
-    m.setattr("__doc__", pydoc!("finstack_quant.analytics", "__module__"))?;
-    types::register(py, &m)?;
-    performance::register(py, &m)?;
-    regression::register(py, &m)?;
-    let all = PyList::new(py, ["Performance", "PeriodStats", /* … */])?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "rates",
+        pydoc!("finstack_quant.models.rates", "__module__"),
+        &["dtsm", "hull_white"],
+        |m| {
+            dtsm::register(m)?;
+            hull_white::register(m)?;
+            Ok(())
+        },
+    )
 }
 ```
 
 Rules that are load-bearing:
 
-- Set `__all__` with `PyList` inside `register`; never return an export list for the
-  parent to assemble. Keep it exhaustive.
+- State `__all__` inside `register`; never return an export list for the parent to
+  assemble. Keep it exhaustive.
 - Every module sets `__doc__`.
-- Create every compiled module with `module_utils::new_submodule(parent, name)`,
-  never `PyModule::new`. It names the module by its **public** import path
+- Create every compiled module with `module_utils::register_submodule`, or with
+  `new_submodule(parent, name)` where a module is built in steps, never
+  `PyModule::new`. It names the module by its **public** import path
   (`finstack_quant.models.credit.lgd`, not the extension-internal
   `finstack_quant.finstack_quant.…`), derived from `parent.__package__`, and sets
   `__name__` and `__package__` before anything is added — so child modules, and the
   `__module__` of every function added afterwards, inherit the public path. Do not
   patch `__name__`, `__package__` or `__module__` afterwards.
-- Finish with `module_utils::attach_submodule(parent, &m)`. It registers the
-  compiled module under its public path in `sys.modules` and sets its package
+- A module built in steps finishes with `module_utils::attach_submodule(parent, &m)`,
+  which `register_submodule` does itself. It registers the compiled module under its public path in `sys.modules` and sets its package
   spec. `tests/test_module_names.py` checks that imports resolve the same object
   across cold and warm paths.
 - The Python package root loads the extension lazily for each compiled root
@@ -123,7 +127,8 @@ pub struct PyCurrency {
   use of `pydoc!`.
 - Result wrappers carry typed getters, `to_json`, a `#[staticmethod] from_json`, and
   the unified tabular quartet (`to_arrow`, `to_pandas`, `to_polars`, `to_pyarrow`)
-  via `tabular_methods!` (plus `to_series()` returning `LabeledSeries` for 1-D
+  via `tabular_methods!`, whose `table = to_table` option also writes the conversion
+  from the Rust type's own table (plus `to_series()` returning `LabeledSeries` for 1-D
   labeled vectors). Computation entry
   points return the typed wrapper, not a JSON string; only `*_json`-suffixed
   functions return JSON, and each must have a typed twin. See

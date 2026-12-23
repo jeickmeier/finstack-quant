@@ -18,51 +18,29 @@ use crate::trees::kink_smoothing::{smoothed_call, smoothed_max};
 use finstack_quant_core::Result;
 use finstack_quant_core::math::Compounding;
 
-/// Trait for instrument-specific valuation logic on a tree
+/// An instrument's payments and exercise rights at each node of a lattice.
+///
+/// The valuator states the claim and the lattice takes the decision: at one
+/// node with [`NodeClaim::value`], or across a whole level with
+/// [`resolve_level`], which corrects the exercise kink between nodes.
 pub trait TreeValuator: Send + Sync {
-    /// Calculate the instrument's value at a terminal node (maturity).
+    /// The claim at a terminal node (maturity).
     ///
-    /// # Arguments
-    ///
-    /// * `state` - Terminal step, node rates and any option-adjusted spread from the lattice.
-    fn value_at_maturity(&self, state: &NodeState) -> Result<f64>;
-
-    /// Separate terminal exercise alternatives from unconditional payments.
-    /// The default treats the entire payoff as an unconditional cashflow.
-    /// A maturity right must resolve to the same value as `value_at_maturity`.
+    /// An unconditional payoff is the claim's `cashflow`; a right that can
+    /// still be exercised at maturity is its `floor` or `cap`.
     ///
     /// # Arguments
     ///
     /// * `state` - Terminal step, node rates and option-adjusted spread used
     ///   to place contractual cashflows on the final grid date.
-    fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
-        Ok(NodeClaim {
-            cashflow: self.value_at_maturity(state)?,
-            ..NodeClaim::settled(0.0)
-        })
-    }
+    ///
+    /// # Errors
+    ///
+    /// Propagates the valuator's node-valuation failure.
+    fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim>;
 
-    /// Hold-vs-exercise (or other) decision at an intermediate node, given
-    /// the discounted expected continuation value from child nodes.
-    ///
-    /// # Arguments
-    ///
-    /// * `state` - Typed node state: step index, OAS and the per-node values
-    ///   the tree models
-    /// * `continuation_value` - Discounted expected value from child nodes
-    /// * `dt` - Time step size in years
-    fn value_at_node(&self, state: &NodeState, continuation_value: f64, dt: f64) -> Result<f64>;
-
-    /// The node's value split around its exercise decision.
-    ///
-    /// A valuator with a holder put or an issuer call overrides this so the
-    /// lattice can resolve the decision across a whole level with
-    /// [`resolve_level`], which corrects the exercise kink between nodes. The
-    /// default reports [`Self::value_at_node`] as a claim with no exercise
-    /// right, which resolves to that value unchanged.
-    ///
-    /// An override must keep `claim_at_node(..)?.value()` equal to
-    /// `value_at_node(..)?`.
+    /// The claim at an intermediate node, given the discounted expected
+    /// continuation value from child nodes.
     ///
     /// # Arguments
     ///
@@ -79,13 +57,7 @@ pub trait TreeValuator: Send + Sync {
         state: &NodeState,
         continuation_value: f64,
         dt: f64,
-    ) -> Result<NodeClaim> {
-        Ok(NodeClaim::settled(self.value_at_node(
-            state,
-            continuation_value,
-            dt,
-        )?))
-    }
+    ) -> Result<NodeClaim>;
 }
 
 /// How often an issuer calls over one exercise interval, as a yearly rate that
@@ -259,12 +231,14 @@ impl NodeClaim {
     }
 
     /// The node's value with the exercise decision taken at this node alone.
+    #[inline]
     #[must_use]
     pub fn value(&self) -> f64 {
         self.decision().1 + self.cashflow
     }
 
     /// Claim value after any holder put and before the issuer's decision.
+    #[inline]
     pub(crate) fn held(&self) -> f64 {
         self.floor.map_or(self.hold, |floor| self.hold.max(floor))
     }
@@ -274,6 +248,7 @@ impl NodeClaim {
     /// A [`CallExercise::Rate`] call takes no yes-or-no decision: the action
     /// stays "hold" or "put" and the value blends the call price and the held
     /// value by [`CallCap::call_probability`].
+    #[inline]
     pub(crate) fn decision(&self) -> (&'static str, f64) {
         let held = self.held();
         let action = if held > self.hold { "put" } else { "hold" };
@@ -539,6 +514,47 @@ pub(super) fn checked_node(value: f64) -> Result<f64> {
         Err(finstack_quant_core::Error::Validation(
             "non-finite node value during tree induction".into(),
         ))
+    }
+}
+
+/// Discount factors `exp(-level * dt)` of evenly spaced, rising node levels.
+///
+/// Each factor is the previous one times the spacing's own factor, with an
+/// exact restart every 16 nodes to bound the rounding drift. A spacing too
+/// wide for that product takes the exponential at every node.
+#[derive(Clone, Copy)]
+pub(super) struct LevelDiscounts {
+    dt: f64,
+    step_df: f64,
+    stride: usize,
+    until_restart: usize,
+    df: f64,
+}
+
+impl LevelDiscounts {
+    pub(super) fn new(spacing: f64, dt: f64) -> Self {
+        let step_df = (-spacing * dt).exp();
+        let multiply = spacing * dt <= 1.0 && step_df.is_finite() && step_df > 0.0;
+        Self {
+            dt,
+            step_df,
+            stride: if multiply { 16 } else { 1 },
+            until_restart: 0,
+            df: 0.0,
+        }
+    }
+
+    /// Discount factor of the next node, one spacing above the previous one.
+    #[inline]
+    pub(super) fn at(&mut self, level: f64) -> f64 {
+        if self.until_restart == 0 {
+            self.df = (-level * self.dt).exp();
+            self.until_restart = self.stride;
+        } else {
+            self.df *= self.step_df;
+        }
+        self.until_restart -= 1;
+        self.df
     }
 }
 

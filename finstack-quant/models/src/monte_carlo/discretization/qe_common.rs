@@ -133,12 +133,10 @@ impl QeRegime {
         Ok(value)
     }
 
-    /// Fused variance draw and normalized leverage `A·v_next − log E[exp(A·v_next)]`.
+    /// Variance draw with its normalized leverage `A·v_next − log E[exp(A·v_next)]`.
     ///
-    /// Computes `mean_square.sqrt()` once in the Quadratic regime, uses
-    /// `A·sigma` to retain the centered stochastic term as `sigma -> 0`, and
-    /// preserves the exact error precedence (`!value.is_finite()` before pole
-    /// checks `g >= 1.0`).
+    /// The quadratic regime uses `A·sigma` to retain the centered stochastic
+    /// term as `sigma -> 0`.
     #[inline]
     pub(crate) fn sample_and_leverage(
         self,
@@ -146,69 +144,42 @@ impl QeRegime {
         a_times_sigma: f64,
         sigma: f64,
     ) -> finstack_quant_core::Result<(f64, f64)> {
-        if !z.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "QE variance shock must be finite".into(),
-            ));
-        }
+        let value = self.sample(z)?;
         let pole = || {
             finstack_quant_core::Error::Validation(
                 "Heston QE-M conditional stock moment does not exist on this interval".into(),
             )
         };
-        let (value, leverage) = match self {
-            Self::Deterministic { value } => {
-                if !value.is_finite() {
-                    return Err(finstack_quant_core::Error::Internal(
-                        "QE variance step overflowed".into(),
-                    ));
-                }
-                (value, 0.0)
-            }
+        let leverage = match self {
+            Self::Deterministic { .. } => 0.0,
             Self::Quadratic {
                 sqrt_a,
                 mean_square,
                 sqrt_a_per_sigma,
             } => {
-                let sqrt_mean_square = mean_square.sqrt();
-                let base = sqrt_mean_square + sqrt_a * z;
-                let value = base * base;
-                if !value.is_finite() {
-                    return Err(finstack_quant_core::Error::Internal(
-                        "QE variance step overflowed".into(),
-                    ));
-                }
                 let scaled = a_times_sigma * sqrt_a_per_sigma;
                 let scaled_sqrt_a = scaled * sqrt_a;
                 let g = 2.0 * scaled_sqrt_a;
                 if g >= 1.0 {
                     return Err(pole());
                 }
-                let loading = scaled * sqrt_mean_square;
+                let loading = scaled * mean_square.sqrt();
                 let innovation = scaled_sqrt_a * (z * z - 1.0) + 2.0 * loading * z;
                 let centered_moment =
                     2.0 * loading * loading / (1.0 - g) - 0.5 * ((-g).ln_1p() + g);
-                (value, innovation - centered_moment)
+                innovation - centered_moment
             }
             Self::Exponential {
                 positive_mass,
                 beta,
             } => {
-                let log_tail_ratio = positive_mass.ln() - log_norm_cdf(-z)?;
-                let value = log_tail_ratio.max(0.0) / beta;
-                if !value.is_finite() {
-                    return Err(finstack_quant_core::Error::Internal(
-                        "QE variance step overflowed".into(),
-                    ));
-                }
                 let g = (a_times_sigma / beta) / sigma;
                 if g >= 1.0 {
                     return Err(pole());
                 }
                 // The atom contributes p to the MGF; the positive component
                 // contributes (1-p)/(1-g). log1p retains both near zero.
-                let leverage = g * (beta * value) - (positive_mass * (g / (1.0 - g))).ln_1p();
-                (value, leverage)
+                g * (beta * value) - (positive_mass * (g / (1.0 - g))).ln_1p()
             }
         };
         if !leverage.is_finite() {
@@ -295,7 +266,7 @@ pub(crate) fn qe_regime(
 /// vol-of-variance `σ`, step size `Δt`, a standard normal shock `z`, and
 /// the user-facing ψ threshold `psi_c`, returns a non-negative `v_{t+Δt}`
 /// using Andersen (2008)'s moment-preserving Case A / Case B switch.
-#[inline]
+#[cfg(test)]
 pub(crate) fn qe_step_variance(
     v_t: f64,
     kappa: f64,

@@ -142,13 +142,7 @@ impl GbmWithDividends {
     ///
     /// * `t` - Open left endpoint in years from valuation.
     /// * `dt` - Positive interval length in the same model years.
-    pub fn dividends_in_interval(&self, t: f64, dt: f64) -> Vec<(f64, &Dividend)> {
-        self.interval_events(t, dt, None)
-            .iter()
-            .map(|(time, div)| (*time, div))
-            .collect()
-    }
-
+    /// * `end` - Right endpoint on the caller's grid, used in place of `t + dt`.
     pub(crate) fn interval_events(&self, t: f64, dt: f64, end: Option<f64>) -> &[(f64, Dividend)] {
         let start = self.dividends.partition_point(|(date, _)| *date <= t);
         let remaining = &self.dividends[start..];
@@ -170,7 +164,7 @@ impl StochasticProcess for GbmWithDividends {
     }
 
     fn num_factors(&self) -> usize {
-        // Each `[t, t+Δt]` step splits into at most `dividends_in_interval + 1` exact GBM
+        // Each `[t, t+Δt]` step splits into at most `interval_events + 1` exact GBM
         // sub-intervals; independent Brownian increments per sub-interval require
         // one standard normal per segment (see `ExactGbmWithDividends`).
         self.dividends.len().saturating_add(1)
@@ -275,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn test_dividends_in_interval() {
+    fn interval_events_open_left_and_closed_right() {
         let dividends = vec![
             (0.25, Dividend::Cash(0.50)),
             (0.50, Dividend::Cash(0.75)),
@@ -286,18 +280,18 @@ mod tests {
             GbmWithDividends::new(GbmParams::new(0.05, 0.0, 0.2).unwrap(), dividends).unwrap();
 
         // Interval (0.2, 0.6] should capture dividends at 0.25 and 0.50
-        let divs = gbm_div.dividends_in_interval(0.2, 0.4);
+        let divs = gbm_div.interval_events(0.2, 0.4, None);
         assert_eq!(divs.len(), 2);
         assert_eq!(divs[0].0, 0.25);
         assert_eq!(divs[1].0, 0.50);
 
         // Interval (0.5, 0.8] should capture dividend at 0.75
-        let divs = gbm_div.dividends_in_interval(0.5, 0.3);
+        let divs = gbm_div.interval_events(0.5, 0.3, None);
         assert_eq!(divs.len(), 1);
         assert_eq!(divs[0].0, 0.75);
 
         // Interval (0.8, 1.0] should be empty
-        let divs = gbm_div.dividends_in_interval(0.8, 0.2);
+        let divs = gbm_div.interval_events(0.8, 0.2, None);
         assert_eq!(divs.len(), 0);
     }
 

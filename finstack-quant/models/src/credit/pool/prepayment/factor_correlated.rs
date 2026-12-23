@@ -89,10 +89,6 @@ impl StochasticPrepayment for FactorCorrelatedPrepay {
         }
         expected_shocked_smm(monthly_to_annual(monthly)?, volatility)
     }
-
-    fn factor_loading(&self) -> f64 {
-        self.factor_loading
-    }
 }
 
 #[cfg(test)]
@@ -135,7 +131,7 @@ mod tests {
         let base = PrepaymentModelSpec::constant_cpr(0.10);
         let model = FactorCorrelatedPrepay::new(base, 0.4, 0.20).unwrap();
 
-        assert!((model.factor_loading() - 0.4).abs() < 1e-10);
+        assert!((model.factor_loading - 0.4).abs() < 1e-10);
         assert!((model.cpr_volatility - 0.20).abs() < 1e-10);
     }
 

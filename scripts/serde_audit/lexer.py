@@ -58,6 +58,10 @@ _MANUAL_IMPL_KW = re.compile(
     r"(?P<target>(?:(?:::)?[A-Za-z_]\w*::)*[A-Za-z_]\w*)",
     flags=re.DOTALL,
 )
+# Core's `checked_wire!(Type, Mirror, check)` writes both serde impls for `Type`.
+_CHECKED_WIRE = re.compile(
+    r"\b(?:[A-Za-z_]\w*::)*checked_wire!\s*\(\s*(?P<target>(?:(?:::)?[A-Za-z_]\w*::)*[A-Za-z_]\w*)\s*,"
+)
 _MARKER_FIELD = re.compile(
     r"(?:(?:pub(?:\([^)]*\))?)\s+)?(?P<name>schema_version|schema|version)\s*:",
     flags=re.IGNORECASE,
@@ -176,21 +180,18 @@ def _manual_impls(
     attribute_source: str | None = None,
     default_features: frozenset[str] = frozenset(),
 ) -> tuple[tuple[str, str, int], ...]:
-    if (
-        "impl" not in text
-        or "for" not in text
-        or ("Serialize" not in text and "Deserialize" not in text and "JsonSchema" not in text)
-    ):
-        return ()
+    found = [(match, ("Serialize", "Deserialize")) for match in _CHECKED_WIRE.finditer(text)]
+    if "impl" in text and "for" in text and ("Serialize" in text or "Deserialize" in text or "JsonSchema" in text):
+        found += [(match, (match.group("trait").split("::")[-1],)) for match in _MANUAL_IMPL_KW.finditer(text)]
     implementations = []
-    for match in _MANUAL_IMPL_KW.finditer(text):
+    for match, traits in found:
         attributes = _preceding_attributes(
             text,
             match.start(),
             attribute_source=attribute_source,
         )
         if _item_enabled(attributes, default_features):
-            implementations.append((match.group("trait").split("::")[-1], match.group("target"), match.start()))
+            implementations.extend((trait, match.group("target"), match.start()) for trait in traits)
     return tuple(implementations)
 
 

@@ -5,23 +5,21 @@
 //! [`finstack_quant_models::correlation`]. The JS facade nests these exports
 //! under `models.correlation`.
 
-use crate::utils::input::{from_js_json, js_f64, js_opt_f64, js_opt_uint, js_string, js_uint};
+use crate::utils::input::{
+    from_js_json, js_f64, js_opt_f64, js_opt_uint, js_string, js_uint, opt_from_js_json,
+};
 use crate::utils::to_js_err;
 use finstack_quant_core::math::linalg;
 use finstack_quant_core::math::probability::{self, CorrelatedBernoulli};
 use finstack_quant_models::correlation::{self as corr, CreditExposure, PortfolioLossConfig};
 use wasm_bindgen::prelude::*;
 
-/// Check the numeric fields for one credit exposure.
-/// @param input - One obligor as an object or JSON text. Use a common-currency notional, decimal default probability and LGD, and an array of systematic factor loadings.
-/// @returns The finite exposure. The simulator checks identity, ranges and factor dimensions.
-/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
-#[wasm_bindgen(js_name = creditExposure, unchecked_return_type = "generated.models.CreditExposure")]
-pub fn credit_exposure(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.CreditExposure | string")]
-    input: JsValue,
-) -> Result<JsValue, JsValue> {
-    crate::utils::to_js_value(&from_js_json::<CreditExposure>(&input, "input")?)
+checked_inputs! {
+    /// Check the numeric fields for one credit exposure.
+    /// @param input - One obligor as an object or JSON text. Use a common-currency notional, decimal default probability and LGD, and an array of systematic factor loadings.
+    /// @returns The finite exposure. The simulator checks identity, ranges and factor dimensions.
+    /// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+    fn credit_exposure(input: CreditExposure => "generated.models.CreditExposure | string") -> "generated.models.CreditExposure" as creditExposure;
 }
 
 /// One obligor loading on a single common factor with a given asset correlation.
@@ -64,16 +62,12 @@ pub fn credit_exposure_one_factor(
     crate::utils::to_js_value(&exposure)
 }
 
-/// Check the numeric controls for a portfolio loss simulation.
-/// @param input - Settings as an object or JSON text with a path count, decimal-string seed, fractional confidence, copula and optional zero-based recovery factor index.
-/// @returns The parsed settings. The simulator checks the budget, confidence range and recovery compatibility.
-/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
-#[wasm_bindgen(js_name = portfolioLossConfig, unchecked_return_type = "generated.models.PortfolioLossConfig")]
-pub fn portfolio_loss_config(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.PortfolioLossConfig | string")]
-    input: JsValue,
-) -> Result<JsValue, JsValue> {
-    crate::utils::to_js_value(&from_js_json::<PortfolioLossConfig>(&input, "input")?)
+checked_inputs! {
+    /// Check the numeric controls for a portfolio loss simulation.
+    /// @param input - Settings as an object or JSON text with a path count, decimal-string seed, fractional confidence, copula and optional zero-based recovery factor index.
+    /// @returns The parsed settings. The simulator checks the budget, confidence range and recovery compatibility.
+    /// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+    fn portfolio_loss_config(input: PortfolioLossConfig => "generated.models.PortfolioLossConfig | string") -> "generated.models.PortfolioLossConfig" as portfolioLossConfig;
 }
 
 /// Fréchet-Hoeffding correlation bounds for two Bernoulli marginals.
@@ -433,10 +427,7 @@ pub fn simulate_portfolio_loss(
 ) -> Result<JsPortfolioLossResult, JsValue> {
     let exposures: Vec<CreditExposure> = from_js_json(&exposures, "exposures")?;
     let config: PortfolioLossConfig = from_js_json(&config, "config")?;
-    let recovery: Option<corr::RecoverySpec> = recovery
-        .filter(|value| !value.is_null() && !value.is_undefined())
-        .map(|value| from_js_json(&value, "recovery"))
-        .transpose()?;
+    let recovery: Option<corr::RecoverySpec> = opt_from_js_json(recovery.as_ref(), "recovery")?;
     corr::simulate_portfolio_loss(&exposures, &config, recovery.as_ref())
         .map(|inner| JsPortfolioLossResult { inner })
         .map_err(to_js_err)

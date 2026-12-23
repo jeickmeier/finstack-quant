@@ -426,7 +426,7 @@ impl SviParams {
         forward: f64,
         t: f64,
     ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::table::{TableColumn, TableEnvelope};
         if !forward.is_finite() || forward <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "SVI smile_table forward must be finite and positive, got {forward}"
@@ -448,10 +448,10 @@ impl SviParams {
         }
         TableEnvelope::new(
             vec![
-                TableColumn::new("strike", TableColumnData::Float64(strikes.to_vec())),
-                TableColumn::new("log_moneyness", TableColumnData::Float64(moneyness)),
-                TableColumn::new("vol", TableColumnData::Float64(vols)),
-                TableColumn::new("durrleman_g", TableColumnData::Float64(g)),
+                TableColumn::float64("strike", strikes.iter().copied()),
+                TableColumn::float64("log_moneyness", moneyness),
+                TableColumn::float64("vol", vols),
+                TableColumn::float64("durrleman_g", g),
             ],
             Default::default(),
         )

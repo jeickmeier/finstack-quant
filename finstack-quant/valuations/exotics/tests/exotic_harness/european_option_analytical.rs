@@ -20,11 +20,9 @@ use finstack_quant_valuations_test_support::discount_forward_curves::flat_discou
 struct ShortRateCall(European);
 impl Payoff for ShortRateCall {
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        let rate = state
-            .get_key(StateKey::ShortRate)
-            .expect("terminal short rate");
+        let rate = state.get(StateKey::ShortRate).expect("terminal short rate");
         let mut terminal = PathState::new(state.step, state.time);
-        terminal.set_key(StateKey::Spot, rate);
+        terminal.set(StateKey::Spot, rate);
         self.0.on_event(&mut terminal)
     }
     fn value(&self, ccy: Currency) -> finstack_quant_core::Result<Money> {

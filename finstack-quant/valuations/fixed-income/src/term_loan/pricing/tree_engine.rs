@@ -783,14 +783,13 @@ impl TermLoanValuator {
 }
 
 impl TreeValuator for TermLoanValuator {
-    fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
+    fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
         let step = state.step;
         let oas_rate = self.oas_rate(state);
-        Ok(self.coupon_fee_at(step, oas_rate) + self.principal_cf_at(step, oas_rate))
-    }
-
-    fn value_at_node(&self, state: &NodeState, continuation_value: f64, dt: f64) -> Result<f64> {
-        Ok(self.claim_at_node(state, continuation_value, dt)?.value())
+        Ok(NodeClaim {
+            cashflow: self.coupon_fee_at(step, oas_rate) + self.principal_cf_at(step, oas_rate),
+            ..NodeClaim::settled(0.0)
+        })
     }
 
     fn claim_at_node(
@@ -1043,7 +1042,7 @@ impl TermLoanTreePricer {
                 node_coupons,
             ),
             PreparedTree::ShortRate { tree, valuator } => {
-                tree.price(oas_bp, valuator.spread_compounding, valuator)
+                tree.price(valuator.lattice_spread(oas_bp), valuator)
             }
         }
     }
@@ -1512,8 +1511,9 @@ mod tests {
         let discounted_continuation = 97.044_553_354_850_82;
 
         let actual = valuator
-            .value_at_node(&state, discounted_continuation, dt)
-            .expect("node value");
+            .claim_at_node(&state, discounted_continuation, dt)
+            .expect("node value")
+            .value();
         // One-year continuous FRP integral, 3% discount, 10% default,
         // 40% recovery on 100. The coupon of 5 is immediate.
         let expected = 96.560_452_909_885_02;
@@ -1541,8 +1541,9 @@ mod tests {
         let discounted_continuation = 77.635_642_683_880_65;
 
         let actual = valuator
-            .value_at_node(&state, discounted_continuation, dt)
-            .expect("node value");
+            .claim_at_node(&state, discounted_continuation, dt)
+            .expect("node value")
+            .value();
         // Same FRP integral on 80 after the immediate 20 principal payment.
         let expected = 98.248_362_327_908_01;
         assert!(
@@ -1571,8 +1572,9 @@ mod tests {
         };
 
         let actual = valuator
-            .value_at_node(&state, 1_000.0, 1.0)
-            .expect("node value");
+            .claim_at_node(&state, 1_000.0, 1.0)
+            .expect("node value")
+            .value();
         assert_eq!(actual, 106.0);
     }
 

@@ -252,8 +252,8 @@ impl StochasticProcess for RoughHestonProcess {
     }
 
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-        state.set_key(StateKey::Spot, x[0]);
-        state.set_key(StateKey::Variance, x[1]);
+        state.set(StateKey::Spot, x[0]);
+        state.set(StateKey::Variance, x[1]);
     }
 }
 

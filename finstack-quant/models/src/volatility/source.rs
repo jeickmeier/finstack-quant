@@ -649,18 +649,14 @@ fn interpolate_surface(
     }
 }
 
-fn cube_params(cube: &VolCube, expiry: f64, tenor: f64) -> Result<(SabrParameters, f64, f64)> {
+fn cube_params(cube: &VolCube, expiry: f64, tenor: f64) -> Result<(SabrParameters, f64)> {
     let (e0, e1, t) = segment(cube.expiries(), expiry)?;
     let (n0, n1, u) = segment(cube.tenors(), tenor)?;
     let columns = cube.tenors().len();
     let index = |e: usize, n: usize| e * columns + n;
     let p00 = &cube.params()[index(e0, n0)];
     if e0 == e1 && n0 == n1 {
-        return Ok((
-            SabrParameters::from(*p00),
-            cube.forwards()[index(e0, n0)],
-            expiry,
-        ));
+        return Ok((SabrParameters::from(*p00), cube.forwards()[index(e0, n0)]));
     }
     let p10 = &cube.params()[index(e1, n0)];
     let p01 = &cube.params()[index(e0, n1)];
@@ -712,7 +708,7 @@ fn cube_params(cube: &VolCube, expiry: f64, tenor: f64) -> Result<(SabrParameter
         t,
         u,
     );
-    Ok((params, forward, expiry))
+    Ok((params, forward))
 }
 
 fn cube_vol(cube: &VolCube, expiry: f64, tenor: f64, strike: f64, normal: bool) -> Result<f64> {
@@ -721,11 +717,11 @@ fn cube_vol(cube: &VolCube, expiry: f64, tenor: f64, strike: f64, normal: bool) 
             "strike must be finite".to_string(),
         ));
     }
-    let (params, forward, model_expiry) = cube_params(cube, expiry, tenor)?;
+    let (params, forward) = cube_params(cube, expiry, tenor)?;
     if normal {
-        params.implied_vol_normal(forward, strike, model_expiry)
+        params.implied_vol_normal(forward, strike, expiry)
     } else {
-        params.implied_vol_lognormal(forward, strike, model_expiry)
+        params.implied_vol_lognormal(forward, strike, expiry)
     }
 }
 
@@ -838,13 +834,36 @@ pub fn materialize_cube_tenor_slice(
     convention: VolatilityConvention,
     interpolation_mode: VolInterpolationMode,
 ) -> Result<VolSurface> {
-    materialize_cube_tenor_slice_with_convention(
-        cube,
-        tenor,
+    let (values, displacements, quote_type) =
+        evaluate_cube_slice_grid(cube, CubeSliceAxis::Tenor(tenor), strikes, convention)?;
+    if interpolation_mode == VolInterpolationMode::TotalVariance
+        && displacements.as_ref().is_some_and(|shifts| {
+            shifts
+                .windows(2)
+                .any(|pair| pair[0].partial_cmp(&pair[1]) != Some(std::cmp::Ordering::Equal))
+        })
+    {
+        return Err(Error::Validation(
+            "tenor slice cannot interpolate Black total variance across different displacements"
+                .into(),
+        ));
+    }
+    let mut surface = VolSurface::from_grid(
+        cube.id().as_str(),
+        cube.expiries(),
         strikes,
-        normal_output(convention)?,
-        interpolation_mode,
-    )
+        &values,
+        VolGridOpts {
+            secondary_axis: VolSurfaceAxis::Strike,
+            quote_type,
+            interpolation_mode,
+        },
+        displacements.as_deref(),
+    )?;
+    if let Some(clock) = cube.expiry_clock() {
+        surface = surface.with_expiry_clock(clock.clone());
+    }
+    Ok(surface)
 }
 
 enum CubeSliceAxis {
@@ -856,8 +875,9 @@ fn evaluate_cube_slice_grid(
     cube: &VolCube,
     axis: CubeSliceAxis,
     strikes: &[f64],
-    normal: bool,
+    convention: VolatilityConvention,
 ) -> Result<(Vec<f64>, Option<Vec<f64>>, VolQuoteType)> {
+    let normal = normal_output(convention)?;
     let (label, fixed_axis, fixed_coord, sampled_axis) = match axis {
         CubeSliceAxis::Tenor(tenor) => ("tenor", cube.tenors(), tenor, cube.expiries()),
         CubeSliceAxis::Expiry(expiry) => ("expiry", cube.expiries(), expiry, cube.tenors()),
@@ -871,11 +891,6 @@ fn evaluate_cube_slice_grid(
         )));
     }
     segment(fixed_axis, fixed_coord)?;
-    let convention = if normal {
-        VolatilityConvention::Normal
-    } else {
-        VolatilityConvention::Lognormal
-    };
     let coords = |sample: f64| match axis {
         CubeSliceAxis::Tenor(tenor) => (sample, tenor),
         CubeSliceAxis::Expiry(expiry) => (expiry, sample),
@@ -909,45 +924,6 @@ fn evaluate_cube_slice_grid(
     Ok((values, displacements, quote_type))
 }
 
-fn materialize_cube_tenor_slice_with_convention(
-    cube: &VolCube,
-    tenor: f64,
-    strikes: &[f64],
-    normal: bool,
-    interpolation_mode: VolInterpolationMode,
-) -> Result<VolSurface> {
-    let (values, displacements, quote_type) =
-        evaluate_cube_slice_grid(cube, CubeSliceAxis::Tenor(tenor), strikes, normal)?;
-    if interpolation_mode == VolInterpolationMode::TotalVariance
-        && displacements.as_ref().is_some_and(|shifts| {
-            shifts
-                .windows(2)
-                .any(|pair| pair[0].partial_cmp(&pair[1]) != Some(std::cmp::Ordering::Equal))
-        })
-    {
-        return Err(Error::Validation(
-            "tenor slice cannot interpolate Black total variance across different displacements"
-                .into(),
-        ));
-    }
-    let mut surface = VolSurface::from_grid(
-        cube.id().as_str(),
-        cube.expiries(),
-        strikes,
-        &values,
-        VolGridOpts {
-            secondary_axis: VolSurfaceAxis::Strike,
-            quote_type,
-            interpolation_mode,
-        },
-        displacements.as_deref(),
-    )?;
-    if let Some(clock) = cube.expiry_clock() {
-        surface = surface.with_expiry_clock(clock.clone());
-    }
-    Ok(surface)
-}
-
 /// Materialize quotes on tenor and strike axes at one fixed expiry.
 ///
 /// # Arguments
@@ -969,17 +945,8 @@ pub fn materialize_cube_expiry_slice(
     strikes: &[f64],
     convention: VolatilityConvention,
 ) -> Result<VolCubeExpirySlice> {
-    materialize_cube_expiry_slice_with_convention(cube, expiry, strikes, normal_output(convention)?)
-}
-
-fn materialize_cube_expiry_slice_with_convention(
-    cube: &VolCube,
-    expiry: f64,
-    strikes: &[f64],
-    normal: bool,
-) -> Result<VolCubeExpirySlice> {
     let (values, displacements, quote_type) =
-        evaluate_cube_slice_grid(cube, CubeSliceAxis::Expiry(expiry), strikes, normal)?;
+        evaluate_cube_slice_grid(cube, CubeSliceAxis::Expiry(expiry), strikes, convention)?;
     let mut slice = VolCubeExpirySlice::from_grid(
         cube.id().as_str(),
         expiry,

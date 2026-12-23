@@ -34,127 +34,88 @@ impl ShortRateTree {
             ));
         }
 
-        const MAX_NODE_DISCOUNT_FACTOR: f64 = 1.0e6;
-        const MIN_NODE_DISCOUNT_FACTOR: f64 = 1.0e-30;
-
-        let sigma = self.config.volatility;
         let comp = self.config.compounding;
         let steps = self.config.steps;
-        let step_move = sigma * dt.sqrt();
+        let step_move = self.config.volatility * dt.sqrt();
+        let node_df = |step: usize, node: usize, rate: f64| -> Result<f64> {
+            let df = comp.df_from_rate(rate, dt)?;
+            if (1.0e-30..=1.0e6).contains(&df) {
+                return Ok(df);
+            }
+            Err(Error::Validation(format!(
+                "Ho-Lee calibration produced a pathologically extreme node discount \
+                 factor {df:.3e} at step {step}, node {node} (short rate {rate:.4}): the \
+                 lattice is numerically degenerate and unfit for pricing. Reduce the \
+                 volatility, the step count, or the maturity."
+            )))
+        };
 
-        let t1 = self.time_steps[1];
-        let r0 = comp.rate_from_df(target_dfs[1], t1)?;
-        rates[0] = vec![r0];
-
+        rates[0] = vec![comp.rate_from_df(target_dfs[1], self.time_steps[1])?];
         let mut curr_q = vec![0.0_f64; steps + 2];
         let mut next_q = vec![0.0_f64; steps + 2];
         curr_q[0] = 1.0;
-
-        let mut max_error_bp = 0.0_f64;
-        let mut max_error_step = 0_usize;
+        let mut fit = TreeCalibrationResult::default();
 
         for step in 0..steps {
             let next_nodes = step + 2;
             next_q[..next_nodes].fill(0.0);
             let mut next_rates = vec![0.0_f64; next_nodes];
-
-            for (i, &current_rate) in rates[step].iter().enumerate() {
-                let q = curr_q[i];
-                let df = comp.df_from_rate(current_rate, dt)?;
-                if !(MIN_NODE_DISCOUNT_FACTOR..=MAX_NODE_DISCOUNT_FACTOR).contains(&df) {
-                    return Err(Error::Validation(format!(
-                        "Ho-Lee calibration produced a pathologically extreme \
-                         node discount factor {df:.3e} at step {step}, \
-                         node {i} (short rate {current_rate:.4}): the lattice is \
-                         numerically degenerate and unfit for pricing. Reduce \
-                         the volatility, the step count, or the maturity."
-                    )));
-                }
-
-                let contrib = q * df * 0.5;
-                next_rates[i + 1] = current_rate + step_move;
-                next_q[i + 1] += contrib;
-                next_rates[i] = current_rate - step_move;
-                next_q[i] += contrib;
+            for (i, &rate) in rates[step].iter().enumerate() {
+                let contribution = curr_q[i] * node_df(step, i, rate)? * 0.5;
+                next_rates[i + 1] = rate + step_move;
+                next_q[i + 1] += contribution;
+                next_rates[i] = rate - step_move;
+                next_q[i] += contribution;
             }
 
-            let next_slice = &next_q[..next_nodes];
-            let model_df: f64 = next_slice.iter().sum();
-            let target_df = target_dfs[step + 1];
-            let err = ((model_df - target_df) / target_df).abs() * 10_000.0;
-            if !err.is_finite() {
+            let state_prices = &next_q[..next_nodes];
+            if !fit
+                .record(step, state_prices.iter().sum(), target_dfs[step + 1])
+                .is_finite()
+            {
                 return Err(Error::Validation(format!(
                     "Ho-Lee calibration produced a non-finite repricing error at step {step}"
                 )));
             }
-            if err > max_error_bp {
-                max_error_bp = err;
-                max_error_step = step;
-            }
 
-            let theta = if step + 2 < self.time_steps.len() {
-                let p_target = target_dfs[step + 2];
-                let (p_model_base, p_model_base_cont) = if comp == Compounding::Continuous {
-                    let mut acc = 0.0;
-                    for (j, &q_next) in next_slice.iter().enumerate() {
-                        acc += q_next * comp.df_from_rate(next_rates[j], dt)?;
+            if let Some(&target) = target_dfs.get(step + 2) {
+                let model_df = |comp: Compounding, theta: f64| -> Result<f64> {
+                    let mut sum = 0.0;
+                    for (&q, &rate) in state_prices.iter().zip(&next_rates) {
+                        sum += q * comp.df_from_rate(rate + theta, dt)?;
                     }
-                    (acc, acc)
-                } else {
-                    let mut p_base = 0.0;
-                    let mut p_cont = 0.0;
-                    for (j, &q_next) in next_slice.iter().enumerate() {
-                        let r_base = next_rates[j];
-                        p_base += q_next * comp.df_from_rate(r_base, dt)?;
-                        p_cont += q_next * Compounding::Continuous.df_from_rate(r_base, dt)?;
-                    }
-                    (p_base, p_cont)
+                    Ok(sum)
                 };
-
-                if p_model_base.is_finite()
-                    && p_model_base > 0.0
-                    && p_model_base_cont.is_finite()
-                    && p_model_base_cont > 0.0
-                    && p_target.is_finite()
-                    && p_target > 0.0
-                {
-                    let theta_cont = (p_model_base_cont.ln() - p_target.ln()) / dt;
-                    if comp == Compounding::Continuous {
-                        theta_cont
-                    } else {
-                        let objective = |theta: f64| -> Result<f64> {
-                            let mut p_model = 0.0;
-                            for (j, &q_next) in next_slice.iter().enumerate() {
-                                p_model += q_next * comp.df_from_rate(next_rates[j] + theta, dt)?;
-                            }
-                            Ok(p_model - p_target)
-                        };
-                        let bound = 10.0_f64.max(theta_cont.abs() * 10.0);
-                        let half_width = (0.1 * theta_cont.abs()).max(0.01);
-                        match BrentSolver::new(1e-12, 100).and_then(|solver| {
-                            solver.solve(objective, theta_cont, -bound, bound, half_width, 20)
-                        }) {
-                            Ok(t) => t,
-                            Err(e) => {
-                                return Err(Error::Validation(format!(
-                                    "Ho-Lee calibration: failed to solve drift theta at \
-                                     step {step} under {comp:?} compounding: {e}"
-                                )));
-                            }
-                        }
-                    }
-                } else {
+                // Exact under continuous compounding, a first guess otherwise.
+                let undrifted = model_df(Compounding::Continuous, 0.0)?;
+                if !undrifted.is_finite() || undrifted <= 0.0 {
                     return Err(Error::Validation(format!(
-                        "Ho-Lee calibration requires finite positive model and target discount factors at step {step}: model={p_model_base}, continuous_model={p_model_base_cont}, target={p_target}"
+                        "Ho-Lee calibration requires a finite positive model discount factor \
+                         at step {step}: model={undrifted}, target={target}"
                     )));
                 }
-            } else {
-                0.0
-            };
-
-            if theta != 0.0 {
-                for r in &mut next_rates {
-                    *r += theta;
+                let mut theta = (undrifted.ln() - target.ln()) / dt;
+                if comp != Compounding::Continuous {
+                    let bound = 10.0_f64.max(theta.abs() * 10.0);
+                    let half_width = (0.1 * theta.abs()).max(0.01);
+                    theta = BrentSolver::new(1e-12, 100)?
+                        .solve(
+                            |theta| Ok(model_df(comp, theta)? - target),
+                            theta,
+                            -bound,
+                            bound,
+                            half_width,
+                            20,
+                        )
+                        .map_err(|error| {
+                            Error::Validation(format!(
+                                "Ho-Lee calibration: failed to solve drift theta at step \
+                                 {step} under {comp:?} compounding: {error}"
+                            ))
+                        })?;
+                }
+                for rate in &mut next_rates {
+                    *rate += theta;
                 }
             }
 
@@ -162,32 +123,10 @@ impl ShortRateTree {
             std::mem::swap(&mut curr_q, &mut next_q);
         }
 
-        // Check terminal row discount factors against the pathological window.
+        // The loop has checked every row but the last.
         for (node, &rate) in rates[steps].iter().enumerate() {
-            let node_df = comp.df_from_rate(rate, dt)?;
-            if !(MIN_NODE_DISCOUNT_FACTOR..=MAX_NODE_DISCOUNT_FACTOR).contains(&node_df) {
-                return Err(Error::Validation(format!(
-                    "Ho-Lee calibration produced a pathologically extreme \
-                     node discount factor {node_df:.3e} at step {steps}, \
-                     node {node} (short rate {rate:.4}): the lattice is \
-                     numerically degenerate and unfit for pricing. Reduce \
-                     the volatility, the step count, or the maturity."
-                )));
-            }
+            node_df(steps, node, rate)?;
         }
-
-        if max_error_bp > self.config.curve_fit_tolerance_bp {
-            return Err(Error::Validation(format!(
-                "Ho-Lee calibration did not reprice the discount curve: max error {max_error_bp:.4} bp at step {max_error_step}, tolerance {:.4} bp",
-                self.config.curve_fit_tolerance_bp
-            )));
-        }
-
-        self.calibration_quality = Some(TreeCalibrationResult {
-            max_error_bp,
-            max_error_step,
-        });
-
-        Ok(())
+        self.accept_fit("Ho-Lee", fit, "")
     }
 }

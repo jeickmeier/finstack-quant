@@ -117,22 +117,9 @@ impl PricingCapture {
     }
 }
 
-impl Serialize for PricingCapture {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        // The dataset serializers independently validate their rows and topology.
-        self.validate_status().map_err(serde::ser::Error::custom)?;
-        PricingCaptureWire::serialize(self, serializer)
-    }
-}
-impl<'de> Deserialize<'de> for PricingCapture {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let value = PricingCaptureWire::deserialize(deserializer)?;
-        value.validate_status().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
+// The dataset serializers independently validate their rows and topology.
+finstack_quant_core::checked_wire!(
+    PricingCapture,
+    PricingCaptureWire,
+    PricingCapture::validate_status
+);

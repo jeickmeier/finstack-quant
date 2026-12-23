@@ -83,26 +83,6 @@ pub struct RatesCreditCalibrationTargets {
     pub recovery_rate: f64,
 }
 
-/// Joint transition probabilities from one rates-credit lattice node.
-///
-/// `up_down` means the rate factor moves up while the hazard factor moves
-/// down; the other names follow the same rate-first ordering. The four values
-/// are non-negative and sum to one. Their marginals exactly preserve the
-/// factor transition probabilities used during calibration.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct RatesCreditTransition {
-    /// Probability that both the rate and hazard factors move up.
-    pub up_up: f64,
-    /// Probability that the rate factor moves up and the hazard factor moves
-    /// down.
-    pub up_down: f64,
-    /// Probability that the rate factor moves down and the hazard factor moves
-    /// up.
-    pub down_up: f64,
-    /// Probability that both the rate and hazard factors move down.
-    pub down_down: f64,
-}
-
 /// One state on a sampled rates-credit lattice path.
 ///
 /// The interval weights apply from this state to the next grid point.
@@ -130,6 +110,30 @@ pub struct RatesCreditPathState {
     pub survival_to_next: f64,
     /// Conditional default probability from this step to the next.
     pub default_to_next: f64,
+}
+
+impl RatesCreditPathState {
+    /// State at `[rate_node, hazard_node]` of row `step`, from each node's terms.
+    #[inline]
+    pub(super) fn new(
+        step: usize,
+        time: f64,
+        [rate_node, hazard_node]: [usize; 2],
+        rate: NodeTerms,
+        hazard: NodeTerms,
+    ) -> Self {
+        Self {
+            step,
+            time,
+            rate_node,
+            hazard_node,
+            short_rate: rate.level,
+            hazard_rate: hazard.level,
+            discount_to_next: rate.decay_to_next,
+            survival_to_next: hazard.decay_to_next,
+            default_to_next: hazard.complement_to_next,
+        }
+    }
 }
 
 /// Compact restart point for a sampled rates-credit factor path.
@@ -273,13 +277,6 @@ pub struct HazardFloorSaturation {
     pub unreachable_steps: usize,
 }
 
-impl HazardFloorSaturation {
-    /// Whether any node hazard was floored during calibration.
-    pub fn is_saturated(&self) -> bool {
-        self.max_mass_at_floor > 0.0
-    }
-}
-
 /// How much of a factor's intended conditional variance survives the
 /// mean-reversion probability shift, across the calibrated lattice.
 ///
@@ -332,24 +329,6 @@ impl Default for VarianceRetention {
             clamped_nodes: 0,
             total_nodes: 0,
         }
-    }
-}
-
-impl VarianceRetention {
-    /// Whether any node lost its entire conditional variance to the clamp.
-    ///
-    /// True exactly when the configured `κ·T` reached `1` somewhere on the
-    /// lattice. Correlation is inoperative at those nodes.
-    pub fn has_clamped_nodes(&self) -> bool {
-        self.clamped_nodes > 0
-    }
-
-    /// Share of scanned nodes that clamped, in `[0, 1]`.
-    pub fn clamped_share(&self) -> f64 {
-        if self.total_nodes == 0 {
-            return 0.0;
-        }
-        self.clamped_nodes as f64 / self.total_nodes as f64
     }
 }
 
@@ -628,12 +607,7 @@ impl RatesCreditTree {
     /// default (`min_retention = 1.0`) for an uncalibrated tree or one without
     /// rate mean reversion.
     pub fn rate_variance_retention(&self) -> VarianceRetention {
-        self.variance_retention(
-            &self.calibrated_rates,
-            self.rate_ref,
-            self.config.rate_mean_reversion,
-            self.config.rate_vol,
-        )
+        self.variance_retention(&self.calibrated_rates, self.rate_ref, self.rate_prob_scale)
     }
 
     /// Hazard-factor conditional-variance retention from the most recent
@@ -645,24 +619,8 @@ impl RatesCreditTree {
         self.variance_retention(
             &self.calibrated_hazards,
             self.hazard_ref,
-            self.config.hazard_mean_reversion,
-            self.config.hazard_vol,
+            self.hazard_prob_scale,
         )
-    }
-
-    /// Scan one calibrated factor lattice for its variance retention; the
-    /// undistorted default for an uncalibrated tree.
-    pub(super) fn variance_retention(
-        &self,
-        levels: &[FactorRow],
-        reference: f64,
-        kappa: f64,
-        sigma: f64,
-    ) -> VarianceRetention {
-        let Ok(dt) = self.calibrated_dt() else {
-            return VarianceRetention::default();
-        };
-        Self::scan_variance_retention(levels, self.config.steps, reference, kappa, sigma, dt)
     }
 
     /// Return the recovery rate from the most recent `calibrate()` call.
@@ -738,10 +696,7 @@ impl RatesCreditTree {
         {
             return 1.0;
         }
-        let Ok(dt) = self.calibrated_dt() else {
-            return 1.0;
-        };
-        let (lo, hi, _) = self.scan_correlation_feasibility(dt, None);
+        let (lo, hi, _) = self.scan_correlation_feasibility(None);
         lo.abs().min(hi.abs()).max(0.0)
     }
 }

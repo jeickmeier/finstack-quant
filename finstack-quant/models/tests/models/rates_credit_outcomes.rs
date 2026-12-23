@@ -21,12 +21,8 @@ struct Claim {
 }
 
 impl TreeValuator for Claim {
-    fn value_at_maturity(&self, _state: &NodeState) -> Result<f64> {
-        Ok(self.redemption + self.coupon)
-    }
-
-    fn value_at_node(&self, state: &NodeState, continuation: f64, dt: f64) -> Result<f64> {
-        Ok(self.claim_at_node(state, continuation, dt)?.value())
+    fn claim_at_maturity(&self, _state: &NodeState) -> Result<NodeClaim> {
+        Ok(NodeClaim::settled(self.redemption + self.coupon))
     }
 
     fn claim_at_node(&self, state: &NodeState, continuation: f64, dt: f64) -> Result<NodeClaim> {

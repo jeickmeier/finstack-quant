@@ -151,7 +151,7 @@ pub fn bs_price(
 }
 
 fn option_axis(value: Option<&JsValue>, field: &str) -> Result<Option<Vec<f64>>, JsValue> {
-    let Some(value) = value.filter(|value| !value.is_null() && !value.is_undefined()) else {
+    let Some(value) = crate::utils::input::present(value) else {
         return Ok(None);
     };
     if value.as_f64().is_some() {

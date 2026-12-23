@@ -400,8 +400,7 @@ fn exact_gbm_process_swap_reschedule_and_empty_grid_invalidate_cache() {
     // Empty-grid prepare clears cached steps and process identity.
     let empty = TimeGrid::from_times(vec![0.0]).expect("empty grid");
     prepared.prepare(&process, &empty);
-    assert!(prepared.prepared.is_empty());
-    assert_eq!(prepared.prepared_process_id, None);
+    assert!(prepared.prepared.is_none());
 }
 
 #[test]

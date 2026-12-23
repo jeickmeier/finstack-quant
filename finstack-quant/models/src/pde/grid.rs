@@ -4,6 +4,7 @@
 //! Grid concentration near strikes/barriers dramatically improves FD accuracy
 //! without increasing the total number of nodes.
 
+use super::boundary::GridEdge;
 use finstack_quant_core::{Error, Result};
 
 /// A sorted one-dimensional grid of spatial points.
@@ -15,9 +16,40 @@ use finstack_quant_core::{Error, Result};
 pub struct Grid1D {
     /// Sorted grid points (monotonically increasing).
     points: Vec<f64>,
+    /// Boundary geometry at `points[0]`.
+    lower_edge: GridEdge,
+    /// Boundary geometry at the last point.
+    upper_edge: GridEdge,
 }
 
 impl Grid1D {
+    /// Wrap points already checked to be at least three and strictly increasing.
+    fn from_checked(points: Vec<f64>) -> Self {
+        let last = points.len() - 1;
+        let two_interior = points.len() > 3;
+        Self {
+            lower_edge: GridEdge::new(points[0], points[1], two_interior.then(|| points[2])),
+            upper_edge: GridEdge::new(
+                points[last],
+                points[last - 1],
+                two_interior.then(|| points[last - 2]),
+            ),
+            points,
+        }
+    }
+
+    /// Boundary geometry at the lower end.
+    #[inline]
+    pub(super) fn lower_edge(&self) -> &GridEdge {
+        &self.lower_edge
+    }
+
+    /// Boundary geometry at the upper end.
+    #[inline]
+    pub(super) fn upper_edge(&self) -> &GridEdge {
+        &self.upper_edge
+    }
+
     /// Create a uniform grid with `n` points from `x_min` to `x_max` (inclusive).
     ///
     /// # Errors
@@ -53,7 +85,7 @@ impl Grid1D {
                 "Grid points must be strictly increasing".into(),
             ));
         }
-        Ok(Self { points })
+        Ok(Self::from_checked(points))
     }
 
     /// Create a non-uniform grid concentrated near `center` using a sinh transformation.
@@ -149,7 +181,7 @@ impl Grid1D {
             return Err(degenerate_err());
         }
 
-        Ok(Self { points })
+        Ok(Self::from_checked(points))
     }
 
     /// Create a grid from user-supplied points.
@@ -174,7 +206,7 @@ impl Grid1D {
                 ));
             }
         }
-        Ok(Self { points })
+        Ok(Self::from_checked(points))
     }
 
     /// Total number of grid points (including boundaries).

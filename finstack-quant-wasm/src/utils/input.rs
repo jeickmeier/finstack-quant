@@ -57,6 +57,14 @@ pub fn invalid_type(label: &str, problem: &str) -> JsValue {
     }
 }
 
+/// An optional argument with `null` and `undefined` read as absent.
+pub(crate) fn present<V: std::borrow::Borrow<JsValue>>(value: Option<V>) -> Option<V> {
+    value.filter(|value| {
+        let value = value.borrow();
+        !value.is_null() && !value.is_undefined()
+    })
+}
+
 /// A required string argument.
 ///
 /// # Arguments
@@ -112,10 +120,7 @@ pub fn js_opt_currency(
     value: Option<&JsValue>,
     label: &str,
 ) -> Result<Option<finstack_quant_core::currency::Currency>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => js_currency(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| js_currency(v, label)).transpose()
 }
 
 /// An optional string argument; `null` and `undefined` mean absent.
@@ -130,10 +135,7 @@ pub fn js_opt_currency(
 /// Throws a `TypeError` (`kind: "invalid_type"`) when `value` is present but
 /// not a string.
 pub fn js_opt_string(value: Option<&JsValue>, label: &str) -> Result<Option<String>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => js_string(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| js_string(v, label)).transpose()
 }
 
 /// A required boolean argument (no truthiness coercion).
@@ -167,10 +169,7 @@ pub fn js_bool(value: &JsValue, label: &str) -> Result<bool, JsValue> {
 /// Throws a `TypeError` (`kind: "invalid_type"`) when `value` is present but
 /// not a boolean.
 pub fn js_opt_bool(value: Option<&JsValue>, label: &str) -> Result<Option<bool>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => js_bool(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| js_bool(v, label)).transpose()
 }
 
 /// A required `number` argument (no `ToNumber` coercion).
@@ -209,10 +208,7 @@ pub fn js_f64(value: &JsValue, label: &str) -> Result<f64, JsValue> {
 ///
 /// As [`js_f64`], for a present value.
 pub fn js_opt_f64(value: Option<&JsValue>, label: &str) -> Result<Option<f64>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => js_f64(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| js_f64(v, label)).transpose()
 }
 
 /// A non-negative integer argument.
@@ -253,10 +249,7 @@ pub fn js_opt_uint<T: TryFrom<u64>>(
     value: Option<&JsValue>,
     label: &str,
 ) -> Result<Option<T>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => js_uint(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| js_uint(v, label)).transpose()
 }
 
 /// A signed integer argument.
@@ -297,10 +290,7 @@ pub fn js_opt_int<T: TryFrom<i64>>(
     value: Option<&JsValue>,
     label: &str,
 ) -> Result<Option<T>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => js_int(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| js_int(v, label)).transpose()
 }
 
 /// An unsigned 64-bit integer argument: a safe-integer `number`, or the
@@ -354,10 +344,7 @@ pub fn js_u64(value: &JsValue, label: &str) -> Result<u64, JsValue> {
 ///
 /// As [`js_u64`], for a present value.
 pub fn js_opt_u64(value: Option<&JsValue>, label: &str) -> Result<Option<u64>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => js_u64(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| js_u64(v, label)).transpose()
 }
 
 /// A calendar date given as integer epoch days (days since 1970-01-01).
@@ -396,10 +383,7 @@ pub fn js_opt_string_seq(
     value: Option<&JsValue>,
     label: &str,
 ) -> Result<Option<Vec<String>>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => js_string_seq(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| js_string_seq(v, label)).transpose()
 }
 
 /// A required array of strings.
@@ -599,10 +583,7 @@ pub fn opt_from_js_json<T: DeserializeOwned>(
     value: Option<&JsValue>,
     label: &str,
 ) -> Result<Option<T>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => from_js_json(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| from_js_json(v, label)).transpose()
 }
 
 /// A sequence of numbers: an array of `number`s or a numeric typed array.
@@ -663,10 +644,7 @@ pub fn js_f64_seq(value: &JsValue, label: &str) -> Result<Vec<f64>, JsValue> {
 ///
 /// As [`js_f64_seq`], for a present value.
 pub fn js_opt_f64_seq(value: Option<&JsValue>, label: &str) -> Result<Option<Vec<f64>>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => js_f64_seq(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| js_f64_seq(v, label)).transpose()
 }
 
 /// A sequence of optional numbers: `null` and `undefined` items are missing
@@ -689,9 +667,9 @@ pub fn js_nullable_f64_seq(value: &JsValue, label: &str) -> Result<Vec<Option<f6
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            if item.is_null() || item.is_undefined() {
+            let Some(item) = present(Some(item)) else {
                 return Ok(None);
-            }
+            };
             item.as_f64().map(Some).ok_or_else(|| {
                 invalid_type(
                     &format!("{label}[{index}]"),
@@ -787,10 +765,7 @@ pub fn js_nullable_f64_matrix(
 ///
 /// As [`json_text`], for a present value.
 pub fn opt_json_text(value: Option<&JsValue>, label: &str) -> Result<Option<String>, JsValue> {
-    match value {
-        Some(v) if !(v.is_null() || v.is_undefined()) => json_text(v, label).map(Some),
-        _ => Ok(None),
-    }
+    present(value).map(|v| json_text(v, label)).transpose()
 }
 
 /// The items of an array or typed-array argument.

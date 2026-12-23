@@ -25,6 +25,7 @@ use std::sync::atomic::AtomicUsize;
 ///   (and, for rBergomi, the unit-variance driving Brownian normal into a
 ///   second slot). Correlation is always `None` in this mode because rough
 ///   schemes encode their factor structure inside `disc.step`.
+/// - `Replay` — reuse recorded shocks and uniforms, mirrored for a reflected leg.
 pub(crate) enum NoiseHook<'a> {
     Correlation(Option<&'a CorrelationFactor>),
     InjectFbm {
@@ -36,6 +37,40 @@ pub(crate) enum NoiseHook<'a> {
         /// alongside the Riemann-Liouville Volterra increment.
         aux: Option<(usize, &'a [f64])>,
     },
+    Replay {
+        /// Finite correlated shocks of every step, `z.len()` per step.
+        shocks: &'a [f64],
+        /// The uniform drawn at each grid node, if one was.
+        uniforms: &'a [Option<f64>],
+        reflected: bool,
+    },
+}
+
+impl NoiseHook<'_> {
+    /// The uniform of grid node `step`, when the payoff needs one there.
+    #[inline]
+    fn uniform<R: RandomStream>(
+        &self,
+        rng: &mut R,
+        step: usize,
+        needed: bool,
+    ) -> Result<Option<f64>> {
+        let Self::Replay {
+            uniforms,
+            reflected,
+            ..
+        } = self
+        else {
+            return Ok(needed.then(|| rng.next_u01()));
+        };
+        let recorded = uniforms.get(step).copied().flatten();
+        if needed != recorded.is_some() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "state-dependent uniform demand at node {step}"
+            )));
+        }
+        Ok(recorded.map(|u| if *reflected { 1.0 - u } else { u }))
+    }
 }
 
 /// Mutable per-path buffers reused across the paths of one run.
@@ -67,8 +102,9 @@ pub(crate) struct PathLoop<'a, P, D> {
     pub(crate) currency: Currency,
 }
 
+/// Fill `z` with the shocks chosen by `hook` for time step `step`.
 #[inline]
-fn fill_shocks_hook<R: RandomStream>(
+pub(crate) fn fill_shocks<R: RandomStream>(
     rng: &mut R,
     z: &mut [f64],
     z_raw: &mut [f64],
@@ -76,6 +112,16 @@ fn fill_shocks_hook<R: RandomStream>(
     hook: &NoiseHook<'_>,
 ) -> Result<()> {
     match hook {
+        NoiseHook::Replay {
+            shocks, reflected, ..
+        } => {
+            // Checked when they were recorded.
+            let recorded = &shocks[step * z.len()..];
+            for (z, &shock) in z.iter_mut().zip(recorded) {
+                *z = if *reflected { -shock } else { shock };
+            }
+            return Ok(());
+        }
         NoiseHook::Correlation(Some(cf)) => {
             rng.fill_std_normals(z_raw)?;
             cf.apply(z_raw, z).map_err(|err| {
@@ -116,23 +162,6 @@ fn fill_shocks_hook<R: RandomStream>(
                 z[*aux_index] = aux_values[step];
             }
         }
-    }
-    Ok(())
-}
-
-/// Fill `z` with the shocks chosen by `hook` for time step `step`.
-#[inline]
-pub(crate) fn fill_shocks<R: RandomStream>(
-    rng: &mut R,
-    z: &mut [f64],
-    z_raw: &mut [f64],
-    step: usize,
-    hook: &NoiseHook<'_>,
-) -> Result<()> {
-    if matches!(hook, NoiseHook::Correlation(None)) {
-        rng.fill_std_normals(z)?;
-    } else {
-        fill_shocks_hook(rng, z, z_raw, step, hook)?;
     }
     if z.iter().any(|x| !x.is_finite()) {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -329,6 +358,29 @@ where
     D: Discretization<P>,
     F: Payoff,
 {
+    let node = run_path_events(rng, path, payoff, buffers, retained.as_deref_mut())?;
+    let amount = payoff.value_amount(path.currency)?;
+    if let Some(trace) = retained {
+        trace.settle(amount, payoff, &node, path.currency);
+    }
+    Ok(amount)
+}
+
+/// Step one path through every grid node and pass each node to `payoff`.
+/// Returns the terminal node; the caller reads the payoff's value.
+pub(crate) fn run_path_events<R, P, D, F>(
+    rng: &mut R,
+    path: &PathLoop<'_, P, D>,
+    payoff: &mut F,
+    buffers: PathBuffers<'_>,
+    mut retained: Option<&mut Trace>,
+) -> Result<PathState>
+where
+    R: RandomStream,
+    P: StochasticProcess,
+    D: Discretization<P>,
+    F: Payoff,
+{
     let PathLoop {
         time_grid,
         process,
@@ -354,30 +406,26 @@ where
     }
 
     let mut node = PathState::new(0, 0.0);
-    let steps = time_grid.num_steps();
-    for (step, &time) in time_grid.times().iter().enumerate() {
+    let (times, dts) = (time_grid.times(), time_grid.dts());
+    for (step, &time) in times.iter().enumerate() {
         node.reset(step, time);
         if step > 0 {
             let index = step - 1;
             let interval = StepInterval {
                 index,
-                t: time_grid.time(index),
-                dt: time_grid.dt(index),
+                t: times[index],
+                dt: dts[index],
             };
             fill_shocks(rng, z, z_raw, index, hook)?;
             disc.step_at_with_state(interval, *process, state, z, work, &mut node)?;
         }
-        let u = payoff.needs_uniform_at(step).then(|| rng.next_u01());
+        let u = hook.uniform(rng, step, payoff.needs_uniform_at(step))?;
         dispatch(*process, state, &mut node, payoff, u)?;
         if let Some(path) = retained.as_deref_mut() {
-            path.observe(&node, state, payoff, *currency, step == steps);
+            path.observe(&node, state, payoff, *currency, step == dts.len());
         }
     }
-    let amount = payoff.value_amount(*currency)?;
-    if let Some(path) = retained {
-        path.settle(amount, payoff, &node, *currency);
-    }
-    Ok(amount)
+    Ok(node)
 }
 
 /// Prior events can leave one leg alone eligible for a conditional draw.

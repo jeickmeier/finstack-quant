@@ -37,7 +37,7 @@ provides convergence targets for both dimensions.
 | [`operator.rs`](operator.rs) | `TridiagOperator` assembly, boundary elimination, Thomas solve |
 | [`operator2d.rs`](operator2d.rs) | `Operators2D` (per-line directional tridiagonals + cross-derivative coefficients), the monotone upwind switch, `apply_cross_derivative` |
 | [`stepper.rs`](stepper.rs) | `ThetaStepper` (theta scheme with optional Rannacher start-up) |
-| [`adi.rs`](adi.rs) | `McsStepper` (Modified Craig-Sneyd), `AdiWorkBuffers`, `fill_boundaries_with_ratios` |
+| [`adi.rs`](adi.rs) | `McsStepper` (Modified Craig-Sneyd), `AdiWorkBuffers`, `with_boundaries` |
 | [`exercise.rs`](exercise.rs) | `EarlyExercise`, `ExerciseType::{American, Bermudan}` |
 | [`solver.rs`](solver.rs) | `Solver1D`, `Solver1DBuilder`, `PdeSolution` |
 | [`solver2d.rs`](solver2d.rs) | `Solver2D`, `PdeSolution2D` |
@@ -113,8 +113,8 @@ and the mixed coefficient vanish and the normal convection points into the
 domain, so that the equation needs no boundary data there. The edge nodes are
 then unknowns of the ADI systems. Their normal derivative is the second-order
 one-sided difference over the edge and the two nodes above it; its third weight
-lies outside the tridiagonal band, and `solve_thomas_into` removes it against
-row 1 before the forward sweep. Only the lower y-edge of a 2D problem supports
+lies outside the tridiagonal band, and the y-sweep removes it against row 1
+before the forward elimination. Only the lower y-edge of a 2D problem supports
 it. `Solver2D::solve` and `Solver1D::solve` return
 `Error::Validation` for any other edge, for an edge where
 `diffusion_yy` or `mixed_diffusion` is non-zero, and for one where
@@ -122,9 +122,10 @@ it. `Solver2D::solve` and `Solver1D::solve` return
 
 The Neumann form is deliberately one-sided rather than a centered ghost node: a
 centered ghost imposes the derivative at a different location and is wrong on a
-non-uniform grid. It must stay identical to the reconstruction in
-`solver::boundary_value` (shared by the 1D solver and `adi::fill_boundaries_with_ratios`),
-or the interior solve and the reported boundary value disagree.
+non-uniform grid. It must stay identical to the reconstruction of the boundary
+value, or the interior solve and the reported edge disagree. Both live in
+`boundary::GridEdge` (`eliminate` and `value`), which each `Grid1D` holds for its
+two ends and which the 1D and 2D solvers share.
 [`pde_solver::neumann_preserves_linear_profile_on_nonuniform_grid`](../../tests/models/pde_solver.rs)
 checks this agreement.
 
@@ -271,8 +272,8 @@ coefficients. **The reaction term `c·u` is split 50/50** between the two
 directional operators so the ADI splitting does not double-count it.
 
 The mixed term is always explicit, precomputed as `a_xy / (4·hx·hy)` with
-`hx = ½(h_left + h_right)` and applied against the boundary-inclusive `u_full`
-via the four-point stencil
+`hx = ½(h_left + h_right)` and applied to the solved values and the four
+reconstructed edges via the four-point stencil
 
 ```text
 ∂²u/∂x∂y ≈ [ u(i+1,j+1) − u(i+1,j−1) − u(i−1,j+1) + u(i−1,j−1) ] / (4·hx·hy)
@@ -336,10 +337,11 @@ cell between the midpoints to its neighbours. The default samples the node;
 `HestonPde` returns the exact average of the payoff, so a strike between two
 nodes does not make the price depend on where in its cell it falls.
 
-`fill_boundaries_with_ratios` writes the solved values into `u_full`, then fills the y-edges
-that are not solved across interior `i`, followed by the x-edges across all `j`. The corners thus
-use current y-edge values. It runs after each MCS step — the mixed corrector needs a
-boundary-inclusive `Y₂` for its four-point stencil — and again at `t = 0`.
+The mixed term's four-point stencil also reads the edge nodes. `fill_edge_halo`
+reconstructs the four edges from the solved values before the predictor and again
+before the corrector: the y-edges that are not solved across interior `i`, then the
+x-edges across all `j`, so the corners use current y-edge values. `with_boundaries`
+puts the same edges around the solved values once, at `t = 0`.
 
 **`Solver2D` has no early exercise.** `Solver2D::new` takes only a grid and a
 `McsStepper` (plain or `with_damping`), and the `Solver2D` struct has

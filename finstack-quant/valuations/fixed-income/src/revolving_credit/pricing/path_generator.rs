@@ -31,7 +31,7 @@ use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::results::RunMetadata;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::{
-    Discretization, ProcessMetadata, RandomStream, StochasticProcess,
+    ProcessMetadata, RandomStream, StochasticProcess,
 };
 use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_models::rates::hull_white::HullWhiteParams;
@@ -435,14 +435,11 @@ pub(super) fn visit_three_factor_paths(
         });
     }
 
-    let work_size = disc.work_size(&process);
-
     // Simulate one path from its flat `num_steps × num_factors` normal draws
     // (step-major), negated when `sign` is -1 for the antithetic partner.
     let simulate_path = |z_path: &[f64],
                          sign: f64,
                          z_step: &mut [f64],
-                         work: &mut [f64],
                          mut selected: Option<Box<CapturedPath>>|
      -> Result<GeneratedPath> {
         let mut state = initial_state.to_vec();
@@ -486,7 +483,7 @@ pub(super) fn visit_three_factor_paths(
             // rate and credit-spread dynamics keep stepping.
             let u_frozen = state[0];
             let z_rate = if time_grid.time(i) >= facility_start {
-                disc.step_with_rate_shock(&process, t, dt, &mut state, &z_step[..3], work)?
+                disc.step_with_rate_shock(&process, t, dt, &mut state, &z_step[..3])?
             } else {
                 // Before commitment only the dated interest-rate model is active.
                 z_step[1]
@@ -555,7 +552,6 @@ pub(super) fn visit_three_factor_paths(
             rng.fill_std_normals(block)?;
         }
         let mut z_step = vec![0.0; num_factors];
-        let mut work = vec![0.0; work_size];
         [1.0, -1.0][..paths_per_iteration]
             .iter()
             .enumerate()
@@ -563,7 +559,7 @@ pub(super) fn visit_three_factor_paths(
                 let id = iter_idx * paths_per_iteration + leg;
                 let selected = (capture_states && sink.is_some_and(|s| s.includes(id)))
                     .then(|| Box::new(CapturedPath::new(id)));
-                simulate_path(&z_path, sign, &mut z_step, &mut work, selected)
+                simulate_path(&z_path, sign, &mut z_step, selected)
             })
             .collect::<Result<Vec<_>>>()
     };

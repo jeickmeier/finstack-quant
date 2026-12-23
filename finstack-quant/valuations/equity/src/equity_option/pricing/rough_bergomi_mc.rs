@@ -1,7 +1,7 @@
 //! Monte Carlo pricer for the rough Bergomi (rBergomi) stochastic volatility model.
 //!
 //! Uses `RoughBergomiProcess` with the `RoughBergomiEuler` discretization and
-//! pre-generated Riemann-Liouville Volterra increments via `simulate_path_fractional`.
+//! pre-generated Riemann-Liouville Volterra increments via `simulate_fractional_batch_philox`.
 //! Per Bayer-Friz-Gatheral (2016), the rBergomi variance is driven by the
 //! Riemann-Liouville Volterra process `Ỹ_t = √(2H)∫₀ᵗ(t−s)^{H−½}dW_s` — a
 //! truncated, non-stationary-increment process, distinct from true fractional
@@ -15,9 +15,13 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::capture::{PathRecorder, path_request, publish};
-use finstack_quant_models::monte_carlo::engine::FractionalCapture;
+use finstack_quant_models::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler;
+use finstack_quant_models::monte_carlo::engine::{
+    FractionalBatch, FractionalCapture, simulate_fractional_batch_philox,
+};
+use finstack_quant_models::monte_carlo::process::rough_bergomi::RoughBergomiProcess;
 use finstack_quant_models::monte_carlo::results::RunMetadata;
-use finstack_quant_models::monte_carlo::traits::{Discretization, ProcessMetadata};
+use finstack_quant_models::monte_carlo::traits::{Discretization, Payoff, ProcessMetadata};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::PricingError;
 use finstack_quant_valuations_core::pricer::expect_inst;
@@ -192,139 +196,23 @@ fn build_xi0_from_surface(
     ForwardVarianceCurve::from_intervals(&intervals)
 }
 
-/// The simulated rough Bergomi model: grid, process, scheme, start state,
-/// payoff currency and the Volterra noise generator over `num_steps` steps.
-struct RBergomiModel<'a> {
-    time_grid: &'a finstack_quant_core::math::time_grid::TimeGrid,
-    process: &'a finstack_quant_models::monte_carlo::process::rough_bergomi::RoughBergomiProcess,
-    disc: &'a finstack_quant_models::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler,
-    initial_state: &'a [f64],
-    ccy: finstack_quant_core::currency::Currency,
-    fbm_gen: &'a finstack_quant_models::monte_carlo::rng::volterra::RiemannLiouvilleVolterra,
-    num_steps: usize,
-    discount_factor: f64,
-    settlement_date: Date,
-    seed: u64,
-}
-
-/// Run the fractional MC simulation loop for a concrete payoff type.
-fn simulate_rbergomi<F: finstack_quant_models::monte_carlo::traits::Payoff + Sync>(
-    model: &RBergomiModel<'_>,
-    num_paths: usize,
-    rng: &mut finstack_quant_models::monte_carlo::rng::philox::PhiloxRng,
-    payoff_template: &F,
-    mut recorder: Option<&mut PathRecorder>,
+/// Mean and standard error of the undiscounted payoff over the batch.
+fn simulate_rbergomi<F: Payoff + Sync>(
+    batch: &FractionalBatch<'_, RoughBergomiProcess, RoughBergomiEuler>,
+    payoff: &F,
+    capture: Option<FractionalCapture<'_>>,
     err_ctx: finstack_quant_valuations_core::pricer::PricingErrorContext,
 ) -> std::result::Result<(f64, f64), PricingError> {
-    use finstack_quant_core::math::stats::OnlineStats;
-    use finstack_quant_models::monte_carlo::rng::fbm::FractionalNoiseGenerator;
-    use finstack_quant_models::monte_carlo::traits::{
-        Discretization, RandomStream, StochasticProcess,
-    };
-
-    if num_paths == 0 {
+    if batch.num_paths == 0 {
         return Err(PricingError::model_failure_with_context(
             "rough Bergomi Monte Carlo simulation requires at least one path (got 0)",
             err_ctx,
         ));
     }
-
-    let &RBergomiModel {
-        time_grid,
-        process,
-        disc,
-        initial_state,
-        ccy,
-        fbm_gen,
-        num_steps,
-        discount_factor,
-        settlement_date,
-        seed,
-    } = model;
-
-    let mut stats = OnlineStats::new();
-
-    if recorder.is_none() {
-        let batch = finstack_quant_models::monte_carlo::engine::FractionalBatch {
-            time_grid,
-            process,
-            disc,
-            fbm_gen,
-            initial_state,
-            currency: ccy,
-            seed,
-            num_paths,
-        };
-        let pvs = finstack_quant_models::monte_carlo::engine::simulate_fractional_batch_philox(
-            &batch,
-            payoff_template,
-        )
+    let mut stats = finstack_quant_core::math::stats::OnlineStats::new();
+    simulate_fractional_batch_philox(batch, payoff, capture)
+        .and_then(|pvs| pvs.into_iter().try_for_each(|pv| stats.update(pv)))
         .map_err(|e| PricingError::from_core(e, err_ctx.clone()))?;
-        for pv in pvs {
-            stats
-                .update(pv)
-                .map_err(|e| PricingError::from_core(e, err_ctx.clone()))?;
-        }
-    } else {
-        let num_factors = process.num_factors();
-        let work_size = disc.work_size(process);
-        let mut state = vec![0.0; process.dim()];
-        let mut z = vec![0.0; num_factors];
-        let mut work = vec![0.0; work_size];
-        // The RL Volterra hybrid scheme draws `normals_per_step` (= 2) i.i.d.
-        // normals per time step; size the input buffer accordingly.
-        let mut fbm_normals = vec![0.0; num_steps * fbm_gen.normals_per_step()];
-        let mut fbm_increments = vec![0.0; num_steps];
-        // Per-step unit-variance driving Brownian normals for the spot–vol
-        // correlation (injected into z[2]).
-        let mut driving_normals = vec![0.0; num_steps];
-        // z[1] = Volterra increment ΔỸ; z[2] = driving Brownian normal Z̃.
-        let fbm_z_index = 1;
-        let drive_z_index = 2;
-
-        for path_id in 0..num_paths {
-            // Generate Riemann-Liouville Volterra increments for this path, plus
-            // the driving Brownian normals that the spot leg correlates against.
-            rng.fill_std_normals(&mut fbm_normals)
-                .map_err(|e| PricingError::from_core(e, err_ctx.clone()))?;
-            fbm_gen.generate(&fbm_normals, &mut fbm_increments);
-            fbm_gen.driving_normals_into(&fbm_normals, &mut driving_normals);
-
-            let mut payoff = payoff_template.clone();
-            payoff.reset();
-
-            let pv = finstack_quant_models::monte_carlo::engine::simulate_path_fractional(
-                rng,
-                &finstack_quant_models::monte_carlo::engine::FractionalPath {
-                    time_grid,
-                    process,
-                    disc,
-                    initial_state,
-                    currency: ccy,
-                    fbm_increments: &fbm_increments,
-                    fbm_z_index,
-                    aux: Some((drive_z_index, &driving_normals)),
-                },
-                &mut payoff,
-                &mut state,
-                &mut z,
-                &mut work,
-                recorder.as_deref_mut().map(|recorder| FractionalCapture {
-                    recorder,
-                    path_id,
-                    discount_factor,
-                    settlement_date: Some(settlement_date),
-                }),
-            )
-            .map_err(|e| {
-                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-            })?;
-
-            stats.update(pv).map_err(|e| {
-                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-            })?;
-        }
-    }
 
     let mean = match stats.get_mean().map_err(|e| {
         finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
@@ -461,8 +349,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
         // rBergomi requires the RL Volterra process Ỹ_t = √(2H)∫₀ᵗ(t−s)^{H−½}dW_s
         // (Bayer-Friz-Gatheral 2016) — not true fBM — so the noise driver is the
         // Bennedsen-Lunde-Pakkanen hybrid-scheme generator.
-        let mut disc =
-            finstack_quant_models::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler::new();
+        let mut disc = RoughBergomiEuler::new();
         disc.prepare(&process, &time_grid);
         let fbm_gen =
             finstack_quant_models::monte_carlo::rng::volterra::RiemannLiouvilleVolterra::new(
@@ -475,14 +362,12 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
             })?;
 
         let ccy = equity_option.currency;
-        let initial_state = [spot];
 
         // Derive deterministic seed from instrument id
         let seed_val = equity_option
             .instrument_pricing_overrides
             .model_config
             .mc_seed(&equity_option.id);
-        let mut rng = finstack_quant_models::monte_carlo::rng::philox::PhiloxRng::new(seed_val);
 
         // Resolve and cap the path count via the workspace helper before
         // allocating, so a malicious or typo'd `mc_paths` override can't OOM
@@ -542,28 +427,25 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
         } else {
             None
         };
-        let model = RBergomiModel {
+        let batch = FractionalBatch {
             time_grid: &time_grid,
             process: &process,
             disc: &disc,
-            initial_state: &initial_state,
-            ccy,
             fbm_gen: &fbm_gen,
-            num_steps: self.num_steps,
-            discount_factor: df,
-            settlement_date: equity_option.expiry,
+            initial_state: &[spot],
+            currency: ccy,
             seed: seed_val,
-        };
-        let (mean_pv, stderr_undisc) = simulate_rbergomi(
-            &model,
             num_paths,
-            &mut rng,
-            &payoff,
-            recorder.as_mut(),
-            err_ctx,
-        )?;
+        };
+        let capture = recorder.as_mut().map(|recorder| FractionalCapture {
+            recorder,
+            path_id: 0,
+            discount_factor: df,
+            settlement_date: Some(equity_option.expiry),
+        });
+        let (mean_pv, stderr_undisc) = simulate_rbergomi(&batch, &payoff, capture, err_ctx)?;
 
-        // Vanilla payoffs from `simulate_path_fractional` are undiscounted
+        // Vanilla payoffs from the fractional batch are undiscounted
         // terminal payoffs; discount the path mean (and stderr) to present
         // value, matching the Heston and rough-Heston MC pricers.
         let pv = Money::from_model_value(mean_pv * df, ccy).map_err(|error| {

@@ -29,8 +29,7 @@ use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 use finstack_quant_models::rates::clock::ModelDiscountCurve;
 use finstack_quant_models::rates::dtsm::{DieboldLi, YieldPanel, YieldPca};
 use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, HullWhiteParams, hw_bond_vol, hw1f_cap_floor_price,
-    hw1f_zcb_option_price,
+    HullWhiteCalibrationParams, HullWhiteParams, hw1f_cap_floor_price, hw1f_zcb_option_price,
 };
 use finstack_quant_models::rates::hw1f::{
     ExerciseBoundaryPayoff, FittedHullWhite, Hw1fLsmcPricer, Hw1fMcConfig, Hw1fMcPricer,
@@ -129,7 +128,7 @@ impl ForwardObservation {
 
 fn require_bank(state: &PathState) -> finstack_quant_core::Result<f64> {
     state
-        .get_key(StateKey::BankAccount)
+        .get(StateKey::BankAccount)
         .filter(|b| b.is_finite() && *b > 0.0)
         .ok_or_else(|| finstack_quant_core::Error::Validation("bank account required".into()))
 }
@@ -138,7 +137,7 @@ impl Payoff for ForwardObservation {
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         require_bank(state)?;
         let short = state
-            .get_key(StateKey::ShortRate)
+            .get(StateKey::ShortRate)
             .filter(|r| r.is_finite())
             .ok_or_else(|| finstack_quant_core::Error::Validation("short rate required".into()))?;
         let coeff = self
@@ -702,13 +701,14 @@ fn bench_rates_hull_white_analytic(c: &mut Criterion) {
     group.bench_function("bond_option_64", |b| {
         let kappa = 0.05_f64;
         let sigma = 0.012_f64;
+        let model = HullWhiteParams::constant(kappa, sigma).expect("constant model");
         let controls=reference();
         let cases=controls.hw;
         assert_eq!(cases.len(),32);
         let eval = |xs: &[(f64, f64, f64, f64, f64)]| -> Vec<f64> {
             let mut out = Vec::with_capacity(xs.len() * 2);
             for &(expiry, maturity, p0_exp, p0_mat, strike) in xs {
-                let vol = hw_bond_vol(kappa, sigma, 0.0, expiry, maturity).expect("bond volatility");
+                let vol = model.bond_vol(0.0, expiry, maturity).expect("bond volatility");
                 out.push(hw1f_zcb_option_price(p0_exp, p0_mat, strike, vol, true).expect("bond call"));
                 out.push(hw1f_zcb_option_price(p0_exp, p0_mat, strike, vol, false).expect("bond put"));
             }
@@ -721,7 +721,7 @@ fn bench_rates_hull_white_analytic(c: &mut Criterion) {
         let atm_p0_exp=0.932_393_819_905_948_3;
         let atm_p0_mat=0.839_457_020_769_207_4;
         let atm_strike=0.900_324_522_586_265_6;
-        let atm_vol=hw_bond_vol(kappa,sigma,0.0,2.0,5.0).expect("bond volatility");
+        let atm_vol=model.bond_vol(0.0,2.0,5.0).expect("bond volatility");
         assert!((atm_vol-0.045_009_019_757_892_65).abs()<1e-13);
         let expected_atm_bond_opt=0.015_072_018_866_133_24;
         let atm_bond_c = hw1f_zcb_option_price(atm_p0_exp, atm_p0_mat, atm_strike, atm_vol, true).expect("ATM bond call");

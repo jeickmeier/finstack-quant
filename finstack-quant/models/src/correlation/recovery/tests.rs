@@ -125,3 +125,24 @@ fn conditional_recovery_curve_evaluates_each_factor_in_order() {
     );
     assert!(constant.conditional_recovery_curve(&[f64::NAN]).is_err());
 }
+
+#[test]
+fn constant_recovery_ignores_the_market_factor() {
+    let model = RecoverySpec::constant(0.40).unwrap().build().unwrap();
+    assert_eq!(model.model_name(), "Constant Recovery");
+    assert_eq!(model.expected_recovery(), 0.40);
+    assert!((model.lgd() - 0.60).abs() < 1e-10);
+    assert!(!model.is_stochastic());
+    assert_eq!(model.recovery_volatility(), 0.0);
+    for z in [-3.0, -1.0, 0.0, 1.0, 3.0] {
+        assert_eq!(model.conditional_recovery(z).expect("finite factor"), 0.40);
+    }
+}
+
+#[test]
+fn invalid_constant_recovery_is_rejected() {
+    for rate in [-0.1, 1.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(RecoverySpec::constant(rate).is_err());
+        assert!(RecoverySpec::Constant { rate }.build().is_err());
+    }
+}

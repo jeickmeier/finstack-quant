@@ -6726,8 +6726,10 @@ export interface ModelsRatesDtsmNamespace {
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const bondVol = models.rates.hullWhite.hwBondVol(0.05, 0.01, 0, 1, 5);
- * console.log(models.rates.hullWhite.hw1fZcbOptionPrice(0.95, 0.8, 0.84, bondVol, true));
+ * const { HullWhiteParams, hw1fZcbOptionPrice } = models.rates.hullWhite;
+ * const params = new HullWhiteParams(0.05, 0.01);
+ * console.log(hw1fZcbOptionPrice(0.95, 0.8, 0.84, params.bondVol(0, 1, 5), true));
+ * params.free();
  * ```
  */
 export interface ModelsRatesHullWhiteNamespace {
@@ -6746,26 +6748,11 @@ export interface ModelsRatesHullWhiteNamespace {
    */
   readonly hw1fConvexityAdjustment: typeof wasm.hw1fConvexityAdjustment;
   /**
-   * Forward zero-coupon bond price volatility under constant Hull-White parameters.
-   * @param kappa - Mean-reversion speed per year.
-   * @param sigma - Short-rate volatility per square-root year, as a decimal.
-   * @param t - Valuation time in years.
-   * @param expiry - Option expiry in years.
-   * @param maturity - Bond maturity in years.
-   * @returns The integrated bond-price volatility (total standard deviation of the log bond price).
-   *
-   * # Errors
-   *
-   * @throws `TypeError` for non-numbers, a validation error for negative or nonfinite
-   * parameters or unordered times, and a computation error for unrepresentable results.
-   */
-  readonly hwBondVol: typeof wasm.hwBondVol;
-  /**
    * Price of a European option on a zero-coupon bond (Jamshidian 1989).
    * @param p0Expiry - Positive finite discount factor to the option expiry.
    * @param p0Maturity - Positive finite discount factor to the bond maturity.
    * @param strike - Positive finite strike price of the bond per unit of face value.
-   * @param bondVol - Finite nonnegative total bond-price volatility, as returned by `hwBondVol`.
+   * @param bondVol - Finite nonnegative total bond-price volatility, as returned by `HullWhiteParams.bondVol`.
    * @param isCall - `true` for a call on the bond, `false` for a put.
    * @returns The option price per unit of face value.
    *

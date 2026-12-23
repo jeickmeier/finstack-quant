@@ -67,16 +67,8 @@ fn boundary_corners_use_current_adjacent_edges() {
     let gx = Grid1D::from_points(vec![0.0, 0.1, 0.4, 0.65, 1.0]).expect("x grid");
     let gy = Grid1D::from_points(vec![0.0, 0.2, 0.5, 0.8, 1.0]).expect("y grid");
     let grid = Grid2D::new(gx, gy);
-    let mut full = vec![f64::NAN; grid.total()];
     let interior = [1.5, 2.1, 2.7, 1.8, 2.4, 3.0, 2.05, 2.65, 3.25];
-    fill_boundaries_with_ratios(
-        &AffineHeat2D,
-        &grid,
-        &GridRatios2D::new(&grid),
-        &mut full,
-        &interior,
-        0.0,
-    );
+    let full = with_boundaries(&AffineHeat2D, &grid, &interior, 0.0);
     // Same affine surface with the middle y knots at 0.5 and 0.8.
     let expected = [
         [1.0, 1.4, 2.0, 2.6, 3.0],

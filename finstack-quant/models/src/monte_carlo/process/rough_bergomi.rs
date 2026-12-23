@@ -83,8 +83,6 @@
 //! ```
 
 use super::super::paths::ProcessParams;
-#[cfg(test)]
-use super::super::traits::state_keys;
 use super::super::traits::{PathState, StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
 use finstack_quant_core::market_data::term_structures::ForwardVarianceCurve;
@@ -261,7 +259,7 @@ impl StochasticProcess for RoughBergomiProcess {
 
     #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-        state.set_key(StateKey::Spot, x[0]);
+        state.set(StateKey::Spot, x[0]);
     }
 }
 
@@ -398,7 +396,7 @@ mod tests {
         let mut state = PathState::new(0, 0.0);
         process.populate_path_state(&x, &mut state);
 
-        assert_eq!(state.get(state_keys::SPOT), Some(105.0));
+        assert_eq!(state.get(StateKey::Spot), Some(105.0));
     }
 
     #[test]

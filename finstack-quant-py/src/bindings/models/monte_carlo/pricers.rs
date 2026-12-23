@@ -251,7 +251,7 @@ py_getters!(PyLsmcPricer("LsmcPricer", module = "finstack_quant.models.monte_car
     basis_degree -> usize = s.inner.settings().basis_degree;
 });
 
-pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEuropeanPricer>()?;
     m.add_class::<PyPathDependentPricer>()?;
     m.add_class::<PyLsmcPricer>()?;
