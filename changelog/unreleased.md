@@ -100,6 +100,12 @@
     stays.
   - `validation::validate_source_metadata`, `BrentSolver::get_tolerance` and
     `MarketContext::iter_discount_curves`.
+  - `math::stats::PreparedDesign`: `n_obs`, `n_features`, `cutoff`,
+    `singular_values`, `leverage` and `coefficient_weight_column`; `n_terms` is
+    now private. `LeastSquares` keeps its own versions. `ProjectedResiduals`
+    loses `scaled_residuals` and `response_exponent`.
+  - `math::linalg::sample_covariance_matrix`. For the population covariance use
+    `sample_and_ledoit_wolf_covariance`.
 - Python and WASM never exposed these functions. No result or JSON shape
   changes.
 

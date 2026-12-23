@@ -98,7 +98,7 @@ pub use quad::{
 };
 pub use shrinkage::{
     LedoitWolfResult, ledoit_wolf_shrinkage, ledoit_wolf_shrinkage_with_multiplier,
-    sample_and_ledoit_wolf_covariance, sample_covariance_matrix,
+    sample_and_ledoit_wolf_covariance,
 };
 pub use svd::{
     BoundedSvd, ColumnScaledDesign, RankCutoff, SvdConditioning, SvdOptions, condition_svd,

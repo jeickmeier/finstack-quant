@@ -2006,9 +2006,7 @@ mod ledoit_wolf_tests {
 
     #[test]
     fn sample_covariance_and_shared_ledoit_wolf_match_and_preserve_offset_scale() {
-        use crate::math::linalg::{
-            ledoit_wolf_shrinkage, sample_and_ledoit_wolf_covariance, sample_covariance_matrix,
-        };
+        use crate::math::linalg::{ledoit_wolf_shrinkage, sample_and_ledoit_wolf_covariance};
         let obs = [
             1.0e15 + 1.0,
             1.0e15 - 2.0,
@@ -2019,19 +2017,15 @@ mod ledoit_wolf_tests {
             1.0e15 - 2.0,
             1.0e15 - 1.0,
         ];
-        let cov_mle = sample_covariance_matrix(&obs, 4, 2, 0).expect("mle cov");
-        let cov_unbiased = sample_covariance_matrix(&obs, 4, 2, 1).expect("unbiased cov");
-        let (shared_mle, lw) = sample_and_ledoit_wolf_covariance(&obs, 4, 2).expect("shared");
+        let (sample, lw) = sample_and_ledoit_wolf_covariance(&obs, 4, 2).expect("shared");
         let solo_lw = ledoit_wolf_shrinkage(&obs, 4, 2).expect("solo lw");
 
-        assert_eq!(shared_mle, cov_mle);
         assert_eq!(lw, solo_lw);
         // Zero-centered columns: [1, -1, 2, -2] and [-2, 2, 1, -1]
-        // sum of squares = 10 -> MLE diag 2.5, unbiased diag 10/3, cross product = 0.
-        assert!((cov_mle[0] - 2.5).abs() < 1e-10);
-        assert!((cov_mle[3] - 2.5).abs() < 1e-10);
-        assert!(cov_mle[1].abs() < 1e-10);
-        assert!((cov_unbiased[0] - 10.0 / 3.0).abs() < 1e-10);
+        // sum of squares = 10 -> population diag 2.5, cross product = 0.
+        assert!((sample[0] - 2.5).abs() < 1e-10);
+        assert!((sample[3] - 2.5).abs() < 1e-10);
+        assert!(sample[1].abs() < 1e-10);
     }
 
     /// The upper binary64 neighbor of √2 squares to more than 2.
