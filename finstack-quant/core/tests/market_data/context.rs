@@ -899,8 +899,6 @@ fn market_context_handles_additional_introspection() {
     assert!(!ctx.is_empty());
     assert!(ctx.curve("USD-OIS").is_some());
 
-    assert_eq!(ctx.iter_discount_curves().count(), 1);
-
     let stats = ctx.stats();
     assert_eq!(stats.total_curves, 1);
     assert!(!stats.has_fx);

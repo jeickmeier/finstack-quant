@@ -1539,7 +1539,6 @@ fn fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage() -> Res {
 fn fa6_t1_solvers_brent_and_lm_fd_and_analytical_jacobian() -> Res {
     assert!(opposite_signs(-1.0, 1.0) && !opposite_signs(0.0, 1.0));
     let br = BrentSolver::new(1e-12, 100)?;
-    assert!(br.get_tolerance() == 1e-12);
     assert!(
         (br.solve(|x| Ok(x * x - 2.0), 1.0, 0.0, 3.0, 0.5, 20)? - std::f64::consts::SQRT_2).abs()
             <= 1e-11

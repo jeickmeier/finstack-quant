@@ -387,38 +387,6 @@ pub fn student_t_unit_variance_log_normalizer(df: f64) -> Result<f64> {
     Ok(result)
 }
 
-/// Evaluate the unit-variance Student-t log probability density for a
-/// standardized variate `z` (`Var(Z) = 1`) with `df > 2`.
-///
-/// # Arguments
-///
-/// * `z` - Finite standardized variate.
-/// * `df` - Finite degrees of freedom strictly greater than `2`.
-///
-/// # Returns
-///
-/// Finite log probability density at `z`.
-///
-/// # Errors
-///
-/// Returns a validation error if `z` is non-finite or `df` is non-finite or
-/// `<= 2`, or a computation error if the log-density cannot be represented.
-pub fn student_t_unit_variance_log_pdf(z: f64, df: f64) -> Result<f64> {
-    if !z.is_finite() || !df.is_finite() || df <= 2.0 {
-        return Err(Error::Validation(
-            "Unit-variance Student-t log-PDF requires finite z and finite df > 2".into(),
-        ));
-    }
-    let log_norm = student_t_unit_variance_log_normalizer(df)?;
-    let scale_denom = df - 2.0;
-    if !scale_denom.is_finite() || scale_denom <= 0.0 {
-        return Err(computation_error(
-            "unit-variance Student-t degrees of freedom underflowed to 2",
-        ));
-    }
-    log_pdf_with_scale(z, df, scale_denom, log_norm)
-}
-
 /// Evaluate `E[|Z|]` where `Z` has the unit-variance Student-t distribution
 /// (`df > 2`), in log space without large-`df` Gamma overflow.
 ///
@@ -576,9 +544,8 @@ mod tests {
         let gauss_abs_mean = (2.0 / PI).sqrt();
         let hi_abs_mean = student_t_unit_variance_abs_moment(1e10).expect("df=1e10");
         assert!((hi_abs_mean - gauss_abs_mean).abs() < 1e-10);
-        let lp_unit = student_t_unit_variance_log_pdf(1.5, 6.0).expect("unit pdf");
-        let lp_raw = student_t_log_pdf(1.5 * (6.0_f64 / 4.0).sqrt(), 6.0).expect("raw pdf")
-            + 0.5 * (6.0_f64 / 4.0).ln();
-        assert!((lp_unit - lp_raw).abs() < 1e-14);
+        // Gamma(7/2) / (Gamma(3) sqrt(4 pi)) = 15/32, so the normalizer is ln(15/32).
+        let unit_norm = student_t_unit_variance_log_normalizer(6.0).expect("df=6 normalizer");
+        assert!((unit_norm + 0.757_685_701_697_516).abs() < 1e-14);
     }
 }

@@ -350,9 +350,6 @@ fn brent_core_numerics_05_boundary_cases() {
 
     let solver = BrentSolver::new(1e-12, 100).unwrap();
 
-    // Accessors.
-    assert_eq!(solver.get_tolerance(), 1e-12);
-
     // Non-finite brackets rejected before callback.
     for (a, b) in [
         (f64::NAN, 1.0),

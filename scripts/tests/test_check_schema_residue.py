@@ -198,7 +198,7 @@ def test_conflicting_definitions_distinguish_containers_and_scalar_types(schema_
     ]
 
 
-def test_asymmetric_bounded_adapter_fires_for_all_six_pairs() -> None:
+def test_asymmetric_bounded_adapter_fires_for_every_pair() -> None:
     """Every bounded adapter catches deserialize_with without matching serialize_with."""
     relative = "finstack-quant/demo/src/lib.rs"
     for deserialize_name, serialize_name in _MODULE._BOUNDED_ADAPTER_PAIRS.items():

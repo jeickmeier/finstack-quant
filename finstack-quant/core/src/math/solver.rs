@@ -157,12 +157,6 @@ impl BrentSolver {
         })
     }
 
-    /// Return the configured coordinate tolerance in `x`-units.
-    #[must_use]
-    pub fn get_tolerance(&self) -> f64 {
-        self.tolerance
-    }
-
     /// Search `[min, max]` around `initial_guess` for a sign-changing bracket and solve `f(x) = 0`.
     ///
     /// Forms the initial pair `[max(min, initial_guess - initial_half_width),

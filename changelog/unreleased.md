@@ -79,7 +79,7 @@
   an R-squared of 3 or a negative volatility, is rejected.
 - **Python:** `ticker_idx` accepts NumPy integers.
 
-### Unused core statistics functions removed (Rust)
+### Unused core functions removed (Rust)
 
 - **Removed from `finstack_quant_core::math::stats`,** with no production
   caller: `scaled_std_dev`, `empirical_tail_mean`, `scaled_median_mad`,
@@ -88,7 +88,20 @@
 - **Use instead:** `quantile_and_tail_mean_sorted` for a lower-tail mean, and
   `scaled_median_mad_in_place` with `ScaledMedianMad::scorer` for a robust
   score. `EwmaMoments::vol` is `None` until the state is mature.
-- Python and WASM never exposed these functions. No result changes.
+- **Removed from the rest of core,** also with no production caller:
+  - `math::special_functions`: `log_logistic`, `logistic_derivative` and
+    `student_t_unit_variance_log_pdf`.
+  - `math::linalg`: `combine_scaled_variances` and
+    `SymmetricQuadraticForm::{variance_scaled, volatility_f64, q_f64}`.
+    `scaled_total(1.0)` gives the volatility. `implied_scaled_variance` is now
+    private.
+  - `wire`: `serialize_open_unit_interval_f64` and
+    `deserialize_open_unit_interval_f64`. The type `OpenUnitIntervalF64Wire`
+    stays.
+  - `validation::validate_source_metadata`, `BrentSolver::get_tolerance` and
+    `MarketContext::iter_discount_curves`.
+- Python and WASM never exposed these functions. No result or JSON shape
+  changes.
 
 ### Range accruals with bounds relative to the initial spot
 

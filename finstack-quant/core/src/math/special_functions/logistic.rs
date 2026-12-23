@@ -1,4 +1,4 @@
-//! Overflow-safe logistic, tail-pair, softplus, and log-logistic functions.
+//! Overflow-safe logistic, tail-pair, and softplus functions.
 
 use crate::math::elementary;
 use crate::{Error, Result};
@@ -128,68 +128,6 @@ pub fn softplus(x: f64) -> Result<f64> {
     Ok(softplus_unchecked(x))
 }
 
-/// Evaluate `ln(sigmoid(x)) = -ln(1 + exp(-x))` without overflow or underflow to `-∞`.
-///
-/// # Arguments
-///
-/// * `x` - Non-NaN logit input (finite or `±∞`).
-///
-/// # Returns
-///
-/// Nonpositive log-probability `ln(sigmoid(x))`.
-///
-/// # Errors
-///
-/// Returns a validation error if `x` is NaN.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::math::special_functions::log_logistic;
-///
-/// assert!((log_logistic(0.0)? + std::f64::consts::LN_2).abs() < 1e-15);
-/// assert_eq!(log_logistic(-1000.0)?, -1000.0);
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-#[inline]
-pub fn log_logistic(x: f64) -> Result<f64> {
-    if x.is_nan() {
-        return Err(Error::Validation(
-            "log_logistic requires a non-NaN input".into(),
-        ));
-    }
-    Ok(-softplus_unchecked(-x))
-}
-
-/// Evaluate the logistic derivative `sigmoid(x) * sigmoid(-x)` using the exact
-/// two-tail decomposition so extreme logits never lose the small tail to `1 - p`.
-///
-/// # Arguments
-///
-/// * `x` - Non-NaN logit input (finite or `±∞`).
-///
-/// # Returns
-///
-/// Nonnegative derivative in `[0, 0.25]`.
-///
-/// # Errors
-///
-/// Returns a validation error if `x` is NaN.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::math::special_functions::logistic_derivative;
-///
-/// assert_eq!(logistic_derivative(0.0)?, 0.25);
-/// assert!(logistic_derivative(37.0)? > 0.0);
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-#[inline]
-pub fn logistic_derivative(x: f64) -> Result<f64> {
-    logistic_tails(x).map(|(p, q)| p * q)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,12 +152,10 @@ mod tests {
         assert_eq!(p_sub.to_bits(), 1);
         assert_eq!(logistic(-746.0).expect("-746"), 0.0);
 
-        assert!(logistic_derivative(37.0).expect("deriv at 37") > 0.0);
-        assert_eq!(log_logistic(-1000.0).expect("log_logistic"), -1000.0);
+        assert_eq!(softplus(1000.0).expect("softplus"), 1000.0);
         assert_eq!(logistic(f64::INFINITY).expect("+inf"), 1.0);
         assert_eq!(logistic(f64::NEG_INFINITY).expect("-inf"), 0.0);
         assert!(logistic(f64::NAN).is_err());
         assert!(softplus(f64::NAN).is_err());
-        assert!(log_logistic(f64::NAN).is_err());
     }
 }

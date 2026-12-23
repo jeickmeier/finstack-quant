@@ -2127,13 +2127,6 @@ mod quadratic_form_tests {
         let form = symmetric_quadratic_form_scaled(&identity, &scores).expect("scaled scores");
         assert_eq!(form.relative_share(0).unwrap(), Some(0.8));
         assert_eq!(form.relative_share(1).unwrap(), Some(0.2));
-        assert_eq!(
-            form.variance_scaled(),
-            ScaledFloat {
-                significand: 0.625,
-                exponent: 3003
-            }
-        );
         assert!(form.variance_f64().is_err());
         let expected: Vec<BigRational> = vec!["4/5".parse().unwrap(), "1/5".parse().unwrap()];
         let (shares, _) = exact_risk_shares(&identity, &scores).unwrap().unwrap();
@@ -2171,13 +2164,6 @@ mod quadratic_form_tests {
         );
         assert_eq!(form.relative_share(0).unwrap(), Some(-0.25));
         assert_eq!(form.relative_share(1).unwrap(), Some(1.25));
-        assert_eq!(
-            form.variance_scaled(),
-            ScaledFloat {
-                significand: 0.5,
-                exponent: -2998
-            }
-        );
     }
 
     #[test]
@@ -2261,12 +2247,12 @@ mod quadratic_form_tests {
         for w in perms {
             let quad = symmetric_quadratic_form(&all_ones, &w).expect("cancellation survives");
             assert_eq!(quad.variance_f64().expect("var"), 1.0);
-            assert_eq!(quad.volatility_f64().expect("vol"), 1.0);
+            assert_eq!(quad.scaled_total(1.0).expect("vol"), 1.0);
         }
 
         // Tiny exposure: variance underflows binary64, volatility stays exact.
         let tiny = symmetric_quadratic_form(&[1.0], &[1.0e-200]).expect("tiny scale");
-        assert_eq!(tiny.volatility_f64().expect("tiny vol"), 1.0e-200);
+        assert_eq!(tiny.scaled_total(1.0).expect("tiny vol"), 1.0e-200);
         assert!(tiny.variance_f64().is_err());
         assert_eq!(tiny.relative_share(0).expect("share"), Some(1.0));
 
@@ -2274,7 +2260,7 @@ mod quadratic_form_tests {
         let mixed_cov = [1.0e200, 0.0, 0.0, 1.0e-200];
         let mixed = symmetric_quadratic_form(&mixed_cov, &[1.0e-100, 1.0e100]).expect("mixed");
         assert!((mixed.variance_f64().expect("var") - 2.0).abs() < 1e-12);
-        assert!((mixed.volatility_f64().expect("vol") - std::f64::consts::SQRT_2).abs() < 1e-12);
+        assert!((mixed.scaled_total(1.0).expect("vol") - std::f64::consts::SQRT_2).abs() < 1e-12);
 
         // Verified zero on fully hedged rank-one pair, and excluding one position recovers 1.0.
         let rank_one = [1.0, 1.0, 1.0, 1.0];
