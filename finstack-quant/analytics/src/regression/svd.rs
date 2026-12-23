@@ -738,11 +738,8 @@ pub(crate) fn normalized_svd_fit(
         let target: Vec<Scaled> = column.iter().copied().map(Scaled::new).collect();
         let coordinates = active_model.refined_coordinates(&target)?;
         let (solution_shifted, underflowed) = active_model.coefficients(&coordinates)?;
-        let mut solution_shifted = if underflowed {
-            active_model.refine_rounded_coefficients(&target, solution_shifted, None)?
-        } else {
-            solution_shifted
-        };
+        let mut solution_shifted =
+            active_model.refine_rounded_coefficients(&target, solution_shifted, None)?;
         let mut actual_fitted = active_model.fitted(&solution_shifted)?;
         active_model.check_underflow(
             underflowed,
@@ -944,15 +941,11 @@ pub fn constrained_least_squares(
             unit,
             h_norm: *h_norm,
         });
-    let mut coefficients_shifted = if underflowed {
-        model.refine_rounded_coefficients(
-            &target,
-            coefficients_shifted,
-            constraint_step.as_ref(),
-        )?
-    } else {
-        coefficients_shifted
-    };
+    let mut coefficients_shifted = model.refine_rounded_coefficients(
+        &target,
+        coefficients_shifted,
+        constraint_step.as_ref(),
+    )?;
     let mut fitted = model.fitted(&coefficients_shifted)?;
     let active_weights = active_constraint.as_ref().map(|_| weights);
     model.check_underflow(

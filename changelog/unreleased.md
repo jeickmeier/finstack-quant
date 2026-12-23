@@ -248,6 +248,17 @@
   schema examples, one event-study intercept is now exactly 0 instead of 4e-19,
   and one error-correction residual differs in its twelfth digit.
 
+### Multi-factor and constrained fits always refine their coefficients
+
+- `multi_factor_greeks` and `constrained_least_squares` now run their
+  refinement pass on every fit, not only after an underflow. A perfect fit
+  returns its exact loadings. In units of 1e-320, about one perfect fit in six
+  used to fail with "not representable as a finite nonzero value".
+- `multi_factor_greeks` takes about 1.7 times as long: 252 observations and 3
+  factors went from 354 to 633 microseconds.
+- One loading in the `multi_factor_result` schema example differs in its
+  twelfth digit.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each
