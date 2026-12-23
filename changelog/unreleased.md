@@ -4797,7 +4797,8 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **calibration (WASM):** `calibrationEnvelopeContentHash`, `calibrationEnvelopeWithoutQuote` and
   `calibrationEnvelopeBumpQuotesBp` load the envelope as `calibrate` does and throw
   `CalibrationEnvelopeError` for one that is malformed, oversized or carries a wrong schema marker.
-- **calibration:** volatility-surface step traces drop the constant `surface_built` entry.
+- **calibration:** explain traces drop two constant details: the `surface_built` entry of
+  volatility-surface steps and the `approximate` field of bootstrap knots, which was always `false`.
 - **calibration (breaking wire):** base-correlation steps drop `detachment_points`, `frequency`,
   `day_count`, `business_day_convention` and `calendar_id`. The quotes set the fitted knots and the
   CDS convention registry sets the schedule.
