@@ -1,6 +1,9 @@
 //! Fixed and floating swap leg specifications shared across rate derivatives.
 
-use finstack_quant_cashflows::builder::CashFlowSchedule;
+use finstack_quant_cashflows::builder::{
+    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Notional, merge_cashflow_schedules,
+};
+use finstack_quant_core::cashflow::CashFlowParams;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
@@ -23,12 +26,42 @@ use std::sync::Arc;
 ///
 /// * `leg` - Receive-oriented leg with its contractual notional, economic
 ///   principal changes, and signed cash in the settlement currency.
-pub(crate) fn pay_leg_schedule(mut leg: CashFlowSchedule) -> Result<CashFlowSchedule> {
-    leg.update_flows(|row| {
-        row.amount = row.amount.checked_neg();
-        Ok(())
-    })?;
-    Ok(leg)
+pub(crate) fn pay_leg_schedule(leg: CashFlowSchedule) -> Result<CashFlowSchedule> {
+    let (flows, notional, day_count, meta) = leg.into_parts();
+    let flows = flows
+        .iter()
+        .map(|flow| {
+            let mut row = CashFlowParams::from(flow);
+            row.amount = row.amount.checked_neg();
+            row.build()
+        })
+        .collect::<Result<_>>()?;
+    CashFlowSchedule::from_flows(flows, notional, day_count, meta)
+}
+
+/// Merge the signed legs of a swap into one projected schedule.
+///
+/// # Arguments
+///
+/// * `legs` - Signed leg schedules.
+/// * `notional` - Contractual notional reported on the merged schedule.
+/// * `day_count` - Day count reported on the merged schedule.
+pub(crate) fn projected_swap_schedule(
+    legs: [CashFlowSchedule; 2],
+    notional: Notional,
+    day_count: DayCount,
+) -> Result<CashFlowSchedule> {
+    let (flows, notional, day_count, meta) =
+        merge_cashflow_schedules(legs, notional, day_count)?.into_parts();
+    CashFlowSchedule::from_flows(
+        flows,
+        notional,
+        day_count,
+        CashFlowMeta {
+            representation: CashflowRepresentation::Projected,
+            ..meta
+        },
+    )
 }
 
 /// Projection curve resolved from [`MarketContext`]: either an explicit
@@ -474,7 +507,7 @@ mod tests {
         let principal = Money::from((100_000_000_i64, Currency::USD));
         let receive = CashFlowSchedule::builder()
             .principal(principal, issue, maturity)
-            .build(None)
+            .build(None, None)
             .expect("funded bullet");
         let pay = pay_leg_schedule(receive.clone()).expect("pay the leg");
         assert_eq!(pay.get_notional(), receive.get_notional());

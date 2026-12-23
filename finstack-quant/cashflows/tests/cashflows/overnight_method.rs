@@ -54,7 +54,7 @@ fn build(index: &str, compounding: Value) -> finstack_quant_core::Result<CashFlo
             date!(2025 - 04 - 15),
         )
         .floating_cf(coupon);
-    builder.build(Some(&market(index)))
+    builder.build(Some(&market(index)), Some(date!(2025 - 01 - 15)))
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn a_registered_index_compounds_on_its_own_day_count() {
                 date!(2025 - 04 - 15),
             )
             .floating_cf(coupon)
-            .build_as_of(&flat_sofr_history(), date!(2025 - 05 - 09))
+            .build(Some(&flat_sofr_history()), Some(date!(2025 - 05 - 09)))
     };
     for basis in [json!({}), json!({"overnight_basis": "act_360"})] {
         let schedule = build(sofr_coupon("act_365f", basis)).expect("coupon");
@@ -211,7 +211,7 @@ fn a_repayment_on_the_31st_keeps_the_day_before_it() {
             );
         }
         builder
-            .build_as_of(&flat_sofr_history(), date!(2025 - 05 - 09))
+            .build(Some(&flat_sofr_history()), Some(date!(2025 - 05 - 09)))
             .expect("schedule")
     };
     // January 30 to 31 earns 119.444444 on the full million. The other 89 days

@@ -108,9 +108,10 @@ fn fixture(seasoned: bool) -> (StructuredCredit, Date) {
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12).expect("valid model");
     (deal, as_of)
 }
 
@@ -217,7 +218,7 @@ fn fully_written_down_class_prices_at_zero_without_a_yield() {
     let (mut deal, as_of) = fixture(false);
     // Everything defaults at once with a 12-month recovery lag: the equity
     // sees no cash at all.
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(1.0);
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(1.0).expect("valid model");
     let market = market(as_of);
     let equity = tranche_metrics(&deal, "EQ", &market, as_of, None, &[])
         .expect("an impaired note still values");
@@ -303,7 +304,8 @@ fn deal_level_price_uses_current_balances() {
 #[test]
 fn note_valued_on_its_payment_date_is_quoted_on_post_payment_face() {
     let (mut deal, _) = fixture(true);
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
     // 2024-04-01 is a Monday and a quarterly payment date of the deal.
     let as_of = d(2024, 4, 1);
     let market = market(as_of);

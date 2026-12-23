@@ -480,7 +480,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwap {
                 CFKind::Floating,
             )?);
         }
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             finstack_quant_core::dates::DayCount::Act365F,
             finstack_quant_cashflows::ScheduleBuildOpts {
@@ -491,9 +491,6 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwap {
                     ..Default::default()
                 },
             },
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        )
     }
 }

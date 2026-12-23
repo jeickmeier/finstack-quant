@@ -147,9 +147,10 @@ fn build_clo(cpr: f64, cdr: f64, recovery: f64, lag: u32) -> StructuredCredit {
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
 
-    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-    clo.credit_model.recovery_spec = RecoveryModelSpec::with_lag(recovery, lag);
+    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
+    clo.credit_model.recovery_spec =
+        RecoveryModelSpec::with_lag(recovery, lag).expect("valid model");
     clo
 }
 
@@ -496,9 +497,10 @@ mod afc_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         if with_afc {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: Some(AfcSpec {
@@ -590,9 +592,10 @@ mod afc_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         sc.waterfall_rules = Some(WaterfallRules {
             afc: Some(AfcSpec {
                 capped_tranches: vec!["SR".to_string()],
@@ -712,9 +715,10 @@ mod excess_spread_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         if let Some(es) = excess {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -921,9 +925,10 @@ mod excess_spread_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         if with_account {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -1078,9 +1083,10 @@ mod step_down_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         if let Some(sd) = step_down {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -1320,9 +1326,10 @@ mod shifting_interest_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         if let Some(si) = shifting {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -1480,9 +1487,10 @@ mod shifting_interest_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         if let Some(si) = shifting {
             sc.waterfall_rules = Some(WaterfallRules {
                 shifting_interest: Some(si),
@@ -1584,9 +1592,10 @@ mod shifting_interest_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         sc.waterfall_rules = Some(WaterfallRules {
             shifting_interest: Some(ShiftingInterestSpec::new(
                 "SR",
@@ -1719,9 +1728,10 @@ mod early_amortization_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         if let Some(threshold) = early_am_threshold {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -1864,9 +1874,10 @@ mod controlled_accumulation_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         if let Some(spec) = accumulation {
             sc.waterfall_rules = Some(WaterfallRules {
                 controlled_accumulation: Some(spec),
@@ -1976,7 +1987,8 @@ mod controlled_accumulation_tests {
                 max_cumulative_loss: Some(max_loss),
                 min_excess_spread_3m: None,
             });
-            sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03);
+            sc.credit_model.default_spec =
+                DefaultModelSpec::constant_cdr(0.03).expect("valid model");
             sc
         };
 

@@ -212,42 +212,4 @@ impl CashFlowSchedule {
 
         TableEnvelope::new(columns, Default::default())
     }
-
-    /// Aggregate schedule flows and per-flow present values by calendar year into a [`TableEnvelope`].
-    ///
-    /// Columns are `year` (`Int64`), `non_principal` (`Float64`), `principal`
-    /// (`Float64`), and `pv` (`Float64`).
-    ///
-    /// # Arguments
-    ///
-    /// * `pvs` - Present value for each flow in [`Self::get_flows`] order; must
-    ///   match the schedule flow count and contain only finite numbers.
-    ///
-    /// # Errors
-    ///
-    /// Propagates length, finiteness, or mixed-currency validation errors from
-    /// [`Self::calendar_year_ladder`].
-    pub fn calendar_year_ladder_table(&self, pvs: &[f64]) -> Result<TableEnvelope> {
-        let rows = self.calendar_year_ladder(pvs)?;
-        let n = rows.len();
-        let mut years = Vec::with_capacity(n);
-        let mut non_principal = Vec::with_capacity(n);
-        let mut principal = Vec::with_capacity(n);
-        let mut pv = Vec::with_capacity(n);
-        for row in rows {
-            years.push(i64::from(row.year));
-            non_principal.push(row.non_principal);
-            principal.push(row.principal);
-            pv.push(row.pv);
-        }
-        TableEnvelope::new(
-            vec![
-                TableColumn::new("year", TableColumnData::Int64(years)),
-                TableColumn::new("non_principal", TableColumnData::Float64(non_principal)),
-                TableColumn::new("principal", TableColumnData::Float64(principal)),
-                TableColumn::new("pv", TableColumnData::Float64(pv)),
-            ],
-            Default::default(),
-        )
-    }
 }

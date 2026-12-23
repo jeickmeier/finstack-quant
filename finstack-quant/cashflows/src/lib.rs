@@ -45,10 +45,10 @@
 //!
 //! ```rust
 //! use finstack_quant_cashflows::builder::{
-//!     CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
+//!     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
 //! };
 //! use finstack_quant_core::currency::Currency;
-//! use finstack_quant_core::dates::Date;
+//! use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 //! use finstack_quant_core::money::Money;
 //! use rust_decimal_macros::dec;
 //! use time::Month;
@@ -62,9 +62,19 @@
 //!     .fixed_cf(FixedCouponSpec {
 //!         coupon_type: CouponType::Cash,
 //!         rate: dec!(0.05),
-//!         schedule: ScheduleParams::semiannual_30360(),
+//!         schedule: ScheduleParams {
+//!             frequency: Tenor::semi_annual(),
+//!             day_count: DayCount::Thirty360,
+//!             business_day_convention: BusinessDayConvention::ModifiedFollowing,
+//!             calendar_id: "weekends_only".into(),
+//!             stub: StubKind::ShortFront,
+//!             end_of_month: false,
+//!             payment_lag_days: 0,
+//!             adjust_accrual_dates: false,
+//!             roll_rule: RollRule::None,
+//!         },
 //!     })
-//!     .build(None)?;
+//!     .build(None, None)?;
 //!
 //! assert!(!schedule.get_flows().is_empty());
 //! # Ok(())

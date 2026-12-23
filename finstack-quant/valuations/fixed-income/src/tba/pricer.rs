@@ -139,11 +139,10 @@ pub(crate) fn create_assumed_pool(tba: &AgencyTba) -> Result<AgencyMbsPassthroug
         // The generic pool is a new issue: its remaining term is the full TBA term.
         .issue_loan_age_months(0)
         .maturity(maturity)
-        .prepayment_spec(
-            tba.prepayment_spec
-                .clone()
-                .unwrap_or_else(|| PrepaymentModelSpec::psa(defaults.speed_multiplier)),
-        )
+        .prepayment_spec(match &tba.prepayment_spec {
+            Some(spec) => spec.clone(),
+            None => PrepaymentModelSpec::psa(defaults.speed_multiplier)?,
+        })
         .discount_curve_id(tba.discount_curve_id.clone())
         .day_count(DayCount::Thirty360)
         .build()

@@ -716,24 +716,20 @@ impl CashFlowBuilder {
         self
     }
 
-    /// Build the cashflow schedule with optional market curves for floating rate projection.
+    /// Build the cashflow schedule.
     ///
-    /// When curves are provided, floating rate coupons use forward rates:
+    /// Floating rate coupons use observed fixings and forward rates:
     /// `coupon = outstanding * calculate_floating_rate(index, params) * year_fraction`,
     /// which by default is `(index + spread_bp * 1e-4) * gearing` within any
     /// floors and caps (see [`calculate_floating_rate`](crate::builder::calculate_floating_rate)).
     ///
-    /// Without `as_of`, each forward curve's base date is the observation
-    /// cutoff: resets before it need exact fixings under `FIXING:{index_id}`.
-    /// Use [`build_as_of`](Self::build_as_of) to set the cutoff explicitly.
-    ///
-    /// A fully observed coupon requires only its fixing series and valuation cutoff.
+    /// A fully observed coupon requires only its fixing series and `as_of`.
     /// An unpublished observation requires its associated projection curve.
     ///
     /// The builder compiles dates, coupon programs, fees, and principal events
-    /// into a canonical ordered [`CashFlowSchedule`]. `curves` is used only for
-    /// floating-rate projection; fixed coupons and deterministic fees do not
-    /// require a market context.
+    /// into a canonical ordered [`CashFlowSchedule`]. `market` and `as_of` are
+    /// used only for floating-rate projection; fixed coupons and deterministic
+    /// fees need neither.
     ///
     /// # Conventions
     ///
@@ -761,7 +757,7 @@ impl CashFlowBuilder {
     /// Returns any deferred builder-configuration error, invalid core input or
     /// schedule/coupon/fee/principal-event error, or a floating-rate projection
     /// failure. In particular, a floating coupon
-    /// fails when its required market data is unavailable.
+    /// fails without `market` and `as_of`, or when a required curve or fixing is missing.
     /// Returns a validation error for a principal event after the effective
     /// terminal accrual boundary, even if it falls before raw maturity.
     /// Dated amortization is subject to the same effective terminal boundary;
@@ -770,45 +766,21 @@ impl CashFlowBuilder {
     ///
     /// # Arguments
     ///
-    /// * `curves` - Optional market context used to project floating legs.
-    ///   Pass `None` for fixed-only schedules.
+    /// * `market` - Projection curves and exact-date historical fixings under
+    ///   `FIXING:{index_id}` for floating coupons. Pass `None` when there are none.
+    /// * `as_of` - Valuation date that separates observed fixings from
+    ///   projections. Earlier releases require exact fixings. On this date the
+    ///   benchmark must be marked released in the market to consume its fixing.
+    ///   A market declaring its fixings known through a later date
+    ///   ([`MarketContext::with_fixings_known_through`](finstack_quant_core::market_data::context::MarketContext::with_fixings_known_through))
+    ///   moves this publication cutoff to that date. Pass `None` when there are
+    ///   no floating coupons.
     pub fn build(
         &self,
-        curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
+        market: Option<&finstack_quant_core::market_data::context::MarketContext>,
+        as_of: Option<Date>,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.build_with_cutoff(curves, None)
-    }
-
-    /// Build cashflows using the valuation date to distinguish historical fixings
-    /// from projections, independently of the forward curves' base dates.
-    ///
-    /// # Arguments
-    ///
-    /// * `curves` - Market context supplying projection curves and exact-date
-    ///   historical fixings under `FIXING:{index_id}`. Required floating
-    ///   inputs must be present for every observation.
-    /// * `as_of` - Valuation date for publication qualification. Earlier releases
-    ///   require exact fixings. On this date the benchmark must be marked released
-    ///   in the market to consume its fixing. A market declaring its fixings
-    ///   known through a later date
-    ///   ([`MarketContext::with_fixings_known_through`](finstack_quant_core::market_data::context::MarketContext::with_fixings_known_through))
-    ///   moves this publication cutoff to that date.
-    pub fn build_as_of(
-        &self,
-        curves: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.build_with_cutoff(Some(curves), Some(as_of))
-    }
-
-    /// Build with an optional publication cutoff; the plan's projection moves
-    /// it to the market's fixings-known-through date when that is later.
-    pub(crate) fn build_with_cutoff(
-        &self,
-        curves: Option<&finstack_quant_core::market_data::context::MarketContext>,
-        observation_date: Option<Date>,
-    ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.compile_plan()?.project(curves, observation_date, None)
+        self.compile_plan()?.project(market, as_of, None)
     }
 
     /// Validate the terms and compile market-independent dates and events.

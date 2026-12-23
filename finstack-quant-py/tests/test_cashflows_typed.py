@@ -6,15 +6,47 @@ import datetime as dt
 import json
 import math
 import pickle
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
+from finstack_quant.cashflows.builder import FloatingLegCompounding, FloatingRateSpec, ScheduleParams
 from finstack_quant.core.dates import DayCountContext, Tenor
 from finstack_quant.core.money import Money
 
 if TYPE_CHECKING:
     from finstack_quant.cashflows.builder import CashFlowBuilder, CashFlowSchedule
+
+
+def _quarterly_act360() -> ScheduleParams:
+    return ScheduleParams(
+        frequency=Tenor.parse("3M"),
+        day_count="act_360",
+        calendar_id="weekends_only",
+        business_day_convention="modified_following",
+    )
+
+
+def _semiannual_30360() -> ScheduleParams:
+    return ScheduleParams(
+        frequency=Tenor.parse("6M"),
+        day_count="30_360",
+        calendar_id="weekends_only",
+        business_day_convention="modified_following",
+    )
+
+
+def _sofr_rate(spread_bp: Any) -> FloatingRateSpec:
+    return FloatingRateSpec(
+        index_id="USD-SOFR",
+        forward_curve_id="USD-SOFR",
+        spread_bp=spread_bp,
+        reset_frequency=Tenor.parse("3M"),
+        reset_lag_days=0,
+        fixing_calendar_id="sofr",
+        compounding=FloatingLegCompounding.compounded_in_arrears(0),
+        overnight_basis="act_360",
+    )
 
 
 def test_cashflow_enums_pickle_through_class_constants() -> None:
@@ -126,8 +158,6 @@ class TestBuilderSpecs:
         """Explicit observation mechanics and overnight classification use Rust."""
         from finstack_quant.cashflows.builder import FloatingLegCompounding as C
 
-        assert C.sofr_observation_shift() == C.compounded_with_observation_shift(2)
-        assert C.sonia_observation_shift() == C.compounded_with_observation_shift(5)
         assert C.rate_cutoff(3).is_overnight()
         assert [c.is_overnight() for c in (C.SIMPLE, C.SIMPLE_AVERAGE, C.compounded_in_arrears(0))] == [
             False,
@@ -158,37 +188,12 @@ class TestBuilderSpecs:
         """CORE-009: str and Decimal inputs share Rust ``decimal::parse_decimal``."""
         from decimal import Decimal
 
-        from finstack_quant.cashflows.builder import FloatingRateSpec
-
         long_text = "1.23456789012345678901234567890123"
         for value in (long_text, Decimal(long_text), "1e-30", Decimal("1e-30")):
             with pytest.raises(ValueError, match="exactly representable as Decimal"):
-                FloatingRateSpec.sofr(value)
-        assert FloatingRateSpec.sofr(" 25 ").to_json() == FloatingRateSpec.sofr(Decimal("25")).to_json()
-        assert FloatingRateSpec.sofr("2.5e1").to_json() == FloatingRateSpec.sofr(Decimal("25")).to_json()
-
-    def test_schedule_params_presets(self) -> None:
-        from finstack_quant.cashflows.builder import ScheduleParams
-
-        p = ScheduleParams.gbp_sonia_swap()
-        assert p.calendar_id == "gblo"
-        assert p.payment_lag_days == 0
-        assert p.adjust_accrual_dates is True
-        q = ScheduleParams.quarterly_act360()
-        assert q.calendar_id == "weekends_only"
-        assert q.payment_lag_days == 0
-        assert q.adjust_accrual_dates is False
-        for name in (
-            "quarterly_act360",
-            "semiannual_30360",
-            "annual_actact",
-            "usd_corporate_bond",
-            "eur_estr_swap",
-            "eur_gov_bond",
-            "gbp_sonia_swap",
-            "jpy_tona_swap",
-        ):
-            assert isinstance(getattr(ScheduleParams, name)(), ScheduleParams)
+                _sofr_rate(value)
+        assert _sofr_rate(" 25 ").to_json() == _sofr_rate(Decimal("25")).to_json()
+        assert _sofr_rate("2.5e1").to_json() == _sofr_rate(Decimal("25")).to_json()
 
     def test_schedule_params_constructor(self) -> None:
         from finstack_quant.cashflows.builder import ScheduleParams
@@ -206,9 +211,9 @@ class TestBuilderSpecs:
     def test_fixed_coupon_spec_decimal_rate(self) -> None:
         from decimal import Decimal
 
-        from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
+        from finstack_quant.cashflows.builder import FixedCouponSpec
 
-        spec = FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360())
+        spec = FixedCouponSpec(rate=Decimal("0.05"), schedule=_semiannual_30360())
         assert spec.rate == Decimal("0.05")
 
     def test_coupon_type_and_roll_rule(self) -> None:
@@ -268,7 +273,6 @@ class TestBuilderSpecs:
             CashFlowSchedule,
             FixedCouponSpec,
             Notional,
-            ScheduleParams,
         )
         from finstack_quant.core.cashflow import CFKind
 
@@ -292,7 +296,7 @@ class TestBuilderSpecs:
                     "delta": Money(1, "USD"),
                     "kind": CFKind.NOTIONAL,
                 })
-                .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+                .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=_semiannual_30360()))
                 .amortization(AmortizationSpec.weighted_schedule([1.0], final_notional=Money(target, "USD")))
                 .build(None)
             )
@@ -538,7 +542,7 @@ class TestBuilderSpecs:
                     ),
                 )
             )
-            .build(market)
+            .build(market, dt.date(2025, 1, 1))
         )
 
         json_spec = json.dumps({
@@ -563,7 +567,7 @@ class TestBuilderSpecs:
                 }
             ],
         })
-        json_schedule = build_cashflow_schedule(json.loads(json_spec), market).to_json()
+        json_schedule = build_cashflow_schedule(json.loads(json_spec), market, dt.date(2025, 1, 1)).to_json()
 
         assert json.loads(typed_schedule.to_json()) == json.loads(json_schedule)
 
@@ -639,7 +643,7 @@ class TestBuilderSpecs:
                         ),
                     )
                 )
-                .build(market)
+                .build(market, dt.date(2025, 1, 1))
             )
 
         typed_schedule = build_schedule(None)
@@ -673,7 +677,7 @@ class TestBuilderSpecs:
                 }
             ],
         })
-        json_schedule = build_cashflow_schedule(json.loads(json_spec), market).to_json()
+        json_schedule = build_cashflow_schedule(json.loads(json_spec), market, dt.date(2025, 1, 1)).to_json()
 
         # Sanity check that this fixture genuinely exercises the default:
         # explicitly requesting the non-default `Period` application must
@@ -722,7 +726,7 @@ class TestBuilderSpecs:
                 )
             )
         )
-        with pytest.raises(KeyError) as typed_exc:
+        with pytest.raises(ValueError, match="needs a market and an as_of date") as typed_exc:
             typed_builder.build(None)
 
         json_spec = json.dumps({
@@ -747,7 +751,7 @@ class TestBuilderSpecs:
                 }
             ],
         })
-        with pytest.raises(KeyError) as json_exc:
+        with pytest.raises(ValueError, match="needs a market and an as_of date") as json_exc:
             build_cashflow_schedule(json.loads(json_spec))
 
         assert type(typed_exc.value) is type(json_exc.value)
@@ -781,14 +785,13 @@ class TestCashFlowBuilder:
         from finstack_quant.cashflows.builder import (
             CashFlowSchedule,
             FixedCouponSpec,
-            ScheduleParams,
         )
 
         return (
             CashFlowSchedule
             .builder()
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15))
-            .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.quarterly_act360()))
+            .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=_quarterly_act360()))
             .build(None)
         )
 
@@ -830,11 +833,10 @@ class TestCashFlowBuilder:
         from finstack_quant.cashflows.builder import (
             CashFlowSchedule,
             FixedCouponSpec,
-            ScheduleParams,
         )
 
         builder = CashFlowSchedule.builder().fixed_cf(
-            FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.quarterly_act360())
+            FixedCouponSpec(rate=Decimal("0.05"), schedule=_quarterly_act360())
         )
         with pytest.raises(KeyError):
             # Missing principal maps to InputError::NotFound -> KeyError.
@@ -847,7 +849,6 @@ class TestCashFlowBuilder:
             CashFlowSchedule,
             FloatingCouponSpec,
             FloatingRateSpec,
-            ScheduleParams,
         )
 
         spec = FloatingCouponSpec(
@@ -857,7 +858,7 @@ class TestCashFlowBuilder:
                 spread_bp=Decimal("200"),
                 reset_frequency=Tenor.parse("3M"),
             ),
-            schedule=ScheduleParams.quarterly_act360(),
+            schedule=_quarterly_act360(),
         )
         builder = (
             CashFlowSchedule
@@ -875,7 +876,6 @@ class TestCashFlowBuilder:
             CashFlowSchedule,
             FloatingCouponSpec,
             FloatingRateSpec,
-            ScheduleParams,
         )
         from finstack_quant.core.cashflow import CFKind
         from finstack_quant.core.market_data import ForwardCurve, MarketContext
@@ -891,14 +891,14 @@ class TestCashFlowBuilder:
                 spread_bp=Decimal("0"),
                 reset_frequency=Tenor.parse("3M"),
             ),
-            schedule=ScheduleParams.quarterly_act360(),
+            schedule=_quarterly_act360(),
         )
         schedule = (
             CashFlowSchedule
             .builder()
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15))
             .floating_cf(spec)
-            .build(market)
+            .build(market, dt.date(2025, 1, 1))
         )
         floats = [f for f in schedule.get_flows() if f.kind == CFKind.FLOATING]
         assert len(floats) == 4
@@ -915,7 +915,6 @@ class TestCashFlowBuilder:
             FixedCouponSpec,
             FloatingCouponSpec,
             FloatingRateSpec,
-            ScheduleParams,
         )
         from finstack_quant.core.cashflow import CFKind
         from finstack_quant.core.market_data import ForwardCurve, MarketContext
@@ -929,7 +928,7 @@ class TestCashFlowBuilder:
                 spread_bp=Decimal("200"),
                 reset_frequency=Tenor.parse("3M"),
             ),
-            schedule=ScheduleParams.quarterly_act360(),
+            schedule=_quarterly_act360(),
         )
         schedule = (
             CashFlowSchedule
@@ -937,10 +936,10 @@ class TestCashFlowBuilder:
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2027, 1, 15))
             .fixed_to_float(
                 dt.date(2026, 1, 15),
-                FixedCouponSpec(Decimal("0.04"), ScheduleParams.semiannual_30360()),
+                FixedCouponSpec(Decimal("0.04"), _semiannual_30360()),
                 floating,
             )
-            .build(market)
+            .build(market, dt.date(2025, 1, 1))
         )
         kinds = {f.kind for f in schedule.get_flows()}
         assert CFKind.FIXED in kinds
@@ -953,7 +952,6 @@ class TestCashFlowBuilder:
             CashFlowSchedule,
             FloatingCouponSpec,
             FloatingRateSpec,
-            ScheduleParams,
         )
         from finstack_quant.core.cashflow import CFKind
         from finstack_quant.core.market_data import ForwardCurve, MarketContext
@@ -967,14 +965,14 @@ class TestCashFlowBuilder:
                 spread_bp=Decimal("200"),
                 reset_frequency=Tenor.parse("3M"),
             ),
-            schedule=ScheduleParams.quarterly_act360(),
+            schedule=_quarterly_act360(),
         )
         schedule = (
             CashFlowSchedule
             .builder()
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15))
             .float_margin_steps([(dt.date(2025, 7, 15), Decimal("250"))], spec)
-            .build(market)
+            .build(market, dt.date(2025, 1, 1))
         )
         floats = sorted(
             (f for f in schedule.get_flows() if f.kind == CFKind.FLOATING),
@@ -1045,15 +1043,15 @@ class TestCashFlowSchedule:
         assert "weekends_only" in meta.calendar_ids
         schedule.validate()
 
-    def test_calendar_year_ladder_rejects_mixed_currency(self) -> None:
+    def test_calendar_year_ladder_keeps_currencies_apart(self) -> None:
         from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
         from finstack_quant.core.cashflow import CashFlow, CFKind
         from finstack_quant.core.dates import DayCount
 
         rows = [CashFlow("2025-06-01", Money(100, currency), CFKind.FIXED, 0.0) for currency in ("USD", "EUR")]
         schedule = CashFlowSchedule.from_flows(rows, Notional.par(0, "USD"), DayCount.ACT_360, CashFlowMeta())
-        with pytest.raises(ValueError, match=r"[Cc]urrency"):
-            schedule.calendar_year_ladder([100.0, 100.0])
+        ladder = schedule.calendar_year_ladder().to_records()
+        assert [(row["currency"], row["other_cash"]) for row in ladder] == [("EUR", 100.0), ("USD", 100.0)]
 
     def test_outstanding_by_date(self) -> None:
         schedule = self._bond()
@@ -1156,14 +1154,13 @@ class TestAccrual:
         from finstack_quant.cashflows.builder import (
             CashFlowSchedule,
             FixedCouponSpec,
-            ScheduleParams,
         )
 
         return (
             CashFlowSchedule
             .builder()
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15))
-            .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+            .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=_semiannual_30360()))
             .build(None)
         )
 
@@ -1274,24 +1271,24 @@ class TestAccrual:
 
 
 class TestAggregation:
-    def test_aggregate_cashflows_checked(self) -> None:
-        from finstack_quant.cashflows.aggregation import aggregate_cashflows_checked
+    def test_cash_total(self) -> None:
+        from finstack_quant.cashflows.aggregation import cash_total
 
         flows = [
             (dt.date(2025, 1, 15), Money(50_000.0, "USD")),
             (dt.date(2025, 7, 15), Money(50_000.0, "USD")),
         ]
-        total = aggregate_cashflows_checked(flows, "USD")
+        total = cash_total(flows, "USD")
         assert total.amount == pytest.approx(100_000.0)
         assert str(total.currency) == "USD"
         # Currency mismatch is rejected, never silently converted.
         with pytest.raises(ValueError, match="Currency mismatch"):
-            aggregate_cashflows_checked(flows, "EUR")
+            cash_total(flows, "EUR")
 
-    def test_aggregate_cashflows_checked_empty(self) -> None:
-        from finstack_quant.cashflows.aggregation import aggregate_cashflows_checked
+    def test_cash_total_empty(self) -> None:
+        from finstack_quant.cashflows.aggregation import cash_total
 
-        total = aggregate_cashflows_checked([], "USD")
+        total = cash_total([], "USD")
         assert total.amount == pytest.approx(0.0)
 
     def test_aggregate_by_period(self) -> None:
@@ -1319,45 +1316,28 @@ class TestAggregation:
 
     def test_calendar_year_ladder(self) -> None:
         from finstack_quant.cashflows.aggregation import calendar_year_ladder
+        from finstack_quant.core.cashflow import CashFlow, CFKind
 
-        rows = calendar_year_ladder(
-            [dt.date(2027, 3, 15), dt.date(2027, 9, 15), dt.date(2034, 3, 15)],
-            ["fixed", "fixed", "Notional"],
-            [100.0, 50.0, 1000.0],
-            [90.0, 40.0, 700.0],
-        )
-        assert rows[0] == (2027, 150.0, 0.0, 130.0)
-        assert rows[1] == (2034, 0.0, 1000.0, 700.0)
+        maturity = dt.date(2034, 3, 15)
+        repaid = (Money(-1000.0, "USD"), maturity)
+        ladder = calendar_year_ladder([
+            CashFlow(maturity, Money(1000.0, "USD"), CFKind.NOTIONAL, 0.0, principal=repaid),
+            CashFlow(dt.date(2027, 3, 15), Money(100.0, "USD"), CFKind.FIXED, 0.5),
+            CashFlow(dt.date(2027, 9, 15), Money(50.0, "USD"), CFKind.FIXED, 0.5),
+        ])
+        assert ladder.to_records() == [
+            {"year": 2027, "currency": "USD", "principal_cash": 0.0, "other_cash": 150.0},
+            {"year": 2034, "currency": "USD", "principal_cash": 1000.0, "other_cash": 0.0},
+        ]
 
-    @pytest.mark.parametrize("label", ["mystery", "coupon", "principal"])
-    def test_calendar_year_ladder_rejects_unknown_kind(self, label: str) -> None:
+    def test_calendar_year_ladder_rejects_non_cash_rows(self) -> None:
         from finstack_quant.cashflows.aggregation import calendar_year_ladder
+        from finstack_quant.core.cashflow import CashFlow, CFKind
 
-        with pytest.raises(ValueError, match="unknown cashflow kind"):
-            calendar_year_ladder(
-                [dt.date(2027, 3, 15)],
-                [label],
-                [100.0],
-                [90.0],
-            )
-
-    def test_calendar_year_ladder_rejects_non_finite_amount_and_pv(self) -> None:
-        from finstack_quant.cashflows.aggregation import calendar_year_ladder
-
-        with pytest.raises(ValueError, match="amount must be finite"):
-            calendar_year_ladder(
-                [dt.date(2027, 3, 15)],
-                ["fixed"],
-                [float("nan")],
-                [90.0],
-            )
-        with pytest.raises(ValueError, match="pv must be finite"):
-            calendar_year_ladder(
-                [dt.date(2027, 3, 15)],
-                ["fixed"],
-                [100.0],
-                [float("inf")],
-            )
+        day = dt.date(2027, 3, 15)
+        pik = CashFlow(day, Money(0.0, "USD"), CFKind.PIK, 0.5, principal=(Money(50.0, "USD"), day))
+        with pytest.raises(ValueError, match="takes cash rows"):
+            calendar_year_ladder([pik])
 
     def test_aggregate_by_period_keyword_args(self) -> None:
         """Regression test: aggregate_by_period accepts keyword arguments.
@@ -1373,12 +1353,12 @@ class TestAggregation:
         out = aggregate_by_period(flows=flows, periods=periods)
         assert out["2025Q1"]["USD"].amount == pytest.approx(100.0)
 
-    def test_aggregate_cashflows_checked_keyword_args(self) -> None:
-        """Regression test: aggregate_cashflows_checked accepts keyword arguments."""
-        from finstack_quant.cashflows.aggregation import aggregate_cashflows_checked
+    def test_cash_total_keyword_args(self) -> None:
+        """Regression test: cash_total accepts keyword arguments."""
+        from finstack_quant.cashflows.aggregation import cash_total
 
         flows = [(dt.date(2025, 1, 15), Money(50_000.0, "USD"))]
-        total = aggregate_cashflows_checked(flows=flows, target="USD")
+        total = cash_total(flows=flows, currency="USD")
         assert total.amount == pytest.approx(50_000.0)
 
 
@@ -1406,13 +1386,13 @@ class TestTypedTwinsAndWire:
     def _schedule(self) -> object:
         from decimal import Decimal
 
-        from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
+        from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec
 
         return (
             CashFlowSchedule
             .builder()
             .principal(Money(1_000_000.0, "USD"), dt.date(2025, 1, 15), dt.date(2026, 1, 15))
-            .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+            .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=_semiannual_30360()))
             .build(None)
         )
 
@@ -1466,7 +1446,6 @@ class TestTypedTwinsAndWire:
         )
         assert s2.get_notional().initial.amount == pytest.approx(500.0)
         assert s2.get_meta().representation == "projected"
-        assert s2.with_representation("placeholder").get_meta().representation == "placeholder"
         s3 = CashFlowSchedule.from_flows([flow], Notional.par(1.0, "USD"), DayCount.ACT_360)
         assert pickle.loads(pickle.dumps(s3.get_meta())).representation == "contractual"  # noqa: S301 - trusted in-process round trip
         s4 = CashFlowSchedule.from_flows([flow], Notional.par(1.0, "USD"), DayCount.ACT_360, CashFlowMeta())
@@ -1538,17 +1517,14 @@ class TestTypedTwinsAndWire:
     def test_calendar_year_ladder_dataframe(self) -> None:
         pytest.importorskip("pandas")
         schedule = self._schedule()
-        # Explicit PV inputs for issue, July and January coupons, and maturity.
-        pvs = [-1_000_000.0, 24_500.0, 24_000.0, 960_000.0]
-        ladder_tbl = schedule.calendar_year_ladder(pvs)
+        ladder_tbl = schedule.calendar_year_ladder()
         ladder = ladder_tbl.to_pandas()
-        assert ladder_tbl.column_names() == ["year", "non_principal", "principal", "pv"]
-        assert list(ladder.columns) == ["year", "non_principal", "principal", "pv"]
+        columns = ["year", "currency", "principal_cash", "other_cash"]
+        assert ladder_tbl.column_names() == columns
+        assert list(ladder.columns) == columns
         assert ladder["year"].tolist() == [2025, 2026]
-        assert ladder["pv"].tolist() == [-975_500.0, 984_000.0]
-        assert ladder_tbl.to_polars()["pv"].to_list() == [-975_500.0, 984_000.0]
-        with pytest.raises(ValueError, match="equal lengths"):
-            schedule.calendar_year_ladder(pvs[:-1])
+        assert ladder["principal_cash"].tolist() == [-1_000_000.0, 1_000_000.0]
+        assert ladder_tbl.to_polars()["principal_cash"].to_list() == [-1_000_000.0, 1_000_000.0]
 
     def test_spec_wire_round_trips_and_pickle(self) -> None:
         from decimal import Decimal
@@ -1560,7 +1536,6 @@ class TestTypedTwinsAndWire:
             FeeSpec,
             FixedCouponSpec,
             FloatingCouponSpec,
-            FloatingRateSpec,
             Notional,
             PrepaymentModelSpec,
             RecoveryModelSpec,
@@ -1581,8 +1556,8 @@ class TestTypedTwinsAndWire:
         specs = [
             params,
             FixedCouponSpec(Decimal("0.05"), params),
-            FloatingRateSpec.sofr(50),
-            FloatingCouponSpec(FloatingRateSpec.euribor_3m("100"), params),
+            _sofr_rate(50),
+            FloatingCouponSpec(_sofr_rate("100"), params),
             StepUpCouponSpec(0.05, [(dt.date(2026, 1, 15), 0.06)], params),
             AmortizationSpec.linear_to(Money(0.0, "USD")),
             Notional.par(1.0, "USD"),
@@ -1604,7 +1579,7 @@ class TestTypedTwinsAndWire:
             assert pickle.loads(pickle.dumps(spec)).to_json() == spec.to_json()  # noqa: S301 - trusted in-process round trip
             assert "Debug" not in repr(spec)
 
-    def test_presets_and_getters(self) -> None:
+    def test_getters(self) -> None:
         from finstack_quant.cashflows.builder import (
             FeeBase,
             FeeSpec,
@@ -1614,13 +1589,20 @@ class TestTypedTwinsAndWire:
         )
         from finstack_quant.core.dates import DayCount
 
-        sofr = FloatingRateSpec.sofr(50)
+        sofr = FloatingRateSpec(
+            index_id="USD-SOFR",
+            forward_curve_id="USD-SOFR",
+            spread_bp=50,
+            reset_frequency=Tenor.parse("3M"),
+            reset_lag_days=0,
+            fixing_calendar_id="sofr",
+            compounding=FloatingLegCompounding.compounded_in_arrears(0),
+            overnight_basis=DayCount.ACT_360,
+        )
         assert sofr.forward_curve_id == "USD-SOFR"
         assert sofr.compounding == FloatingLegCompounding.compounded_in_arrears(0)
         assert sofr.overnight_basis == DayCount.ACT_360
         assert sofr.reset_lag_days == 0
-        assert FloatingRateSpec.sonia(10).forward_curve_id == "GBP-SONIA"
-        assert FloatingRateSpec.euribor_3m(10).index_tenor is not None
         assert sofr.index_day_count is None
         assert sofr.gearing_includes_spread is True
         assert Notional.par(5.0, "USD").amort.kind == "none"
@@ -1771,10 +1753,10 @@ def test_cashflow_metadata_dataframe_roundtrip() -> None:
     assert CashFlow.from_json(delayed.to_json()).balance_date == dt.date(2025, 1, 31)
 
 
-def test_build_as_of_uses_fixings_after_curve_anchor() -> None:
+def test_build_uses_fixings_after_curve_anchor() -> None:
     from decimal import Decimal
 
-    from finstack_quant.cashflows.builder import CashFlowSchedule, FloatingCouponSpec, FloatingRateSpec, ScheduleParams
+    from finstack_quant.cashflows.builder import CashFlowSchedule, FloatingCouponSpec, FloatingRateSpec
     from finstack_quant.core.cashflow import CFKind
     from finstack_quant.core.market_data import ForwardCurve, MarketContext, ScalarTimeSeries
 
@@ -1786,7 +1768,7 @@ def test_build_as_of_uses_fixings_after_curve_anchor() -> None:
             spread_bp=Decimal("0"),
             reset_frequency=Tenor.parse("3M"),
         ),
-        schedule=ScheduleParams.quarterly_act360(),
+        schedule=_quarterly_act360(),
     )
 
     def builder() -> CashFlowBuilder:
@@ -1802,14 +1784,14 @@ def test_build_as_of_uses_fixings_after_curve_anchor() -> None:
         )
 
     with pytest.raises((KeyError, ValueError), match=r"fixing|FIXING"):
-        builder().build_as_of(market, dt.date(2025, 2, 1))
+        builder().build(market, dt.date(2025, 2, 1))
     market.insert_series(ScalarTimeSeries("FIXING:USD-SOFR-3M", [(dt.date(2025, 1, 13), 0.06)], "step", "error"))
     release = dt.date(2025, 1, 13)
-    projected = builder().build_as_of(market, release)
-    published = builder().build_as_of(market.with_published_fixings(release, ["USD-SOFR-3M"]), release)
+    projected = builder().build(market, release)
+    published = builder().build(market.with_published_fixings(release, ["USD-SOFR-3M"]), release)
     assert next(flow.rate for flow in projected.get_flows() if flow.kind == CFKind.FLOATING) != pytest.approx(0.06)
     assert next(flow.rate for flow in published.get_flows() if flow.kind == CFKind.FLOATING) == pytest.approx(0.06)
-    schedule = builder().build_as_of(market, dt.date(2025, 2, 1))
+    schedule = builder().build(market, dt.date(2025, 2, 1))
     coupon = next(flow for flow in schedule.get_flows() if flow.kind == CFKind.FLOATING)
     assert coupon.rate == pytest.approx(0.06, abs=1e-12)
     assert coupon.amount.amount == pytest.approx(15_000.0, abs=1e-8)
@@ -1951,7 +1933,6 @@ def test_accrual_config_defaults_and_index_currency() -> None:
         CashFlowSchedule,
         CouponType,
         FixedCouponSpec,
-        ScheduleParams,
     )
     from finstack_quant.core.money import Money
 
@@ -1964,7 +1945,7 @@ def test_accrual_config_defaults_and_index_currency() -> None:
             FixedCouponSpec(
                 rate=Decimal("0.05"),
                 coupon_type=CouponType.PIK,
-                schedule=ScheduleParams.semiannual_30360(),
+                schedule=_semiannual_30360(),
             )
         )
         .build(None)
@@ -2136,11 +2117,17 @@ def test_overnight_fixings_match_wasm() -> None:
     market.insert_series(
         ScalarTimeSeries("FIXING:USD-SOFR", [(dt.date(2025, 1, day), rate) for day, rate in days], "step", "error")
     )
-    spec = FloatingRateSpec.sofr("0")
+    spec = _sofr_rate("0")
     table = spec.overnight_fixings("2025-01-06", "2025-01-13", market, "2025-01-14").to_pandas()
     assert table["weight_days"].tolist() == [1, 1, 1, 1, 3]
     assert table["published"].all()
     # Offline 40-digit Decimal replay.
     assert table["accrued_return"].iloc[-1] == pytest.approx(0.0008335839765070544, abs=1e-15)
+    term = FloatingRateSpec(
+        index_id="USD-SOFR-3M",
+        forward_curve_id="USD-SOFR-3M",
+        spread_bp="0",
+        reset_frequency=Tenor.parse("3M"),
+    )
     with pytest.raises(ValueError, match="overnight compounding"):
-        FloatingRateSpec.euribor_3m("0").overnight_fixings("2025-01-06", "2025-01-13", market, "2025-01-14")
+        term.overnight_fixings("2025-01-06", "2025-01-13", market, "2025-01-14")

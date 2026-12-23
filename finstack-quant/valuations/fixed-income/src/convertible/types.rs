@@ -978,7 +978,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
                 },
             );
         }
-        let mut schedule = pricing::build_convertible_schedule(self, curves)?;
+        let schedule = pricing::build_convertible_schedule(self, curves, as_of)?;
         let mandatory = match self.conversion.policy {
             ConversionPolicy::MandatoryOn(date) => Some(date),
             ConversionPolicy::MandatoryVariable {
@@ -987,18 +987,18 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
             _ => None,
         };
         if let Some(date) = mandatory.filter(|date| *date < as_of) {
-            schedule.retain_flows(|flow| {
+            let (mut flows, notional, day_count, meta) = schedule.into_parts();
+            flows.retain(|flow| {
                 flow.get_date() > as_of
                     && !flow.get_kind().is_principal_like()
                     && flow
                         .get_accrual()
                         .as_ref()
                         .is_some_and(|period| period.get_end() <= date)
-            })?;
+            });
+            return CashFlowSchedule::from_flows(flows, notional, day_count, meta);
         }
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-        ))
+        Ok(schedule)
     }
 }
 
@@ -1079,7 +1079,7 @@ mod tests {
     fn test_cashflow_provider_matches_convertible_schedule_builder() {
         let bond = ConvertibleBond::example().expect("example should build");
         let market = finstack_quant_core::market_data::context::MarketContext::new();
-        let expected = super::pricing::build_convertible_schedule(&bond, &market)
+        let expected = super::pricing::build_convertible_schedule(&bond, &market, bond.issue_date)
             .expect("schedule should build");
         let actual = bond
             .cashflow_schedule(&market, bond.issue_date)

@@ -948,7 +948,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
             });
         }
 
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             detailed_flows,
             self.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
@@ -957,11 +957,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
                 } else {
                     Money::zero(self.notional.currency())
                 }),
-                ..Default::default()
+                meta: finstack_quant_cashflows::builder::CashFlowMeta {
+                    representation:
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                    ..Default::default()
+                },
             },
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        )
     }
 }

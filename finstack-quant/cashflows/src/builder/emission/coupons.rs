@@ -38,7 +38,7 @@ use std::sync::Arc;
 pub(in crate::builder) struct IndexSource<'a> {
     curve: Option<Arc<ForwardCurve>>,
     fixings: Option<&'a ScalarTimeSeries>,
-    /// Observation cutoff: the caller's date, else the curve base date.
+    /// Valuation date, or the market's later fixings-known-through date.
     as_of: Option<Date>,
     published_today: bool,
 }
@@ -47,16 +47,16 @@ impl<'a> IndexSource<'a> {
     pub(in crate::builder) fn new(
         leg: &CouponLeg,
         market: Option<&'a MarketContext>,
-        observation_date: Option<Date>,
+        as_of: Option<Date>,
     ) -> Self {
         let CouponRate::Floating(terms) = &leg.rate else {
             return Self::default();
         };
         let index_id = terms.spec.index_id.as_str();
         let curve = market.and_then(|m| m.get_forward(&terms.spec.forward_curve_id).ok());
-        let as_of = observation_date
-            .map(|as_of| market.map_or(as_of, |m| m.get_information_date(as_of)))
-            .or_else(|| curve.as_deref().map(ForwardCurve::base_date));
+        let as_of = market
+            .zip(as_of)
+            .map(|(m, date)| m.get_information_date(date));
         Self {
             fixings: market.and_then(|m| m.get_series(fixing_series_id(index_id)).ok()),
             published_today: market
@@ -69,13 +69,10 @@ impl<'a> IndexSource<'a> {
 
     fn cutoff(&self, spec: &FloatingRateSpec) -> Result<Date> {
         self.as_of.ok_or_else(|| {
-            InputError::NotFound {
-                id: format!(
-                    "valuation cutoff or forward curve '{}' for {}",
-                    spec.forward_curve_id, spec.index_id
-                ),
-            }
-            .into()
+            Error::Validation(format!(
+                "floating coupon on {} needs a market and an as_of date",
+                spec.index_id
+            ))
         })
     }
 

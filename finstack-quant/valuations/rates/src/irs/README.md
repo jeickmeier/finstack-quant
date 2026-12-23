@@ -90,8 +90,7 @@ a silent projection.
 
 RFR presets (cleared-OIS conventions — plain in-arrears, no lookback):
 `FloatingLegCompounding::{sofr, fedfunds, sonia, estr, tona, saron}()`. For
-FRN-style legs there are `sofr_observation_shift()` and
-`sonia_observation_shift()` (no €STR/TONA/SARON shift preset), plus
+FRN-style legs set `CompoundedWithObservationShift { shift_days }` or
 `rate_cutoff(cutoff_days)`.
 
 **A preset sets the compounding method only — never the day count.** The leg's

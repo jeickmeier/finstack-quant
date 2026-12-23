@@ -49,11 +49,18 @@ class CashFlowBuilder(_FactoryOnly):
     >>> from decimal import Decimal
     >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
     >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.core.dates import Tenor
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("3M"),
+    ...     day_count="act_360",
+    ...     calendar_id="weekends_only",
+    ...     business_day_convention="modified_following",
+    ... )
     >>> schedule = (
     ...     CashFlowSchedule
     ...     .builder()
     ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.quarterly_act360()))
+    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
     ...     .build()
     ... )
     >>> len(schedule.get_flows())
@@ -129,12 +136,19 @@ class CashFlowBuilder(_FactoryOnly):
         ... )
         >>> from finstack_quant.core.cashflow import CFKind
         >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("6M"),
+        ...     day_count="30_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
         >>> schedule = (
         ...     CashFlowSchedule
         ...     .builder()
         ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
         ...     .principal_exchange(PrincipalExchange.NONE)
-        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
         ...     .build()
         ... )
         >>> all(cf.kind != CFKind.NOTIONAL for cf in schedule.get_flows())
@@ -529,7 +543,11 @@ class CashFlowBuilder(_FactoryOnly):
         """
         ...
 
-    def build(self, market: MarketContext | None = None) -> CashFlowSchedule:
+    def build(
+        self,
+        market: MarketContext | None = None,
+        as_of: datetime.date | str | None = None,
+    ) -> CashFlowSchedule:
         """
         Compile the configured legs into a canonical cashflow schedule.
 
@@ -537,9 +555,13 @@ class CashFlowBuilder(_FactoryOnly):
         ----------
         market : MarketContext, optional
             Market context supplying observed fixings and forward curves for
-            floating coupons. Without ``as_of`` each forward curve's base date
-            is the observation cutoff. Fixed coupons and deterministic fees
-            do not require a market context.
+            floating coupons. Fixed coupons and deterministic fees do not
+            require a market context.
+        as_of : datetime.date | str, optional
+            Valuation date, required with a floating coupon. Releases before it
+            need exact historical fixings. On this date the market snapshot
+            identifies which indices have published. Later releases are
+            projected from their forward curves.
 
         Returns
         -------
@@ -557,38 +579,11 @@ class CashFlowBuilder(_FactoryOnly):
             Invalid accrual grids include end-of-month rolling with either
             IMM rule, ACT/ACT ICMA with third-Wednesday IMM, and a plain
             ACT/ACT ICMA end-of-month grid whose regular anchor is not month-end.
-            Published observations require exact value-date fixings.
+            Published observations require exact value-date fixings, and a
+            floating coupon requires ``market`` and ``as_of``.
         RuntimeError
             If an operational or numerical computation failure occurs during
             construction.
-        """
-        ...
-
-    def build_as_of(self, market: MarketContext, as_of: datetime.date | str) -> CashFlowSchedule:
-        """Build cashflows with an explicit historical-observation cutoff.
-
-        Parameters
-        ----------
-        market : MarketContext
-            Projection curves and exact historical index fixings.
-        as_of : datetime.date
-            Releases before this date require exact historical fixings. On this
-            date the market snapshot identifies which indices have published.
-            Outstanding releases are projected from their forward curves.
-
-        Returns
-        -------
-        CashFlowSchedule
-            Canonical cashflows containing realized and projected coupons.
-
-        Raises
-        ------
-        KeyError
-            If principal or required market data is missing.
-        ValueError
-            If dates, schedule inputs, or required historical fixings are invalid.
-        RuntimeError
-            If numerical computation fails during cashflow construction.
         """
         ...
 

@@ -933,6 +933,7 @@
   "CFKind": [],
   "CagrDayCount": [],
   "CalendarMetadata": ["id", "ignore_weekends", "name", "supported_periods"],
+  "CalendarYearCash": ["other_cash", "principal_cash", "year"],
   "CalendarYearLadderRow": ["non_principal", "principal", "pv", "year"],
   "CalibrationConfig": [
     "compute_diagnostics",

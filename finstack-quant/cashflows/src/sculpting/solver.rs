@@ -946,7 +946,7 @@ mod tests {
             .amortization(res.amortization.clone());
         configure_cashflows(&mut builder, req).expect("configure rate and fee legs");
         builder
-            .build_with_cutoff(market, req.as_of)
+            .build(market, req.as_of)
             .expect("round-trip CashFlowSchedule::builder")
     }
 
@@ -1183,7 +1183,7 @@ mod tests {
             },
             periodic_fee_bp: Decimal::ZERO,
             constraints: SculptingConstraints::default(),
-            as_of: None,
+            as_of: Some(d(2025, Month::January, 2)),
         };
         let imm_res = sculpt_debt(&imm_req, Some(&market)).expect("IMM multi-reset sculpt");
         check_sculpted(
@@ -1214,7 +1214,17 @@ mod tests {
     fn sculpt_debt_rejects_holiday_adjusted_maturity_outside_request_range() {
         let issue = d(2025, Month::January, 1);
         let maturity = d(2026, Month::January, 1);
-        let mut schedule = ScheduleParams::quarterly_act360();
+        let mut schedule = ScheduleParams {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::ShortFront,
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
+        };
         schedule.calendar_id = "usny".into();
         schedule.adjust_accrual_dates = true;
 

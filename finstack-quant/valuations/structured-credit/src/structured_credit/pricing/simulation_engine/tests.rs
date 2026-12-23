@@ -6,7 +6,7 @@ mod cases {
     use crate::structured_credit::types::{
         CallScope, DealFees, IncentiveFeeSpec, RecipientType, StructuredCredit,
     };
-    use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
+    use finstack_quant_cashflows::aggregation::cash_total;
 
     use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
@@ -49,8 +49,9 @@ mod cases {
         deal.maturity = date!(2024 - 06 - 30);
         deal.pool.reinvestment_period = None;
         deal.cleanup_call_decimal = None;
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         for asset in &mut deal.pool.assets {
             asset.maturity = deal.maturity;
         }
@@ -92,8 +93,9 @@ mod cases {
         deal.maturity = date!(2024 - 06 - 30);
         deal.pool.reinvestment_period = None;
         deal.cleanup_call_decimal = None;
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         for asset in &mut deal.pool.assets {
             asset.maturity = deal.maturity;
         }
@@ -149,8 +151,9 @@ mod cases {
             cure_level: Some(1.40),
             ..CoverageTrigger::new(1.30, consequence)
         });
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         deal
     }
 
@@ -237,8 +240,9 @@ mod cases {
         use crate::structured_credit::{ReinvestmentCriteria, ReinvestmentPeriod};
         let mut deal = StructuredCredit::example().expect("example");
         let first = deal.first_payment_date;
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.36);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.36).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         deal.pool.reinvestment_period = Some(ReinvestmentPeriod {
             end: first,
             is_active: true,
@@ -304,7 +308,8 @@ mod cases {
             ReinvestmentCriteria, ReinvestmentPeriod, TriggerConsequence,
         };
         let mut deal = production_trigger_deal(TriggerConsequence::StopReinvestment);
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.36);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.36).expect("valid model");
         deal.pool.reinvestment_period = Some(ReinvestmentPeriod {
             end: deal.maturity,
             is_active: true,
@@ -347,8 +352,9 @@ mod cases {
     #[test]
     fn production_waterfall_terminal_spread_is_interest_and_conserved() {
         let mut deal = StructuredCredit::example().expect("example");
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         let market = MarketContext::new();
         let baseline = simulate_with_source(
             &deal,
@@ -435,8 +441,9 @@ mod cases {
             .expect("equity"),
         ])
         .expect("capital structure");
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         let waterfall = deal.create_waterfall().expect("production waterfall");
         let mut state = SimulationState::new(
             &deal.pool,
@@ -483,8 +490,9 @@ mod cases {
     fn production_waterfall_inactive_reinvestment_pays_principal() {
         use crate::structured_credit::{ReinvestmentCriteria, ReinvestmentPeriod};
         let mut deal = StructuredCredit::example().expect("example");
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.36);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.36).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         deal.pool.reinvestment_period = Some(ReinvestmentPeriod {
             end: deal.maturity,
             is_active: false,
@@ -1046,9 +1054,12 @@ mod cases {
         };
         // 60% CPR: the pool factor crosses below 10% within ~4 years, well
         // before maturity, so a cleanup call genuinely fires mid-life.
-        instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.60);
-        instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        instrument.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.60).expect("valid model");
+        instrument.credit_model.default_spec =
+            DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        instrument.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         instrument
     }
 
@@ -1153,9 +1164,12 @@ mod cases {
             )
             .expect("valid structured-credit dates")
             .with_calendar_id("nyse");
-            instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
-            instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-            instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+            instrument.credit_model.prepayment_spec =
+                PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
+            instrument.credit_model.default_spec =
+                DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+            instrument.credit_model.recovery_spec =
+                RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
             instrument
         };
 
@@ -1259,9 +1273,12 @@ mod cases {
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
         // Heavy prepayment + heavy default running together.
-        instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.40);
-        instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.30);
-        instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+        instrument.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.40).expect("valid model");
+        instrument.credit_model.default_spec =
+            DefaultModelSpec::constant_cdr(0.30).expect("valid model");
+        instrument.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
 
         let market = MarketContext::new()
             .insert(cc_discount_curve())
@@ -1356,9 +1373,12 @@ mod cases {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
-        instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
-        instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 6);
+        instrument.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
+        instrument.credit_model.default_spec =
+            DefaultModelSpec::constant_cdr(0.05).expect("valid model");
+        instrument.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.40, 6).expect("valid model");
 
         let market = MarketContext::new()
             .insert(cc_discount_curve())
@@ -1380,7 +1400,7 @@ mod cases {
             .values()
             .flat_map(|r| r.cashflows.iter().copied())
             .collect();
-        let cash = aggregate_cashflows_checked(&rows, Currency::USD).expect("cash");
+        let cash = cash_total(&rows, Currency::USD).expect("cash");
         assert!(
             (cash.amount() - 116_465_204.248_799_68).abs() < 1e-6,
             "{cash}"
@@ -1576,8 +1596,9 @@ mod cases {
             },
         )
         .expect("level-pay ABS");
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         deal
     }
 
@@ -1765,9 +1786,12 @@ mod cases {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        instrument.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        instrument.credit_model.default_spec =
+            DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        instrument.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         instrument
     }
 
@@ -1784,7 +1808,7 @@ mod cases {
             .values()
             .flat_map(|tc| tc.cashflows.iter().copied())
             .collect();
-        finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(&rows, Currency::USD)
+        finstack_quant_cashflows::aggregation::cash_total(&rows, Currency::USD)
             .expect("distributed cash")
             .amount()
     }
@@ -1866,9 +1890,12 @@ mod cases {
             )
             .expect("valid structured-credit dates")
             .with_calendar_id("nyse");
-            deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-            deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-            deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+            deal.credit_model.prepayment_spec =
+                PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+            deal.credit_model.default_spec =
+                DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+            deal.credit_model.recovery_spec =
+                RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
             deal.waterfall_rules = Some(WaterfallRules {
                 excess_spread: Some(ExcessSpreadSpec {
                     target_balance: Money::from((10_000_000_i64, Currency::USD)),
@@ -2013,10 +2040,13 @@ mod cases {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
+        instrument.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
         // Sustained defaults erode the pool and therefore the OC ratio.
-        instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
-        instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        instrument.credit_model.default_spec =
+            DefaultModelSpec::constant_cdr(0.05).expect("valid model");
+        instrument.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         instrument.coverage_triggers = triggers;
         instrument
     }
@@ -2088,9 +2118,12 @@ mod cases {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03);
-        instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        instrument.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        instrument.credit_model.default_spec =
+            DefaultModelSpec::constant_cdr(0.03).expect("valid model");
+        instrument.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         instrument.coverage_triggers = triggers;
         instrument
     }
@@ -2479,9 +2512,12 @@ mod cases {
             .expect("valid structured-credit dates")
             .with_calendar_id("nyse")
         };
-        instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.30);
-        instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 24);
+        instrument.credit_model.default_spec =
+            DefaultModelSpec::constant_cdr(0.30).expect("valid model");
+        instrument.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        instrument.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.40, 24).expect("valid model");
         instrument
     }
 
@@ -2661,9 +2697,12 @@ mod cases {
             // CDR 20%: defaults occur in every period including the final
             // year, so with a 12-month lag the queue is non-empty at the
             // final scheduled date. No prepayments, 40% recovery.
-            instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.20);
-            instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-            instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, lag_months);
+            instrument.credit_model.default_spec =
+                DefaultModelSpec::constant_cdr(0.20).expect("valid model");
+            instrument.credit_model.prepayment_spec =
+                PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+            instrument.credit_model.recovery_spec =
+                RecoveryModelSpec::with_lag(0.40, lag_months).expect("valid model");
             instrument
         };
 
@@ -2695,7 +2734,7 @@ mod cases {
                 .values()
                 .flat_map(|r| r.cashflows.iter().copied())
                 .collect();
-            let cash = aggregate_cashflows_checked(&rows, Currency::USD).expect("deal cash");
+            let cash = cash_total(&rows, Currency::USD).expect("deal cash");
             assert!(
                 (cash.amount() - 83_841_976.206_869_29).abs() < 1e-6,
                 "{cash}"
@@ -2722,7 +2761,7 @@ mod cases {
 
     fn sum_on(flows: &[(Date, Money)], date: Date) -> f64 {
         let rows: Vec<_> = flows.iter().copied().filter(|(d, _)| *d == date).collect();
-        aggregate_cashflows_checked(&rows, Currency::USD)
+        cash_total(&rows, Currency::USD)
             .expect("dated flows")
             .amount()
     }
@@ -2982,8 +3021,9 @@ mod cases {
     #[test]
     fn recoveries_settling_after_the_last_period_carry_their_own_date() {
         let mut deal = clo_with_mezz(Vec::new());
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.20);
-        deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 18);
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.20).expect("valid model");
+        deal.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.40, 18).expect("valid model");
         let run = run_reconciled(&deal);
         let last = run.diagnostics.periods.last().expect("period");
         let later = last
@@ -3005,7 +3045,7 @@ mod cases {
             scope: CallScope::Deal,
             after_early_amortization_months: None,
         });
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         let mut fees = DealFees::clo_standard(Currency::USD);
         fees.incentive_fee = Some(IncentiveFeeSpec {
             hurdle_irr: 0.0,
@@ -3117,7 +3157,7 @@ mod cases {
         assert!(flows.principal_flows.len() > 1);
         assert_eq!(flows.total_interest.amount(), 0.0);
         assert!((flows.total_principal.amount() - 2_000_000.0).abs() <= RECONCILE_TOLERANCE);
-        let cash = aggregate_cashflows_checked(&flows.cashflows, Currency::USD)
+        let cash = cash_total(&flows.cashflows, Currency::USD)
             .expect("class B")
             .amount();
         assert!((cash - 2_000_000.0).abs() <= RECONCILE_TOLERANCE);
@@ -3316,7 +3356,7 @@ mod cases {
         use crate::structured_credit::types::CoverageTestSpec;
         let mut deal = oc_trigger_deal(vec![CoverageTestSpec::oc("CLASS_A", 1.20)]);
         // No recovery cash pays the senior note down, so the ratio only erodes.
-        deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+        deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
         let run = run_reconciled(&deal);
         let tests: Vec<(Date, bool)> = run
             .diagnostics
@@ -3345,7 +3385,7 @@ mod cases {
     fn first_breach_is_none_when_the_test_always_passes() {
         use crate::structured_credit::types::CoverageTestSpec;
         let mut deal = oc_trigger_deal(vec![CoverageTestSpec::oc("CLASS_A", 1.01)]);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         let run = run_reconciled(&deal);
         assert_eq!(
             run.diagnostics.first_breaches,
@@ -3423,7 +3463,7 @@ mod cases {
     #[test]
     fn credit_enhancement_matches_a_hand_calculation() {
         let mut deal = clo_with_mezz(Vec::new());
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         let run = run_reconciled(&deal);
         let first = &run.diagnostics.periods[0];
         assert_eq!(first.pool_balance.amount(), 10_000_000.0);
@@ -3443,7 +3483,8 @@ mod cases {
     #[test]
     fn credit_enhancement_follows_end_of_period_balances() {
         let mut deal = clo_with_mezz(Vec::new());
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
         let run = run_reconciled(&deal);
         let period = &run.diagnostics.periods[3];
         // Independent four-quarter roll-forward at 3% CDR and 20% CPR,
@@ -3529,7 +3570,8 @@ mod cases {
             mk("EQ", TrancheSeniority::Equity, 0.0, 10.0, 1_000_000.0, 0.0),
         ])
         .expect("structure");
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
         deal.waterfall_rules = Some(crate::structured_credit::WaterfallRules {
             step_down: Some(crate::structured_credit::StepDownSpec {
                 step_down_date: deal.closing_date,

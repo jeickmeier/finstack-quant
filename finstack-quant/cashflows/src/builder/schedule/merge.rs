@@ -33,28 +33,6 @@ pub(super) fn merge_matching_option<T: Copy + PartialEq>(
     });
 }
 
-/// Outstanding principal on `date` from a balance path.
-///
-/// The balance is the last after-event balance dated on or before `date`, so
-/// an event on `date` counts, or `initial` before the first event.
-///
-/// # Arguments
-///
-/// * `path` - After-event balances in date order, as returned by
-///   [`CashFlowSchedule::outstanding_by_date`].
-/// * `date` - Date the balance is read at.
-/// * `initial` - Balance before the first event, in the path's currency.
-///
-/// # Returns
-///
-/// The raw outstanding amount in the path's currency without clamping.
-pub fn outstanding_on(path: &[(Date, Money)], date: Date, initial: f64) -> f64 {
-    path.partition_point(|(event_date, _)| *event_date <= date)
-        .checked_sub(1)
-        .and_then(|last| path.get(last))
-        .map_or(initial, |(_, balance)| balance.amount())
-}
-
 /// Merge multiple schedules into one deterministic composite schedule.
 ///
 /// Concatenates flows from every input schedule, including mixed-currency
@@ -166,7 +144,10 @@ impl CashFlowSchedule {
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_cashflows::builder::{CashFlowSchedule, FixedCouponSpec, CouponType, ScheduleParams};
+    /// use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
+    /// use finstack_quant_cashflows::builder::{
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+    /// };
     /// use finstack_quant_core::{currency::Currency, dates::Date, money::Money};
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -181,46 +162,31 @@ impl CashFlowSchedule {
     ///     .fixed_cf(FixedCouponSpec {
     ///         coupon_type: CouponType::Cash,
     ///         rate: dec!(0.05),
-    ///         schedule: ScheduleParams::semiannual_30360(),
+    ///         schedule: ScheduleParams {
+    ///             frequency: Tenor::semi_annual(),
+    ///             day_count: DayCount::Thirty360,
+    ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///             calendar_id: "weekends_only".into(),
+    ///             stub: StubKind::ShortFront,
+    ///             end_of_month: false,
+    ///             payment_lag_days: 0,
+    ///             adjust_accrual_dates: false,
+    ///             roll_rule: RollRule::None,
+    ///         },
     ///     })
-    ///     .build(None)?;
-    /// let pvs: Vec<f64> = schedule.get_flows().iter().map(|f| f.get_amount().amount()).collect();
-    /// let ladder = schedule.calendar_year_ladder(&pvs)?;
+    ///     .build(None, None)?;
+    /// let ladder = schedule.calendar_year_ladder()?;
     /// assert_eq!(ladder.first().map(|row| row.year), Some(2025));
     /// # Ok(())
     /// # }
     /// ```
     pub fn calendar_year_ladder(
         &self,
-        pvs: &[f64],
-    ) -> finstack_quant_core::Result<Vec<crate::aggregation::CalendarYearLadderRow>> {
-        if let Some(first) = self.flows.first() {
-            let expected = first.get_amount().currency();
-            for flow in &self.flows {
-                if flow.get_amount().currency() != expected {
-                    return Err(finstack_quant_core::Error::CurrencyMismatch {
-                        expected,
-                        actual: flow.get_amount().currency(),
-                    });
-                }
-            }
-        }
-        if self.flows.len() != pvs.len() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "calendar_year_ladder requires equal lengths, got flows={}, pvs={}",
-                self.flows.len(),
-                pvs.len()
-            )));
-        }
-        crate::aggregation::calendar_year_ladder_rows(self.flows.iter().zip(pvs).map(
-            |(flow, &pv)| {
-                (
-                    flow.get_date(),
-                    Ok(flow.get_kind()),
-                    flow.get_amount().amount(),
-                    pv,
-                )
-            },
-        ))
+    ) -> finstack_quant_core::Result<Vec<crate::aggregation::CalendarYearCash>> {
+        crate::aggregation::calendar_year_ladder(
+            self.flows
+                .iter()
+                .filter(|flow| flow.get_kind().is_cash_settlement()),
+        )
     }
 }

@@ -85,9 +85,17 @@ pub fn accrued_interest_amount(
 /// ```typescript
 /// import init, { cashflows } from "finstack-quant-wasm";
 /// await init();
+/// const terms = {
+///   rate: "0.05",
+///   coupon_type: "cash",
+///   frequency: { count: 6, unit: "months" },
+///   day_count: "30_360",
+///   business_day_convention: "modified_following",
+///   calendar_id: "weekends_only",
+/// };
 /// const schedule = cashflows.CashFlowSchedule.builder()
 ///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2027-01-15")
-///   .fixedCf({ rate: "0.05", coupon_type: "cash", ...cashflows.scheduleParamsSemiannual30360() })
+///   .fixedCf(terms)
 ///   .build();
 /// const index = cashflows.AccrualIndex.build(schedule);
 /// console.log(index.accruedAt("2025-04-15").amount);

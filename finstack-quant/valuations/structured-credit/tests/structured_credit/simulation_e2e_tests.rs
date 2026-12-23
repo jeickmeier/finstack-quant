@@ -169,9 +169,10 @@ fn build_simple_clo(
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
 
-    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-    clo.credit_model.recovery_spec = RecoveryModelSpec::with_lag(recovery, recovery_lag);
+    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
+    clo.credit_model.recovery_spec =
+        RecoveryModelSpec::with_lag(recovery, recovery_lag).expect("valid model");
     clo
 }
 
@@ -269,11 +270,8 @@ fn assert_quarterly_distributions(
             (&tranche.interest_flows, interest),
             (&tranche.cashflows, receipts),
         ] {
-            let paid = finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
-                flows,
-                Currency::USD,
-            )
-            .expect("USD flows");
+            let paid = finstack_quant_cashflows::aggregation::cash_total(flows, Currency::USD)
+                .expect("USD flows");
             assert!(
                 (paid.amount() - amount).abs() < 0.01,
                 "CPR {cpr}, CDR {cdr}, {id}: {paid:?} vs {amount}"
@@ -454,11 +452,8 @@ fn e2e_pik_accretes_when_cash_insufficient() {
     assert!((mz.pik_flows[1].1.amount() - 231_481.25).abs() < 1e-6);
     assert_eq!(mz.total_deferred.amount(), 0.0);
     assert_eq!(results["EQ"].total_interest.amount(), 0.0);
-    let total = finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
-        &mz.pik_flows,
-        Currency::USD,
-    )
-    .expect("capitalizations");
+    let total = finstack_quant_cashflows::aggregation::cash_total(&mz.pik_flows, Currency::USD)
+        .expect("capitalizations");
     // Quarterly 7% ACT/360 on the accreting mezzanine balance, with
     // USD 500k annual cash after the 5% senior coupon.
     assert!((total.amount() - 5_423_451.017_903_855).abs() < 1e-6);
@@ -830,9 +825,9 @@ fn e2e_multi_asset_pool_aggregates_correctly() {
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
 
-    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    clo.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    clo.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
 
     let results = clo
         .run_simulation(&market, as_of())

@@ -13,11 +13,18 @@ Examples
 >>> from finstack_quant.cashflows.accrual import accrued_interest_amount
 >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
 >>> from finstack_quant.core.money import Money
+>>> from finstack_quant.core.dates import Tenor
+>>> params = ScheduleParams(
+...     frequency=Tenor.parse("6M"),
+...     day_count="30_360",
+...     calendar_id="weekends_only",
+...     business_day_convention="modified_following",
+... )
 >>> schedule = (
 ...     CashFlowSchedule
 ...     .builder()
 ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
 ...     .build(None)
 ... )
 >>> accrued_interest_amount(schedule, datetime.date(2025, 4, 15)).amount
@@ -385,11 +392,18 @@ class AccrualIndex(_FactoryOnly):
     >>> from finstack_quant.cashflows.accrual import AccrualIndex
     >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
     >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.core.dates import Tenor
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("6M"),
+    ...     day_count="30_360",
+    ...     calendar_id="weekends_only",
+    ...     business_day_convention="modified_following",
+    ... )
     >>> schedule = (
     ...     CashFlowSchedule
     ...     .builder()
     ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
     ...     .build(None)
     ... )
     >>> index = AccrualIndex.build(schedule)
@@ -435,11 +449,18 @@ class AccrualIndex(_FactoryOnly):
         >>> from finstack_quant.cashflows.accrual import AccrualIndex
         >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
         >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("6M"),
+        ...     day_count="30_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
         >>> schedule = (
         ...     CashFlowSchedule
         ...     .builder()
         ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
         ...     .build(None)
         ... )
         >>> AccrualIndex.build(schedule) is not None
@@ -468,11 +489,18 @@ class AccrualIndex(_FactoryOnly):
         >>> from finstack_quant.cashflows.accrual import AccrualIndex
         >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
         >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("6M"),
+        ...     day_count="30_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
         >>> schedule = (
         ...     CashFlowSchedule
         ...     .builder()
         ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
         ...     .build(None)
         ... )
         >>> str(AccrualIndex.build(schedule).get_currency())
@@ -549,11 +577,18 @@ def accrued_interest_amount(
     >>> from finstack_quant.cashflows.accrual import accrued_interest_amount
     >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
     >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.core.dates import Tenor
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("6M"),
+    ...     day_count="30_360",
+    ...     calendar_id="weekends_only",
+    ...     business_day_convention="modified_following",
+    ... )
     >>> schedule = (
     ...     CashFlowSchedule
     ...     .builder()
     ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360()))
+    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
     ...     .build(None)
     ... )
     >>> accrued_interest_amount(schedule, datetime.date(2025, 4, 15)).amount

@@ -1,11 +1,14 @@
 use super::super::types::RevolvingCredit;
 use super::schedule::*;
-use finstack_quant_cashflows::builder::{FloatingLegCompounding, RateSpec};
+use finstack_quant_cashflows::builder::{
+    FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication, RateSpec,
+};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
+use rust_decimal::Decimal;
 use time::Month;
 
 fn create_test_facility(
@@ -155,7 +158,6 @@ fn test_build_reset_dates_floating_returns_some() {
 #[test]
 fn floating_projection_applies_full_coupon_economics() {
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use rust_decimal::Decimal;
 
     let reset = Date::from_calendar_date(2025, Month::January, 2).expect("date");
     let spec = finstack_quant_cashflows::builder::FloatingRateSpec {
@@ -200,7 +202,6 @@ fn floating_projection_applies_full_coupon_economics() {
 #[test]
 fn overnight_index_uses_shared_compounding_engine() {
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use rust_decimal::Decimal;
 
     let start = Date::from_calendar_date(2025, Month::January, 2).expect("date");
     let end = Date::from_calendar_date(2025, Month::April, 2).expect("date");
@@ -255,7 +256,6 @@ fn overnight_index_uses_shared_compounding_engine() {
 #[test]
 fn overnight_index_rate_is_quoted_on_the_index_day_count() {
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use rust_decimal::Decimal;
     use time::macros::date;
 
     let coupon_start = date!(2023 - 03 - 01);
@@ -332,7 +332,25 @@ fn segments_cut_on_closed_days_average_the_fixings_of_their_own_days() {
         SeriesExtrapolation::Error,
     )
     .expect("fixings");
-    let spec = finstack_quant_cashflows::builder::FloatingRateSpec::sofr(0.into());
+    let spec = FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp: 0.into(),
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    };
     let rate = |compounding, accrual_start, accrual_end| {
         project_revolver_overnight_rate(
             RevolverOvernightProjection {
@@ -412,7 +430,6 @@ fn overnight_index_floor_applies_daily_or_per_period() {
     };
     use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use rust_decimal::Decimal;
     use time::macros::date;
 
     let start = Date::from_calendar_date(2025, Month::January, 2).expect("date");
@@ -652,7 +669,6 @@ fn resolve_fixings_propagates_invalid_index_id_and_allows_missing_valid_series()
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-    use rust_decimal::Decimal;
     use time::macros::date;
 
     let start = date!(2025 - 01 - 02);

@@ -2,16 +2,30 @@
 //!
 //! Expected dates are read off a calendar.
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FixedCouponSpec, FloatingRateSpec, ScheduleParams,
+    CashFlowSchedule, CouponType, FixedCouponSpec, FloatingRateSpec, RollRule, ScheduleParams,
     term_reset_starts,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, StubKind};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use rust_decimal_macros::dec;
 use serde_json::json;
 use time::macros::date;
+
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
 
 fn monthly_resets(start: Date, end: Date, stub: StubKind) -> Vec<Date> {
     let rate: FloatingRateSpec = serde_json::from_value(json!({
@@ -23,7 +37,7 @@ fn monthly_resets(start: Date, end: Date, stub: StubKind) -> Vec<Date> {
     .expect("rate spec");
     let schedule = ScheduleParams {
         stub,
-        ..ScheduleParams::quarterly_act360()
+        ..quarterly_act360()
     };
     term_reset_starts(&rate, &schedule, start, end)
         .expect("reset grid")
@@ -113,13 +127,13 @@ fn a_settlement_step_starts_with_the_next_period_and_moves_no_date() {
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.08),
-            schedule: ScheduleParams::quarterly_act360(),
+            schedule: quarterly_act360(),
         })
         .coupon_type_steps(vec![
             (date!(2025 - 03 - 31), CouponType::Pik),
             (date!(2025 - 08 - 14), CouponType::Cash),
         ])
-        .build(None)
+        .build(None, None)
         .expect("schedule builds");
     let coupons: Vec<_> = schedule
         .get_flows()
@@ -153,6 +167,6 @@ fn a_settlement_step_starts_with_the_next_period_and_moves_no_date() {
     let unordered = CashFlowSchedule::builder()
         .principal(Money::from((100_i64, Currency::USD)), issue, maturity)
         .coupon_type_steps(vec![(maturity, CouponType::Pik), (issue, CouponType::Cash)])
-        .build(None);
+        .build(None, None);
     assert!(unordered.is_err());
 }

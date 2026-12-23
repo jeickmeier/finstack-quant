@@ -46,7 +46,7 @@ fn bond_deal(bond: Bond) -> StructuredCredit {
         senior_coupon: 0.04,
         equity: 10_000_000.0,
     });
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0);
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
     deal
 }
 
@@ -117,13 +117,14 @@ fn assert_amount(actual: f64, expected: f64, what: &str) {
 fn instrument_pools_deliver_lifetime_default_targets_at_any_prepayment_speed() {
     let net_loss_pct: Vec<f64> = (1..=60_u8).map(|month| f64::from(month) / 10.0).collect();
     for default_spec in [
-        DefaultModelSpec::timing(0.10, vec![20.0; 5]),
-        DefaultModelSpec::cumulative_loss(net_loss_pct, 0.6),
+        DefaultModelSpec::timing(0.10, vec![20.0; 5]).expect("valid model"),
+        DefaultModelSpec::cumulative_loss(net_loss_pct, 0.6).expect("valid model"),
     ] {
         for cpr in [0.0, 0.20] {
             let mut deal = bond_deal(bullet());
             deal.credit_model.default_spec = default_spec.clone();
-            deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
+            deal.credit_model.prepayment_spec =
+                PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
             let periods = periods(&deal, CLOSE);
             assert_eq!(periods.len(), 20);
             for period in &periods {
@@ -147,7 +148,8 @@ fn a_seasoned_instrument_pool_sizes_the_target_on_its_original_balance() {
         },
     );
     let mut deal = bond_deal(bond);
-    deal.credit_model.default_spec = DefaultModelSpec::timing(0.10, vec![20.0; 5]);
+    deal.credit_model.default_spec =
+        DefaultModelSpec::timing(0.10, vec![20.0; 5]).expect("valid model");
     let periods = periods(&deal, date!(2025 - 01 - 16));
     assert_eq!(periods[0].payment_date, date!(2025 - 04 - 15));
     assert_amount(
@@ -174,7 +176,8 @@ fn a_drawing_instrument_pool_keeps_its_default_target() {
         ..Default::default()
     });
     deal.pool.reserve_account = usd(5_000_000.0);
-    deal.credit_model.default_spec = DefaultModelSpec::timing(0.10, vec![20.0; 5]);
+    deal.credit_model.default_spec =
+        DefaultModelSpec::timing(0.10, vec![20.0; 5]).expect("valid model");
     let periods = periods(&deal, CLOSE);
     assert_eq!(periods.len(), 20);
     assert!(periods[0].pool_balance.amount() > 110_000_000.0);
@@ -189,11 +192,14 @@ fn a_drawing_instrument_pool_keeps_its_default_target() {
 #[test]
 fn instrument_pools_recover_by_the_severity_vector() {
     let mut deal = bond_deal(bullet());
-    deal.credit_model.default_spec = DefaultModelSpec::timing(0.10, vec![20.0; 5]);
+    deal.credit_model.default_spec =
+        DefaultModelSpec::timing(0.10, vec![20.0; 5]).expect("valid model");
     let mut severities = vec![0.4; 12];
     severities.push(0.8);
-    deal.credit_model.recovery_spec =
-        RecoveryModelSpec::with_lag(0.4, 0).with_severity_vector(severities);
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0)
+        .expect("valid model")
+        .with_severity_vector(severities)
+        .expect("valid model");
     let quarters = periods(&deal, CLOSE);
     assert_eq!(quarters.len(), 20);
     for (quarter, period) in quarters.iter().enumerate() {
@@ -209,8 +215,16 @@ fn instrument_pools_recover_by_the_severity_vector() {
             .expect("value")
             .amount()
     };
-    let total_loss = value(RecoveryModelSpec::with_lag(0.4, 0).with_severity_vector(vec![1.0]));
-    assert_eq!(total_loss, value(RecoveryModelSpec::with_lag(0.0, 0)));
+    let total_loss = value(
+        RecoveryModelSpec::with_lag(0.4, 0)
+            .expect("valid model")
+            .with_severity_vector(vec![1.0])
+            .expect("valid model"),
+    );
+    assert_eq!(
+        total_loss,
+        value(RecoveryModelSpec::with_lag(0.0, 0).expect("valid model"))
+    );
 }
 
 /// A facility's own 40% recovery rate governs its defaults whatever severity
@@ -224,16 +238,22 @@ fn an_instrument_recovery_rate_wins_over_the_severity_vector() {
             ..Default::default()
         });
         deal.pool.reserve_account = usd(50_000_000.0);
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
         deal.credit_model.recovery_spec = recovery;
         periods(&deal, CLOSE)
             .iter()
             .map(|period| period.recoveries)
             .collect::<Vec<_>>()
     };
-    let recoveries = run(RecoveryModelSpec::with_lag(0.9, 0).with_severity_vector(vec![1.0]));
+    let recoveries = run(RecoveryModelSpec::with_lag(0.9, 0)
+        .expect("valid model")
+        .with_severity_vector(vec![1.0])
+        .expect("valid model"));
     assert!(recoveries[0].amount() > 0.0);
-    assert_eq!(recoveries, run(RecoveryModelSpec::with_lag(0.1, 0)));
+    assert_eq!(
+        recoveries,
+        run(RecoveryModelSpec::with_lag(0.1, 0).expect("valid model"))
+    );
 }
 
 /// The OAS path engine reads the same lifetime targets and severities as the
@@ -251,10 +271,14 @@ fn oas_paths_of_an_instrument_pool_read_the_same_credit_curves() {
     );
     for (bond, as_of) in [(bullet(), CLOSE), (amortized, date!(2025 - 01 - 16))] {
         let mut deal = bond_deal(bond);
-        deal.credit_model.default_spec = DefaultModelSpec::timing(0.10, vec![40.0, 40.0, 20.0]);
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
-        deal.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.4, 0).with_severity_vector(vec![0.7, 0.8, 0.9]);
+        deal.credit_model.default_spec =
+            DefaultModelSpec::timing(0.10, vec![40.0, 40.0, 20.0]).expect("valid model");
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
+        deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0)
+            .expect("valid model")
+            .with_severity_vector(vec![0.7, 0.8, 0.9])
+            .expect("valid model");
         let market = discount_market(as_of);
         let price = 98.0;
         let z_spread = tranche_metrics(
@@ -291,11 +315,15 @@ fn oas_paths_of_an_instrument_pool_read_the_same_credit_curves() {
 #[test]
 fn recovery01_of_an_instrument_pool_bumps_the_severity_vector() {
     for recovery in [
-        RecoveryModelSpec::with_lag(0.4, 0),
-        RecoveryModelSpec::with_lag(0.4, 0).with_severity_vector(vec![1.0]),
+        RecoveryModelSpec::with_lag(0.4, 0).expect("valid model"),
+        RecoveryModelSpec::with_lag(0.4, 0)
+            .expect("valid model")
+            .with_severity_vector(vec![1.0])
+            .expect("valid model"),
     ] {
         let mut deal = bond_deal(bullet());
-        deal.credit_model.default_spec = DefaultModelSpec::timing(0.10, vec![20.0; 5]);
+        deal.credit_model.default_spec =
+            DefaultModelSpec::timing(0.10, vec![20.0; 5]).expect("valid model");
         deal.credit_model.recovery_spec = recovery;
         let result = deal
             .price_with_metrics(
@@ -321,8 +349,10 @@ fn multi_month_periods_deliver_the_lifetime_default_target() {
         (6, date!(2024 - 07 - 15), 6_000_000.0, 3_000_000.0),
     ] {
         let mut deal = line_deal(CLOSE, first_payment, MATURITY, months);
-        deal.credit_model.default_spec = DefaultModelSpec::timing(0.30, vec![40.0, 40.0, 20.0]);
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
+        deal.credit_model.default_spec =
+            DefaultModelSpec::timing(0.30, vec![40.0, 40.0, 20.0]).expect("valid model");
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
         let periods = periods(&deal, CLOSE);
         let year = (12 / months) as usize;
         assert_eq!(periods.len(), 5 * year);
@@ -344,7 +374,7 @@ fn multi_month_periods_deliver_the_lifetime_default_target() {
 /// February 1 completes none, so the first full month posts month one.
 #[test]
 fn a_first_stub_posts_each_default_increment_once() {
-    let target = DefaultModelSpec::timing(0.30, vec![40.0, 40.0, 20.0]);
+    let target = DefaultModelSpec::timing(0.30, vec![40.0, 40.0, 20.0]).expect("valid model");
     let mut long = line_deal(
         date!(2024 - 01 - 10),
         date!(2024 - 04 - 15),
@@ -431,9 +461,12 @@ fn curve_months_follow_the_payment_schedule_through_month_ends() {
     ] {
         let mut deal = line_deal(closing, first_payment, maturity, 1);
         deal.credit_model.default_spec =
-            DefaultModelSpec::vector((1..=60_u8).map(|k| f64::from(k) / 1_000.0).collect());
+            DefaultModelSpec::vector((1..=60_u8).map(|k| f64::from(k) / 1_000.0).collect())
+                .expect("valid model");
         deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0)
-            .with_severity_vector((1..=60_u8).map(|k| f64::from(k) / 100.0).collect());
+            .expect("valid model")
+            .with_severity_vector((1..=60_u8).map(|k| f64::from(k) / 100.0).collect())
+            .expect("valid model");
         // A dated loan reads the curves at its own age, here the pool's.
         let mut loan = PoolAsset::fixed_rate_bond(
             "L",
@@ -476,10 +509,12 @@ fn realized_collateral_recovers_at_the_severity_of_its_month() {
     for tranche in &mut deal.tranches.tranches {
         tranche.coupon = RateSpec::Fixed { rate: 0.0 };
     }
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12);
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");
     deal.credit_model.delinquency = Some(DelinquencyModel::new(vec![0.0], vec![0.0]));
     deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0)
-        .with_severity_vector((1..=60_u8).map(|k| f64::from(k) / 100.0).collect());
+        .expect("valid model")
+        .with_severity_vector((1..=60_u8).map(|k| f64::from(k) / 100.0).collect())
+        .expect("valid model");
     let mut called = deal.clone();
     called.call_assumption = Some(CallAssumption::new(date!(2024 - 07 - 29), 100.0));
     for (deal, equity) in [(called, 9_628_498.911_8), (deal, 8_560_000.0)] {
@@ -655,8 +690,9 @@ fn a_rolled_payment_date_keeps_the_number_of_level_payments() {
     for line in deal.pool.rep_lines.iter_mut().flatten() {
         line.asset_type = AssetType::SingleFamilyMortgage { ltv: Some(0.8) };
     }
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     let periods = periods(&deal, date!(2024 - 05 - 01));
     assert_eq!(periods.len(), 12);
     assert_eq!(periods[0].payment_date, date!(2024 - 06 - 03));

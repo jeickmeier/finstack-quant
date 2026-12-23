@@ -242,7 +242,25 @@ mod tests {
         let market = proxy_only
             .clone()
             .insert_series(observed("FIXING:EUR-EURIBOR-3M", 0.04));
-        let mut spec = FloatingRateSpec::euribor_3m(Decimal::ZERO);
+        let mut spec = FloatingRateSpec {
+            index_id: "EUR-EURIBOR-3M".into(),
+            forward_curve_id: "EUR-EURIBOR-3M".into(),
+            spread_bp: Decimal::ZERO,
+            gearing: Decimal::ONE,
+            gearing_includes_spread: true,
+            index_floor_bp: None,
+            all_in_floor_bp: None,
+            all_in_cap_bp: None,
+            index_cap_bp: None,
+            overnight_index_constraints: Default::default(),
+            reset_frequency: Tenor::quarterly(),
+            index_tenor: Some(Tenor::quarterly()),
+            reset_lag_days: 2,
+            fixing_calendar_id: Some("target2".into()),
+            compounding: None,
+            overnight_basis: None,
+            index_day_count: None,
+        };
         spec.index_id = "EUR-EURIBOR-3M".into();
         spec.reset_lag_days = 0;
         for projection in ["EUR-EURIBOR-3M", "PROXY"] {

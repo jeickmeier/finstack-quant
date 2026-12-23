@@ -210,7 +210,7 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
                 settlement_cash: Some(usd(10.0)),
                 ..PrincipalEventSpec::new(economic, payment, usd(-10.0), CFKind::Amortization)
             });
-        let instrument = builder.build(None).expect("schedule");
+        let instrument = builder.build(None, None).expect("schedule");
         let bond =
             finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
                 "TL-1",

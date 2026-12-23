@@ -63,12 +63,18 @@ def floating(market: MarketContext) -> CashFlowSchedule:
         spread_bp=Decimal("150"),
         reset_frequency=Tenor.quarterly(),
     )
+    terms = ScheduleParams(
+        frequency=Tenor.quarterly(),
+        day_count="act_360",
+        calendar_id="weekends_only",
+        business_day_convention="modified_following",
+    )
     return (
         CashFlowSchedule
         .builder()
         .principal(Money(1_000_000, "USD"), date(2024, 1, 15), date(2026, 1, 15))
-        .floating_cf(FloatingCouponSpec(rate_spec=rate, schedule=ScheduleParams.quarterly_act360()))
-        .build(market)
+        .floating_cf(FloatingCouponSpec(rate_spec=rate, schedule=terms))
+        .build(market, _AS_OF)
     )
 
 

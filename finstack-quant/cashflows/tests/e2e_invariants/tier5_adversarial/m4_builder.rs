@@ -240,7 +240,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
 
     let as_of = d(2026, Month::January, 14);
     let sched = builder
-        .build_as_of(&market_full, as_of)
+        .build(Some(&market_full), Some(as_of))
         .expect("4-curve 6-fee schedule must build cleanly");
     sched.validate().expect("schedule validates");
 
@@ -635,7 +635,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
                 CFKind::Notional,
             ))
             .fee(spec.clone());
-        let single = single_b.build(None).expect("single fee build");
+        let single = single_b.build(None, None).expect("single fee build");
         for schedule in [&single, &sched] {
             let emitted = schedule
                 .get_flows()
@@ -673,7 +673,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             stub: StubKind::None,
             accrual_basis: FeeAccrualBasis::PointInTime,
         });
-    assert_validation_err_contains(bad_fee_b.build(None), "commitment currency");
+    assert_validation_err_contains(bad_fee_b.build(None, None), "commitment currency");
 }
 
 // ---------------------------------------------------------------------------
@@ -844,7 +844,7 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                 },
             );
         let sched = b
-            .build_as_of(&market, y0)
+            .build(Some(&market), Some(y0))
             .unwrap_or_else(|err| panic!("Float-to-Fixed LevelPayment {policy:?} failed: {err}"));
         sched.validate().expect("validates");
         let last_bal = sched
@@ -1053,7 +1053,7 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                         roll_rule: RollRule::None,
                     },
                 });
-            let sched = b.build_as_of(&market, y0).unwrap_or_else(|err| {
+            let sched = b.build(Some(&market), Some(y0)).unwrap_or_else(|err| {
                 panic!("Overnight LevelPayment {coupon_type:?} {policy:?} failed: {err}")
             });
             sched.validate().expect("overnight LP validates");
@@ -1412,7 +1412,7 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                 },
             });
         let sched = b
-            .build_as_of(&market, y0)
+            .build(Some(&market), Some(y0))
             .expect("Overnight balloon neg-amort builds");
         sched
             .validate()
@@ -1564,7 +1564,9 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
             ],
             schedule: quarterly_act360(),
         });
-    let step_sched = b_step.build(None).expect("step-up multi-seg neg-amort");
+    let step_sched = b_step
+        .build(None, None)
+        .expect("step-up multi-seg neg-amort");
     step_sched.validate().expect("step-up validates");
     let q5_fixed: Vec<_> = step_sched
         .get_flows()
@@ -1740,7 +1742,7 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
             })
             .term_reset_starts(reset_starts.clone());
         let sched_ddtl = b_ddtl
-            .build_as_of(&market, y0)
+            .build(Some(&market), Some(y0))
             .unwrap_or_else(|err| panic!("DDTL term_reset_starts {policy:?} failed: {err}"));
         sched_ddtl.validate().expect("DDTL validates");
         // Verify P1 (2025-07-15) only accrues after the initial 2025-03-01 DDTL draw (zero balance skipped)
@@ -1823,7 +1825,7 @@ fn tier5_m4_gap3_payoff_to_scale_loss_fallback_to_checked_sum_exact() {
             rate: Decimal::ZERO,
             schedule: annual_30360(),
         });
-    match b1.build(None) {
+    match b1.build(None, None) {
         Err(Error::Input(InputError::ConversionOverflow)) => {}
         other => panic!("expected InputError::ConversionOverflow on d1 scale loss, got: {other:?}"),
     }
@@ -1848,7 +1850,7 @@ fn tier5_m4_gap3_payoff_to_scale_loss_fallback_to_checked_sum_exact() {
             rate: Decimal::ZERO,
             schedule: annual_30360(),
         });
-    match b2.build(None) {
+    match b2.build(None, None) {
         Err(Error::Input(InputError::ConversionOverflow)) => {}
         other => panic!("expected InputError::ConversionOverflow on d2 scale loss, got: {other:?}"),
     }
@@ -2021,7 +2023,7 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
         });
 
     let seasoned_ok = b_seasoned
-        .build_as_of(&market_seasoned, d(2025, Month::February, 1))
+        .build(Some(&market_seasoned), Some(d(2025, Month::February, 1)))
         .expect("seasoned coupon with historical fixing MUST defer projection validation");
     let c = seasoned_ok.coupons().next().expect("coupon");
     assert!(
@@ -2030,7 +2032,7 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
     );
 
     assert_validation_err_contains(
-        b_seasoned.build_as_of(&market_seasoned, d(2025, Month::January, 1)),
+        b_seasoned.build(Some(&market_seasoned), Some(d(2025, Month::January, 1))),
         "differs",
     );
 

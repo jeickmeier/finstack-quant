@@ -89,7 +89,7 @@ fn term_coupon_uses_the_actual_reset_date_fixing() {
         )
         .floating_cf(spec);
     let schedule = builder
-        .build_as_of(&market, date!(2025 - 01 - 16))
+        .build(Some(&market), Some(date!(2025 - 01 - 16)))
         .expect("floating schedule should build");
     let first_float = schedule
         .get_flows()
@@ -142,7 +142,7 @@ fn unresolved_multiple_resets_require_an_explicit_grid() {
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
     assert!(
-        b.build(Some(&market)).is_err(),
+        b.build(Some(&market), None).is_err(),
         "multiple resets require explicit reset components"
     );
 }
@@ -158,7 +158,7 @@ fn test_unpublished_floating_rate_requires_projection_curve() {
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
-    let result = b.build(None);
+    let result = b.build(None, None);
     assert!(
         result.is_err(),
         "an unpublished fixing requires a projection curve"
@@ -194,7 +194,7 @@ fn test_floating_rate_projects_index_and_spread() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("available curve should project the coupon");
 
     let float_flows: Vec<_> = schedule
@@ -239,7 +239,7 @@ fn test_pik_flow_metadata() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&make_flat_forward_market(issue, 0.0)))
+        .build(Some(&make_flat_forward_market(issue, 0.0)), Some(issue))
         .expect("zero index projection");
 
     let pik_flows: Vec<_> = schedule
@@ -430,7 +430,7 @@ fn test_floating_rate_golden_sofr_200bp() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("Golden SOFR+200bp build should succeed with flat curve");
 
     assert_quarterly(
@@ -459,7 +459,7 @@ fn test_floating_rate_golden_zero_spread() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("Golden zero-spread build should succeed with flat curve");
 
     assert_quarterly(
@@ -492,7 +492,7 @@ fn test_floating_rate_golden_gearing_includes_spread() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("Golden gearing (includes spread) build should succeed");
 
     assert_quarterly(
@@ -525,7 +525,7 @@ fn test_floating_rate_golden_gearing_excludes_spread() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("Golden gearing (excludes spread) build should succeed");
 
     assert_quarterly(
@@ -557,7 +557,7 @@ fn test_floating_rate_index_floor_zero() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("Index floor test should succeed with flat curve");
 
     assert_quarterly(
@@ -589,7 +589,7 @@ fn test_floating_rate_index_cap() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("Index cap test should succeed with flat curve");
 
     assert_quarterly(
@@ -621,7 +621,7 @@ fn test_floating_rate_all_in_cap() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("All-in cap test should succeed with flat curve");
 
     assert_quarterly(
@@ -652,7 +652,7 @@ fn test_floating_rate_negative_index_no_floor() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("Negative index no-floor test should succeed with flat curve");
 
     assert_quarterly(
@@ -684,7 +684,7 @@ fn test_floating_rate_all_in_floor() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("All-in floor test should succeed with flat curve");
 
     assert_quarterly(
@@ -722,7 +722,9 @@ fn check_flat_overnight_schedule(method: FloatingLegCompounding, expected: [(f64
     let market = make_flat_forward_market(issue, 0.045);
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity).floating_cf(spec);
-    let schedule = builder.build(Some(&market)).expect("overnight schedule");
+    let schedule = builder
+        .build(Some(&market), Some(issue))
+        .expect("overnight schedule");
     assert_quarterly(&schedule, expected);
 }
 
@@ -738,7 +740,8 @@ fn overnight_rate_from_varying_fixings(method: FloatingLegCompounding) -> f64 {
         (date!(2025 - 06 - 06), 0.08),
     ];
     let market = make_market_with_fixings(maturity, 0.09, &fixings);
-    build_single_overnight_coupon(method, issue, maturity, &market).expect("seasoned coupon")
+    build_single_overnight_coupon(method, issue, maturity, &market, maturity)
+        .expect("seasoned coupon")
 }
 
 #[test]
@@ -861,12 +864,13 @@ fn test_overnight_observation_shift_samples_pre_accrual_window() {
     let arrears_schedule = {
         let mut b = CashFlowSchedule::builder();
         let _ = b.principal(init, issue, maturity).floating_cf(arrears_spec);
-        b.build(Some(&market)).expect("in-arrears schedule builds")
+        b.build(Some(&market), Some(base))
+            .expect("in-arrears schedule builds")
     };
     let shifted_schedule = {
         let mut b = CashFlowSchedule::builder();
         let _ = b.principal(init, issue, maturity).floating_cf(shifted_spec);
-        b.build(Some(&market))
+        b.build(Some(&market), Some(base))
             .expect("observation-shifted schedule builds")
     };
 
@@ -980,14 +984,16 @@ fn test_overnight_lookback_samples_pre_accrual_rates() {
     let arrears_schedule = {
         let mut b = CashFlowSchedule::builder();
         let _ = b.principal(init, issue, maturity).floating_cf(arrears_spec);
-        b.build(Some(&market)).expect("in-arrears schedule builds")
+        b.build(Some(&market), Some(base))
+            .expect("in-arrears schedule builds")
     };
     let lookback_schedule = {
         let mut b = CashFlowSchedule::builder();
         let _ = b
             .principal(init, issue, maturity)
             .floating_cf(lookback_spec);
-        b.build(Some(&market)).expect("lookback schedule builds")
+        b.build(Some(&market), Some(base))
+            .expect("lookback schedule builds")
     };
 
     let arrears_rates: Vec<f64> = arrears_schedule
@@ -1062,7 +1068,7 @@ fn test_unpublished_overnight_compounding_requires_curve() {
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
-    let result = b.build(None);
+    let result = b.build(None, None);
     assert!(
         result.is_err(),
         "Unpublished overnight observations require a projection curve"
@@ -1086,14 +1092,14 @@ fn test_overnight_vs_term_rate_flat_curve_equivalence() {
         .principal(init, issue, maturity)
         .floating_cf(overnight_spec);
     let overnight_schedule = b1
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("Overnight build should succeed");
 
     let term_spec = make_float_spec(dec!(200.0));
     let mut b2 = CashFlowSchedule::builder();
     let _ = b2.principal(init, issue, maturity).floating_cf(term_spec);
     let term_schedule = b2
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("Term rate build should succeed");
 
     // Simple daily averaging and a full term deposit have different
@@ -1217,14 +1223,14 @@ fn test_overnight_compounding_weekend_start_no_lost_days() {
     let sat_schedule = CashFlowSchedule::builder()
         .principal(init, saturday, maturity)
         .floating_cf(make_spec(BusinessDayConvention::Unadjusted))
-        .build(Some(&market))
+        .build(Some(&market), Some(friday))
         .expect("Unadjusted Saturday start should build");
 
     // Schedule 2: Monday start with Following BDC (baseline)
     let mon_schedule = CashFlowSchedule::builder()
         .principal(init, monday, maturity)
         .floating_cf(make_spec(BusinessDayConvention::Following))
-        .build(Some(&market))
+        .build(Some(&market), Some(friday))
         .expect("Following Monday start should build");
 
     let sat_floats: Vec<_> = sat_schedule
@@ -1338,7 +1344,7 @@ fn test_weekend_only_stub_requires_and_carries_preceding_fixing() {
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
     let err = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect_err("preceding historical fixing must be supplied");
     assert!(
         err.to_string().contains("2025-01-03") && err.to_string().contains("FIXING:USD-SOFR-ON"),
@@ -1348,11 +1354,14 @@ fn test_weekend_only_stub_requires_and_carries_preceding_fixing() {
     let friday = Date::from_calendar_date(2025, Month::January, 3).unwrap();
     let fwd = ForwardCurve::flat("USD-SOFR-ON", friday, cont_rate, DayCount::Act360).unwrap();
     let projected = b
-        .build(Some(
-            &MarketContext::new()
-                .insert(fwd)
-                .expect("insert market curve"),
-        ))
+        .build(
+            Some(
+                &MarketContext::new()
+                    .insert(fwd)
+                    .expect("insert market curve"),
+            ),
+            Some(friday),
+        )
         .expect("Friday fixing can be projected from its base date");
     let coupon = projected
         .get_flows()
@@ -1381,7 +1390,7 @@ fn test_seasoned_coupon_before_curve_base_errors_by_default() {
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
     let err = b
-        .build(Some(&market))
+        .build(Some(&market), Some(curve_base))
         .expect_err("prior publication without history must fail");
     let msg = err.to_string();
     assert!(
@@ -1437,7 +1446,7 @@ fn test_overnight_sampling_uses_fixing_calendar() {
         spec.rate_spec.fixing_calendar_id = fixing_calendar_id.map(Into::into);
         let mut b = CashFlowSchedule::builder();
         let _ = b.principal(init, issue, maturity).floating_cf(spec);
-        b.build(Some(&market)).expect("schedule builds")
+        b.build(Some(&market), Some(base)).expect("schedule builds")
     };
 
     let weekends_only = build_with_fixing_cal(Some("weekends_only".to_string()));
@@ -1509,7 +1518,9 @@ fn an_omitted_fixing_calendar_observes_the_index_on_its_own_days() {
         let _ = builder
             .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
             .floating_cf(spec);
-        let schedule = builder.build(Some(&market)).expect("published coupon");
+        let schedule = builder
+            .build(Some(&market), Some(date!(2025 - 04 - 22)))
+            .expect("published coupon");
         let rate = schedule
             .coupons()
             .next()
@@ -1554,7 +1565,9 @@ fn builder_and_rate_spec_reset_on_the_same_default_calendar() {
     let _ = builder
         .principal(Money::from((1_000_000_i64, Currency::EUR)), start, end)
         .floating_cf(spec);
-    let schedule = builder.build(Some(&market)).expect("published coupon");
+    let schedule = builder
+        .build(Some(&market), Some(as_of))
+        .expect("published coupon");
     let coupon = schedule.coupons().next().expect("coupon");
     assert_eq!(coupon.get_reset_date(), Some(date!(2025 - 07 - 03)));
     assert_eq!(coupon.get_rate(), Some(0.021));
@@ -1630,6 +1643,7 @@ fn build_single_overnight_coupon(
     issue: Date,
     maturity: Date,
     market: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: Date,
 ) -> finstack_quant_core::Result<f64> {
     let mut spec = make_overnight_float_spec(method, dec!(0.0));
     spec.schedule.stub = StubKind::ShortFront;
@@ -1642,7 +1656,7 @@ fn build_single_overnight_coupon(
             maturity,
         )
         .floating_cf(spec);
-    let schedule = b.build(Some(market))?;
+    let schedule = b.build(Some(market), Some(as_of))?;
     Ok(schedule
         .get_flows()
         .iter()
@@ -1692,6 +1706,7 @@ fn test_seasoned_overnight_coupon_mixes_fixings_and_curve() {
         issue,
         maturity,
         &market,
+        curve_base,
     )
     .expect("partially seasoned compounded coupon builds from fixings + curve");
 
@@ -1765,6 +1780,7 @@ fn test_fully_seasoned_overnight_coupon_from_fixings_only() {
         issue,
         maturity,
         &market,
+        curve_base,
     )
     .expect("fully seasoned compounded coupon builds from fixings only");
 
@@ -1842,7 +1858,7 @@ fn test_seasoned_overnight_coupon_rejects_missing_business_day_fixing() {
             )
             .floating_cf(spec);
         let err = builder
-            .build(Some(&market))
+            .build(Some(&market), Some(maturity))
             .expect_err("history must contain the exact required fixing");
         assert!(
             err.to_string().contains("2025-06-11"),
@@ -1895,6 +1911,7 @@ fn test_seasoned_overnight_coupon_prefers_fixing_on_curve_base_date() {
         issue,
         maturity,
         &market,
+        curve_base,
     )
     .expect("published same-day fixing is preferred over the curve");
 
@@ -1929,13 +1946,15 @@ fn test_seasoned_overnight_lockout_resolves_from_fixings() {
 
     // Seasoned: curve based on maturity, whole window realized from fixings.
     let seasoned_market = make_market_with_fixings(maturity, 0.04, &fixings);
-    let seasoned = build_single_overnight_coupon(method, issue, maturity, &seasoned_market)
-        .expect("seasoned lockout coupon resolves from fixings");
+    let seasoned =
+        build_single_overnight_coupon(method, issue, maturity, &seasoned_market, maturity)
+            .expect("seasoned lockout coupon resolves from fixings");
 
     // Unseasoned reference: same flat 4% curve based at issue, no fixings.
     let reference_market = deposit_market(issue, JUNE_2_400_BP);
-    let reference = build_single_overnight_coupon(method, issue, maturity, &reference_market)
-        .expect("unseasoned lockout coupon projects from the curve");
+    let reference =
+        build_single_overnight_coupon(method, issue, maturity, &reference_market, issue)
+            .expect("unseasoned lockout coupon projects from the curve");
 
     // Eight one-day and two three-day simple deposits at 4%.
     let expected = 0.040026994570480534;
@@ -1975,14 +1994,17 @@ fn test_seasoned_overnight_lookback_resolves_from_fixings() {
     .collect();
 
     let seasoned_market = attach_fixings(deposit_market(curve_base, JUNE_9_400_BP), &fixings);
-    let seasoned = build_single_overnight_coupon(method, issue, maturity, &seasoned_market)
-        .expect("seasoned lookback coupon resolves shifted observations from fixings");
+    let seasoned =
+        build_single_overnight_coupon(method, issue, maturity, &seasoned_market, curve_base)
+            .expect("seasoned lookback coupon resolves shifted observations from fixings");
 
     // Unseasoned reference: flat 4% curve based before the first shifted
     // observation, no fixings required.
-    let reference_market = deposit_market(date!(2025 - 05 - 29), MAY_29_400_BP);
-    let reference = build_single_overnight_coupon(method, issue, maturity, &reference_market)
-        .expect("unseasoned lookback coupon projects from the curve");
+    let early_base = date!(2025 - 05 - 29);
+    let reference_market = deposit_market(early_base, MAY_29_400_BP);
+    let reference =
+        build_single_overnight_coupon(method, issue, maturity, &reference_market, early_base)
+            .expect("unseasoned lookback coupon projects from the curve");
 
     // Eight one-day and two three-day simple deposits at 4%.
     let expected = 0.040026994570480534;
@@ -2025,7 +2047,7 @@ fn test_seasoned_term_reset_resolves_from_exact_fixing_with_spread_and_gearing()
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(curve_base))
         .expect("seasoned term resets should resolve from exact-date fixings");
 
     let rates: Vec<f64> = schedule
@@ -2072,7 +2094,7 @@ fn test_term_reset_before_curve_base_uses_fixing_when_accrual_starts_on_base() {
     let mut b = CashFlowSchedule::builder();
     let _ = b.principal(init, issue, maturity).floating_cf(spec);
     let schedule = b
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("reset before curve base should use exact fixing");
 
     let first_float = schedule
@@ -2124,7 +2146,9 @@ fn test_overnight_index_floor_defaults_to_daily_fixing_application() {
             maturity,
         )
         .floating_cf(spec);
-    let schedule = b.build(Some(&market)).expect("overnight coupon");
+    let schedule = b
+        .build(Some(&market), Some(maturity))
+        .expect("overnight coupon");
     let rate = schedule
         .get_flows()
         .iter()
@@ -2165,7 +2189,7 @@ fn test_term_reset_on_curve_base_projects_without_same_day_fixing() {
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity).floating_cf(spec);
     let schedule = builder
-        .build(Some(&market))
+        .build(Some(&market), Some(issue))
         .expect("a reset on the curve base should remain projectable");
 
     let rate = schedule
@@ -2202,7 +2226,7 @@ fn test_seasoned_term_reset_missing_exact_fixing_errors() {
         let _ = b.principal(init, issue, maturity).floating_cf(spec);
 
         let err = b
-            .build(Some(&market))
+            .build(Some(&market), Some(curve_base))
             .expect_err("history must contain the exact required fixing");
         let msg = err.to_string();
         assert!(
@@ -2250,7 +2274,9 @@ fn overnight_projection_is_invariant_to_the_curve_day_count_clock() {
                 maturity,
             )
             .floating_cf(spec);
-        let schedule = builder.build(Some(&market)).expect("overnight coupon");
+        let schedule = builder
+            .build(Some(&market), Some(issue))
+            .expect("overnight coupon");
         let coupon = schedule
             .get_flows()
             .iter()
@@ -2299,7 +2325,7 @@ fn an_explicit_overnight_basis_sets_the_daily_factors() {
                 DayCount::Act365F,
                 Some(basis),
             ))
-            .build(Some(&market))
+            .build(Some(&market), Some(issue))
             .expect("overnight schedule should build");
         let coupon = schedule
             .get_flows()
@@ -2324,7 +2350,7 @@ fn an_unregistered_overnight_index_needs_an_explicit_basis() {
                 date!(2025 - 01 - 15),
             )
             .floating_cf(make_overnight_spec_with_day_count(day_count, None))
-            .build(Some(&market))
+            .build(Some(&market), Some(issue))
             .expect_err("the coupon day count is not the index basis")
             .to_string();
         assert!(error.contains("overnight_basis"), "{day_count:?}: {error}");
@@ -2359,6 +2385,7 @@ fn sizing_and_cash_use_the_same_published_fixing_with_and_without_payment_lag() 
         .clone()
         .with_fixings_known_through(date!(2025 - 01 - 16));
     let released = history
+        .clone()
         .with_published_fixings(issue, vec!["USD-SOFR-3M".into()])
         .expect("same-day release");
     let market = known
@@ -2383,11 +2410,22 @@ fn sizing_and_cash_use_the_same_published_fixing_with_and_without_payment_lag() 
         }
     }
 
-    // Without an explicit cutoff, the forward base date governs publication.
-    request.as_of = None;
-    let projected = sculpt_debt(&request, Some(&market)).expect("curve-base projection");
+    // On the reset date itself an unreleased fixing leaves the forward in use.
+    let unreleased = history
+        .insert(ForwardCurve::flat("USD-SOFR-3M", issue, 0.03, DayCount::Act360).expect("curve"))
+        .expect("market");
+    let projected = sculpt_debt(&request, Some(&unreleased)).expect("projected reset");
     let simple_forward = 0.030112781778135755;
     assert!((projected.periods[0].effective_rate - simple_forward).abs() < RATE_TOLERANCE);
+
+    request.as_of = None;
+    let error = sculpt_debt(&request, Some(&unreleased)).expect_err("no valuation date");
+    assert!(
+        error
+            .to_string()
+            .contains("floating coupon on USD-SOFR-3M needs a market and an as_of date"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -2404,7 +2442,7 @@ fn published_term_fixing_prices_with_no_projection_curve() {
             maturity,
         )
         .floating_cf(spec);
-    let schedule = b.build_as_of(&market, date!(2025 - 01 - 16)).unwrap();
+    let schedule = b.build(Some(&market), Some(date!(2025 - 01 - 16))).unwrap();
     let cash = schedule
         .get_flows()
         .iter()
@@ -2442,7 +2480,25 @@ fn euribor_fixing_before_curve_origin_projects_its_spot_quarter_not_the_coupon_s
     )
     .unwrap();
     let m = MarketContext::new().insert(curve).unwrap();
-    let mut spec = FloatingRateSpec::euribor_3m(Decimal::ZERO);
+    let mut spec = FloatingRateSpec {
+        index_id: "EUR-EURIBOR-3M".into(),
+        forward_curve_id: "EUR-EURIBOR-3M".into(),
+        spread_bp: Decimal::ZERO,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: Some(Tenor::quarterly()),
+        reset_lag_days: 2,
+        fixing_calendar_id: Some("target2".into()),
+        compounding: None,
+        overnight_basis: None,
+        index_day_count: None,
+    };
     spec.forward_curve_id = "PROXY".into();
     let rate = RateSpec::Floating(spec)
         .rate_for_period(spot, stub_end, 0.08493150684931507, fixing, &m)
@@ -2507,18 +2563,18 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
             .amount()
     };
     // Even an already-loaded value is unseen before Monday's publication.
-    let pre = b.build_as_of(&with_history, mon).unwrap();
+    let pre = b.build(Some(&with_history), Some(mon)).unwrap();
     assert!((cash(&pre) - 16666.666666666668).abs() < 1e-6);
     let after = with_history
         .with_published_fixings(mon, vec!["USD-SOFR".into()])
         .unwrap();
-    assert!((cash(&b.build_as_of(&after, mon).unwrap()) - 8333.333333333334).abs() < 1e-6);
+    assert!((cash(&b.build(Some(&after), Some(mon)).unwrap()) - 8333.333333333334).abs() < 1e-6);
     let missing = market
         .clone()
         .with_published_fixings(mon, vec!["USD-SOFR".into()])
         .unwrap();
-    assert!(b.build_as_of(&missing, mon).is_err());
-    let projected = b.build_as_of(&market, fri).unwrap();
+    assert!(b.build(Some(&missing), Some(mon)).is_err());
+    let projected = b.build(Some(&market), Some(fri)).unwrap();
     assert!(
         materialize_fixings(&market, [&projected], fri, mon)
             .unwrap()
@@ -2584,7 +2640,7 @@ fn zero_lag_term_sofr_selects_the_published_business_date() {
             maturity,
         )
         .floating_cf(spec);
-    let schedule = builder.build_as_of(&market, as_of).unwrap();
+    let schedule = builder.build(Some(&market), Some(as_of)).unwrap();
     let coupon = schedule
         .get_flows()
         .iter()
@@ -2595,7 +2651,7 @@ fn zero_lag_term_sofr_selects_the_published_business_date() {
     let only_holiday = attach_fixings(MarketContext::new(), &[(holiday, 0.99)]);
     assert!(
         builder
-            .build_as_of(&only_holiday, as_of)
+            .build(Some(&only_holiday), Some(as_of))
             .unwrap_err()
             .to_string()
             .contains("2024-01-16")

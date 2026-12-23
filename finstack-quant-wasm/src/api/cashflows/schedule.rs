@@ -6,13 +6,11 @@
 //! values typed by the generated `cashflows` TypeScript declarations.
 
 use crate::api::core::market_context::JsMarketContext;
-use crate::utils::input::js_f64_seq;
 use crate::utils::wire::{js_date, js_opt_date, js_opt_wire, js_wire};
 use crate::utils::{date_to_iso, to_js_err, to_js_value};
 use finstack_quant_cashflows::builder::{
-    CashFlowBuilder, CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType,
-    FixedCouponSpec, FloatingCouponSpec, Notional,
-    merge_cashflow_schedules as rust_merge_cashflow_schedules,
+    CashFlowBuilder, CashFlowMeta, CashFlowSchedule, CouponType, FixedCouponSpec,
+    FloatingCouponSpec, Notional, merge_cashflow_schedules as rust_merge_cashflow_schedules,
 };
 use finstack_quant_cashflows::{CashflowScheduleBuildSpec, DatedFlowJson};
 use finstack_quant_core::cashflow::CashFlow;
@@ -50,9 +48,17 @@ pub(crate) fn dated_flows_arg(value: &JsValue, label: &str) -> Result<Vec<(Date,
 /// ```typescript
 /// import init, { cashflows } from "finstack-quant-wasm";
 /// await init();
+/// const terms = {
+///   rate: "0.05",
+///   coupon_type: "cash",
+///   frequency: { count: 6, unit: "months" },
+///   day_count: "30_360",
+///   business_day_convention: "modified_following",
+///   calendar_id: "weekends_only",
+/// };
 /// const schedule = cashflows.CashFlowSchedule.builder()
 ///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2027-01-15")
-///   .fixedCf({ rate: "0.05", coupon_type: "cash", ...cashflows.scheduleParamsSemiannual30360() })
+///   .fixedCf(terms)
 ///   .build();
 /// console.log(schedule.getFlows().length);
 /// schedule.free();
@@ -114,39 +120,6 @@ impl JsCashFlowSchedule {
         )
         .map(Self::from_inner)
         .map_err(to_js_err)
-    }
-
-    /// Copy of the schedule tagged with a different representation.
-    ///
-    /// @param representation - `"contractual"`, `"projected"`, `"placeholder"` or `"no_residual"`: what the flows mean to pricing and waterfall policy.
-    /// @returns A new `CashFlowSchedule` with `meta.representation` replaced.
-    /// @throws If `representation` is not one of the listed strings (kind `validation`).
-    #[wasm_bindgen(js_name = withRepresentation)]
-    pub fn with_representation(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CashflowRepresentation")]
-        representation: JsValue,
-    ) -> Result<JsCashFlowSchedule, JsValue> {
-        Ok(Self::from_inner(self.inner.clone().with_representation(
-            js_wire::<CashflowRepresentation>(&representation, "representation")?,
-        )))
-    }
-
-    /// Copy of the schedule with a different notional.
-    ///
-    /// @param notional - `Notional` wire object replacing the schedule's initial balance and amortization rule.
-    /// @returns A new `CashFlowSchedule`; flows are unchanged.
-    /// @throws If `notional` is invalid or its currency or size cannot support the tracked principal movements (kind `validation`).
-    #[wasm_bindgen(js_name = withNotional)]
-    pub fn with_notional(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "generated.cashflows.Notional")] notional: JsValue,
-    ) -> Result<JsCashFlowSchedule, JsValue> {
-        self.inner
-            .clone()
-            .with_notional(js_wire::<Notional>(&notional, "notional")?)
-            .map(Self::from_inner)
-            .map_err(to_js_err)
     }
 
     /// All flows in canonical schedule order.
@@ -244,22 +217,16 @@ impl JsCashFlowSchedule {
         dated_flows_wire(self.inner.outstanding_by_date().map_err(to_js_err)?)
     }
 
-    /// Calendar-year non-principal / principal / PV ladder.
+    /// Total this schedule's cash by payment year and currency.
     ///
-    /// @param pvs - Present value of each flow, one per flow in schedule order, in flow-amount units.
-    /// @returns `{ year, non_principal, principal, pv }` rows in ascending year order. (Python returns the same rows as a DataFrame.)
-    /// @throws If `pvs` is not an array of numbers (kind `invalid_type`), does not have one entry per flow, or holds a non-finite value (kind `validation`).
-    #[wasm_bindgen(js_name = calendarYearLadder, unchecked_return_type = "CalendarYearLadderRow[]")]
-    pub fn calendar_year_ladder(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "number[] | Float64Array")] pvs: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        to_js_value(
-            &self
-                .inner
-                .calendar_year_ladder(&js_f64_seq(&pvs, "pvs")?)
-                .map_err(to_js_err)?,
-        )
+    /// PIK capitalization and defaulted-notional write-downs are not cash, so
+    /// they are left out.
+    ///
+    /// @returns `{ year, principal_cash, other_cash }` rows sorted by year and then currency code. (Python returns the same rows as a table.)
+    /// @throws If a total cannot be represented (kind `validation`).
+    #[wasm_bindgen(js_name = calendarYearLadder, unchecked_return_type = "CalendarYearCash[]")]
+    pub fn calendar_year_ladder(&self) -> Result<JsValue, JsValue> {
+        to_js_value(&self.inner.calendar_year_ladder().map_err(to_js_err)?)
     }
 }
 
@@ -285,10 +252,18 @@ impl JsCashFlowSchedule {
 /// ```typescript
 /// import init, { cashflows } from "finstack-quant-wasm";
 /// await init();
+/// const terms = {
+///   rate: "0.05",
+///   coupon_type: "cash",
+///   frequency: { count: 6, unit: "months" },
+///   day_count: "30_360",
+///   business_day_convention: "modified_following",
+///   calendar_id: "weekends_only",
+/// };
 /// const builder = cashflows.CashFlowSchedule.builder()
 ///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2027-01-15")
 ///   .amortization({ linear_to: { final_notional: { amount: "500000", currency: "USD" } } })
-///   .fixedCf({ rate: "0.05", coupon_type: "cash", ...cashflows.scheduleParamsSemiannual30360() });
+///   .fixedCf(terms);
 /// const schedule = builder.build();
 /// console.log(schedule.outstandingByDate());
 /// schedule.free();
@@ -623,47 +598,36 @@ impl JsCashFlowBuilder {
     ///
     /// This export is the no-market call; the facade routes a supplied market to `buildWithMarket`.
     ///
-    /// @param market - Optional `MarketContext` handle holding the historical fixings and forward curves required by the floating legs.
+    /// @param asOf - ISO-8601 valuation date, required with a floating leg: earlier releases need exact historical fixings, and on this date the market snapshot identifies which indices have published.
     /// @returns The built `CashFlowSchedule` handle; release it with free().
     /// @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
-    #[wasm_bindgen]
-    pub fn build(&self) -> Result<JsCashFlowSchedule, JsValue> {
-        self.inner
-            .build(None)
-            .map(JsCashFlowSchedule::from_inner)
-            .map_err(to_js_err)
-    }
-
-    /// Build cashflows with an explicit historical-observation cutoff.
-    ///
-    /// @param market - MarketContext with projection curves and exact historical index fixings.
-    /// @param asOf - ISO-8601 valuation date: earlier releases require exact historical fixings. On the release date the snapshot identifies which indices have published.
-    /// @returns A CashFlowSchedule with realized and projected coupons; release it with free().
-    /// @throws If a date or schedule is invalid, a required fixing is unavailable, or market data is missing.
-    #[wasm_bindgen(js_name = buildAsOf)]
-    pub fn build_as_of(
+    #[wasm_bindgen(skip_typescript)]
+    pub fn build(
         &self,
-        market: &JsMarketContext,
-        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_optional_param_type = "string | null")]
+        as_of: Option<JsValue>,
     ) -> Result<JsCashFlowSchedule, JsValue> {
         self.inner
-            .build_as_of(market.inner(), js_date(&as_of, "asOf")?)
+            .build(None, js_opt_date(as_of.as_ref(), "asOf")?)
             .map(JsCashFlowSchedule::from_inner)
             .map_err(to_js_err)
     }
 
-    /// Build the schedule with market data; the published `build(market)` calls this.
+    /// Build the schedule with market data; the published `build(market, asOf)` calls this.
     ///
     /// @param market - `MarketContext` handle holding the forward curves and fixings the floating legs reference.
+    /// @param asOf - ISO-8601 valuation date, required with a floating leg: earlier releases need exact historical fixings, and on this date the market snapshot identifies which indices have published.
     /// @returns The built `CashFlowSchedule` handle; release it with free().
     /// @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
     #[wasm_bindgen(skip_typescript, js_name = buildWithMarket)]
     pub fn build_with_market(
         &self,
         market: &JsMarketContext,
+        #[wasm_bindgen(js_name = "asOf", unchecked_optional_param_type = "string | null")]
+        as_of: Option<JsValue>,
     ) -> Result<JsCashFlowSchedule, JsValue> {
         self.inner
-            .build(Some(market.inner()))
+            .build(Some(market.inner()), js_opt_date(as_of.as_ref(), "asOf")?)
             .map(JsCashFlowSchedule::from_inner)
             .map_err(to_js_err)
     }
@@ -689,7 +653,7 @@ fn build_cashflow_schedule_inner(
 /// This export is the no-market call; the facade routes a supplied market to `buildCashflowScheduleWithMarket`.
 ///
 /// @param spec - `CashflowScheduleBuildSpec` wire object or JSON: notional, issue and maturity dates, coupon program, fees and principal events.
-/// @param asOf - Optional ISO-8601 valuation cutoff date overriding `spec.as_of`; published observations require exact value-date fixings. Same-day releases use the market snapshot’s publication status.
+/// @param asOf - ISO-8601 valuation date overriding `spec.as_of`; a floating leg needs one of the two. Published observations require exact value-date fixings. Same-day releases use the market snapshot’s publication status.
 /// @returns The built `CashFlowSchedule` handle; release it with free().
 /// @throws If `spec` does not match the build-spec schema (kind `invalid_type` or `validation`), `asOf` is not an ISO-8601 date string, a referenced curve or fixing is missing (kind `not_found`), or schedule construction fails (kind `validation`).
 #[wasm_bindgen(js_name = buildCashflowSchedule)]
@@ -709,7 +673,7 @@ pub fn build_cashflow_schedule(
 ///
 /// @param spec - `CashflowScheduleBuildSpec` wire object or JSON.
 /// @param market - `MarketContext` handle holding the forward curves and fixings the floating legs reference.
-/// @param asOf - Optional ISO-8601 valuation cutoff date overriding `spec.as_of`; published observations require exact value-date fixings. Same-day releases use the market snapshot’s publication status.
+/// @param asOf - ISO-8601 valuation date overriding `spec.as_of`; a floating leg needs one of the two. Published observations require exact value-date fixings. Same-day releases use the market snapshot’s publication status.
 /// @returns The built `CashFlowSchedule` handle.
 /// @throws If `spec` does not match the build-spec schema, `asOf` is not an ISO-8601 date string, a referenced curve or fixing is missing (kind `not_found`), or schedule construction fails (kind `validation`).
 #[wasm_bindgen(skip_typescript, js_name = buildCashflowScheduleWithMarket)]

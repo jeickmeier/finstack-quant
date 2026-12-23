@@ -6,13 +6,29 @@
 use crate::support::trs::*;
 use crate::support::trs_market::*;
 use finstack_quant_cashflows::CashflowProvider;
+use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
 use finstack_quant_core::currency::Currency::*;
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use rust_decimal::Decimal;
+
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
 
 // Construction and Validation Tests
 
@@ -638,7 +654,6 @@ fn cs01_requires_an_explicit_credit_reference_and_unitless_spread_duration() {
 /// Financing uses the projected three-month term deposit plus spread.
 #[test]
 fn test_fi_index_trs_analytical_flat_rate_flat_yield() {
-    use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 
     let as_of = as_of_date();
@@ -919,8 +934,6 @@ fn seasoned_fi_trs(
     finstack_quant_valuations_fixed_income::fi_trs::FiIndexTotalReturnSwap,
     MarketContext,
 ) {
-    use finstack_quant_cashflows::builder::ScheduleParams;
-    use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::types::Attributes;
     use finstack_quant_valuations_core::instruments::FinancingLegSpec;
@@ -941,7 +954,7 @@ fn seasoned_fi_trs(
         .schedule(TrsScheduleSpec::from_params(
             d(2025, 1, 2),
             d(2025, 4, 2),
-            ScheduleParams::quarterly_act360(),
+            quarterly_act360(),
         ))
         .side(PayReceive::Receive)
         .initial_level_opt(initial_level)
@@ -1014,11 +1027,10 @@ fn fi_trs_period_in_progress_requires_initial_level() {
 /// the PV at its realized endpoint return, independent of the current yield.
 #[test]
 fn fi_trs_keeps_completed_unpaid_period_in_pv() {
-    use finstack_quant_cashflows::builder::ScheduleParams;
     use finstack_quant_valuations_core::instruments::TrsScheduleSpec;
 
     let (mut trs, market) = seasoned_fi_trs(Some(100.0));
-    let mut params = ScheduleParams::quarterly_act360();
+    let mut params = quarterly_act360();
     params.payment_lag_days = 2;
     trs.schedule = TrsScheduleSpec::from_params(d(2025, 1, 2), d(2025, 4, 2), params);
     use finstack_quant_core::market_data::scalars::{
@@ -1067,14 +1079,13 @@ fn fi_trs_keeps_completed_unpaid_period_in_pv() {
 /// the live 106.08 over the 104 published on the 18th: 2% of USD 10m.
 #[test]
 fn fi_trs_weekend_reset_reads_the_next_business_day() {
-    use finstack_quant_cashflows::builder::ScheduleParams;
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
     use finstack_quant_valuations_core::instruments::TrsScheduleSpec;
 
     let (mut trs, market) = seasoned_fi_trs(None);
-    let mut params = ScheduleParams::quarterly_act360();
+    let mut params = quarterly_act360();
     params.calendar_id = "nyse".into();
     trs.schedule = TrsScheduleSpec::from_params(d(2024, 11, 15), d(2025, 5, 15), params);
     trs.fixing_series_id = Some("HY-HISTORY".into());

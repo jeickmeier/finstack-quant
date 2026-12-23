@@ -133,6 +133,38 @@
 
 ### Cashflows: one path for building, reading and rolling a schedule
 
+- **`build` takes the market and the valuation date (breaking).**
+  `CashFlowBuilder::build(market, as_of)` replaces `build`, `build_as_of` and
+  `build_with_cutoff` in Rust, Python and WASM. A floating coupon needs both. A
+  missing one is a validation error that names the index. The builder used to
+  take the forward curve's base date when no date was given, so a convertible's
+  floating coupons now read their fixings at the valuation date.
+- **Presets removed (breaking).** `ScheduleParams`, `FloatingRateSpec` and the
+  observation-shift presets are gone. State the fields.
+- **Schedules are immutable (breaking, Rust).** `update_flows`, `retain_flows`,
+  `push_flow`, `with_notional` and `with_representation` are removed. Take a
+  schedule apart with `into_parts` and rebuild it with `from_flows`. Python and
+  WASM lose `with_notional` and `with_representation`.
+- **`outstanding_on` is removed (breaking, Rust).** Read balances with
+  `CashFlowSchedule::outstanding_at_dates`.
+- **Credit model constructors validate (breaking, Rust).** Every constructor of
+  `PrepaymentModelSpec`, `DefaultModelSpec` and `RecoveryModelSpec` returns a
+  `Result`. Python and WASM already rejected the same inputs.
+- **Floating replay takes its daily bounds once (breaking, Rust).** They come
+  from `FloatingCouponEconomics::rate_params`.
+- **Period totals (breaking).** `cash_total` (WASM `cashTotal`) replaces
+  `aggregate_cashflows_checked`, and its Python argument is `currency`.
+  `PeriodAggregation::get_period` and `get_amount` take a `PeriodId` in Rust. In
+  Python and WASM a malformed label is a validation error instead of a miss.
+- **The calendar-year ladder counts cash (breaking).** It takes cash rows, not
+  parallel arrays with present values, and returns `principal_cash` and
+  `other_cash` for each payment year and currency. A schedule in several
+  currencies gives one row for each instead of an error. The ladder with present
+  values in the instrument cashflow export has not changed.
+- **Delayed-draw term loans on compounded overnight rates count earned interest
+  once.** A commitment fee made the schedule list each overnight coupon twice, so
+  the call price and accrued interest inside a coupon period were too high. USD
+  100m drawn at 2% SOFR earned 155,608.03 after 14 days. It earns 77,804.02.
 - **`calendar_ids` is optional** in a stored schedule's metadata. Rust and WASM
   used to reject a schedule without it, and Python filled it in.
 - **Error messages.** A negative PIK coupon has one message for fixed and

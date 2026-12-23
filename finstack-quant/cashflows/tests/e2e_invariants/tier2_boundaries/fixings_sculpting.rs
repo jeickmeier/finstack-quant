@@ -944,18 +944,15 @@ fn tier2_sculpt_full_deferral_into_a_balloon_preserves_the_coupon_limit() {
 #[test]
 fn tier2_sculpt_floating_full_deferral_closes_on_the_balloon() {
     let issue = d(2025, Month::January, 15);
-    let market = flat_forward_market(
-        "USD-SOFR-3M",
-        d(2025, Month::January, 10),
-        0.045,
-        DayCount::Act360,
-    );
+    let as_of = d(2025, Month::January, 10);
+    let market = flat_forward_market("USD-SOFR-3M", as_of, 0.045, DayCount::Act360);
     let quarters: Vec<Date> = (1..=20)
         .map(|k| issue.add_months(3 * k).expect("quarter end"))
         .collect();
     for spread_bp in [200, 700, 825, 1250, 2000] {
         for target in [dec!(100), dec!(12345.67), dec!(1000000), dec!(750000000)] {
             let mut req = base_sculpt_req();
+            req.as_of = Some(as_of);
             req.issue_date = issue;
             req.maturity = quarters[19];
             req.schedule = quarterly_act360();

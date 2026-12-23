@@ -3,8 +3,9 @@
 //! Challenger 1 `GAP-01`..`GAP-05`.
 
 use finstack_quant_cashflows::aggregation::{
-    aggregate_by_period, aggregate_cashflows_checked, calendar_year_ladder, repayment_life,
+    aggregate_by_period, calendar_year_ladder, cash_total, repayment_life,
 };
+use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Period, PeriodId};
 use finstack_quant_core::table::TableColumnData;
@@ -273,24 +274,26 @@ fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zer
     let one_e_neg28 = dec!(0.0000000000000000000000000001);
 
     // 1. `[1e28, 1e-28, -1e28]`: `10^28 * 10^28 = 10^56 > i128::MAX` forces
-    //    `add_scaled_i128 == None` in BOTH `aggregate_cashflows_checked` and `aggregate_by_period`.
+    //    `add_scaled_i128 == None` in BOTH `cash_total` and `aggregate_by_period`.
     let cancel_flows = [
         (dt, usd_dec(one_e28)),
         (dt, usd_dec(one_e_neg28)),
         (dt, usd_dec(-one_e28)),
     ];
-    let sum_checked = aggregate_cashflows_checked(&cancel_flows, Currency::USD)
-        .expect("true i128 overflow cancels cleanly in aggregate_cashflows_checked");
+    let sum_checked = cash_total(&cancel_flows, Currency::USD)
+        .expect("true i128 overflow cancels cleanly in cash_total");
     assert_eq!(sum_checked, usd_dec(one_e_neg28));
 
     let agg_cancel = aggregate_by_period(&cancel_flows, &periods)
         .expect("true i128 overflow cancels cleanly in aggregate_by_period");
     assert_eq!(
-        agg_cancel.get_period("2025Q1").expect("Q1")[&Currency::USD],
+        agg_cancel
+            .get_period("2025Q1".parse().expect("period id"))
+            .expect("Q1")[&Currency::USD],
         usd_dec(one_e_neg28)
     );
 
-    // 2. Currency mismatch AFTER true `i128` overflow in `aggregate_cashflows_checked`:
+    // 2. Currency mismatch AFTER true `i128` overflow in `cash_total`:
     //    `1e28 + 1e-28` spills to `checked_sum` at index 1, which MUST still surface
     //    `CurrencyMismatch { expected: USD, actual: EUR }` for index 2!
     let mismatch_after_ovf = [
@@ -299,7 +302,7 @@ fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zer
         (dt, money_dec(dec!(1), Currency::EUR)),
     ];
     assert_currency_mismatch(
-        aggregate_cashflows_checked(&mismatch_after_ovf, Currency::USD),
+        cash_total(&mismatch_after_ovf, Currency::USD),
         Currency::USD,
         Currency::EUR,
     );
@@ -318,14 +321,16 @@ fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zer
             (dt, usd_dec(increment)),
             (dt, usd_dec(increment)),
         ];
-        let got_checked = aggregate_cashflows_checked(&collapse_flows, Currency::USD)
-            .expect("trailing-zero collapse succeeds in aggregate_cashflows_checked");
+        let got_checked = cash_total(&collapse_flows, Currency::USD)
+            .expect("trailing-zero collapse succeeds in cash_total");
         assert_eq!(got_checked, usd_dec(expected_dec));
 
         let got_period = aggregate_by_period(&collapse_flows, &periods)
             .expect("trailing-zero collapse succeeds in aggregate_by_period");
         assert_eq!(
-            got_period.get_period("2025Q1").expect("Q1")[&Currency::USD],
+            got_period
+                .get_period("2025Q1".parse().expect("period id"))
+                .expect("Q1")[&Currency::USD],
             usd_dec(expected_dec)
         );
     }
@@ -392,8 +397,7 @@ fn tier5_gap04_validate_periods_non_monotonic_ids_non_adjacent_dups_and_get_peri
     ];
     assert_validation_err_contains(aggregate_by_period(&flows, &non_adj_dup), "duplicate");
 
-    // 3. `PeriodAggregation::get_period` on negative/boundary years (`-9999Q1`, `0Q2`, `9998Q4`)
-    //    and `> 32`-byte keys guarding `StackBuf::<32>`.
+    // 3. `PeriodAggregation::get_period` on negative/boundary years (`-9999Q1`, `0Q2`, `9998Q4`).
     let neg_q1 = PeriodId::quarter(-9999, 1).expect("-9999Q1");
     let zero_q2 = PeriodId::quarter(0, 2).expect("0Q2");
     let max_q4 = PeriodId::quarter(9998, 4).expect("9998Q4");
@@ -425,161 +429,67 @@ fn tier5_gap04_validate_periods_non_monotonic_ids_non_adjacent_dups_and_get_peri
     let agg_bounds = aggregate_by_period(&boundary_flows, &boundary_periods)
         .expect("boundary year aggregation succeeds");
     assert_eq!(
-        agg_bounds
-            .get_period(&neg_q1.to_string())
-            .expect("-9999Q1 lookup")[&Currency::USD],
+        agg_bounds.get_period(neg_q1).expect("-9999Q1 lookup")[&Currency::USD],
         usd_i(10)
     );
     assert_eq!(
-        agg_bounds
-            .get_period(&zero_q2.to_string())
-            .expect("0Q2 lookup")[&Currency::USD],
+        agg_bounds.get_period(zero_q2).expect("0Q2 lookup")[&Currency::USD],
         usd_i(20)
     );
     assert_eq!(
-        agg_bounds
-            .get_period(&max_q4.to_string())
-            .expect("9998Q4 lookup")[&Currency::USD],
+        agg_bounds.get_period(max_q4).expect("9998Q4 lookup")[&Currency::USD],
         usd_i(30)
     );
-
-    // Keys exceeding StackBuf::<32> must return None without panicking.
-    let trailing_spaces = format!("2025Q1{}", " ".repeat(40));
-    let both_spaces = format!("{}2025Q1{}", " ".repeat(20), " ".repeat(20));
-    assert!(agg.get_period(&trailing_spaces).is_none());
-    assert!(agg.get_period(&both_spaces).is_none());
-    assert!(agg_bounds.get_period(&"X".repeat(64)).is_none());
 }
 
 // ---------------------------------------------------------------------------
-// GAP-05: calendar_year_ladder Sorted->Map promotion (>= 64 yrs) & 4-slot cache
+// GAP-05: calendar_year_ladder over many out-of-order years
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tier5_gap05_calendar_year_ladder_map_promotion_and_kind_cache_eviction() {
-    // 1. 70 ascending years (2000..2070) cycling 8 distinct kind labels with `+1e16`,
-    //    then out-of-order year 1995 (triggers `Sorted` -> `Map` promotion at len == 70 >= 64),
-    //    then reverse-order updates (`+1.0`, `-1e16`) across `2069..=2000`,
-    //    plus new out-of-order year 1990 with `"  FIXED  "`.
-    let labels = [
-        "fixed",
-        "floating",
-        "fee",
-        "amortization",
-        "pre_payment",
-        "notional",
-        "recovery",
-        "stub",
+fn tier5_gap05_calendar_year_ladder_out_of_order_years_cancel_exactly() {
+    let kinds = [
+        CFKind::Fixed,
+        CFKind::Floating,
+        CFKind::Fee,
+        CFKind::Recovery,
+        CFKind::Amortization,
+        CFKind::PrePayment,
+        CFKind::Notional,
     ];
-    // Expected (principal, other cash) by fixture label in the declared order.
-    let cash = [
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-        (1.0, 0.0),
-        (1.0, 0.0),
-        (1.0, 0.0),
-        (0.0, 1.0),
-        (0.0, 1.0),
-    ];
-    let mut dates = Vec::new();
-    let mut kinds = Vec::new();
-    let mut amounts = Vec::new();
-    let mut pvs = Vec::new();
+    let row = |date, amount: i64, kind: CFKind| {
+        let mut params = CashFlowParams::new(date, None, usd_i(amount), kind, 0.0, None);
+        if kind.is_principal_like() {
+            params = params.with_principal(usd_i(-amount), date);
+        }
+        params.build().expect("cash row")
+    };
+    let wide = 10_000_000_000_000_000;
 
+    // 2000..2070 ascending, then 1995, then the same 70 years in reverse.
+    let mut rows = Vec::new();
     for i in 0..70_usize {
-        let year = 2000 + i as i32;
-        dates.push(d(year, Month::June, 15));
-        kinds.push(labels[i % labels.len()]);
-        amounts.push(1.0e16);
-        pvs.push(1.0e16);
+        let date = d(2000 + i as i32, Month::June, 15);
+        rows.push(row(date, wide, kinds[i % kinds.len()]));
     }
-
-    // Trigger Sorted -> Map promotion (entries.len() == 70 >= 64, new year 1995 < 2000).
-    dates.push(d(1995, Month::March, 10));
-    kinds.push("notional");
-    amounts.push(500.0);
-    pvs.push(450.0);
-
-    // Reverse-order Neumaier cancellation updates across 2069..=2000 while in `Self::Map`.
+    rows.push(row(d(1995, Month::March, 10), 500, CFKind::Notional));
     for i in (0..70_usize).rev() {
         let year = 2000 + i as i32;
-        let label = labels[i % labels.len()];
-        dates.push(d(year, Month::July, 1));
-        kinds.push(label);
-        amounts.push(1.0);
-        pvs.push(2.0);
-
-        dates.push(d(year, Month::December, 1));
-        kinds.push(label);
-        amounts.push(-1.0e16);
-        pvs.push(-1.0e16);
+        let kind = kinds[i % kinds.len()];
+        rows.push(row(d(year, Month::July, 1), 1, kind));
+        rows.push(row(d(year, Month::December, 1), -wide, kind));
     }
 
-    // New year 1990 inserted while already in `Self::Map`, with padded uppercase label.
-    dates.push(d(1990, Month::January, 20));
-    kinds.push("  FIXED  ");
-    amounts.push(42.5);
-    pvs.push(40.0);
-
-    let rows =
-        calendar_year_ladder(&dates, &kinds, &amounts, &pvs).expect("72-year Map ladder succeeds");
-    assert_eq!(rows.len(), 72);
-
-    assert_eq!(rows[0].year, 1990);
-    assert_eq!(rows[0].non_principal.to_bits(), 42.5_f64.to_bits());
-    assert_eq!(rows[0].principal.to_bits(), 0.0_f64.to_bits());
-    assert_eq!(rows[0].pv.to_bits(), 40.0_f64.to_bits());
-
-    assert_eq!(rows[1].year, 1995);
-    assert_eq!(rows[1].non_principal.to_bits(), 0.0_f64.to_bits());
-    assert_eq!(rows[1].principal.to_bits(), 500.0_f64.to_bits());
-    assert_eq!(rows[1].pv.to_bits(), 450.0_f64.to_bits());
-
-    for i in 0..70_usize {
-        let row = &rows[2 + i];
-        let expected_year = 2000 + i as i32;
-        assert_eq!(row.year, expected_year);
-        let (principal, other) = cash[i % cash.len()];
-        assert_eq!(row.principal, principal);
-        assert_eq!(row.non_principal, other);
-        assert_eq!(
-            row.pv.to_bits(),
-            2.0_f64.to_bits(),
-            "year {expected_year} pv Neumaier sum must be exact 2.0"
-        );
+    let ladder = calendar_year_ladder(&rows).expect("71-year ladder");
+    assert_eq!(ladder.len(), 71);
+    assert_eq!(ladder[0].year, 1995);
+    assert_eq!(ladder[0].principal_cash, usd_i(500));
+    assert_eq!(ladder[0].other_cash, usd_i(0));
+    for (i, row) in ladder[1..].iter().enumerate() {
+        assert_eq!(row.year, 2000 + i as i32);
+        // The last three kinds in the cycle are principal.
+        let (principal, other) = if i % kinds.len() >= 4 { (1, 0) } else { (0, 1) };
+        assert_eq!(row.principal_cash, usd_i(principal), "{}", row.year);
+        assert_eq!(row.other_cash, usd_i(other), "{}", row.year);
     }
-
-    // 2. 4-slot kind-label cache eviction followed by invalid 5th label `"bogus"`.
-    let d5 = [
-        d(2025, Month::January, 1),
-        d(2025, Month::February, 1),
-        d(2025, Month::March, 1),
-        d(2025, Month::April, 1),
-        d(2025, Month::May, 1),
-    ];
-    let k5 = ["fixed", "fee", "notional", "stub", "bogus"];
-    let a5 = [10.0, 20.0, 30.0, 40.0, 50.0];
-    assert_validation_err_contains(calendar_year_ladder(&d5, &k5, &a5, &a5), "bogus");
-
-    // 3. Cycling > 4 valid labels (evicting slot 0 `"fixed"`, then re-parsing `"fixed"`
-    //    and hitting cached `"fee"`).
-    let d7 = [
-        d(2025, Month::January, 1),
-        d(2025, Month::February, 1),
-        d(2025, Month::March, 1),
-        d(2025, Month::April, 1),
-        d(2025, Month::May, 1),
-        d(2025, Month::June, 1),
-        d(2025, Month::July, 1),
-    ];
-    let k7 = [
-        "fixed", "fee", "notional", "stub", "floating", "fixed", "fee",
-    ];
-    let a7 = [1.0, 2.0, 100.0, 4.0, 8.0, 16.0, 32.0];
-    let rows_7 = calendar_year_ladder(&d7, &k7, &a7, &a7).expect("7-row cache eviction succeeds");
-    assert_eq!(rows_7.len(), 1);
-    assert_eq!(rows_7[0].non_principal.to_bits(), 63.0_f64.to_bits());
-    assert_eq!(rows_7[0].principal.to_bits(), 100.0_f64.to_bits());
-    assert_eq!(rows_7[0].pv.to_bits(), 163.0_f64.to_bits());
 }

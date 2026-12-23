@@ -235,11 +235,11 @@ impl CompiledCashFlowPlan {
     fn index_sources<'a>(
         &self,
         market: Option<&'a MarketContext>,
-        observation_date: Option<Date>,
+        as_of: Option<Date>,
     ) -> Vec<IndexSource<'a>> {
         self.coupon_legs
             .iter()
-            .map(|leg| IndexSource::new(leg, market, observation_date))
+            .map(|leg| IndexSource::new(leg, market, as_of))
             .collect()
     }
 
@@ -247,12 +247,9 @@ impl CompiledCashFlowPlan {
     pub(crate) fn project_coupons(
         &self,
         curves: Option<&MarketContext>,
-        observation_date: Option<Date>,
+        as_of: Option<Date>,
     ) -> finstack_quant_core::Result<ProjectedCoupons> {
-        project_coupons(
-            &self.coupon_legs,
-            &self.index_sources(curves, observation_date),
-        )
+        project_coupons(&self.coupon_legs, &self.index_sources(curves, as_of))
     }
 
     /// Coupons of the level-payment window, whose boundaries are consecutive coupon ends.
@@ -268,7 +265,7 @@ impl CompiledCashFlowPlan {
     }
 
     /// Project contractual cashflows using the same fixing policy as
-    /// [`CashFlowBuilder::build_as_of`](super::CashFlowBuilder::build_as_of).
+    /// [`CashFlowBuilder::build`](super::CashFlowBuilder::build).
     ///
     /// # Arguments
     ///
@@ -288,7 +285,7 @@ impl CompiledCashFlowPlan {
     pub(super) fn project(
         &self,
         curves: Option<&MarketContext>,
-        observation_date: Option<Date>,
+        as_of: Option<Date>,
         projected: Option<ProjectedCoupons>,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         let accrual_start = self
@@ -312,7 +309,7 @@ impl CompiledCashFlowPlan {
             );
         }
 
-        let sources = self.index_sources(curves, observation_date);
+        let sources = self.index_sources(curves, as_of);
         let projected = match projected {
             Some(projected) => projected,
             None => project_coupons(&self.coupon_legs, &sources)?,

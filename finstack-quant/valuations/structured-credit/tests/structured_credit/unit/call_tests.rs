@@ -133,9 +133,10 @@ fn clo(cpr: f64) -> StructuredCredit {
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
     deal
 }
 
@@ -415,8 +416,8 @@ fn capture_cleanup_records_the_evaluated_choice_and_only_exercised_redemptions()
 fn capture_lagged_recoveries_keep_the_actual_payment_date_and_final_emitting_period() {
     let mut deal = clo(0.0);
     deal.pool.reinvestment_period = None;
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.2);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 12);
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.2).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 12).expect("valid model");
     let path = captured(&deal);
     let last = path.times.len() - 1;
     let release = path

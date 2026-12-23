@@ -819,10 +819,7 @@ impl<'a> CashflowEngine<'a> {
             }
         }
 
-        let term_schedule = match self.market {
-            Some(market) => builder.build_as_of(market, self.as_of)?,
-            None => builder.build(None)?,
-        };
+        let term_schedule = builder.build(self.market, Some(self.as_of))?;
         projected_fixings.extend(term_schedule.get_meta().projected_fixings.iter().cloned());
         let synthetic_init_draw = converted_balance.checked_neg();
         for flow in term_schedule.get_flows() {

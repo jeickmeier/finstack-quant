@@ -2,7 +2,7 @@
 
 use finstack_quant_cashflows::accrual::{AccrualConfig, ExCouponRule};
 use finstack_quant_cashflows::aggregation::{
-    aggregate_by_period, aggregate_cashflows_checked, repayment_life,
+    aggregate_by_period, calendar_year_ladder_table, cash_total, repayment_life,
 };
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowSchedule, CouponType, FeeAccrualBasis, FeeBase, FeeSpec,
@@ -41,6 +41,28 @@ use super::support::{
     TestScheduleSource, aggregate_usd, annual_30360, assert_accrual_bit_exact, d,
     flat_forward_market, money_dec, quarterly_act360, rows_from_schedule_table, usd, usd_i,
 };
+
+fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
+    FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    }
+}
 
 #[test]
 fn tier3_level_payment_with_floating_term_and_overnight_resets() {
@@ -160,7 +182,7 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
                 accrual_basis: FeeAccrualBasis::PointInTime,
             });
         let sched = b
-            .build_as_of(&market, old_date)
+            .build(Some(&market), Some(old_date))
             .expect("term level payment");
         sched.validate().expect("valid");
         assert_eq!(
@@ -254,13 +276,13 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
         .floating_cf(FloatingCouponSpec {
             rate_spec: FloatingRateSpec {
                 compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 }),
-                ..FloatingRateSpec::sofr(dec!(125))
+                ..sofr_rate(dec!(125))
             },
             coupon_type: CouponType::Cash,
             schedule: quarterly_act360(),
         });
     let s_ov_before = b_ov
-        .build_as_of(&ov_market, old_date)
+        .build(Some(&ov_market), Some(old_date))
         .expect("overnight level payment before roll");
     // Verify ZERO amortization on Apr 1 and first active principal on Jul 1!
     assert!(
@@ -292,7 +314,7 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
     let rolled = materialize_fixings(&ov_market, [&s_ov_before], old_date, new_date)
         .expect("materialize overnight fixings");
     let s_ov_after = b_ov
-        .build_as_of(&rolled, new_date)
+        .build(Some(&rolled), Some(new_date))
         .expect("overnight level payment after roll");
 
     let dates = [
@@ -349,7 +371,9 @@ fn tier3_act_act_isma_stubs_with_accrual_index_and_ex_coupon() {
                 roll_rule: RollRule::None,
             },
         });
-    let sched = b.build(None).expect("ActActIsma LongFront EOM lagged bond");
+    let sched = b
+        .build(None, None)
+        .expect("ActActIsma LongFront EOM lagged bond");
     let cfg = AccrualConfig {
         ex_coupon: Some(ExCouponRule {
             days_before_coupon: 6,
@@ -473,7 +497,9 @@ fn tier3_float_margin_steps_pik_split_normalize_public_and_table_roundtrip() {
             stub: StubKind::None,
             accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
         });
-    let raw = b.build(Some(&market)).expect("multi-piece raw schedule");
+    let raw = b
+        .build(Some(&market), Some(issue))
+        .expect("multi-piece raw schedule");
 
     // Mid-life normalize_public via CashflowProvider::cashflow_schedule.
     let provider = TestScheduleSource { raw };
@@ -666,7 +692,17 @@ fn tier3_sculpt_aggregate_floating_fees_balloon_grace_llcr_brent() {
             overnight_basis: None,
             index_day_count: None,
         }),
-        schedule: ScheduleParams::semiannual_30360(),
+        schedule: ScheduleParams {
+            frequency: Tenor::semi_annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::ShortFront,
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
+        },
         periodic_fee_bp: dec!(35),
         constraints: SculptingConstraints {
             grace_end: Some(d(2026, Month::January, 1)), // first 2 periods IO
@@ -771,11 +807,11 @@ fn tier3_merge_schedules_materialize_fixings_aggregate_by_period_and_ladder() {
         let _ = b
             .principal(usd_i(1_000_000), issue, mat)
             .floating_cf(FloatingCouponSpec {
-                rate_spec: FloatingRateSpec::sofr(dec!(100)),
+                rate_spec: sofr_rate(dec!(100)),
                 coupon_type: CouponType::Cash,
                 schedule: quarterly_act360(),
             });
-        b.build_as_of(mkt, cutoff).expect("usd sofr")
+        b.build(Some(mkt), Some(cutoff)).expect("usd sofr")
     };
     let build_usd_term_split = |mkt: &MarketContext, cutoff: Date| {
         let mut b = CashFlowSchedule::builder();
@@ -807,7 +843,7 @@ fn tier3_merge_schedules_materialize_fixings_aggregate_by_period_and_ladder() {
                 },
                 schedule: quarterly_act360(),
             });
-        b.build_as_of(mkt, cutoff).expect("usd term split")
+        b.build(Some(mkt), Some(cutoff)).expect("usd term split")
     };
     let build_eur_estr = |mkt: &MarketContext, cutoff: Date| {
         let mut b = CashFlowSchedule::builder();
@@ -838,7 +874,7 @@ fn tier3_merge_schedules_materialize_fixings_aggregate_by_period_and_ladder() {
                 coupon_type: CouponType::Cash,
                 schedule: quarterly_act360(),
             });
-        b.build_as_of(mkt, cutoff).expect("eur estr")
+        b.build(Some(mkt), Some(cutoff)).expect("eur estr")
     };
 
     let s1 = build_usd_sofr(&market, old_date);
@@ -897,12 +933,12 @@ fn tier3_merge_schedules_materialize_fixings_aggregate_by_period_and_ladder() {
             .copied()
             .filter(|(_, m)| m.currency() == ccy)
             .collect();
-        let total_direct = aggregate_cashflows_checked(&direct, ccy).expect("direct total");
+        let total_direct = cash_total(&direct, ccy).expect("direct total");
         let bucket_pairs: Vec<_> = agg
             .iter()
             .filter_map(|(_, map)| map.get(&ccy).copied().map(|m| (issue, m)))
             .collect();
-        let total_buckets = aggregate_cashflows_checked(&bucket_pairs, ccy).expect("bucket total");
+        let total_buckets = cash_total(&bucket_pairs, ccy).expect("bucket total");
         assert_eq!(
             total_direct.amount_decimal(),
             total_buckets.amount_decimal()
@@ -910,23 +946,15 @@ fn tier3_merge_schedules_materialize_fixings_aggregate_by_period_and_ladder() {
     }
 
     // Single-currency calendar_year_ladder before vs after roll matches closely.
-    let pvs_before = vec![1.25; merged_usd.get_flows().len()];
-    let pvs_after = vec![1.25; merged_usd_r.get_flows().len()];
-    let ladder_before = merged_usd
-        .calendar_year_ladder(&pvs_before)
-        .expect("ladder before");
-    let ladder_after = merged_usd_r
-        .calendar_year_ladder(&pvs_after)
-        .expect("ladder after");
+    let ladder_before = merged_usd.calendar_year_ladder().expect("ladder before");
+    let ladder_after = merged_usd_r.calendar_year_ladder().expect("ladder after");
     assert_eq!(ladder_before.len(), ladder_after.len());
     for (lb, la) in ladder_before.iter().zip(ladder_after.iter()) {
         assert_eq!(lb.year, la.year);
-        assert!((lb.non_principal - la.non_principal).abs() < 1e-4);
-        assert!((lb.principal - la.principal).abs() < 1e-4);
+        assert!((lb.other_cash.amount() - la.other_cash.amount()).abs() < 1e-4);
+        assert!((lb.principal_cash.amount() - la.principal_cash.amount()).abs() < 1e-4);
     }
-    let ladder_tbl = merged_usd_r
-        .calendar_year_ladder_table(&pvs_after)
-        .expect("ladder table");
+    let ladder_tbl = calendar_year_ladder_table(&ladder_after).expect("ladder table");
     assert_eq!(ladder_tbl.row_count, ladder_after.len());
 }
 
@@ -952,12 +980,12 @@ fn tier3_overnight_shift_lockout_simple_avg_fixings_roll_and_accrual_index() {
             .floating_cf(FloatingCouponSpec {
                 rate_spec: FloatingRateSpec {
                     compounding: Some(method),
-                    ..FloatingRateSpec::sofr(dec!(75))
+                    ..sofr_rate(dec!(75))
                 },
                 coupon_type: CouponType::Cash,
                 schedule: quarterly_act360(),
             });
-        let s0 = b.build_as_of(&market, as_of_0).expect("s0");
+        let s0 = b.build(Some(&market), Some(as_of_0)).expect("s0");
         assert_eq!(s0.get_meta().overnight_coupons.len(), 2);
 
         let rolled_mat =
@@ -965,7 +993,7 @@ fn tier3_overnight_shift_lockout_simple_avg_fixings_roll_and_accrual_index() {
         let rolled_proj = project_fixings(&market, &s0, as_of_0, as_of_1).expect("project");
 
         for rolled in [&rolled_mat, &rolled_proj] {
-            let s1 = b.build_as_of(rolled, as_of_1).expect("s1");
+            let s1 = b.build(Some(rolled), Some(as_of_1)).expect("s1");
             assert_eq!(s1.get_meta().overnight_coupons.len(), 2);
             assert_eq!(s0.coupons().count(), 2);
             assert_eq!(s1.coupons().count(), 2);
@@ -1068,7 +1096,7 @@ fn tier3_ddtl_prepayment_orders_with_level_payment_weighted_and_undrawn_fees() {
                     stub: StubKind::None,
                     accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
                 });
-            let sched = b.build(None).expect("DDTL schedule");
+            let sched = b.build(None, None).expect("DDTL schedule");
             sched.validate().expect("valid DDTL");
 
             // Exact principal conservation: total draws (1_000_000) == total repayments (1_000_000).
@@ -1273,10 +1301,8 @@ fn tier3_json_spec_fixed_to_float_split_prepayment_and_table_lifecycle() {
     let wal = life(&sched);
     assert_eq!(life(&sched_back).to_bits(), wal.to_bits());
     assert_eq!(life(&from_tbl).to_bits(), wal.to_bits());
-    let pvs = vec![1.25; sched.get_flows().len()];
-    let ladder_tbl = sched
-        .calendar_year_ladder_table(&pvs)
-        .expect("ladder table");
+    let ladder = sched.calendar_year_ladder().expect("ladder");
+    let ladder_tbl = calendar_year_ladder_table(&ladder).expect("ladder table");
     assert_eq!(ladder_tbl.columns.len(), 4);
     assert!(ladder_tbl.row_count >= 4);
 }

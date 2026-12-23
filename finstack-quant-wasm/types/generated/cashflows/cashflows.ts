@@ -303,7 +303,8 @@ export interface ExCouponRule {
  */
 export interface CashflowScheduleBuildSpec {
   /**
-   * Optional valuation cutoff date separating realized fixings from forward projections.
+   * Valuation date separating realized fixings from forward projections; a floating
+   * coupon needs it here or as the `build` argument.
    */
   as_of?: _common.DateWire | null;
   /**
@@ -597,7 +598,8 @@ export interface SculptingConstraints {
  */
 export interface SculptingRequest {
   /**
-   * Optional valuation cutoff date separating historical fixings from projected forwards.
+   * Valuation date separating historical fixings from projected forwards; required
+   * with a floating rate.
    */
   as_of?: _common.DateWire | null;
   /**

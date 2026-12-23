@@ -309,6 +309,11 @@ impl DefaultModelSpec {
         }
     }
 
+    fn checked(self) -> finstack_quant_core::Result<Self> {
+        self.validate()?;
+        Ok(self)
+    }
+
     /// Validate the curve parameters without evaluating a particular month.
     ///
     /// # Errors
@@ -377,17 +382,21 @@ impl DefaultModelSpec {
     ///
     /// Default model with no seasoning curve.
     ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` if `cdr` is non-finite or outside `[0, 1]`.
+    ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::DefaultModelSpec;
     ///
-    /// let spec = DefaultModelSpec::constant_cdr(0.02);
+    /// let spec = DefaultModelSpec::constant_cdr(0.02)?;
     /// assert!(spec.mdr(12)? > 0.0);
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
-    pub fn constant_cdr(cdr: f64) -> Self {
-        Self::Constant { cdr }
+    pub fn constant_cdr(cdr: f64) -> finstack_quant_core::Result<Self> {
+        Self::Constant { cdr }.checked()
     }
 
     /// SDA curve with multiplier (1.0 = 100% SDA).
@@ -397,10 +406,6 @@ impl DefaultModelSpec {
     /// declines linearly to a 0.03% terminal annual CDR at month 120, and is
     /// flat thereafter.
     ///
-    /// The multiplier is validated at evaluation time:
-    /// [`Self::mdr`] rejects non-finite or negative multipliers and any
-    /// multiplier large enough to push the scaled annual CDR above 1.0.
-    ///
     /// # Arguments
     ///
     /// * `speed_multiplier` - SDA speed multiplier, where `1.0` means 100% SDA.
@@ -409,12 +414,17 @@ impl DefaultModelSpec {
     ///
     /// Default model using the SDA seasoning curve.
     ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` if the multiplier is non-finite, negative or
+    /// lifts the peak annual CDR above 1.
+    ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::DefaultModelSpec;
     ///
-    /// let spec = DefaultModelSpec::sda(1.0);
+    /// let spec = DefaultModelSpec::sda(1.0)?;
     /// assert!(spec.mdr(30)? > spec.mdr(1)?);
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
@@ -423,8 +433,8 @@ impl DefaultModelSpec {
     ///
     /// - `docs/REFERENCES.md#isda-cds-standard-model`
     /// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
-    pub fn sda(speed_multiplier: f64) -> Self {
-        Self::Sda { speed_multiplier }
+    pub fn sda(speed_multiplier: f64) -> finstack_quant_core::Result<Self> {
+        Self::Sda { speed_multiplier }.checked()
     }
 
     /// Explicit annual CDR per month of seasoning (the last value is held).
@@ -438,17 +448,22 @@ impl DefaultModelSpec {
     ///
     /// Default model using the vector curve.
     ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` if the vector is empty or holds a value outside
+    /// `[0, 1]`.
+    ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::DefaultModelSpec;
     ///
-    /// let spec = DefaultModelSpec::vector(vec![0.01, 0.03]);
+    /// let spec = DefaultModelSpec::vector(vec![0.01, 0.03])?;
     /// assert_eq!(spec.mdr(2)?, spec.mdr(24)?);
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
-    pub fn vector(monthly_cdr: Vec<f64>) -> Self {
-        Self::Vector { monthly_cdr }
+    pub fn vector(monthly_cdr: Vec<f64>) -> finstack_quant_core::Result<Self> {
+        Self::Vector { monthly_cdr }.checked()
     }
 
     /// Cumulative net loss curve with a constant severity.
@@ -468,21 +483,30 @@ impl DefaultModelSpec {
     ///
     /// Default model using the cumulative-loss curve.
     ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` if the curve is empty, negative or decreasing,
+    /// `severity` is outside `(0, 1]`, or the implied defaults are not finite.
+    ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::DefaultModelSpec;
     ///
     /// // 2% lifetime net loss at 50% severity is a 4% lifetime default rate.
-    /// let spec = DefaultModelSpec::cumulative_loss(vec![0.5, 1.0, 1.5, 2.0], 0.5);
+    /// let spec = DefaultModelSpec::cumulative_loss(vec![0.5, 1.0, 1.5, 2.0], 0.5)?;
     /// assert_eq!(spec.cumulative_default_fraction(4)?, Some(0.04));
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
-    pub fn cumulative_loss(cumulative_net_loss_pct: Vec<f64>, severity: f64) -> Self {
+    pub fn cumulative_loss(
+        cumulative_net_loss_pct: Vec<f64>,
+        severity: f64,
+    ) -> finstack_quant_core::Result<Self> {
         Self::CumulativeLoss {
             cumulative_net_loss_pct,
             severity,
         }
+        .checked()
     }
 
     /// Rating-agency default timing over a lifetime cumulative default rate.
@@ -498,20 +522,29 @@ impl DefaultModelSpec {
     ///
     /// Default model using the timing curve.
     ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` if the lifetime rate is outside `[0, 1]`, or the
+    /// weights are negative, non-finite or sum to zero.
+    ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::DefaultModelSpec;
     ///
-    /// let spec = DefaultModelSpec::timing(0.06, vec![15.0, 30.0, 30.0, 15.0, 10.0]);
+    /// let spec = DefaultModelSpec::timing(0.06, vec![15.0, 30.0, 30.0, 15.0, 10.0])?;
     /// assert_eq!(spec.cumulative_default_fraction(60)?, Some(0.06));
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
-    pub fn timing(cumulative_default_rate: f64, annual_weights: Vec<f64>) -> Self {
+    pub fn timing(
+        cumulative_default_rate: f64,
+        annual_weights: Vec<f64>,
+    ) -> finstack_quant_core::Result<Self> {
         Self::Timing {
             cumulative_default_rate,
             annual_weights,
         }
+        .checked()
     }
 }
 
@@ -597,8 +630,13 @@ mod tests {
 
     #[test]
     fn monthly_rates_check_the_curve_before_the_month() {
-        let vector = DefaultModelSpec::vector(vec![0.01, 0.0, 1.1, 0.1, f64::NAN]);
-        let timing = DefaultModelSpec::timing(0.05, vec![0.0]);
+        let vector = DefaultModelSpec::Vector {
+            monthly_cdr: vec![0.01, 0.0, 1.1, 0.1, f64::NAN],
+        };
+        let timing = DefaultModelSpec::Timing {
+            cumulative_default_rate: 0.05,
+            annual_weights: vec![0.0],
+        };
         for (curve, expected) in [(vector, "monthly_cdr[2]"), (timing, "positive total")] {
             for rate in [curve.mdr(0), curve.mdr_with_survival(0, 0.5)] {
                 let error = rate.expect_err("invalid curve");
@@ -609,7 +647,7 @@ mod tests {
 
     #[test]
     fn cumulative_loss_preserves_defaults_after_par_build() {
-        let spec = DefaultModelSpec::cumulative_loss(vec![60.0, 70.0], 0.5);
+        let spec = DefaultModelSpec::cumulative_loss(vec![60.0, 70.0], 0.5).expect("valid model");
         spec.validate().expect("finite cumulative-loss curve");
 
         // Independent 100-par ledger at 50% severity. Defaults of 120 and
@@ -636,9 +674,18 @@ mod tests {
     #[test]
     fn cumulative_default_fraction_checks_the_entire_curve() {
         for spec in [
-            DefaultModelSpec::cumulative_loss(vec![1.0, 0.5], 0.5),
-            DefaultModelSpec::cumulative_loss(Vec::new(), 0.5),
-            DefaultModelSpec::timing(0.1, vec![0.0]),
+            DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: vec![1.0, 0.5],
+                severity: 0.5,
+            },
+            DefaultModelSpec::CumulativeLoss {
+                cumulative_net_loss_pct: Vec::new(),
+                severity: 0.5,
+            },
+            DefaultModelSpec::Timing {
+                cumulative_default_rate: 0.1,
+                annual_weights: vec![0.0],
+            },
         ] {
             for month in [0, 1, 12] {
                 assert!(spec.cumulative_default_fraction(month).is_err());
@@ -648,7 +695,10 @@ mod tests {
 
     #[test]
     fn cumulative_loss_rejects_non_finite_implied_defaults() {
-        let spec = DefaultModelSpec::cumulative_loss(vec![100.0], f64::from_bits(1));
+        let spec = DefaultModelSpec::CumulativeLoss {
+            cumulative_net_loss_pct: vec![100.0],
+            severity: f64::from_bits(1),
+        };
         assert!(spec.validate().is_err());
         assert!(spec.cumulative_default_fraction(1).is_err());
         assert!(spec.mdr_with_survival(1, 1.5).is_err());

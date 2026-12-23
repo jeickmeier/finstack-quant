@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-use finstack_quant_cashflows::aggregation::{CalendarYearLadderRow, PeriodAggregation};
+use finstack_quant_cashflows::aggregation::PeriodAggregation;
 use finstack_quant_cashflows::builder::{
     CashFlowMeta, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec, FloatingCouponSpec,
     FloatingRateSpec, Notional, PrepaymentApplicationOrder, PrincipalExchange,
@@ -14,7 +14,6 @@ use finstack_quant_cashflows::{
     CashflowScheduleBuildSpec, CouponLegSpec, DatedFlowJson, MarginStepSpec, ScheduleBuildOpts,
     schedule_from_dated_flows,
 };
-use finstack_quant_core::Error;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContextState, Tenor, TenorUnit};
@@ -869,7 +868,7 @@ fn tier2_compare_accrual_explicit_tenor_lexicographic_order() {
 }
 
 #[test]
-fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
+fn tier2_schedule_rebuild_failures_and_same_day_cancel_balances() {
     let issue = d(2025, Month::January, 1);
     let mat = d(2026, Month::January, 1);
     let mut b = CashFlowSchedule::builder();
@@ -880,37 +879,24 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
             rate: dec!(0.05),
             schedule: annual_30360(),
         });
-    let mut sched = b.build(None).expect("base schedule");
-    let orig_flows = sched.get_flows().to_vec();
-    let orig_notional = sched.get_notional().clone();
+    let sched = b.build(None, None).expect("base schedule");
+    let with_row = |row: CashFlow| {
+        let (mut flows, notional, day_count, meta) = sched.clone().into_parts();
+        flows.push(row);
+        CashFlowSchedule::from_flows(flows, notional, day_count, meta)
+    };
 
-    // (a) update_flows failing on negative accrual_factor leaves schedule untouched.
+    // (a) A row edited to a negative accrual factor never builds.
     assert_validation_err_contains(
-        sched.update_flows(|p| {
-            p.accrual_factor = -0.5;
-            Ok(())
-        }),
+        CashFlowParams {
+            accrual_factor: -0.5,
+            ..CashFlowParams::from(&sched.get_flows()[0])
+        }
+        .build(),
         "accrual",
     );
-    assert_eq!(sched.get_flows(), orig_flows.as_slice());
 
-    // (b) update_flows failing mid-stream via closure error leaves schedule untouched.
-    let mut seen = 0usize;
-    assert_validation_err_contains(
-        sched.update_flows(|p| {
-            seen += 1;
-            if seen == 1 {
-                p.amount = usd_i(999_999);
-                Ok(())
-            } else {
-                Err(Error::Validation("abort mid-stream".into()))
-            }
-        }),
-        "abort mid-stream",
-    );
-    assert_eq!(sched.get_flows(), orig_flows.as_slice());
-
-    // (c) push_flow over-amortizing (negative closing balance) leaves schedule untouched.
+    // (b) An over-amortizing row (negative closing balance) is rejected.
     let over_amort = CashFlowParams::new(
         d(2025, Month::June, 1),
         None,
@@ -923,13 +909,11 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
     .build()
     .expect("over amort row");
     assert_validation_err_contains(
-        sched.push_flow(over_amort),
+        with_row(over_amort),
         "principal repayments exceed outstanding",
     );
-    assert_eq!(sched.get_flows(), orig_flows.as_slice());
 
-    // (d) push_flow pre-issue interest flow fails and leaves schedule untouched,
-    //     while a pre-issue CFKind::Fee is allowed!
+    // (c) A pre-issue interest row is rejected; a pre-issue fee is allowed.
     let pre_issue_coupon = CashFlowParams::new(
         d(2024, Month::December, 1),
         None,
@@ -940,10 +924,8 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
     )
     .build()
     .expect("pre-issue coupon");
-    assert_validation_err_contains(sched.push_flow(pre_issue_coupon), "before issue date");
-    assert_eq!(sched.get_flows(), orig_flows.as_slice());
+    assert_validation_err_contains(with_row(pre_issue_coupon), "before issue date");
 
-    let mut fee_sched = sched.clone();
     let pre_issue_fee = CashFlowParams::new(
         d(2024, Month::December, 15),
         None,
@@ -954,13 +936,10 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
     )
     .build()
     .expect("pre-issue fee");
-    fee_sched
-        .push_flow(pre_issue_fee)
-        .expect("pre-issue Fee must be allowed");
-    fee_sched.validate().expect("pre-issue fee schedule valid");
+    with_row(pre_issue_fee).expect("pre-issue Fee must be allowed");
 
-    // (e) retain_flows removing an explicit funding draw (causing negative balance at redemption) fails atomically.
-    let mut funded_sched = CashFlowSchedule::from_flows(
+    // (d) Removing an explicit funding draw leaves the redemption unfunded.
+    let funded_sched = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(issue, None, usd_i(-1000), CFKind::Notional, 0.0, None)
                 .with_principal(usd_i(1000), issue)
@@ -980,14 +959,12 @@ fn tier2_schedule_atomic_failure_mutators_and_same_day_cancel_balances() {
         },
     )
     .expect("funded sched");
-    let funded_orig = funded_sched.get_flows().to_vec();
+    let (mut flows, notional, day_count, meta) = funded_sched.into_parts();
+    flows.retain(|f| f.get_date() > issue);
     assert_validation_err_contains(
-        funded_sched.retain_flows(|f| f.get_date() > issue),
+        CashFlowSchedule::from_flows(flows, notional, day_count, meta),
         "principal repayments exceed outstanding",
     );
-    assert_eq!(funded_sched.get_flows(), funded_orig.as_slice());
-    assert_eq!(sched.get_flows(), orig_flows.as_slice());
-    assert_eq!(sched.get_notional(), &orig_notional);
 
     // Same-day exact cancellation with TRUE intermediate Decimal::MAX + Decimal::MAX overflow:
     // CFKind::Pik (+MAX, rank 6) sorts BEFORE CFKind::Notional (-MAX, rank 7), so sequential
@@ -1589,12 +1566,6 @@ fn tier2_json_bridge_error_paths_and_strict_serde() {
     let bad_dated = r#"{"date":"2025-01-01","amount":{"amount":"10","currency":"USD"},"extra":1}"#;
     assert_serde_err_contains(
         serde_json::from_str::<DatedFlowJson>(bad_dated),
-        "unknown field",
-    );
-
-    let bad_ladder = r#"{"year":2025,"non_principal":1.0,"principal":0.0,"pv":1.0,"extra":true}"#;
-    assert_serde_err_contains(
-        serde_json::from_str::<CalendarYearLadderRow>(bad_ladder),
         "unknown field",
     );
 

@@ -131,7 +131,7 @@ fn overnight_incremental_state_matches_one_shot_coupon_settlement() {
         FloatingRateObservation::Overnight {
             schedule: observations.clone(),
             day_count_basis: 360.0,
-            constraints,
+            application: constraints.application,
         },
         Vec::new(),
     )
@@ -192,7 +192,7 @@ fn weekly_coupon(
         FloatingCouponEconomics {
             cash_fraction: 1.0,
             pik_fraction: 0.0,
-            rate_params: params.clone(),
+            rate_params: params,
         },
         FloatingRateObservation::Overnight {
             schedule: OvernightObservationSchedule::compile(
@@ -203,11 +203,7 @@ fn weekly_coupon(
             )
             .expect("observations"),
             day_count_basis: 360.0,
-            constraints: OvernightRateConstraints {
-                application,
-                index_floor_bp: params.index_floor_bp,
-                index_cap_bp: params.index_cap_bp,
-            },
+            application,
         },
         Vec::new(),
     )
@@ -359,24 +355,10 @@ fn overnight_accrued_interest_rejects_stale_and_future_replay_state() {
 }
 
 #[test]
-fn contradictory_daily_bounds_and_inconsistent_accrual_are_rejected() {
+fn inconsistent_accrual_is_rejected() {
     let coupon = weekly_coupon(
-        FloatingRateParams {
-            index_cap_bp: Some(500.0),
-            ..Default::default()
-        },
+        FloatingRateParams::default(),
         OvernightIndexConstraintApplication::Daily,
-    );
-    let mut economics = coupon.economics().clone();
-    economics.rate_params.index_cap_bp = Some(400.0);
-    assert!(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
-            coupon.period(),
-            economics,
-            coupon.observation().clone(),
-            Vec::new(),
-        )
-        .is_err()
     );
     let mut period = coupon.period();
     period.accrual_factor = 0.03888888888888889; // invalid fortnight for a weekly coupon

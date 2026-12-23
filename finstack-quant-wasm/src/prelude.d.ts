@@ -994,25 +994,21 @@ export interface DatedFlowJson {
 }
 
 /**
- * Calendar-year cashflow totals (Rust `CalendarYearLadderRow`).
+ * One payment year's cash in one currency (Rust `CalendarYearCash`).
  */
-export interface CalendarYearLadderRow {
+export interface CalendarYearCash {
   /**
-   * Calendar year of the grouped flows.
+   * Gregorian year of the payment dates.
    */
   year: number;
   /**
-   * Sum of non-principal amounts (interest, fees, recovery, ...) in that year.
+   * Draws, repayments and exchanges paid in that year.
    */
-  non_principal: number;
+  principal_cash: MoneyValue;
   /**
-   * Sum of principal-like amounts in that year.
+   * Coupons, fees, recoveries and settlements paid in that year.
    */
-  principal: number;
-  /**
-   * Sum of present values in that year.
-   */
-  pv: number;
+  other_cash: MoneyValue;
 }
 
 /**

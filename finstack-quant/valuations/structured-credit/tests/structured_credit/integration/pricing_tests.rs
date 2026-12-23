@@ -401,8 +401,8 @@ fn test_prepayment01_default01_nonzero_for_curve_specs() {
         },
     )
     .expect("valid structured-credit dates");
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5);
-    sc.credit_model.default_spec = DefaultModelSpec::sda(1.0);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5).expect("valid model");
+    sc.credit_model.default_spec = DefaultModelSpec::sda(1.0).expect("valid model");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -443,8 +443,9 @@ fn test_scenario_price_shock_scales_structured_credit_pv_and_dollar_risk_once() 
         },
     )
     .expect("valid structured-credit dates");
-    baseline.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.06);
-    baseline.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02);
+    baseline.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.06).expect("valid model");
+    baseline.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
     baseline.credit_model.recovery_spec.rate = 0.40;
 
     let market = MarketContext::new()
@@ -766,7 +767,7 @@ fn test_sensitivity01_in_native_units() {
         },
     )
     .expect("valid structured-credit dates");
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.06);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.06).expect("valid model");
     sc.credit_model.recovery_spec.rate = 0.40;
 
     let market = MarketContext::new()
@@ -787,7 +788,8 @@ fn test_sensitivity01_in_native_units() {
     assert!((result.measures[MetricId::Recovery01.as_str()] - 4_418.132_744_331_064).abs() < 1e-8);
 
     let mut higher_cpr = sc.clone();
-    higher_cpr.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.062);
+    higher_cpr.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.062).expect("valid model");
     let pv = higher_cpr.value(&market, test_date()).expect("6.2% CPR");
     assert!((pv.amount() - 7_649_549.345_016_298).abs() < 1e-8);
 

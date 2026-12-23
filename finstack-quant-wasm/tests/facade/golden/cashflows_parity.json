@@ -2295,306 +2295,39 @@
       }
     }
   ],
-  "schedule.with_representation": {
-    "flows": [
-      {
-        "date": "2025-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "-1000000",
-          "currency": "USD"
-        },
-        "kind": "notional",
-        "accrual_factor": 0,
-        "principal_delta": {
-          "amount": "0",
-          "currency": "USD"
-        },
-        "principal_date": "2025-01-15"
-      },
-      {
-        "date": "2025-07-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "30000",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2025-01-15",
-          "end": "2025-07-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2025-01-15", "2025-07-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2026-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "30000",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2025-07-15",
-          "end": "2026-01-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2025-07-15", "2026-01-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2026-07-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "30000",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2026-01-15",
-          "end": "2026-07-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2026-01-15", "2026-07-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2027-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "30000",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2026-07-15",
-          "end": "2027-01-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2026-07-15", "2027-01-15"],
-            "end_is_termination_date": true
-          }
-        }
-      },
-      {
-        "date": "2027-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "1000000",
-          "currency": "USD"
-        },
-        "kind": "notional",
-        "accrual_factor": 0,
-        "principal_delta": {
-          "amount": "-1000000",
-          "currency": "USD"
-        },
-        "principal_date": "2027-01-15"
-      }
-    ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
-    "meta": {
-      "representation": "projected",
-      "calendar_ids": ["weekends_only"],
-      "commitment": null,
-      "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
-    }
-  },
-  "schedule.with_notional": {
-    "flows": [
-      {
-        "date": "2025-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "-1000000",
-          "currency": "USD"
-        },
-        "kind": "notional",
-        "accrual_factor": 0,
-        "principal_delta": {
-          "amount": "0",
-          "currency": "USD"
-        },
-        "principal_date": "2025-01-15"
-      },
-      {
-        "date": "2025-07-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "30000",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2025-01-15",
-          "end": "2025-07-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2025-01-15", "2025-07-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2026-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "30000",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2025-07-15",
-          "end": "2026-01-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2025-07-15", "2026-01-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2026-07-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "30000",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2026-01-15",
-          "end": "2026-07-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2026-01-15", "2026-07-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2027-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "30000",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.5,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2026-07-15",
-          "end": "2027-01-15",
-          "day_count": "30_360",
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2026-07-15", "2027-01-15"],
-            "end_is_termination_date": true
-          }
-        }
-      },
-      {
-        "date": "2027-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "1000000",
-          "currency": "USD"
-        },
-        "kind": "notional",
-        "accrual_factor": 0,
-        "principal_delta": {
-          "amount": "-1000000",
-          "currency": "USD"
-        },
-        "principal_date": "2027-01-15"
-      }
-    ],
-    "notional": {
-      "initial": {
-        "amount": "2000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
-    "meta": {
-      "representation": "contractual",
-      "calendar_ids": ["weekends_only"],
-      "commitment": null,
-      "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
-    }
-  },
   "schedule.calendar_year_ladder": [
     {
       "year": 2025,
-      "non_principal": 30000,
-      "principal": -1000000,
-      "pv": 2
+      "principal_cash": {
+        "amount": "-1000000",
+        "currency": "USD"
+      },
+      "other_cash": {
+        "amount": "30000",
+        "currency": "USD"
+      }
     },
     {
       "year": 2026,
-      "non_principal": 60000,
-      "principal": 0,
-      "pv": 6
+      "principal_cash": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "other_cash": {
+        "amount": "60000",
+        "currency": "USD"
+      }
     },
     {
       "year": 2027,
-      "non_principal": 30000,
-      "principal": 1000000,
-      "pv": 10
+      "principal_cash": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "other_cash": {
+        "amount": "30000",
+        "currency": "USD"
+      }
     }
   ],
   "schedule.from_parts_and_from_flows": [
@@ -3347,7 +3080,6 @@
         "amount": "75",
         "currency": "EUR"
       },
-      null,
       null
     ],
     "checked": {
@@ -3357,15 +3089,25 @@
     "ladder": [
       {
         "year": 2025,
-        "non_principal": 100.25,
-        "principal": 50,
-        "pv": 147.5
+        "principal_cash": {
+          "amount": "50",
+          "currency": "USD"
+        },
+        "other_cash": {
+          "amount": "100.25",
+          "currency": "USD"
+        }
       },
       {
         "year": 2026,
-        "non_principal": 75,
-        "principal": 0,
-        "pv": 70.125
+        "principal_cash": {
+          "amount": "0",
+          "currency": "EUR"
+        },
+        "other_cash": {
+          "amount": "75",
+          "currency": "EUR"
+        }
       }
     ]
   },
@@ -3534,73 +3276,6 @@
       "compounded_with_rate_cutoff": {
         "cutoff_days": 3
       }
-    },
-    {
-      "index_id": "USD-SOFR",
-      "forward_curve_id": "USD-SOFR",
-      "spread_bp": "150",
-      "gearing": "1",
-      "gearing_includes_spread": true,
-      "index_floor_bp": null,
-      "all_in_floor_bp": null,
-      "all_in_cap_bp": null,
-      "index_cap_bp": null,
-      "reset_frequency": {
-        "count": 3,
-        "unit": "months"
-      },
-      "reset_lag_days": 0,
-      "fixing_calendar_id": "sofr",
-      "compounding": {
-        "compounded_in_arrears": {
-          "lookback_days": 0
-        }
-      },
-      "overnight_basis": "act_360"
-    },
-    {
-      "index_id": "GBP-SONIA",
-      "forward_curve_id": "GBP-SONIA",
-      "spread_bp": "25.5",
-      "gearing": "1",
-      "gearing_includes_spread": true,
-      "index_floor_bp": null,
-      "all_in_floor_bp": null,
-      "all_in_cap_bp": null,
-      "index_cap_bp": null,
-      "reset_frequency": {
-        "count": 1,
-        "unit": "years"
-      },
-      "reset_lag_days": 0,
-      "fixing_calendar_id": "gblo",
-      "compounding": {
-        "compounded_in_arrears": {
-          "lookback_days": 0
-        }
-      },
-      "overnight_basis": "act_365f"
-    },
-    {
-      "index_id": "EUR-EURIBOR-3M",
-      "forward_curve_id": "EUR-EURIBOR-3M",
-      "spread_bp": "-10",
-      "gearing": "1",
-      "gearing_includes_spread": true,
-      "index_floor_bp": null,
-      "all_in_floor_bp": null,
-      "all_in_cap_bp": null,
-      "index_cap_bp": null,
-      "reset_frequency": {
-        "count": 3,
-        "unit": "months"
-      },
-      "index_tenor": {
-        "count": 3,
-        "unit": "months"
-      },
-      "reset_lag_days": 2,
-      "fixing_calendar_id": "target2"
     }
   ],
   "specs.notional": [
@@ -3699,107 +3374,6 @@
       [0.30000000000000004, 0.4, 0.44999999999999996, 0.44999999999999996]
     ]
   },
-  "specs.schedule_params": [
-    {
-      "frequency": {
-        "count": 3,
-        "unit": "months"
-      },
-      "day_count": "act_360",
-      "business_day_convention": "modified_following",
-      "calendar_id": "weekends_only",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 0
-    },
-    {
-      "frequency": {
-        "count": 6,
-        "unit": "months"
-      },
-      "day_count": "30_360",
-      "business_day_convention": "modified_following",
-      "calendar_id": "weekends_only",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 0
-    },
-    {
-      "frequency": {
-        "count": 1,
-        "unit": "years"
-      },
-      "day_count": "act_act",
-      "business_day_convention": "following",
-      "calendar_id": "weekends_only",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 0
-    },
-    {
-      "frequency": {
-        "count": 6,
-        "unit": "months"
-      },
-      "day_count": "30_360",
-      "business_day_convention": "following",
-      "calendar_id": "usny",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 0
-    },
-    {
-      "frequency": {
-        "count": 1,
-        "unit": "years"
-      },
-      "day_count": "act_360",
-      "business_day_convention": "modified_following",
-      "calendar_id": "target2",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 1,
-      "adjust_accrual_dates": true
-    },
-    {
-      "frequency": {
-        "count": 1,
-        "unit": "years"
-      },
-      "day_count": "act_act_isma",
-      "business_day_convention": "following",
-      "calendar_id": "target2",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 0
-    },
-    {
-      "frequency": {
-        "count": 1,
-        "unit": "years"
-      },
-      "day_count": "act_365f",
-      "business_day_convention": "modified_following",
-      "calendar_id": "gblo",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 0,
-      "adjust_accrual_dates": true
-    },
-    {
-      "frequency": {
-        "count": 1,
-        "unit": "years"
-      },
-      "day_count": "act_365f",
-      "business_day_convention": "modified_following",
-      "calendar_id": "jpto",
-      "stub": "short_front",
-      "end_of_month": false,
-      "payment_lag_days": 2,
-      "adjust_accrual_dates": true
-    }
-  ],
   "materialize_fixings": [
     {
       "id": "FIXING:USD-SOFR",

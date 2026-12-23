@@ -82,7 +82,7 @@ fn schedule(issue: Date, maturity: Date) -> CashFlowSchedule {
                 roll_rule: RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .unwrap()
 }
 

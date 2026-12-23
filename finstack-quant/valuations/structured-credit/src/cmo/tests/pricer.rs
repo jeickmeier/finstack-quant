@@ -323,7 +323,7 @@ fn mixed_io_references_match_waterfall_and_conserve_collateral_cash() {
         pool.coupon = 0.035;
         pool.servicing_fee_bp = 25.0;
         pool.guarantee_fee_bp = 25.0;
-        pool.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
+        pool.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
         cmo.collateral = Some(Box::new(pool.clone()));
         cmo.validate_invariants().expect("accepted deal");
         let as_of = cmo.issue_date;

@@ -23,8 +23,9 @@ const MODEL_YIELD: f64 = 0.029_698_750_364_178;
 
 fn deal_and_market() -> (StructuredCredit, MarketContext) {
     let mut deal = StructuredCredit::example().expect("example");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
     let market = MarketContext::new()
         .insert(
             DiscountCurve::flat("USD-OIS", deal.closing_date, 0.03, DayCount::Act365F)
@@ -70,8 +71,9 @@ fn production_structured_metrics_unrequested_yield_matches_quarterly_act360() {
 #[test]
 fn production_structured_metrics_rates_match_effective_model() {
     let (mut deal, market) = deal_and_market();
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.36);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.07);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.36).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.07).expect("valid model");
     let result = deal
         .price_with_metrics(
             &market,
@@ -265,7 +267,7 @@ fn production_structured_metrics_opening_balance_and_unadjusted_boundary() {
     deal.tranches.tranches[0].current_balance =
         finstack_quant_core::money::Money::new(80_000_000.0, deal.pool.get_currency())
             .expect("balance");
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.9);
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.9).expect("valid model");
     let as_of = date!(2024 - 05 - 15);
     let details = (deal)
         .tranche_cashflows(deal.tranches.tranches[0].id.as_str(), &market, as_of)
@@ -284,8 +286,9 @@ fn production_structured_metrics_opening_balance_and_unadjusted_boundary() {
 #[test]
 fn production_structured_metrics_credit_model_risks_move_pv() {
     let (mut deal, market) = deal_and_market();
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.18);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.18).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03).expect("valid model");
     deal.credit_model.recovery_spec.rate = 0.55;
     let result = deal
         .price_with_metrics(

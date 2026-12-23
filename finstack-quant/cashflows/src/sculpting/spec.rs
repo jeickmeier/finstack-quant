@@ -205,7 +205,8 @@ pub struct SculptingRequest {
     /// Optional grace period, balloon, max-debt cap, LLCR cap, and non-negative principal policy.
     #[serde(default)]
     pub constraints: SculptingConstraints,
-    /// Optional valuation cutoff date separating historical fixings from projected forwards.
+    /// Valuation date separating historical fixings from projected forwards; required
+    /// with a floating rate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub as_of: Option<Date>,

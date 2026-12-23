@@ -1065,7 +1065,7 @@ mod tests {
         let single = CashFlowSchedule::builder()
             .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
             .floating_cf(spec.clone())
-            .build_as_of(market, as_of);
+            .build(Some(market), Some(as_of));
 
         let multi = CashFlowSchedule::builder()
             .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
@@ -1073,7 +1073,7 @@ mod tests {
                 items: vec![(mid_amort, Money::from((100_000_i64, Currency::USD)))],
             })
             .floating_cf(spec)
-            .build_as_of(market, as_of);
+            .build(Some(market), Some(as_of));
 
         (single, multi)
     }

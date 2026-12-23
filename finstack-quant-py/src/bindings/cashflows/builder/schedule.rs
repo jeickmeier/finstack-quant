@@ -1,8 +1,9 @@
 //! Python bindings for `finstack_quant_cashflows::builder` schedule types.
 
+use crate::bindings::cashflows::aggregation::ladder_table;
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowRow, CashFlowSchedule, CashflowRepresentation,
+    CashFlowMeta, CashFlowRow, CashFlowSchedule,
     merge_cashflow_schedules as rust_merge_cashflow_schedules,
 };
 use pyo3::prelude::*;
@@ -14,10 +15,10 @@ use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{
-    is_dataframe_like, is_missing_cell, materialize_arrow_input, reals, table_column_to_pylist,
+    is_dataframe_like, is_missing_cell, materialize_arrow_input, table_column_to_pylist,
 };
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::extract::{date_money_to_py, decimal_from_any, parse_label};
+use crate::bindings::extract::{date_money_to_py, decimal_from_any};
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::errors::{core_to_py, serde_json_to_py};
@@ -279,24 +280,6 @@ impl PyCashFlowSchedule {
         ))
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.with_representation")]
-    #[pyo3(text_signature = "($self, representation)")]
-    fn with_representation(&self, representation: &str) -> PyResult<Self> {
-        Ok(Self::from_inner(self.inner.clone().with_representation(
-            parse_label::<CashflowRepresentation>(representation, "representation")?,
-        )))
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.with_notional")]
-    #[pyo3(text_signature = "($self, notional)")]
-    fn with_notional(&self, notional: PyRef<'_, PyNotional>) -> PyResult<Self> {
-        self.inner
-            .clone()
-            .with_notional(notional.inner.clone())
-            .map(Self::from_inner)
-            .map_err(core_to_py)
-    }
-
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_flows")]
     #[pyo3(text_signature = "($self)")]
     fn get_flows(&self) -> Vec<PyCashFlow> {
@@ -368,16 +351,9 @@ impl PyCashFlowSchedule {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.calendar_year_ladder")]
-    #[pyo3(text_signature = "($self, pvs)")]
-    fn calendar_year_ladder(
-        &self,
-        #[pyo3(from_py_with = reals)] pvs: Vec<f64>,
-    ) -> PyResult<PyArrowTable> {
-        let table = self
-            .inner
-            .calendar_year_ladder_table(&pvs)
-            .map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
+    #[pyo3(text_signature = "($self)")]
+    fn calendar_year_ladder(&self) -> PyResult<PyArrowTable> {
+        ladder_table(&self.inner.calendar_year_ladder().map_err(core_to_py)?)
     }
 
     fn __repr__(&self) -> String {

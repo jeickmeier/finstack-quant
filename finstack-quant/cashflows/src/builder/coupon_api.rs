@@ -112,9 +112,11 @@ impl CashFlowBuilder {
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_cashflows::builder::{CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams};
+    /// use finstack_quant_cashflows::builder::{
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+    /// };
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::Date;
+    /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     /// use finstack_quant_core::money::Money;
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -126,9 +128,19 @@ impl CashFlowBuilder {
     ///     .fixed_cf(FixedCouponSpec {
     ///         coupon_type: CouponType::Cash,
     ///         rate: dec!(0.05),
-    ///         schedule: ScheduleParams::semiannual_30360(),
+    ///         schedule: ScheduleParams {
+    ///             frequency: Tenor::semi_annual(),
+    ///             day_count: DayCount::Thirty360,
+    ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///             calendar_id: "weekends_only".into(),
+    ///             stub: StubKind::ShortFront,
+    ///             end_of_month: false,
+    ///             payment_lag_days: 0,
+    ///             adjust_accrual_dates: false,
+    ///             roll_rule: RollRule::None,
+    ///         },
     ///     })
-    ///     .build(None)
+    ///     .build(None, None)
     ///     .expect("fixed schedule builds");
     ///
     /// assert!(!schedule.get_flows().is_empty());
@@ -167,11 +179,11 @@ impl CashFlowBuilder {
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, FloatingCouponSpec,
-    ///     FloatingRateSpec, OvernightIndexConstraintApplication, ScheduleParams,
+    ///     CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingRateSpec,
+    ///     OvernightIndexConstraintApplication, RollRule, ScheduleParams,
     /// };
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::{Date, Tenor};
+    /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     /// use finstack_quant_core::money::Money;
     /// use finstack_quant_core::types::CurveId;
     /// use rust_decimal_macros::dec;
@@ -204,7 +216,17 @@ impl CashFlowBuilder {
     ///             overnight_basis: None,
     ///             index_day_count: None,
     ///         },
-    ///         schedule: ScheduleParams::quarterly_act360(),
+    ///         schedule: ScheduleParams {
+    ///             frequency: Tenor::quarterly(),
+    ///             day_count: DayCount::Act360,
+    ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///             calendar_id: "weekends_only".into(),
+    ///             stub: StubKind::ShortFront,
+    ///             end_of_month: false,
+    ///             payment_lag_days: 0,
+    ///             adjust_accrual_dates: false,
+    ///             roll_rule: RollRule::None,
+    ///         },
     ///     });
     /// ```
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
@@ -318,7 +340,7 @@ impl CashFlowBuilder {
     /// use finstack_quant_core::dates::{Date, Tenor, DayCount, BusinessDayConvention, StubKind};
     /// use finstack_quant_core::money::Money;
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, FixedCouponSpec, CouponType, ScheduleParams
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
     /// };
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -340,14 +362,24 @@ impl CashFlowBuilder {
     /// let fixed_spec = FixedCouponSpec {
     ///     coupon_type: CouponType::Cash,  // Will be overridden by payment program
     ///     rate: dec!(0.10),  // 10% PIK toggle
-    ///     schedule: ScheduleParams::semiannual_30360(),
+    ///     schedule: ScheduleParams {
+    ///         frequency: Tenor::semi_annual(),
+    ///         day_count: DayCount::Thirty360,
+    ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///         calendar_id: "weekends_only".into(),
+    ///         stub: StubKind::ShortFront,
+    ///         end_of_month: false,
+    ///         payment_lag_days: 0,
+    ///         adjust_accrual_dates: false,
+    ///         roll_rule: RollRule::None,
+    ///     },
     /// };
     ///
     /// let schedule = CashFlowSchedule::builder()
     ///     .principal(Money::from((25_000_000_i64, Currency::USD)), issue, maturity)
     ///     .fixed_cf(fixed_spec)
     ///     .payment_split_program(&payment_steps)
-    ///     .build(None)?;
+    ///     .build(None, None)?;
     ///
     /// // Check that PIK flows increase outstanding balance
     /// let outstanding_path = schedule.outstanding_by_date()?;
@@ -411,9 +443,11 @@ impl CashFlowBuilder {
     /// # Examples
     ///
     /// ```rust
-    /// use finstack_quant_cashflows::builder::{CashFlowSchedule, CouponType, ScheduleParams, StepUpCouponSpec};
+    /// use finstack_quant_cashflows::builder::{
+    ///     CashFlowSchedule, CouponType, RollRule, ScheduleParams, StepUpCouponSpec,
+    /// };
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::Date;
+    /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     /// use finstack_quant_core::money::Money;
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -429,7 +463,17 @@ impl CashFlowBuilder {
     ///         coupon_type: CouponType::Cash,
     ///         initial_rate: dec!(0.04),
     ///         step_schedule: vec![(step, dec!(0.05))],
-    ///         schedule: ScheduleParams::semiannual_30360(),
+    ///         schedule: ScheduleParams {
+    ///             frequency: Tenor::semi_annual(),
+    ///             day_count: DayCount::Thirty360,
+    ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///             calendar_id: "weekends_only".into(),
+    ///             stub: StubKind::ShortFront,
+    ///             end_of_month: false,
+    ///             payment_lag_days: 0,
+    ///             adjust_accrual_dates: false,
+    ///             roll_rule: RollRule::None,
+    ///         },
     ///     });
     /// ```
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
@@ -534,10 +578,10 @@ impl CashFlowBuilder {
     /// ```
     /// use finstack_quant_cashflows::builder::{
     ///     CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-    ///     FloatingRateSpec, ScheduleParams,
+    ///     FloatingRateSpec, RollRule, ScheduleParams,
     /// };
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::{Date, Tenor};
+    /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     /// use finstack_quant_core::money::Money;
     /// use finstack_quant_core::types::CurveId;
     /// use rust_decimal_macros::dec;
@@ -567,7 +611,17 @@ impl CashFlowBuilder {
     ///         overnight_basis: None,
     ///         index_day_count: None,
     ///     },
-    ///     schedule: ScheduleParams::quarterly_act360(),
+    ///     schedule: ScheduleParams {
+    ///         frequency: Tenor::quarterly(),
+    ///         day_count: DayCount::Act360,
+    ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///         calendar_id: "weekends_only".into(),
+    ///         stub: StubKind::ShortFront,
+    ///         end_of_month: false,
+    ///         payment_lag_days: 0,
+    ///         adjust_accrual_dates: false,
+    ///         roll_rule: RollRule::None,
+    ///     },
     /// };
     /// let mut builder = CashFlowSchedule::builder();
     /// // SOFR + 100 bp in year one, SOFR + 250 bp from 2026-01-15.
@@ -631,7 +685,7 @@ impl CashFlowBuilder {
     ///
     /// ```
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::{Date, DayCount, Tenor};
+    /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     /// use finstack_quant_core::market_data::context::MarketContext;
     /// use finstack_quant_core::market_data::term_structures::ForwardCurve;
     /// use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
@@ -640,7 +694,7 @@ impl CashFlowBuilder {
     /// use finstack_quant_cashflows::builder::{
     ///     CashFlowSchedule, CouponType, FixedCouponSpec, FloatingCouponSpec,
     ///     FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
-    ///     ScheduleParams,
+    ///     RollRule, ScheduleParams,
     /// };
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -654,7 +708,17 @@ impl CashFlowBuilder {
     /// let fixed = FixedCouponSpec {
     ///     coupon_type: CouponType::Cash,
     ///     rate: dec!(0.05),
-    ///     schedule: ScheduleParams::semiannual_30360(),
+    ///     schedule: ScheduleParams {
+    ///         frequency: Tenor::semi_annual(),
+    ///         day_count: DayCount::Thirty360,
+    ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///         calendar_id: "weekends_only".into(),
+    ///         stub: StubKind::ShortFront,
+    ///         end_of_month: false,
+    ///         payment_lag_days: 0,
+    ///         adjust_accrual_dates: false,
+    ///         roll_rule: RollRule::None,
+    ///     },
     /// };
     ///
     /// let floating = FloatingCouponSpec {
@@ -678,7 +742,17 @@ impl CashFlowBuilder {
     ///         overnight_basis: None,
     ///         index_day_count: None,
     ///     },
-    ///     schedule: ScheduleParams::quarterly_act360(),
+    ///     schedule: ScheduleParams {
+    ///         frequency: Tenor::quarterly(),
+    ///         day_count: DayCount::Act360,
+    ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///         calendar_id: "weekends_only".into(),
+    ///         stub: StubKind::ShortFront,
+    ///         end_of_month: false,
+    ///         payment_lag_days: 0,
+    ///         adjust_accrual_dates: false,
+    ///         roll_rule: RollRule::None,
+    ///     },
     /// };
     ///
     /// // Projecting the floating leg needs a forward curve for the index.
@@ -695,7 +769,7 @@ impl CashFlowBuilder {
     /// let schedule = CashFlowSchedule::builder()
     ///     .principal(Money::from((10_000_000_i64, Currency::USD)), issue, maturity)
     ///     .fixed_to_float(switch, fixed, floating)
-    ///     .build(Some(&market))?;
+    ///     .build(Some(&market), Some(issue))?;
     ///
     /// assert!(!schedule.get_flows().is_empty());
     /// # Ok(())
@@ -768,10 +842,11 @@ impl CashFlowBuilder {
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, FixedCouponSpec, PrincipalExchange, ScheduleParams,
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, PrincipalExchange, RollRule,
+    ///     ScheduleParams,
     /// };
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::Date;
+    /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     /// use finstack_quant_core::money::Money;
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -785,9 +860,19 @@ impl CashFlowBuilder {
     ///     .fixed_cf(FixedCouponSpec {
     ///         coupon_type: CouponType::Cash,
     ///         rate: dec!(0.05),
-    ///         schedule: ScheduleParams::semiannual_30360(),
+    ///         schedule: ScheduleParams {
+    ///             frequency: Tenor::semi_annual(),
+    ///             day_count: DayCount::Thirty360,
+    ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
+    ///             calendar_id: "weekends_only".into(),
+    ///             stub: StubKind::ShortFront,
+    ///             end_of_month: false,
+    ///             payment_lag_days: 0,
+    ///             adjust_accrual_dates: false,
+    ///             roll_rule: RollRule::None,
+    ///         },
     ///     })
-    ///     .build(None)?;
+    ///     .build(None, None)?;
     /// assert!(schedule.get_flows().iter().all(|cf| {
     ///     cf.get_kind() != finstack_quant_core::cashflow::CFKind::Notional
     /// }));

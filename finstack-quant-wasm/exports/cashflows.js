@@ -11,20 +11,21 @@ import { chain } from './chain.js';
  * The builder is not consumed and can be built again.
  *
  * @param market - Optional `MarketContext` handle holding the historical fixings and forward curves required by the floating legs.
+ * @param asOf - ISO-8601 valuation date, required with a floating leg: earlier releases need exact historical fixings, and on this date the market snapshot identifies which indices have published.
  * @returns The built `CashFlowSchedule` handle; release it with free().
  * @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
  *
  * @facadeClass CashFlowBuilder
- * @member build(market?: MarketContext | null): CashFlowSchedule
+ * @member build(market?: MarketContext | null, asOf?: string | null): CashFlowSchedule
  */
 const rawBuild = wasm.CashFlowBuilder.prototype.build;
 const rawBuildWithMarket = wasm.CashFlowBuilder.prototype.buildWithMarket;
 delete wasm.CashFlowBuilder.prototype.buildWithMarket;
 // wasm-bindgen cannot borrow the optional market: joins the None and Some(market) exports.
-wasm.CashFlowBuilder.prototype.build = function build(market = undefined) {
+wasm.CashFlowBuilder.prototype.build = function build(market = undefined, asOf = undefined) {
   return market === undefined || market === null
-    ? rawBuild.call(this)
-    : rawBuildWithMarket.call(this, market);
+    ? rawBuild.call(this, asOf)
+    : rawBuildWithMarket.call(this, market, asOf);
 };
 
 chain(wasm.CashFlowBuilder, [
@@ -86,7 +87,6 @@ export const cashflows = {
   absToSmm: wasm.absToSmm,
   accruedInterestAmount: wasm.accruedInterestAmount,
   aggregateByPeriod: wasm.aggregateByPeriod,
-  aggregateCashflowsChecked: wasm.aggregateCashflowsChecked,
   amortizationSpecPercentOfOriginalPerPeriod: wasm.amortizationSpecPercentOfOriginalPerPeriod,
   amortizationSpecPercentOfRemainingPerPeriod: wasm.amortizationSpecPercentOfRemainingPerPeriod,
   annualToMonthly: wasm.annualToMonthly,
@@ -107,6 +107,7 @@ export const cashflows = {
       ? wasm.buildCashflowSchedule(spec, asOf)
       : wasm.buildCashflowScheduleWithMarket(spec, market, asOf),
   calendarYearLadder: wasm.calendarYearLadder,
+  cashTotal: wasm.cashTotal,
   couponTypeGetCashFraction: wasm.couponTypeGetCashFraction,
   couponTypeGetPikFraction: wasm.couponTypeGetPikFraction,
   couponTypeSplit: wasm.couponTypeSplit,
@@ -124,12 +125,7 @@ export const cashflows = {
   feeSpecGetAccrualBasis: wasm.feeSpecGetAccrualBasis,
   feeSpecGetStub: wasm.feeSpecGetStub,
   floatingLegCompoundingIsOvernight: wasm.floatingLegCompoundingIsOvernight,
-  floatingLegCompoundingSofrObservationShift: wasm.floatingLegCompoundingSofrObservationShift,
-  floatingLegCompoundingSoniaObservationShift: wasm.floatingLegCompoundingSoniaObservationShift,
-  floatingRateSpecEuribor3m: wasm.floatingRateSpecEuribor3m,
   floatingRateSpecOvernightFixings: wasm.floatingRateSpecOvernightFixings,
-  floatingRateSpecSofr: wasm.floatingRateSpecSofr,
-  floatingRateSpecSonia: wasm.floatingRateSpecSonia,
   floatingRateSpecValidate: wasm.floatingRateSpecValidate,
   materializeFixings: wasm.materializeFixings,
   mergeCashflowSchedules: wasm.mergeCashflowSchedules,
@@ -150,14 +146,6 @@ export const cashflows = {
   recoveryModelSpecValidate: wasm.recoveryModelSpecValidate,
   recoveryModelSpecWithLag: wasm.recoveryModelSpecWithLag,
   recoveryModelSpecWithSeverityVector: wasm.recoveryModelSpecWithSeverityVector,
-  scheduleParamsAnnualActact: wasm.scheduleParamsAnnualActact,
-  scheduleParamsEurEstrSwap: wasm.scheduleParamsEurEstrSwap,
-  scheduleParamsEurGovBond: wasm.scheduleParamsEurGovBond,
-  scheduleParamsGbpSoniaSwap: wasm.scheduleParamsGbpSoniaSwap,
-  scheduleParamsJpyTonaSwap: wasm.scheduleParamsJpyTonaSwap,
-  scheduleParamsQuarterlyAct360: wasm.scheduleParamsQuarterlyAct360,
-  scheduleParamsSemiannual30360: wasm.scheduleParamsSemiannual30360,
-  scheduleParamsUsdCorporateBond: wasm.scheduleParamsUsdCorporateBond,
   scheduleParamsValidate: wasm.scheduleParamsValidate,
   schema,
   // wasm-bindgen cannot borrow the optional market: joins the None and Some(market) exports.

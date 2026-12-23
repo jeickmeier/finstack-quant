@@ -269,8 +269,8 @@ fn test_rmbs_cpr_and_cdr_use_current_deal_seasoning() {
         },
     )
     .expect("valid structured-credit dates");
-    instrument.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.0);
-    instrument.credit_model.default_spec = DefaultModelSpec::sda(1.0);
+    instrument.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.0).expect("valid model");
+    instrument.credit_model.default_spec = DefaultModelSpec::sda(1.0).expect("valid model");
 
     let mut context = MetricContext::new(
         Arc::new(instrument),

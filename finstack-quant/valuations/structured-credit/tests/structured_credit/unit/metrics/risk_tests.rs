@@ -537,14 +537,15 @@ mod breakeven_cdr_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         sc
     }
 
     fn senior_writedown(sc: &StructuredCredit, mkt: &MarketContext, cdr: f64) -> f64 {
         let mut d = sc.clone();
-        d.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
+        d.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
         d.tranche_cashflows("SR", mkt, closing())
             .unwrap()
             .total_writedown
@@ -662,8 +663,9 @@ mod scenario_table_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         sc
     }
 
@@ -707,7 +709,7 @@ mod scenario_table_tests {
         // scenario must inherit it; an explicit override of 0 settles recoveries
         // immediately — different recovery timing, so the SR price/WAL differ.
         let mut sc = deal();
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.50, 24);
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.50, 24).expect("valid model");
         let mkt = market();
         let inherited = ScenarioGrid {
             cprs: vec![0.0],
@@ -843,9 +845,10 @@ mod oas_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         sc
     }
 
@@ -950,8 +953,8 @@ mod oas_tests {
             b.origination_date = Some(Date::from_calendar_date(2022, Month::January, 1).unwrap());
             b
         });
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0);
-        sc.credit_model.default_spec = DefaultModelSpec::sda(2.0);
+        sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::sda(2.0).expect("valid model");
         sc.credit_model.delinquency = Some(DelinquencyModel::new(
             vec![0.5, 0.5, 0.5],
             vec![0.5, 0.5, 0.5],

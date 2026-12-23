@@ -76,9 +76,10 @@ fn mortgage_deal(pool: AssetPool, maturity: Date, senior: f64, equity: f64) -> S
     )
     .expect("valid structured-credit dates");
     deal.fees = None;
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
     deal
 }
 
@@ -101,10 +102,12 @@ fn mortgage_pool_psa_sda_360_month_ledger() {
     line.amortization_term_months = Some(360);
     pool.rep_lines = Some(vec![line]);
     let mut deal = mortgage_deal(pool, maturity, 9_000_000.0, 1_000_000.0);
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5);
-    deal.credit_model.default_spec = DefaultModelSpec::sda(1.0);
-    deal.credit_model.recovery_spec =
-        RecoveryModelSpec::with_lag(0.4, 12).with_severity_vector(vec![0.45, 0.50, 0.55, 0.60]);
+    deal.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::sda(1.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12)
+        .expect("valid model")
+        .with_severity_vector(vec![0.45, 0.50, 0.55, 0.60])
+        .expect("valid model");
 
     let run = simulate(&deal);
     let periods = &run.diagnostics.periods;
@@ -339,8 +342,10 @@ fn zero_rate_interest_only_window_defers_amortization() {
 fn zero_rate_payment_scales_with_default_and_prepayment_survival() {
     let mut deal = zero_rate_deal(true, None);
     // 1% monthly defaults and 2% monthly prepayments, annualized offline.
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.113_615_128_283_870_77);
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.215_283_276_265_200_16);
+    deal.credit_model.default_spec =
+        DefaultModelSpec::constant_cdr(0.113_615_128_283_870_77).expect("valid model");
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.215_283_276_265_200_16).expect("valid model");
     let run = simulate(&deal);
     // Offline USD amortization ledger. Monthly default, principal collected
     // (scheduled plus prepayment) and performing balance before the balloon.

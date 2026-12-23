@@ -18766,9 +18766,7 @@ class FixedCouponSpecDict(TypedDict):
       unadjusted schedule anchors; only payment dates roll.
     - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
       both accrual-period boundaries are rolled with `business_day_convention` before year
-      fractions and overnight observation windows are computed. The swap
-      presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
-      [`Self::jpy_tona_swap`]) set this to `true`.
+      fractions and overnight observation windows are computed.
 
     Serialized only when `true`, so existing wire payloads are unchanged.
     """
@@ -18996,9 +18994,9 @@ class FloatingRateSpecDict(TypedDict):
     `ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see
     `finstack_quant_core::market_data::fixings`) containing realized index
     observations. An observation published before the valuation cutoff then
-    resolves from that series instead of the curve. The cutoff is the forward
-    curve base date under `build` and the valuation date under `build_as_of`,
-    or the market's fixings-known-through date when that is later:
+    resolves from that series instead of the curve. The cutoff is the valuation
+    date given to `build`, or the market's fixings-known-through date when that
+    is later:
 
     - **Overnight observations** (compounded/averaged paths) use exact-date
       lookup on the index's fixing business days. Weekend and holiday carry
@@ -20925,9 +20923,7 @@ class ScheduleParamsDict(TypedDict):
       unadjusted schedule anchors; only payment dates roll.
     - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
       both accrual-period boundaries are rolled with `business_day_convention` before year
-      fractions and overnight observation windows are computed. The swap
-      presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
-      [`Self::jpy_tona_swap`]) set this to `true`.
+      fractions and overnight observation windows are computed.
 
     Serialized only when `true`, so existing wire payloads are unchanged.
     """
@@ -21111,9 +21107,7 @@ class StepUpCouponSpecDict(TypedDict):
       unadjusted schedule anchors; only payment dates roll.
     - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
       both accrual-period boundaries are rolled with `business_day_convention` before year
-      fractions and overnight observation windows are computed. The swap
-      presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
-      [`Self::jpy_tona_swap`]) set this to `true`.
+      fractions and overnight observation windows are computed.
 
     Serialized only when `true`, so existing wire payloads are unchanged.
     """
@@ -26127,9 +26121,7 @@ class FloatingCouponSpecDict(TypedDict):
       unadjusted schedule anchors; only payment dates roll.
     - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
       both accrual-period boundaries are rolled with `business_day_convention` before year
-      fractions and overnight observation windows are computed. The swap
-      presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
-      [`Self::jpy_tona_swap`]) set this to `true`.
+      fractions and overnight observation windows are computed.
 
     Serialized only when `true`, so existing wire payloads are unchanged.
     """

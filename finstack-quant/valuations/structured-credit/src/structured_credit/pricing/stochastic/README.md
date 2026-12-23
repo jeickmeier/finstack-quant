@@ -35,7 +35,7 @@ clo.enable_stochastic(PoolGranularity::PerName).expect("valid built-in stochasti
 clo.instrument_pricing_overrides.model_config.structured_credit_pool_granularity =
     Some(PoolGranularity::PerName);
 clo.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
-    PrepaymentModelSpec::constant_cpr(0.15),
+    PrepaymentModelSpec::constant_cpr(0.15).expect("valid CPR"),
     0.40,
     0.25,
 ));

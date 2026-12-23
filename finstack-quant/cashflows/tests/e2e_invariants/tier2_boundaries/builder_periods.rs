@@ -3,10 +3,10 @@
 
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, BuildPeriodsParams, CashFlowSchedule, CouponType, FeeAccrualBasis, FeeBase,
-    FeeSpec, FeeTier, FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec,
-    LevelPaymentResetPolicy, OvernightIndexConstraintApplication, PrincipalEventSpec, RollRule,
-    ScheduleParams, build_periods, build_single_period, contractual_accrual, evaluate_fee_tiers,
-    icma_coupon_period, period_accrual,
+    FeeSpec, FeeTier, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding,
+    FloatingRateSpec, LevelPaymentResetPolicy, OvernightIndexConstraintApplication,
+    PrincipalEventSpec, RollRule, ScheduleParams, build_periods, build_single_period,
+    contractual_accrual, evaluate_fee_tiers, icma_coupon_period, period_accrual,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -48,8 +48,8 @@ fn tier2_builder_deferred_error_stickiness_and_atomicity() {
             usd_i(-50),
             CFKind::Notional,
         ));
-    let e1_first = b1.build(None).expect_err("sticky first error");
-    let e1_second = b1.build(None).expect_err("repeatable error on &self");
+    let e1_first = b1.build(None, None).expect_err("sticky first error");
+    let e1_second = b1.build(None, None).expect_err("repeatable error on &self");
     assert_eq!(e1_first.to_string(), e1_second.to_string());
     assert!(
         e1_first.to_string().contains("delta <= 0"),
@@ -64,41 +64,61 @@ fn tier2_builder_deferred_error_stickiness_and_atomicity() {
         usd_i(-100),
         CFKind::Notional,
     ));
-    assert_validation_err_contains(b2.build(None), "delta >= 0");
+    assert_validation_err_contains(b2.build(None, None), "delta >= 0");
 
     let mut b3 = CashFlowSchedule::builder();
     let _ = b3.add_principal_event(PrincipalEventSpec {
         settlement_cash: Some(money_dec(dec!(100), Currency::EUR)),
         ..PrincipalEventSpec::new(issue, issue, usd_i(-100), CFKind::Amortization)
     });
-    assert_currency_mismatch(b3.build(None), Currency::USD, Currency::EUR);
+    assert_currency_mismatch(b3.build(None, None), Currency::USD, Currency::EUR);
 
     let mut b4 = CashFlowSchedule::builder();
     let _ = b4
         .payment_split_program(&[(issue, CouponType::Cash), (issue, CouponType::Pik)])
         .principal(usd_i(1000), issue, mat);
-    assert_validation_err_contains(b4.build(None), "strictly increasing");
+    assert_validation_err_contains(b4.build(None, None), "strictly increasing");
 
     let mut b5 = CashFlowSchedule::builder();
     let _ = b5
         .float_margin_steps(
             &[(mat, dec!(100)), (issue, dec!(150))],
             FloatingCouponSpec {
-                rate_spec: FloatingRateSpec::sofr(dec!(50)),
+                rate_spec: FloatingRateSpec {
+                    index_id: "USD-SOFR".into(),
+                    forward_curve_id: "USD-SOFR".into(),
+                    spread_bp: dec!(50),
+                    gearing: Decimal::ONE,
+                    gearing_includes_spread: true,
+                    index_floor_bp: None,
+                    all_in_floor_bp: None,
+                    all_in_cap_bp: None,
+                    index_cap_bp: None,
+                    overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+                    reset_frequency: Tenor::quarterly(),
+                    index_tenor: None,
+                    reset_lag_days: 0,
+                    fixing_calendar_id: Some("sofr".into()),
+                    compounding: Some(FloatingLegCompounding::CompoundedInArrears {
+                        lookback_days: 0,
+                    }),
+                    overnight_basis: Some(DayCount::Act360),
+                    index_day_count: None,
+                },
                 coupon_type: CouponType::Cash,
                 schedule: annual_30360(),
             },
         )
         .principal(usd_i(1000), issue, mat);
-    assert_validation_err_contains(b5.build(None), "strictly increasing");
+    assert_validation_err_contains(b5.build(None, None), "strictly increasing");
 
     // Missing principal & issue >= maturity fail cleanly.
     let empty_b = CashFlowSchedule::builder();
-    assert_input_not_found(empty_b.build(None), "principal");
+    assert_input_not_found(empty_b.build(None, None), "principal");
 
     let mut rev_b = CashFlowSchedule::builder();
     let _ = rev_b.principal(usd_i(1000), mat, issue);
-    assert_validation_err_contains(rev_b.build(None), "issue");
+    assert_validation_err_contains(rev_b.build(None, None), "issue");
 }
 
 #[test]
@@ -118,7 +138,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
         .principal(usd_i(1000), issue, mat)
         .add_fixed_window(issue, d(2026, Month::June, 1), fixed_spec.clone())
         .add_fixed_window(mid, mat, fixed_spec.clone());
-    assert_validation_err_contains(b_overlap.build(None), "ambiguous coupon coverage");
+    assert_validation_err_contains(b_overlap.build(None, None), "ambiguous coupon coverage");
 
     // 2. Uncovered horizon gap.
     let mut b_gap = CashFlowSchedule::builder();
@@ -126,7 +146,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
         b_gap
             .principal(usd_i(1000), issue, mat)
             .add_fixed_window(issue, mid, fixed_spec.clone());
-    assert_validation_err_contains(b_gap.build(None), "no coupon window covers");
+    assert_validation_err_contains(b_gap.build(None, None), "no coupon window covers");
 
     // 3. Partially overlapping (non-nested) payment windows on exact annual grid boundaries
     //    ([2025..2027) and [2026..2028)) so validation reaches payment-window overlap (not NonIntegerScheduleTenor)!
@@ -137,7 +157,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
         .fixed_cf(fixed_spec.clone())
         .add_payment_window(issue, mat, CouponType::Pik)
         .add_payment_window(mid, mat3, CouponType::Cash);
-    assert_validation_err_contains(b_pay_overlap.build(None), "overlap");
+    assert_validation_err_contains(b_pay_overlap.build(None, None), "overlap");
 
     // Duplicate identical payment windows ([issue, mat) Pik + [issue, mat) Cash) MUST ALSO fail
     // with overlap validation (guards strict `DateWindow::contains_window` vs `top.end >= cur.end`).
@@ -147,7 +167,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
         .fixed_cf(fixed_spec.clone())
         .add_payment_window(issue, mat, CouponType::Pik)
         .add_payment_window(issue, mat, CouponType::Cash);
-    assert_validation_err_contains(b_pay_dup.build(None), "overlap");
+    assert_validation_err_contains(b_pay_dup.build(None, None), "overlap");
 
     // 4. LevelPayment mutually exclusive final_notional & amortization_periods.
     let mut b_lp_both = CashFlowSchedule::builder();
@@ -161,7 +181,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
             reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
         })
         .fixed_cf(fixed_spec.clone());
-    assert_validation_err_contains(b_lp_both.build(None), "cannot specify both");
+    assert_validation_err_contains(b_lp_both.build(None, None), "cannot specify both");
 
     // 5. LevelPayment amortization_periods < active_boundaries (1 < 2).
     let mut b_lp_short = CashFlowSchedule::builder();
@@ -175,7 +195,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
             reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
         })
         .fixed_cf(fixed_spec.clone());
-    assert_validation_err_contains(b_lp_short.build(None), "amortization_periods");
+    assert_validation_err_contains(b_lp_short.build(None, None), "amortization_periods");
 
     // 6. WeightedSchedule mismatched length, negative weight, zero sum.
     for (bad_weights, needle) in [
@@ -193,7 +213,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
                 final_notional: None,
             })
             .fixed_cf(fixed_spec.clone());
-        assert_validation_err_contains(b_ws.build(None), needle);
+        assert_validation_err_contains(b_ws.build(None, None), needle);
     }
 
     // 7. LinearBetween end not on coupon boundary & start < issue.
@@ -210,7 +230,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
             .principal(usd_i(1000), issue, mat)
             .amortization(AmortizationSpec::LinearBetween { start: s, end: e })
             .fixed_cf(fixed_spec.clone());
-        assert_validation_err_contains(b_lb.build(None), needle);
+        assert_validation_err_contains(b_lb.build(None, None), needle);
     }
 
     // 8. Principal event after Preceding-adjusted redemption_effective_date (2026-01-03 Sat -> Preceding Fri 2026-01-02).
@@ -239,7 +259,10 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
                 roll_rule: RollRule::None,
             },
         });
-    assert_validation_err_contains(b_post_red.build(None), "effective terminal accrual date");
+    assert_validation_err_contains(
+        b_post_red.build(None, None),
+        "effective terminal accrual date",
+    );
 
     // 9. StepRemaining unfunded jump, CustomPrincipal overpayment by 1 cent, negative PIK.
     let mut b_step_bad = CashFlowSchedule::builder();
@@ -249,7 +272,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
             schedule: vec![(mid, usd_i(1500))],
         })
         .fixed_cf(fixed_spec.clone());
-    assert_validation_err_contains(b_step_bad.build(None), "exceeds");
+    assert_validation_err_contains(b_step_bad.build(None, None), "exceeds");
 
     let mut b_over = CashFlowSchedule::builder();
     let _ = b_over
@@ -258,7 +281,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
             items: vec![(mid, usd_dec(dec!(1000.01)))],
         })
         .fixed_cf(fixed_spec);
-    assert_validation_err_contains(b_over.build(None), "exceeds");
+    assert_validation_err_contains(b_over.build(None, None), "exceeds");
 
     let mut b_neg_pik = CashFlowSchedule::builder();
     let _ = b_neg_pik
@@ -268,7 +291,7 @@ fn tier2_builder_window_and_amortization_validation_boundaries() {
             rate: dec!(-0.02),
             schedule: annual_30360(),
         });
-    assert_validation_err_contains(b_neg_pik.build(None), "pik");
+    assert_validation_err_contains(b_neg_pik.build(None, None), "pik");
 }
 
 #[test]
@@ -345,7 +368,9 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
             reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
         })
         .floating_cf(float_spec.clone());
-    let s_reamort = b_reamort.build(Some(&market)).expect("reamortize");
+    let s_reamort = b_reamort
+        .build(Some(&market), Some(issue))
+        .expect("reamortize");
     assert!(
         s_reamort
             .get_flows()
@@ -427,7 +452,11 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
         (d(2026, Month::July, 1), 27453.744645190105),
     ] {
         assert!(
-            (finstack_quant_cashflows::builder::outstanding_on(&path, date, 100_000.0) - closing)
+            (s_reamort
+                .outstanding_at_dates(&[date])
+                .expect("closing balance")[0]
+                .amount()
+                - closing)
                 .abs()
                 < 1e-6
         );
@@ -450,7 +479,7 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
             reset_policy: LevelPaymentResetPolicy::FixedPaymentCapZero,
         })
         .floating_cf(float_spec.clone());
-    let s_cap = b_cap.build(Some(&market)).expect("cap zero");
+    let s_cap = b_cap.build(Some(&market), Some(issue)).expect("cap zero");
     assert!(
         s_cap
             .get_flows()
@@ -521,7 +550,11 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
         (d(2026, Month::July, 1), 84155.42048567445),
     ] {
         assert!(
-            (finstack_quant_cashflows::builder::outstanding_on(&path, date, 100_000.0) - closing)
+            (s_cap
+                .outstanding_at_dates(&[date])
+                .expect("closing balance")[0]
+                .amount()
+                - closing)
                 .abs()
                 < 1e-6
         );
@@ -551,7 +584,7 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
             reset_policy: LevelPaymentResetPolicy::FixedPaymentNegativeAmort,
         })
         .floating_cf(float_spec);
-    let s_neg = b_neg.build(Some(&market)).expect("neg amort");
+    let s_neg = b_neg.build(Some(&market), Some(issue)).expect("neg amort");
     let coupons: Vec<_> = s_neg.coupons().collect();
     let amorts: Vec<_> = s_neg
         .get_flows()
@@ -624,7 +657,11 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
         (d(2026, Month::July, 1), 91362.13091409595),
     ] {
         assert!(
-            (finstack_quant_cashflows::builder::outstanding_on(&path, date, 100_000.0) - closing)
+            (s_neg
+                .outstanding_at_dates(&[date])
+                .expect("closing balance")[0]
+                .amount()
+                - closing)
                 .abs()
                 < 1e-6
         );
@@ -676,7 +713,9 @@ fn tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries() {
                 roll_rule: RollRule::None,
             },
         });
-    let s_zero = b_zero.build(None).expect("zero-rate level payment + DDTL");
+    let s_zero = b_zero
+        .build(None, None)
+        .expect("zero-rate level payment + DDTL");
     let zero_amorts: Vec<Decimal> = s_zero
         .get_flows()
         .iter()
@@ -1113,7 +1152,7 @@ fn tier2_fees_extreme_decimal_magnitudes_and_tier_errors() {
         accrual_basis: FeeAccrualBasis::PointInTime,
     });
     let s_big = b_big
-        .build(None)
+        .build(None, None)
         .expect("magnitude-paired large fee must not overflow");
     let fee_big = s_big
         .get_flows()
@@ -1142,7 +1181,7 @@ fn tier2_fees_extreme_decimal_magnitudes_and_tier_errors() {
         accrual_basis: FeeAccrualBasis::PointInTime,
     });
     let s_tiny = b_tiny
-        .build(None)
+        .build(None, None)
         .expect("magnitude-paired tiny bp must not underflow");
     let fee_tiny = s_tiny
         .get_flows()
@@ -1165,7 +1204,7 @@ fn tier2_fees_extreme_decimal_magnitudes_and_tier_errors() {
             stub: StubKind::None,
             accrual_basis: FeeAccrualBasis::PointInTime,
         });
-    assert_validation_err_contains(b_ovf.build(None), "decimal");
+    assert_validation_err_contains(b_ovf.build(None, None), "decimal");
 
     // 4. Undrawn currency mismatch errors with Error::Validation ("commitment currency"); outstanding > commitment clamps to 0.
     let mut b_undrawn_ccy = CashFlowSchedule::builder();
@@ -1183,7 +1222,7 @@ fn tier2_fees_extreme_decimal_magnitudes_and_tier_errors() {
             stub: StubKind::None,
             accrual_basis: FeeAccrualBasis::PointInTime,
         });
-    assert_validation_err_contains(b_undrawn_ccy.build(None), "commitment currency");
+    assert_validation_err_contains(b_undrawn_ccy.build(None, None), "commitment currency");
 
     let mut b_over_commit = CashFlowSchedule::builder();
     let _ = b_over_commit
@@ -1200,7 +1239,7 @@ fn tier2_fees_extreme_decimal_magnitudes_and_tier_errors() {
             stub: StubKind::None,
             accrual_basis: FeeAccrualBasis::PointInTime,
         });
-    let s_clamped = b_over_commit.build(None).expect("clamped undrawn");
+    let s_clamped = b_over_commit.build(None, None).expect("clamped undrawn");
     assert!(
         s_clamped
             .get_flows()

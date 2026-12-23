@@ -211,30 +211,17 @@ impl PyCashFlowBuilder {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.build")]
-    #[pyo3(signature = (market=None))]
+    #[pyo3(signature = (market=None, as_of=None))]
     fn build(
         &self,
         py: Python<'_>,
         market: Option<PyRef<'_, PyMarketContext>>,
+        as_of: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyCashFlowSchedule> {
         let market = market.map(|market| market.inner.clone());
+        let as_of = as_of.map(py_to_date).transpose()?;
         let builder = self.inner.clone();
-        py.detach(move || builder.build(market.as_ref()))
-            .map(PyCashFlowSchedule::from_inner)
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.build_as_of")]
-    fn build_as_of(
-        &self,
-        py: Python<'_>,
-        market: PyRef<'_, PyMarketContext>,
-        as_of: &Bound<'_, PyAny>,
-    ) -> PyResult<PyCashFlowSchedule> {
-        let market = market.inner.clone();
-        let as_of = py_to_date(as_of)?;
-        let builder = self.inner.clone();
-        py.detach(move || builder.build_as_of(&market, as_of))
+        py.detach(move || builder.build(market.as_ref(), as_of))
             .map(PyCashFlowSchedule::from_inner)
             .map_err(core_to_py)
     }

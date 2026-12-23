@@ -5574,9 +5574,7 @@ export interface ScheduleParams {
    *   unadjusted schedule anchors; only payment dates roll.
    * - `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):
    *   both accrual-period boundaries are rolled with `business_day_convention` before year
-   *   fractions and overnight observation windows are computed. The swap
-   *   presets ([`Self::eur_estr_swap`], [`Self::gbp_sonia_swap`],
-   *   [`Self::jpy_tona_swap`]) set this to `true`.
+   *   fractions and overnight observation windows are computed.
    *
    * Serialized only when `true`, so existing wire payloads are unchanged.
    */

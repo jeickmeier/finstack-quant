@@ -411,17 +411,14 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Deposit {
             .build()?,
         ];
 
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             self.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: self.notional()?,
                 ..Default::default()
             },
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-        ))
+        )
     }
 }
 

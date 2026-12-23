@@ -96,7 +96,7 @@ pub(super) fn fixture(case: Case) -> Fixture {
                 roll_rule: RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .expect("monthly accrual fixture");
     schedule.validate().expect("valid monthly fixture");
     assert_eq!(schedule.get_flows().len(), case.periods + 2);

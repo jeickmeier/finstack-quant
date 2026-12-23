@@ -17,7 +17,7 @@ use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, R
 
 #[test]
 fn test_prepayment_spec_psa() {
-    let spec = PrepaymentModelSpec::psa(1.5);
+    let spec = PrepaymentModelSpec::psa(1.5).expect("valid model");
 
     // Month 30: 150% PSA = 9% CPR
     let smm = spec.smm(30).expect("valid CPR");
@@ -27,7 +27,7 @@ fn test_prepayment_spec_psa() {
 
 #[test]
 fn test_prepayment_spec_constant_cpr() {
-    let spec = PrepaymentModelSpec::constant_cpr(0.12);
+    let spec = PrepaymentModelSpec::constant_cpr(0.12).expect("valid model");
 
     let smm = spec.smm(12).expect("valid CPR");
     let expected_smm = 0.010_596_241_035_319;
@@ -38,7 +38,7 @@ fn test_prepayment_spec_constant_cpr() {
 
 #[test]
 fn test_default_spec_sda() {
-    let spec = DefaultModelSpec::sda(2.0); // 200% SDA
+    let spec = DefaultModelSpec::sda(2.0).expect("valid model"); // 200% SDA
 
     // Should have ramp up and decline pattern
     let month_10 = spec.mdr(10).expect("valid CDR");
@@ -51,7 +51,7 @@ fn test_default_spec_sda() {
 
 #[test]
 fn test_default_spec_constant_cdr() {
-    let spec = DefaultModelSpec::constant_cdr(0.02);
+    let spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
 
     let mdr = spec.mdr(12).expect("valid CDR");
     let expected_mdr = 0.001_682_142_552_740;
@@ -62,7 +62,7 @@ fn test_default_spec_constant_cdr() {
 
 #[test]
 fn test_recovery_spec() {
-    let spec = RecoveryModelSpec::with_lag(0.40, 12);
+    let spec = RecoveryModelSpec::with_lag(0.40, 12).expect("valid model");
 
     assert_eq!(spec.rate, 0.40);
     assert_eq!(spec.recovery_lag, 12);

@@ -322,10 +322,8 @@ def _cashflows(calls: _Calls) -> None:
     calls(cf.builder().payment_split_program, [(switch, b.CouponType.PIK)])
     calls(cf.builder().fixed_to_float, switch, cf.fixed(), cf.floating())
     calls(cf.builder().float_margin_steps, [(switch, "250")], cf.floating())
-    calls(cf.builder().fixed_cf(cf.fixed()).build_as_of, cf.market(), cf.ISSUE)
-    calls(schedule.with_representation, "projected")
-    calls(schedule.with_notional, schedule.get_notional())
-    calls(schedule.calendar_year_ladder, [1.0] * len(schedule.get_flows()))
+    calls(cf.builder().fixed_cf(cf.fixed()).build, cf.market(), cf.ISSUE)
+    calls(schedule.calendar_year_ladder)
     calls(b.DefaultModelSpec.sda(1.5).mdr, 6)
     calls(b.PrepaymentModelSpec.psa(1.5).smm, 6)
     for method in _TABLES:

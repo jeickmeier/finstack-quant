@@ -48,7 +48,7 @@ fn test_bond_with_custom_cashflows() {
             step_schedule: vec![(step1_date, Decimal::new(5, 2))],
             schedule: schedule_params,
         })
-        .build(None)
+        .build(None, None)
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
     // Create bond from custom cashflows
@@ -135,7 +135,7 @@ fn test_bond_builder_with_custom_cashflows() {
                 roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
     // Use builder pattern (default cashflow_spec since custom_cashflows overrides)
@@ -212,7 +212,7 @@ fn test_bond_with_cashflows_method() {
                 roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
     // Apply custom cashflows
@@ -270,7 +270,7 @@ fn test_custom_cashflows_override_regular_generation() {
                 roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
     let custom_bond = regular_bond.clone().with_custom_cashflows(custom_schedule);
@@ -1232,7 +1232,7 @@ fn every_registered_overnight_index_builds_a_floating_schedule() {
             .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
             .floating_cf(coupon);
         let schedule = builder
-            .build(Some(&market))
+            .build(Some(&market), Some(issue))
             .unwrap_or_else(|error| panic!("{index}: {error}"));
         assert_eq!(schedule.coupons().count(), 20, "{index}");
     }

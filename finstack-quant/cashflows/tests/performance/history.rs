@@ -2,15 +2,19 @@
 
 #[path = "../../benches/support/history_workloads.rs"]
 mod history_workloads;
+use rust_decimal::Decimal;
 
 use finstack_quant_cashflows::builder::{
     CashFlowBuilder, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateSpec, OvernightObservationSchedule, ScheduleParams,
+    FloatingRateSpec, OvernightIndexConstraintApplication, OvernightObservationSchedule, RollRule,
+    ScheduleParams,
 };
 use finstack_quant_cashflows::fixings::materialize_fixings;
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, StubKind, calendar_by_id_strict};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DayCount, StubKind, Tenor, calendar_by_id_strict,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{ScalarTimeSeries, SeriesInterpolation};
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -19,6 +23,42 @@ use history_workloads::{Case, Fixture, Leg};
 use rust_decimal_macros::dec;
 use serde_json::{Value, json};
 use time::Month;
+
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
+
+fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
+    FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    }
+}
 
 fn d(year: i32, month: Month, day: u8) -> Date {
     Date::from_calendar_date(year, month, day).unwrap()
@@ -134,7 +174,7 @@ fn ccm_history_axes_preserve_complete_economics() {
             let market_before = content_hash(&fixture.market).unwrap();
             let schedule = fixture
                 .builder
-                .build_as_of(&fixture.market, fixture.as_of)
+                .build(Some(&fixture.market), Some(fixture.as_of))
                 .unwrap();
             history_workloads::check(&fixture, &schedule);
             assert_eq!(content_hash(&fixture.market).unwrap(), market_before);
@@ -175,11 +215,11 @@ fn ccm_history_cutoffs_and_irrelevant_history_preserve_selection() {
         );
         let empty_output = fresh
             .builder
-            .build_as_of(&fresh.market, fresh.as_of)
+            .build(Some(&fresh.market), Some(fresh.as_of))
             .unwrap();
         let populated_output = populated
             .builder
-            .build_as_of(&populated.market, populated.as_of)
+            .build(Some(&populated.market), Some(populated.as_of))
             .unwrap();
         history_workloads::check(&fresh, &empty_output);
         history_workloads::check(&populated, &populated_output);
@@ -192,11 +232,14 @@ fn ccm_history_cutoffs_and_irrelevant_history_preserve_selection() {
             },
             history_workloads::mixed_cutoff(),
         );
-        let implicit = mixed.builder.build(Some(&mixed.market)).unwrap();
+        let implicit = mixed
+            .builder
+            .build(Some(&mixed.market), Some(history_workloads::curve_base()))
+            .unwrap();
         assert_eq!(flow_record(&implicit), flow_record(&empty_output));
         let explicit = mixed
             .builder
-            .build_as_of(&mixed.market, mixed.as_of)
+            .build(Some(&mixed.market), Some(mixed.as_of))
             .unwrap();
         history_workloads::check(&mixed, &explicit);
         assert_ne!(
@@ -213,19 +256,19 @@ fn ccm_history_cutoffs_and_irrelevant_history_preserve_selection() {
         );
         let output = historical
             .builder
-            .build_as_of(&historical.market, historical.as_of)
+            .build(Some(&historical.market), Some(historical.as_of))
             .unwrap();
         history_workloads::check(&historical, &output);
     }
 }
 
 fn short_builder(method: FloatingLegCompounding) -> CashFlowBuilder {
-    let mut rate_spec = FloatingRateSpec::sofr(dec!(0));
+    let mut rate_spec = sofr_rate(dec!(0));
     rate_spec.index_id = "CCM-SHORT".into();
     rate_spec.forward_curve_id = "CCM-SHORT".into();
     rate_spec.fixing_calendar_id = Some("weekends_only".into());
     rate_spec.compounding = Some(method);
-    let mut params = ScheduleParams::quarterly_act360();
+    let mut params = quarterly_act360();
     params.stub = StubKind::ShortBack;
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
@@ -283,15 +326,17 @@ fn short_record() -> Value {
     let market = short_market(history.clone())
         .with_published_fixings(cutoff, vec!["CCM-SHORT".into()])
         .unwrap();
-    let output = builder.build_as_of(&market, cutoff).unwrap();
+    let output = builder.build(Some(&market), Some(cutoff)).unwrap();
     let mut future_history = history;
     future_history.push((d(2025, Month::June, 10), 0.99));
     let future_output = builder
-        .build_as_of(
-            &short_market(future_history)
-                .with_published_fixings(cutoff, vec!["CCM-SHORT".into()])
-                .unwrap(),
-            cutoff,
+        .build(
+            Some(
+                &short_market(future_history)
+                    .with_published_fixings(cutoff, vec!["CCM-SHORT".into()])
+                    .unwrap(),
+            ),
+            Some(cutoff),
         )
         .unwrap();
     assert_eq!(flow_record(&output), flow_record(&future_output));
@@ -323,14 +368,14 @@ fn short_record() -> Value {
     let mut missing = short_past();
     missing.retain(|(date, _)| *date != d(2025, Month::June, 4));
     let error = short_builder(method)
-        .build_as_of(&short_market(missing), cutoff)
+        .build(Some(&short_market(missing)), Some(cutoff))
         .unwrap_err();
     assert!(error.to_string().contains("2025-06-04"));
     let errors = [
         json!({"kind":error.kind().as_str(), "debug":format!("{error:?}"), "message":error.to_string()}),
     ];
     let missing_error = short_builder(FloatingLegCompounding::Simple)
-        .build_as_of(&short_market(vec![]), cutoff)
+        .build(Some(&short_market(vec![])), Some(cutoff))
         .unwrap_err();
     json!({"id":"same_day_future_and_missing_history", "market":market,
         "observations_and_weights":weights, "expected_amount":expected, "amount_bound_usd":1e-8,
@@ -368,11 +413,11 @@ fn holiday_record() -> Value {
     let output = builder
         .principal(Money::new(1_000_000.0, Currency::USD).unwrap(), start, end)
         .floating_cf(FloatingCouponSpec {
-            rate_spec: FloatingRateSpec::sofr(dec!(0)),
+            rate_spec: sofr_rate(dec!(0)),
             coupon_type: CouponType::Cash,
-            schedule: ScheduleParams::quarterly_act360(),
+            schedule: quarterly_act360(),
         })
-        .build(Some(&market))
+        .build(Some(&market), Some(end))
         .unwrap();
     // Independent ACT/360 four-day carry from Maundy Thursday.
     let expected = 555.5555555555555;
@@ -466,7 +511,7 @@ fn convention_records() -> Vec<Value> {
         for (date,_) in &expected_slices { observed.insert(*date,fixings[date]); }
         let market = short_market(observed.iter().map(|(date,rate)| (*date,*rate)).collect());
         let output = short_builder(method)
-            .build_as_of(&market,d(2025,june,16)).unwrap();
+            .build(Some(&market), Some(d(2025,june,16))).unwrap();
         let compiled = OvernightObservationSchedule::compile(d(2025,june,2),d(2025,june,16),method,
             calendar_by_id_strict("weekends_only").unwrap()).unwrap();
         assert_eq!(compiled.observations().len(),expected_slices.len());
@@ -502,7 +547,7 @@ fn roll_record(leg: Leg) -> Value {
     let before = content_hash(&fixture.market).unwrap();
     let initial = fixture
         .builder
-        .build_as_of(&fixture.market, fixture.as_of)
+        .build(Some(&fixture.market), Some(fixture.as_of))
         .unwrap();
     history_workloads::check(&fixture, &initial);
     let horizon = d(2025, Month::October, 15);
@@ -514,8 +559,11 @@ fn roll_record(leg: Leg) -> Value {
     let rolled = realized.condition(horizon).unwrap();
     let curve_base_after = rolled.get_forward(leg.index()).unwrap().base_date();
     assert_eq!(curve_base_after, horizon);
-    let direct = fixture.builder.build_as_of(&realized, horizon).unwrap();
-    let advanced = fixture.builder.build_as_of(&rolled, horizon).unwrap();
+    let direct = fixture
+        .builder
+        .build(Some(&realized), Some(horizon))
+        .unwrap();
+    let advanced = fixture.builder.build(Some(&rolled), Some(horizon)).unwrap();
     // Both markets retain the original contractual economics after materialization.
     history_workloads::check(&fixture, &direct);
     history_workloads::check(&fixture, &advanced);
@@ -567,7 +615,7 @@ fn ccm_history_accuracy_export() {
             let before = content_hash(&fixture.market).unwrap();
             let output = fixture
                 .builder
-                .build_as_of(&fixture.market, fixture.as_of)
+                .build(Some(&fixture.market), Some(fixture.as_of))
                 .unwrap();
             let mut record = matrix_record(&fixture, &output);
             assert_eq!(content_hash(&fixture.market).unwrap(), before);

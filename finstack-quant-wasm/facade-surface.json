@@ -385,12 +385,12 @@
       "absToSmm",
       "accruedInterestAmount",
       "aggregateByPeriod",
-      "aggregateCashflowsChecked",
       "amortizationSpecPercentOfOriginalPerPeriod",
       "amortizationSpecPercentOfRemainingPerPeriod",
       "annualToMonthly",
       "buildCashflowSchedule",
       "calendarYearLadder",
+      "cashTotal",
       "couponTypeGetCashFraction",
       "couponTypeGetPikFraction",
       "couponTypeSplit",
@@ -408,12 +408,7 @@
       "feeSpecGetAccrualBasis",
       "feeSpecGetStub",
       "floatingLegCompoundingIsOvernight",
-      "floatingLegCompoundingSofrObservationShift",
-      "floatingLegCompoundingSoniaObservationShift",
-      "floatingRateSpecEuribor3m",
       "floatingRateSpecOvernightFixings",
-      "floatingRateSpecSofr",
-      "floatingRateSpecSonia",
       "floatingRateSpecValidate",
       "materializeFixings",
       "mergeCashflowSchedules",
@@ -434,14 +429,6 @@
       "recoveryModelSpecValidate",
       "recoveryModelSpecWithLag",
       "recoveryModelSpecWithSeverityVector",
-      "scheduleParamsAnnualActact",
-      "scheduleParamsEurEstrSwap",
-      "scheduleParamsEurGovBond",
-      "scheduleParamsGbpSoniaSwap",
-      "scheduleParamsJpyTonaSwap",
-      "scheduleParamsQuarterlyAct360",
-      "scheduleParamsSemiannual30360",
-      "scheduleParamsUsdCorporateBond",
       "scheduleParamsValidate",
       "schema",
       "sculptDebt"
@@ -465,7 +452,6 @@
       "addPrincipalEvent",
       "amortization",
       "build",
-      "buildAsOf",
       "fee",
       "fixedCf",
       "fixedToFloat",
@@ -496,9 +482,7 @@
       "getNotional",
       "outstandingByDate",
       "toJson",
-      "validate",
-      "withNotional",
-      "withRepresentation"
+      "validate"
     ],
     "getters": []
   },
@@ -509,9 +493,6 @@
     "kind": "function"
   },
   "cashflows.aggregateByPeriod": {
-    "kind": "function"
-  },
-  "cashflows.aggregateCashflowsChecked": {
     "kind": "function"
   },
   "cashflows.amortizationSpecPercentOfOriginalPerPeriod": {
@@ -527,6 +508,9 @@
     "kind": "function"
   },
   "cashflows.calendarYearLadder": {
+    "kind": "function"
+  },
+  "cashflows.cashTotal": {
     "kind": "function"
   },
   "cashflows.couponTypeGetCashFraction": {
@@ -580,22 +564,7 @@
   "cashflows.floatingLegCompoundingIsOvernight": {
     "kind": "function"
   },
-  "cashflows.floatingLegCompoundingSofrObservationShift": {
-    "kind": "function"
-  },
-  "cashflows.floatingLegCompoundingSoniaObservationShift": {
-    "kind": "function"
-  },
-  "cashflows.floatingRateSpecEuribor3m": {
-    "kind": "function"
-  },
   "cashflows.floatingRateSpecOvernightFixings": {
-    "kind": "function"
-  },
-  "cashflows.floatingRateSpecSofr": {
-    "kind": "function"
-  },
-  "cashflows.floatingRateSpecSonia": {
     "kind": "function"
   },
   "cashflows.floatingRateSpecValidate": {
@@ -656,30 +625,6 @@
     "kind": "function"
   },
   "cashflows.recoveryModelSpecWithSeverityVector": {
-    "kind": "function"
-  },
-  "cashflows.scheduleParamsAnnualActact": {
-    "kind": "function"
-  },
-  "cashflows.scheduleParamsEurEstrSwap": {
-    "kind": "function"
-  },
-  "cashflows.scheduleParamsEurGovBond": {
-    "kind": "function"
-  },
-  "cashflows.scheduleParamsGbpSoniaSwap": {
-    "kind": "function"
-  },
-  "cashflows.scheduleParamsJpyTonaSwap": {
-    "kind": "function"
-  },
-  "cashflows.scheduleParamsQuarterlyAct360": {
-    "kind": "function"
-  },
-  "cashflows.scheduleParamsSemiannual30360": {
-    "kind": "function"
-  },
-  "cashflows.scheduleParamsUsdCorporateBond": {
     "kind": "function"
   },
   "cashflows.scheduleParamsValidate": {

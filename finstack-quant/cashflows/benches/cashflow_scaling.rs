@@ -23,7 +23,7 @@ mod accrual_workloads;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, accrued_interest_amount};
-use finstack_quant_cashflows::aggregation::{aggregate_cashflows_checked, calendar_year_ladder};
+use finstack_quant_cashflows::aggregation::cash_total;
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec,
     FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec, LevelPaymentResetPolicy,
@@ -217,13 +217,13 @@ fn bench_amortizing_build_scaling(c: &mut Criterion) {
                         roll_rule: RollRule::None,
                     },
                 });
-            let schedule = builder.build(None).expect("valid amortizing build");
+            let schedule = builder.build(None, None).expect("valid amortizing build");
             check_amortizing_monthly(&schedule, base, coupons as usize);
             drop(schedule);
             b.iter(|| {
                 black_box(
                     black_box(&builder)
-                        .build(None)
+                        .build(None, None)
                         .expect("valid amortizing build"),
                 )
             });
@@ -273,7 +273,9 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                         roll_rule: RollRule::None,
                     },
                 });
-            let preflight = builder.build(None).expect("valid fixed level payment");
+            let preflight = builder
+                .build(None, None)
+                .expect("valid fixed level payment");
             checks::rows(&preflight, 2 * n + 1);
             let coupons: Vec<_> = preflight.coupons().collect();
             let amorts: Vec<_> = preflight
@@ -314,7 +316,7 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
             b.iter(|| {
                 black_box(
                     black_box(&builder)
-                        .build(None)
+                        .build(None, None)
                         .expect("valid fixed level payment"),
                 )
             });
@@ -344,7 +346,7 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                     })
                     .floating_cf(monthly_float_spec(dec!(150)));
                 let preflight = builder
-                    .build(Some(&market))
+                    .build(Some(&market), Some(fixtures::curve_base(base)))
                     .expect("valid floating reamortize level payment");
                 checks::rows(&preflight, 2 * n + 1);
                 assert_eq!(preflight.coupons().count(), n);
@@ -361,7 +363,7 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                 assert_eq!(amort_flows.len(), n);
                 assert_eq!(pik_count, 0);
                 checks::close(
-                    aggregate_cashflows_checked(
+                    cash_total(
                         &amort_flows
                             .iter()
                             .map(|f| (f.get_date(), f.get_amount()))
@@ -388,7 +390,7 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                 b.iter(|| {
                     black_box(
                         black_box(&builder)
-                            .build(Some(black_box(&market)))
+                            .build(Some(black_box(&market)), Some(fixtures::curve_base(base)))
                             .expect("valid floating reamortize level payment"),
                     )
                 });
@@ -419,7 +421,7 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                     })
                     .floating_cf(monthly_float_spec(dec!(50)));
                 let preflight = builder
-                    .build(Some(&market))
+                    .build(Some(&market), Some(fixtures::curve_base(base)))
                     .expect("valid floating neg-amort level payment");
                 preflight.validate().expect("valid neg amort schedule");
                 assert_eq!(preflight.coupons().count(), n);
@@ -459,7 +461,7 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                 b.iter(|| {
                     black_box(
                         black_box(&builder)
-                            .build(Some(black_box(&market)))
+                            .build(Some(black_box(&market)), Some(fixtures::curve_base(base)))
                             .expect("valid floating neg-amort level payment"),
                     )
                 });
@@ -510,7 +512,7 @@ fn bench_day_count_scaling(c: &mut Criterion) {
                                 roll_rule: RollRule::None,
                             },
                         })
-                        .build(None)
+                        .build(None, None)
                         .expect("valid day-count scaling schedule")
                 };
                 let preflight = build(base, maturity, day_count);
@@ -806,8 +808,8 @@ fn bench_outstanding_scaling(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_aggregate_cashflows_checked_scaling(c: &mut Criterion) {
-    let mut group = c.benchmark_group("scaling_aggregate_cashflows_checked");
+fn bench_cash_total_scaling(c: &mut Criterion) {
+    let mut group = c.benchmark_group("scaling_cash_total");
 
     for n in [120usize, 1_000, 10_000] {
         group.throughput(Throughput::Elements(n as u64));
@@ -829,13 +831,12 @@ fn bench_aggregate_cashflows_checked_scaling(c: &mut Criterion) {
                 10000 => dec!(10049654.95),
                 _ => unreachable!(),
             };
-            let preflight =
-                aggregate_cashflows_checked(&flows, Currency::USD).expect("valid checked sum");
+            let preflight = cash_total(&flows, Currency::USD).expect("valid checked sum");
             assert_eq!(preflight.currency(), Currency::USD);
             assert_eq!(preflight.amount_decimal(), expected);
             b.iter(|| {
                 black_box(
-                    aggregate_cashflows_checked(black_box(&flows), black_box(Currency::USD))
+                    cash_total(black_box(&flows), black_box(Currency::USD))
                         .expect("valid checked sum"),
                 )
             });
@@ -844,99 +845,19 @@ fn bench_aggregate_cashflows_checked_scaling(c: &mut Criterion) {
     group.finish();
 }
 
-struct LadderFixture {
-    schedule: CashFlowSchedule,
-    dates: Vec<Date>,
-    kind_strings: Vec<String>,
-    amounts: Vec<f64>,
-    pvs: Vec<f64>,
-}
-
-fn make_checked_ladder_fixture(n: usize) -> LadderFixture {
-    let base = fixtures::base_date();
-    let schedule = make_sized_schedule(base, n);
-    assert_eq!(schedule.get_flows().len(), n);
-    let dates: Vec<Date> = schedule
-        .get_flows()
-        .iter()
-        .map(|cf| cf.get_date())
-        .collect();
-    let kind_strings: Vec<String> = schedule
-        .get_flows()
-        .iter()
-        .map(|cf| cf.get_kind().to_string())
-        .collect();
-    let kinds: Vec<&str> = kind_strings.iter().map(String::as_str).collect();
-    let amounts: Vec<f64> = schedule
-        .get_flows()
-        .iter()
-        .map(|cf| cf.get_amount().amount())
-        .collect();
-    let ladder = checks::Ladder::load(n);
-    let pvs = &ladder.pvs;
-    let slice_out =
-        calendar_year_ladder(&dates, &kinds, &amounts, pvs).expect("valid slice ladder");
-    let sched_out = schedule
-        .calendar_year_ladder(pvs)
-        .expect("valid schedule ladder");
-    assert_eq!(slice_out, sched_out);
-    assert!(!slice_out.is_empty());
-    assert!(slice_out.windows(2).all(|w| w[0].year < w[1].year));
-    ladder.check(&slice_out);
-    let pvs = ladder.pvs;
-    drop(kinds);
-    drop((slice_out, sched_out));
-    LadderFixture {
-        schedule,
-        dates,
-        kind_strings,
-        amounts,
-        pvs,
-    }
-}
-
 fn bench_calendar_year_ladder_scaling(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_calendar_year_ladder");
 
     for n in [42usize, 360, 1_000] {
         group.throughput(Throughput::Elements(n as u64));
-
-        group.bench_with_input(BenchmarkId::new("slice", n), &n, |b, &n| {
-            let LadderFixture {
-                schedule,
-                dates,
-                kind_strings,
-                amounts,
-                pvs,
-            } = make_checked_ladder_fixture(n);
-            drop(schedule);
-            let kinds: Vec<&str> = kind_strings.iter().map(String::as_str).collect();
-            b.iter(|| {
-                black_box(
-                    calendar_year_ladder(
-                        black_box(&dates),
-                        black_box(&kinds),
-                        black_box(&amounts),
-                        black_box(&pvs),
-                    )
-                    .expect("valid slice ladder"),
-                )
-            });
-        });
-
         group.bench_with_input(BenchmarkId::new("schedule", n), &n, |b, &n| {
-            let LadderFixture {
-                schedule,
-                dates,
-                kind_strings,
-                amounts,
-                pvs,
-            } = make_checked_ladder_fixture(n);
-            drop((dates, kind_strings, amounts));
+            let schedule = make_sized_schedule(fixtures::base_date(), n);
+            assert_eq!(schedule.get_flows().len(), n);
+            checks::ladder(n, &schedule.calendar_year_ladder().expect("ladder"));
             b.iter(|| {
                 black_box(
                     black_box(&schedule)
-                        .calendar_year_ladder(black_box(&pvs))
+                        .calendar_year_ladder()
                         .expect("valid schedule ladder"),
                 )
             });
@@ -1074,7 +995,7 @@ criterion_group!(
     bench_accrual_cached_query,
     accrual_workloads::register,
     bench_outstanding_scaling,
-    bench_aggregate_cashflows_checked_scaling,
+    bench_cash_total_scaling,
     bench_calendar_year_ladder_scaling,
     bench_to_table_and_from_rows_scaling,
 );

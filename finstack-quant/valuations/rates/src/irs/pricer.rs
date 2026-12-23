@@ -481,10 +481,7 @@ impl IrsRateView {
 
             if !used_direct_float {
                 let float_sched = crate::irs::cashflow::float_leg_schedule_with_curves_as_of(
-                    swap,
-                    Some(market),
-                    Some(as_of),
-                    false,
+                    swap, market, as_of, false,
                 )?;
                 let raw_flows = float_sched.get_flows();
                 base_float_flows.reserve(raw_flows.len());
@@ -1455,10 +1452,7 @@ impl InterestRateSwap {
         }
         let disc = context.get_discounting(self.fixed_leg.discount_curve_id.as_ref())?;
         let float_sched = crate::irs::cashflow::float_leg_schedule_with_curves_as_of(
-            self,
-            Some(context),
-            Some(as_of),
-            false,
+            self, context, as_of, false,
         )?;
 
         let mut acc = NeumaierAccumulator::new();

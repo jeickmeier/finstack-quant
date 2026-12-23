@@ -170,7 +170,7 @@ fn tier5_m5_gap4_overnight_curve_shapes_and_weekend_leading_slices() {
                 },
             });
         let sched = b
-            .build_as_of(&market, start)
+            .build(Some(&market), Some(start))
             .unwrap_or_else(|err| panic!("build {label} failed: {err}"));
         let coupon = sched.coupons().next().expect("coupon");
         let got_rate = coupon.get_rate().expect("rate");
@@ -292,7 +292,7 @@ fn tier5_m5_gap4_overnight_curve_shapes_and_weekend_leading_slices() {
             .principal(usd_i(100_000), sat_start, sun_end)
             .floating_cf(mk_spec());
         let s1 = b1
-            .build_as_of(&market_lead, curve_base)
+            .build(Some(&market_lead), Some(curve_base))
             .unwrap_or_else(|err| panic!("single-seg leading {method:?} failed: {err}"));
 
         let mut b2 = CashFlowSchedule::builder();
@@ -306,7 +306,7 @@ fn tier5_m5_gap4_overnight_curve_shapes_and_weekend_leading_slices() {
             ))
             .floating_cf(mk_spec());
         let s2 = b2
-            .build_as_of(&market_lead, curve_base)
+            .build(Some(&market_lead), Some(curve_base))
             .unwrap_or_else(|err| panic!("two-seg leading {method:?} failed: {err}"));
 
         let lead_sched = OvernightObservationSchedule::compile(sat_start, sun_end, method, usny)
@@ -435,11 +435,9 @@ fn tier5_m5_gap5_sculpt_fee_attribution_tied_pay_dates_and_table_cache_miss() {
                 accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
             });
         }
-        let rebuilt = match (market, req.as_of) {
-            (Some(mkt), Some(as_of)) => b.build_as_of(mkt, as_of),
-            _ => b.build(market),
-        }
-        .unwrap_or_else(|err| panic!("rebuild ({label}) failed: {err}"));
+        let rebuilt = b
+            .build(market, req.as_of)
+            .unwrap_or_else(|err| panic!("rebuild ({label}) failed: {err}"));
 
         assert_eq!(
             serde_json::to_string(res.schedule.get_flows()).expect("res json"),
@@ -1536,11 +1534,15 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
                 let mut v = vec![0.25_f64; len];
                 v[bad_idx] = bad_val;
 
-                let d_vec = DefaultModelSpec::vector(v.clone());
+                let d_vec = DefaultModelSpec::Vector {
+                    monthly_cdr: v.clone(),
+                };
                 assert_validation_err_contains(d_vec.validate(), "monthly_cdr");
                 assert_validation_err_contains(d_vec.mdr(1), "monthly_cdr");
 
-                let p_vec = PrepaymentModelSpec::vector(v.clone());
+                let p_vec = PrepaymentModelSpec::Vector {
+                    monthly_cpr: v.clone(),
+                };
                 assert_validation_err_contains(p_vec.validate(), "monthly_cpr");
                 match p_vec.smm(bad_idx as u32 + 1) {
                     Err(finstack_quant_core::Error::Validation(msg)) => {
@@ -1555,7 +1557,11 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
                     ),
                 }
 
-                let r_vec = RecoveryModelSpec::with_lag(0.4, 6).with_severity_vector(v);
+                let r_vec = RecoveryModelSpec {
+                    rate: 0.4,
+                    recovery_lag: 6,
+                    severity_vector: Some(v),
+                };
                 assert_validation_err_contains(r_vec.validate(), "severity_vector");
                 assert_validation_err_contains(r_vec.recovery_rate(1), "severity_vector");
 
@@ -1566,7 +1572,10 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
                     let mut cl =
                         [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45][..len].to_vec();
                     cl[bad_idx] = bad_val;
-                    let cl_spec = DefaultModelSpec::cumulative_loss(cl, 0.5);
+                    let cl_spec = DefaultModelSpec::CumulativeLoss {
+                        cumulative_net_loss_pct: cl,
+                        severity: 0.5,
+                    };
                     assert_validation_err_contains(cl_spec.validate(), "cumulative_net_loss_pct");
                     assert_validation_err_contains(cl_spec.mdr(1), "cumulative_net_loss_pct");
                     assert_validation_err_contains(
@@ -1580,7 +1589,10 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
                 let mut dec_cl =
                     [0.08, 0.16, 0.24, 0.32, 0.40, 0.48, 0.56, 0.64, 0.72][..len].to_vec();
                 dec_cl[bad_idx] = [0.0, 0.07, 0.15, 0.23, 0.31, 0.39, 0.47, 0.55, 0.63][bad_idx];
-                let dec_spec = DefaultModelSpec::cumulative_loss(dec_cl, 0.5);
+                let dec_spec = DefaultModelSpec::CumulativeLoss {
+                    cumulative_net_loss_pct: dec_cl,
+                    severity: 0.5,
+                };
                 assert_validation_err_contains(dec_spec.validate(), "non-decreasing");
                 assert_validation_err_contains(dec_spec.mdr(1), "non-decreasing");
             }
@@ -1594,7 +1606,10 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
         vec![1e40, 1.0, f64::INFINITY],
         vec![f64::MAX, f64::MAX, f64::MAX, -0.001],
     ] {
-        let spec = DefaultModelSpec::timing(0.5, bad_weights);
+        let spec = DefaultModelSpec::Timing {
+            cumulative_default_rate: 0.5,
+            annual_weights: bad_weights,
+        };
         assert_validation_err_contains(spec.validate(), "nonnegative");
         assert_validation_err_contains(spec.cumulative_default_fraction(0), "nonnegative");
         assert_validation_err_contains(spec.cumulative_default_fraction(1), "nonnegative");
@@ -1605,7 +1620,7 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
 
     // 3a. Representable subnormal from `bigint_ratio_pow2_to_f64`:
     let sub_lt = f64::from_bits(24);
-    let sub_spec = DefaultModelSpec::timing(sub_lt, vec![1.0]);
+    let sub_spec = DefaultModelSpec::timing(sub_lt, vec![1.0]).expect("valid model");
     let sub_cdf = sub_spec
         .cumulative_default_fraction(1)
         .expect("subnormal cdf Ok")
@@ -1617,7 +1632,7 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
     );
     // 3b. `eval_timing_mdr` `shift_l > total12.leading_zeros()` spill (`lifetime = 2^-130`):
     let tiny_lt = 7.346839692639297e-40;
-    let tiny_spec = DefaultModelSpec::timing(tiny_lt, vec![1.0, 1.0]);
+    let tiny_spec = DefaultModelSpec::timing(tiny_lt, vec![1.0, 1.0]).expect("valid model");
     let tiny_mdr = tiny_spec.mdr(1).expect("2^-130 mdr Ok");
     assert_eq!(
         tiny_mdr.to_bits(),
@@ -1677,7 +1692,7 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
             ],
         ),
     ] {
-        let spec = DefaultModelSpec::timing(lt, weights);
+        let spec = DefaultModelSpec::timing(lt, weights).expect("valid model");
         for (month, cdf, mdr) in ledger {
             assert_eq!(
                 spec.cumulative_default_fraction(month).expect("cdf"),
@@ -1688,14 +1703,14 @@ fn tier5_m5_gap7_credit_simd_4lane_validation_and_timing_spill_subnormal_ties() 
     }
 
     // 3d. `mdr_with_survival` `ratio_pow2_gt_one` extremes (`exp2 > 0` and `exp2 < 0`):
-    let high_spec = DefaultModelSpec::timing(0.5, vec![1.0, 1.0]);
+    let high_spec = DefaultModelSpec::timing(0.5, vec![1.0, 1.0]).expect("valid model");
     assert_validation_err_contains(
         high_spec.mdr_with_survival(1, 6.223015277861142e-61),
         "exceeds",
     );
     let low_lt = 6.223015277861142e-61;
     let low_surv = 6.372367644529809e-58;
-    let low_spec = DefaultModelSpec::timing(low_lt, vec![1.0, 1.0]);
+    let low_spec = DefaultModelSpec::timing(low_lt, vec![1.0, 1.0]).expect("valid model");
     let got_low = low_spec
         .mdr_with_survival(1, low_surv)
         .expect("low_lt / low_surv Ok");

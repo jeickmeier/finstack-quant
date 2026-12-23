@@ -125,24 +125,6 @@ impl PyFloatingLegCompounding {
         }
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingLegCompounding.sofr_observation_shift")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn sofr_observation_shift() -> Self {
-        Self {
-            inner: FloatingLegCompounding::sofr_observation_shift(),
-        }
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingLegCompounding.sonia_observation_shift")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn sonia_observation_shift() -> Self {
-        Self {
-            inner: FloatingLegCompounding::sonia_observation_shift(),
-        }
-    }
-
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingLegCompounding.rate_cutoff")]
     #[staticmethod]
     #[pyo3(text_signature = "(cutoff_days)")]
@@ -291,33 +273,6 @@ impl PyFloatingRateSpec {
         )?;
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateSpec.sofr")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(spread_bp)")]
-    fn sofr(spread_bp: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: FloatingRateSpec::sofr(decimal_bps_from_any(spread_bp)?),
-        })
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateSpec.sonia")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(spread_bp)")]
-    fn sonia(spread_bp: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: FloatingRateSpec::sonia(decimal_bps_from_any(spread_bp)?),
-        })
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateSpec.euribor_3m")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(spread_bp)")]
-    fn euribor_3m(spread_bp: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: FloatingRateSpec::euribor_3m(decimal_bps_from_any(spread_bp)?),
-        })
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateSpec.overnight_fixings")]

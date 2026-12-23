@@ -122,9 +122,9 @@ fn structured_credit(floating_senior: bool) -> StructuredCredit {
     let mut sc = StructuredCredit::new_standard(finstack_quant_valuations::instruments::fixed_income::structured_credit::DealType::Abs, finstack_quant_valuations::instruments::fixed_income::structured_credit::StandardDealParams { id: "ABS-STOCH-PV".into(), pool: pool(1_000_000.0), tranches: two_tranches(floating_senior), closing_date: closing_date(), maturity: legal_maturity(), discount_curve_id: "USD-OIS".into(), calendar_id: None })
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
@@ -206,8 +206,8 @@ fn deterministic_specs_stochastic_pv_matches_deterministic_for_a_dated_psa_sda_p
     sc.tranches.tranches[1].original_balance =
         Money::new(400_000.0, Currency::USD).expect("valid money fixture");
     sc.tranches.tranches[1].current_balance = sc.tranches.tranches[1].original_balance;
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0);
-    sc.credit_model.default_spec = DefaultModelSpec::sda(2.0);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("valid model");
+    sc.credit_model.default_spec = DefaultModelSpec::sda(2.0).expect("valid model");
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
@@ -315,7 +315,7 @@ fn registry_scenario_shock_reaches_stochastic_details_and_measures_once() {
 fn registry_scenario_shock_scales_nonzero_pv_std_error_once() {
     let market = fixed_market();
     let mut baseline = structured_credit(false);
-    baseline.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.25);
+    baseline.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.25).expect("valid model");
     baseline.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
         baseline.credit_model.default_spec.clone(),
         1.0,
@@ -427,7 +427,7 @@ fn floating_coupon_market_data_error_propagates() {
 #[test]
 fn junior_expected_loss_comes_from_writedowns() {
     let mut sc = structured_credit(false);
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.95);
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.95).expect("valid model");
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::Deterministic(
         sc.credit_model.default_spec.clone(),
     ));
@@ -469,7 +469,7 @@ fn stochastic_default_volatility_changes_loss_dispersion() {
     };
 
     let mut low_vol = structured_credit(false);
-    low_vol.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.25);
+    low_vol.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.25).expect("valid model");
     low_vol.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
         low_vol.credit_model.default_spec.clone(),
         1.0,
@@ -515,8 +515,8 @@ fn non_pik_deferred_interest_cannot_consume_principal() {
         )
         .expect("insert market curve");
     let mut sc = structured_credit(false);
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
@@ -563,8 +563,9 @@ fn non_pik_deferred_interest_cannot_consume_principal() {
 #[test]
 fn market_correlated_recovery_moves_equity_pv() {
     let mut constant = structured_credit(false);
-    constant.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.20);
-    constant.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+    constant.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.20).expect("valid model");
+    constant.credit_model.recovery_spec =
+        RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
     constant
         .enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
         .expect("stochastic defaults");
@@ -602,8 +603,8 @@ fn market_correlated_recovery_moves_equity_pv() {
 #[test]
 fn average_life_counts_only_paths_that_return_principal() {
     let mut sc = structured_credit(false);
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.95);
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.95).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::Deterministic(
         sc.credit_model.default_spec.clone(),
     ));

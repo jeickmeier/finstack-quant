@@ -702,14 +702,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InterestRateSwap {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let schedule = crate::irs::cashflow::full_signed_schedule_with_curves_as_of(
-            self,
-            Some(curves),
-            Some(as_of),
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        crate::irs::cashflow::full_signed_schedule_with_curves_as_of(self, curves, as_of)
     }
 }
 

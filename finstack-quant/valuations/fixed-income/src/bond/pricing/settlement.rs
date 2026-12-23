@@ -13,7 +13,7 @@
 
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
-use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, adjust};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
@@ -137,11 +137,14 @@ impl QuoteDateContext {
         } else {
             // Cash dates, not economic ones: a redemption rolled past the quote
             // date still belongs to the buyer.
-            Some(finstack_quant_cashflows::builder::outstanding_on(
-                &recovery_principal_path(schedule)?,
-                quote_date,
-                schedule.get_notional().initial.amount(),
-            ))
+            Some(
+                crate::balance_path::balance_on(
+                    &recovery_principal_path(schedule)?,
+                    quote_date,
+                    schedule.get_notional().initial,
+                )
+                .amount(),
+            )
         };
         Ok(Self {
             quote_date,
@@ -363,21 +366,31 @@ pub(crate) fn quote_dirty_at_as_of(
 /// prepayment, notional and revolving rows move the claim on their cash
 /// settlement date instead of their economic principal date.
 pub(crate) fn recovery_principal_path(schedule: &CashFlowSchedule) -> Result<Vec<(Date, Money)>> {
-    let mut cash_schedule = schedule.clone();
-    cash_schedule.update_flows(|flow| {
-        if matches!(
-            flow.kind,
-            CFKind::Amortization
-                | CFKind::PrePayment
-                | CFKind::Notional
-                | CFKind::RevolvingDraw
-                | CFKind::RevolvingRepayment
-        ) {
-            flow.principal_date = Some(flow.date);
-        }
-        Ok(())
-    })?;
-    cash_schedule.outstanding_by_date()
+    let flows = schedule
+        .get_flows()
+        .iter()
+        .map(|flow| {
+            let mut row = CashFlowParams::from(flow);
+            if matches!(
+                row.kind,
+                CFKind::Amortization
+                    | CFKind::PrePayment
+                    | CFKind::Notional
+                    | CFKind::RevolvingDraw
+                    | CFKind::RevolvingRepayment
+            ) {
+                row.principal_date = Some(row.date);
+            }
+            row.build()
+        })
+        .collect::<Result<_>>()?;
+    CashFlowSchedule::from_flows(
+        flows,
+        schedule.get_notional().clone(),
+        schedule.get_day_count(),
+        schedule.get_meta().clone(),
+    )?
+    .outstanding_by_date()
 }
 
 #[cfg(test)]

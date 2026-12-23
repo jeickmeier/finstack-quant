@@ -1492,16 +1492,16 @@ fn taylor_buckets_model_param_move_into_model_params_pnl() {
     )
     .unwrap()
     .with_model_assumptions(
-        PrepaymentModelSpec::constant_cpr(0.08),
-        DefaultModelSpec::constant_cdr(0.0),
-        RecoveryModelSpec::with_lag(0.0, 0),
+        PrepaymentModelSpec::constant_cpr(0.08).expect("valid model"),
+        DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
+        RecoveryModelSpec::with_lag(0.0, 0).expect("valid model"),
     )
     .unwrap();
     let instrument: Arc<dyn Instrument> = Arc::new(deal);
     let params_t0 = ModelParamsSnapshot::StructuredCredit {
-        prepayment_spec: PrepaymentModelSpec::constant_cpr(0.06),
-        default_spec: DefaultModelSpec::constant_cdr(0.0),
-        recovery_spec: RecoveryModelSpec::with_lag(0.0, 0),
+        prepayment_spec: PrepaymentModelSpec::constant_cpr(0.06).expect("valid model"),
+        default_spec: DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
+        recovery_spec: RecoveryModelSpec::with_lag(0.0, 0).expect("valid model"),
     };
     let restored = instrument_with_model_params(&instrument, &params_t0).unwrap();
     for (deal, expected) in [(&instrument, 0.08), (&restored, 0.06)] {
@@ -1513,7 +1513,8 @@ fn taylor_buckets_model_param_move_into_model_params_pnl() {
         };
         assert_eq!(
             serde_json::to_value(prepayment_spec).unwrap(),
-            serde_json::to_value(PrepaymentModelSpec::constant_cpr(expected)).unwrap()
+            serde_json::to_value(PrepaymentModelSpec::constant_cpr(expected).expect("valid model"))
+                .unwrap()
         );
     }
     let market = MarketContext::new()

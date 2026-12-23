@@ -48,7 +48,7 @@ fn abs(model: DelinquencyModel) -> StructuredCredit {
     // Twelve months of 99% survival expressed as annual CDR.
     abs_with_defaults(
         model,
-        DefaultModelSpec::constant_cdr(0.113_615_128_283_870_72),
+        DefaultModelSpec::constant_cdr(0.113_615_128_283_870_72).expect("valid model"),
     )
 }
 
@@ -99,9 +99,10 @@ fn abs_with_defaults(model: DelinquencyModel, defaults: DefaultModelSpec) -> Str
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = defaults;
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
     deal.credit_model.delinquency = Some(model);
     deal
 }
@@ -335,13 +336,15 @@ fn max_delinquency_step_down_trigger_fires_and_reverts() {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
+        deal.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
         // Heavy entries for one year, then none: delinquency climbs past 5%
         // and decays back below it as balances cure or charge off.
         let mut curve = vec![0.50; 12];
         curve.push(0.0);
-        deal.credit_model.default_spec = DefaultModelSpec::vector(curve);
-        deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        deal.credit_model.default_spec = DefaultModelSpec::vector(curve).expect("valid model");
+        deal.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         deal.credit_model.delinquency = Some(DelinquencyModel::new(
             vec![0.3, 0.3, 0.3],
             vec![0.5, 0.5, 0.5],
@@ -390,7 +393,10 @@ fn max_delinquency_step_down_trigger_fires_and_reverts() {
 /// instead of constant monthly entry, so the delinquency pipeline
 /// empties and advances can return to zero.
 fn abs_one_off(model: DelinquencyModel) -> StructuredCredit {
-    abs_with_defaults(model, DefaultModelSpec::vector(vec![0.12, 0.0]))
+    abs_with_defaults(
+        model,
+        DefaultModelSpec::vector(vec![0.12, 0.0]).expect("valid model"),
+    )
 }
 
 fn periods(deal: &StructuredCredit) -> Vec<PeriodDiagnostics> {

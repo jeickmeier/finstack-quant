@@ -186,7 +186,7 @@ fn fixture(index: usize) -> Fixture {
         )
         .stated_delay_days_opt(delay)
         .last_paid_accrual_end_opt(None)
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(if act360 {
             DayCount::Act360
@@ -377,7 +377,7 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
     let base_rate = 0.05;
     let mut early_pool = pool.clone();
     early_pool.current_face = Money::from((100_i64, Currency::USD));
-    early_pool.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0);
+    early_pool.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0).expect("valid model");
     let early_steps = mc_step_schedule(
         &early_pool,
         fixture.as_of,

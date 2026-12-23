@@ -39,7 +39,7 @@ fn overnight_coupon(
             end,
         )
         .floating_cf(spec)
-        .build_as_of(market, as_of)
+        .build(Some(market), Some(as_of))
 }
 
 fn overnight_rate(start: Date, market: &MarketContext, as_of: Date) -> f64 {
@@ -306,7 +306,9 @@ fn build_term_reset_schedule(
             reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
         });
     }
-    builder.build(Some(market)).expect("build schedule")
+    builder
+        .build(Some(market), Some(issue))
+        .expect("build schedule")
 }
 
 #[test]

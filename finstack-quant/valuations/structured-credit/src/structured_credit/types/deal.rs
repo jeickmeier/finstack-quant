@@ -508,8 +508,8 @@ mod builder_credit_model_tests {
 
     #[test]
     fn field_setters_edit_the_staged_credit_model() {
-        let prepayment = PrepaymentModelSpec::constant_cpr(0.123);
-        let default = DefaultModelSpec::constant_cdr(0.045);
+        let prepayment = PrepaymentModelSpec::constant_cpr(0.123).expect("valid model");
+        let default = DefaultModelSpec::constant_cdr(0.045).expect("valid model");
         let builder = StructuredCredit::builder()
             .prepayment_spec(prepayment.clone())
             .default_spec(default.clone());

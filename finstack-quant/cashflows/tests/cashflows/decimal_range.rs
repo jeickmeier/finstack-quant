@@ -6,7 +6,7 @@
 //! multiply, round half-even to 12 places, and carry the balance forward.
 use finstack_quant_cashflows::CashflowScheduleBuildSpec;
 use finstack_quant_cashflows::accrual::{AccrualConfig, accrued_interest_amount};
-use finstack_quant_cashflows::aggregation::{aggregate_by_period, aggregate_cashflows_checked};
+use finstack_quant_cashflows::aggregation::{aggregate_by_period, cash_total};
 use finstack_quant_cashflows::builder::{CashFlowSchedule, Notional, merge_cashflow_schedules};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -291,7 +291,7 @@ fn period_totals_round_once_when_the_exact_sum_needs_more_digits() {
         .filter(|cf| cf.get_kind() != CFKind::Pik)
         .map(|cf| (cf.get_date(), cf.get_amount()))
         .collect();
-    let total = aggregate_cashflows_checked(&flows, Currency::USD).expect("total");
+    let total = cash_total(&flows, Currency::USD).expect("total");
     assert!(
         (total.amount_decimal() - dec!(501501.0416876307872681340)).abs() < dec!(0.000000000001),
         "{total}"
@@ -300,7 +300,7 @@ fn period_totals_round_once_when_the_exact_sum_needs_more_digits() {
     let mut reversed = flows.clone();
     reversed.reverse();
     assert_eq!(
-        aggregate_cashflows_checked(&reversed, Currency::USD).expect("reversed total"),
+        cash_total(&reversed, Currency::USD).expect("reversed total"),
         total
     );
 
@@ -308,7 +308,7 @@ fn period_totals_round_once_when_the_exact_sum_needs_more_digits() {
     let by_year = aggregate_by_period(&flows, &years).expect("yearly totals");
     let yearly = years
         .iter()
-        .filter_map(|year| by_year.get_period(&year.id.to_string()))
+        .filter_map(|year| by_year.get_period(year.id))
         .map(|totals| totals[&Currency::USD]);
     let recombined = Money::zero(Currency::USD).checked_sum(yearly).expect("sum");
     assert!(
@@ -573,7 +573,7 @@ fn floating_loan(curve: ForwardCurve, compounding: &Value, coupon_type: Value) -
         }}],
     }))
     .expect("valid spec")
-    .build(Some(&market), None)
+    .build(Some(&market), Some(date!(2025 - 01 - 15)))
     .expect("schedule builds")
 }
 

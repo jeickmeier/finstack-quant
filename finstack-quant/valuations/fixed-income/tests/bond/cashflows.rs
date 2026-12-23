@@ -265,7 +265,7 @@ fn test_custom_cashflows_from_schedule() {
             step_schedule: vec![(step1, Decimal::new(6, 2))],
             schedule: params,
         })
-        .build(None)
+        .build(None, None)
         .unwrap();
 
     let bond = Bond::from_cashflows(
@@ -318,7 +318,7 @@ fn test_pik_cashflows() {
                 roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         })
-        .build(None)
+        .build(None, None)
         .unwrap();
 
     let bond = Bond::from_cashflows(

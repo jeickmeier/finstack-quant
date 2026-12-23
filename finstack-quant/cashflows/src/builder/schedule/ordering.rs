@@ -117,14 +117,6 @@ pub(super) fn compare_flows(a: &CashFlow, b: &CashFlow) -> std::cmp::Ordering {
         })
 }
 
-/// Return `true` when `flows` are already in canonical non-decreasing order.
-#[inline]
-pub(super) fn is_canonically_sorted(flows: &[CashFlow]) -> bool {
-    flows
-        .windows(2)
-        .all(|w| compare_flows(&w[0], &w[1]) != std::cmp::Ordering::Greater)
-}
-
 pub(super) fn compare_accrual(
     left: Option<&CashFlowAccrual>,
     right: Option<&CashFlowAccrual>,
