@@ -5,11 +5,13 @@
 //! not an error: one thin cohort does not fail a run. A comparison that
 //! could not be made is recorded here too, as skipped with its reason.
 
+use finstack_quant_core::Result;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::wire::serde_label;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::constraint::{Comparison, Relation, Side};
+use crate::constraint::{Comparison, Side};
 
 /// Diagnostics of a fit: one summary per declared cohort, in declared order,
 /// and one per comparison of the spec's constraints.
@@ -264,6 +266,29 @@ pub struct ConstraintRow {
     pub multiplier: f64,
 }
 
+impl CohortSummary {
+    /// The summary of a cohort the table holds no row for. A cohort that
+    /// has rows starts from it too.
+    pub(crate) fn no_data(cohort: &str) -> Self {
+        Self {
+            cohort: cohort.to_owned(),
+            outcome: Outcome::NoData {},
+            observations: 0,
+            weight_sum: 0.0,
+            effective_sample_size: 0.0,
+            knots: Vec::new(),
+            iterations: 0,
+            degrees_of_freedom: None,
+            binding_rows: None,
+            scale: None,
+            threshold: None,
+            min_pivot: None,
+            min_curve_value: None,
+            tabulation_error: None,
+        }
+    }
+}
+
 impl Outcome {
     /// Label used in messages: the wire value of `status`.
     pub(crate) fn label(self) -> &'static str {
@@ -293,88 +318,44 @@ impl Diagnostics {
     /// Returns [`finstack_quant_core::Error::Validation`] only if the table
     /// cannot be assembled, which equal-length columns built here do not
     /// cause.
-    pub fn get_cohort_rows(&self) -> finstack_quant_core::Result<TableEnvelope> {
-        let cohorts = &self.cohorts;
-        let text = |value: &dyn Fn(&CohortSummary) -> Option<String>| {
-            TableColumnData::NullableString(cohorts.iter().map(value).collect())
-        };
-        let number = |value: &dyn Fn(&CohortSummary) -> Option<f64>| {
-            TableColumnData::NullableFloat64(cohorts.iter().map(value).collect())
-        };
+    pub fn get_cohort_rows(&self) -> Result<TableEnvelope> {
+        let rows = &self.cohorts;
         let columns = vec![
-            TableColumn::new(
-                "cohort",
-                TableColumnData::String(cohorts.iter().map(|c| c.cohort.clone()).collect()),
-            ),
-            TableColumn::new(
-                "status",
-                TableColumnData::String(
-                    cohorts
-                        .iter()
-                        .map(|c| c.outcome.label().to_owned())
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "check",
-                text(&|c| match c.outcome {
-                    Outcome::Unidentified { check } => Some(check.label().to_owned()),
-                    _ => None,
-                }),
-            ),
-            TableColumn::new(
-                "failure",
-                text(&|c| match c.outcome {
-                    Outcome::SolveFailed { failure } => Some(failure.label().to_owned()),
-                    _ => None,
-                }),
-            ),
-            TableColumn::new(
-                "observations",
-                TableColumnData::Int64(cohorts.iter().map(|c| c.observations as i64).collect()),
-            ),
-            TableColumn::new(
-                "weight_sum",
-                TableColumnData::Float64(cohorts.iter().map(|c| c.weight_sum).collect()),
-            ),
-            TableColumn::new(
-                "effective_sample_size",
-                TableColumnData::Float64(cohorts.iter().map(|c| c.effective_sample_size).collect()),
-            ),
-            TableColumn::new(
-                "knots",
-                TableColumnData::String(
-                    cohorts
-                        .iter()
-                        .map(|c| {
-                            c.knots
-                                .iter()
-                                .map(f64::to_string)
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        })
-                        .collect(),
-                ),
-            ),
+            text(rows, "cohort", |c| c.cohort.clone()),
+            text(rows, "status", |c| c.outcome.label().to_owned()),
+            optional_label(rows, "check", |c| match c.outcome {
+                Outcome::Unidentified { check } => Some(check),
+                _ => None,
+            })?,
+            optional_label(rows, "failure", |c| match c.outcome {
+                Outcome::SolveFailed { failure } => Some(failure),
+                _ => None,
+            })?,
+            count(rows, "observations", |c| c.observations),
+            number(rows, "weight_sum", |c| c.weight_sum),
+            number(rows, "effective_sample_size", |c| c.effective_sample_size),
+            text(rows, "knots", |c| {
+                let knots: Vec<String> = c.knots.iter().map(f64::to_string).collect();
+                knots.join(", ")
+            }),
             TableColumn::new(
                 "iterations",
-                TableColumnData::UInt32(cohorts.iter().map(|c| c.iterations).collect()),
+                TableColumnData::UInt32(rows.iter().map(|c| c.iterations).collect()),
             ),
-            TableColumn::new("degrees_of_freedom", number(&|c| c.degrees_of_freedom)),
+            optional_number(rows, "degrees_of_freedom", |c| c.degrees_of_freedom),
             TableColumn::new(
                 "binding_rows",
                 TableColumnData::NullableInt64(
-                    cohorts
-                        .iter()
+                    rows.iter()
                         .map(|c| c.binding_rows.map(|n| n as i64))
                         .collect(),
                 ),
             ),
-            TableColumn::new("scale", number(&|c| c.scale)),
-            TableColumn::new("threshold", number(&|c| c.threshold)),
-            TableColumn::new("min_pivot", number(&|c| c.min_pivot)),
-            TableColumn::new("min_curve_value", number(&|c| c.min_curve_value)),
-            TableColumn::new("tabulation_error", number(&|c| c.tabulation_error)),
+            optional_number(rows, "scale", |c| c.scale),
+            optional_number(rows, "threshold", |c| c.threshold),
+            optional_number(rows, "min_pivot", |c| c.min_pivot),
+            optional_number(rows, "min_curve_value", |c| c.min_curve_value),
+            optional_number(rows, "tabulation_error", |c| c.tabulation_error),
         ];
         TableEnvelope::new(columns, Default::default())
     }
@@ -392,97 +373,34 @@ impl Diagnostics {
     /// Returns [`finstack_quant_core::Error::Validation`] only if the table
     /// cannot be assembled, which equal-length columns built here do not
     /// cause.
-    pub fn get_constraint_rows(&self) -> finstack_quant_core::Result<TableEnvelope> {
-        let constraints = &self.constraints;
+    pub fn get_constraint_rows(&self) -> Result<TableEnvelope> {
+        let rows = &self.constraints;
         let columns = vec![
-            TableColumn::new(
-                "name",
-                TableColumnData::String(
-                    constraints
-                        .iter()
-                        .map(|c| c.comparison.name.clone())
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "high",
-                TableColumnData::NullableString(
-                    constraints
-                        .iter()
-                        .map(|c| side_cohort(&c.comparison.high))
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "low",
-                TableColumnData::NullableString(
-                    constraints
-                        .iter()
-                        .map(|c| side_cohort(&c.comparison.low))
-                        .collect(),
-                ),
-            ),
+            text(rows, "name", |c| c.comparison.name.clone()),
+            optional_text(rows, "high", |c| side_cohort(&c.comparison.high)),
+            optional_text(rows, "low", |c| side_cohort(&c.comparison.low)),
             TableColumn::new(
                 "relation",
                 TableColumnData::String(
-                    constraints
-                        .iter()
-                        .map(|c| match c.comparison.relation {
-                            Relation::Ge => "ge".to_owned(),
-                            Relation::Eq => "eq".to_owned(),
-                        })
-                        .collect(),
+                    rows.iter()
+                        .map(|c| serde_label(&c.comparison.relation))
+                        .collect::<Result<_>>()?,
                 ),
             ),
-            TableColumn::new(
-                "gap",
-                TableColumnData::Float64(constraints.iter().map(|c| c.comparison.gap).collect()),
-            ),
-            TableColumn::new(
-                "status",
-                TableColumnData::String(
-                    constraints
-                        .iter()
-                        .map(|c| match c.outcome {
-                            ConstraintOutcome::Enforced {} => "enforced".to_owned(),
-                            ConstraintOutcome::Skipped { .. } => "skipped".to_owned(),
-                        })
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "reason",
-                TableColumnData::NullableString(
-                    constraints
-                        .iter()
-                        .map(|c| match c.outcome {
-                            ConstraintOutcome::Skipped { reason } => {
-                                Some(reason.label().to_owned())
-                            }
-                            ConstraintOutcome::Enforced {} => None,
-                        })
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "grid_points",
-                TableColumnData::Int64(constraints.iter().map(|c| c.rows.len() as i64).collect()),
-            ),
-            TableColumn::new(
-                "binding_points",
-                TableColumnData::Int64(
-                    constraints
-                        .iter()
-                        .map(|c| c.rows.iter().filter(|row| row.binding).count() as i64)
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "max_violation",
-                TableColumnData::NullableFloat64(
-                    constraints.iter().map(|c| c.max_violation).collect(),
-                ),
-            ),
+            number(rows, "gap", |c| c.comparison.gap),
+            text(rows, "status", |c| match c.outcome {
+                ConstraintOutcome::Enforced {} => "enforced".to_owned(),
+                ConstraintOutcome::Skipped { .. } => "skipped".to_owned(),
+            }),
+            optional_label(rows, "reason", |c| match c.outcome {
+                ConstraintOutcome::Skipped { reason } => Some(reason),
+                ConstraintOutcome::Enforced {} => None,
+            })?,
+            count(rows, "grid_points", |c| c.rows.len()),
+            count(rows, "binding_points", |c| {
+                c.rows.iter().filter(|row| row.binding).count()
+            }),
+            optional_number(rows, "max_violation", |c| c.max_violation),
         ];
         TableEnvelope::new(columns, Default::default())
     }
@@ -498,57 +416,24 @@ impl Diagnostics {
     /// Returns [`finstack_quant_core::Error::Validation`] only if the table
     /// cannot be assembled, which equal-length columns built here do not
     /// cause.
-    pub fn get_constraint_grid_rows(&self) -> finstack_quant_core::Result<TableEnvelope> {
+    pub fn get_constraint_grid_rows(&self) -> Result<TableEnvelope> {
         let rows: Vec<(&ConstraintSummary, &ConstraintRow)> = self
             .constraints
             .iter()
             .flat_map(|summary| summary.rows.iter().map(move |row| (summary, row)))
             .collect();
         let columns = vec![
-            TableColumn::new(
-                "name",
-                TableColumnData::String(
-                    rows.iter()
-                        .map(|(s, _)| s.comparison.name.clone())
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "high",
-                TableColumnData::NullableString(
-                    rows.iter()
-                        .map(|(s, _)| side_cohort(&s.comparison.high))
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "low",
-                TableColumnData::NullableString(
-                    rows.iter()
-                        .map(|(s, _)| side_cohort(&s.comparison.low))
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "high_x",
-                TableColumnData::Float64(rows.iter().map(|(_, r)| r.high_x).collect()),
-            ),
-            TableColumn::new(
-                "low_x",
-                TableColumnData::Float64(rows.iter().map(|(_, r)| r.low_x).collect()),
-            ),
-            TableColumn::new(
-                "slack",
-                TableColumnData::Float64(rows.iter().map(|(_, r)| r.slack).collect()),
-            ),
+            text(&rows, "name", |(c, _)| c.comparison.name.clone()),
+            optional_text(&rows, "high", |(c, _)| side_cohort(&c.comparison.high)),
+            optional_text(&rows, "low", |(c, _)| side_cohort(&c.comparison.low)),
+            number(&rows, "high_x", |(_, row)| row.high_x),
+            number(&rows, "low_x", |(_, row)| row.low_x),
+            number(&rows, "slack", |(_, row)| row.slack),
             TableColumn::new(
                 "binding",
-                TableColumnData::Boolean(rows.iter().map(|(_, r)| r.binding).collect()),
+                TableColumnData::Boolean(rows.iter().map(|(_, row)| row.binding).collect()),
             ),
-            TableColumn::new(
-                "multiplier",
-                TableColumnData::Float64(rows.iter().map(|(_, r)| r.multiplier).collect()),
-            ),
+            number(&rows, "multiplier", |(_, row)| row.multiplier),
         ];
         TableEnvelope::new(columns, Default::default())
     }
@@ -562,34 +447,49 @@ fn side_cohort(side: &Side) -> Option<String> {
     }
 }
 
-impl IdentifiabilityCheck {
-    /// The wire value.
-    fn label(self) -> &'static str {
-        match self {
-            Self::DistinctX => "distinct_x",
-            Self::Pivot => "pivot",
-            Self::Knots => "knots",
-        }
-    }
+fn text<R>(rows: &[R], name: &str, value: impl Fn(&R) -> String) -> TableColumn {
+    TableColumn::new(
+        name,
+        TableColumnData::String(rows.iter().map(value).collect()),
+    )
 }
 
-impl SolveFailure {
-    /// The wire value.
-    fn label(self) -> &'static str {
-        match self {
-            Self::Stopped => "stopped",
-            Self::RowOutsideTolerance => "row_outside_tolerance",
-        }
-    }
+fn optional_text<R>(rows: &[R], name: &str, value: impl Fn(&R) -> Option<String>) -> TableColumn {
+    TableColumn::nullable_string(name, rows.iter().map(value))
 }
 
-impl SkipReason {
-    /// The wire value.
-    fn label(self) -> &'static str {
-        match self {
-            Self::CohortNotFitted => "cohort_not_fitted",
-            Self::UnseenLevel => "unseen_level",
-            Self::EmptyGrid => "empty_grid",
-        }
-    }
+/// The wire value of a unit-variant enum, or null.
+fn optional_label<R, T: Serialize>(
+    rows: &[R],
+    name: &str,
+    value: impl Fn(&R) -> Option<T>,
+) -> Result<TableColumn> {
+    let labels: Vec<Option<String>> = rows
+        .iter()
+        .map(|row| value(row).as_ref().map(serde_label).transpose())
+        .collect::<Result<_>>()?;
+    Ok(TableColumn::nullable_string(name, labels))
+}
+
+fn number<R>(rows: &[R], name: &str, value: impl Fn(&R) -> f64) -> TableColumn {
+    TableColumn::new(
+        name,
+        TableColumnData::Float64(rows.iter().map(value).collect()),
+    )
+}
+
+/// Not core's `nullable_finite_f64`, which reports a non-finite value as
+/// missing: here a null means only that the number does not apply.
+fn optional_number<R>(rows: &[R], name: &str, value: impl Fn(&R) -> Option<f64>) -> TableColumn {
+    TableColumn::new(
+        name,
+        TableColumnData::NullableFloat64(rows.iter().map(value).collect()),
+    )
+}
+
+fn count<R>(rows: &[R], name: &str, value: impl Fn(&R) -> usize) -> TableColumn {
+    TableColumn::new(
+        name,
+        TableColumnData::Int64(rows.iter().map(|row| value(row) as i64).collect()),
+    )
 }

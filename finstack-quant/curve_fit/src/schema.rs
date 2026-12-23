@@ -135,23 +135,6 @@ fn model_spec_examples() -> Result<Vec<Value>> {
 /// and touches it at the short end; the same constraint on the cohort with
 /// no rows was skipped. The numbers are illustrative.
 fn diagnostics_examples() -> Result<Vec<Value>> {
-    let unsolved =
-        |cohort: &str, outcome: Outcome, observations: usize, weight: f64| CohortSummary {
-            cohort: cohort.into(),
-            outcome,
-            observations,
-            weight_sum: weight,
-            effective_sample_size: weight,
-            knots: Vec::new(),
-            iterations: 0,
-            degrees_of_freedom: None,
-            binding_rows: None,
-            scale: None,
-            threshold: None,
-            min_pivot: None,
-            min_curve_value: None,
-            tabulation_error: None,
-        };
     example(&Diagnostics {
         cohorts: vec![
             CohortSummary {
@@ -170,15 +153,16 @@ fn diagnostics_examples() -> Result<Vec<Value>> {
                 min_curve_value: Some(0.0),
                 tabulation_error: Some(1.4e-14),
             },
-            unsolved(
-                "BBB",
-                Outcome::Unidentified {
+            CohortSummary {
+                outcome: Outcome::Unidentified {
                     check: IdentifiabilityCheck::DistinctX,
                 },
-                3,
-                3.0,
-            ),
-            unsolved("BB", Outcome::NoData {}, 0, 0.0),
+                observations: 3,
+                weight_sum: 3.0,
+                effective_sample_size: 3.0,
+                ..CohortSummary::no_data("BBB")
+            },
+            CohortSummary::no_data("BB"),
         ],
         shared_degrees_of_freedom: None,
         constraints: vec![
@@ -314,22 +298,7 @@ fn example_published_curve() -> Result<PublishedCurve> {
                 }),
             },
             PublishedCohort {
-                summary: CohortSummary {
-                    cohort: "BBB".into(),
-                    outcome: Outcome::NoData {},
-                    observations: 0,
-                    weight_sum: 0.0,
-                    effective_sample_size: 0.0,
-                    knots: Vec::new(),
-                    iterations: 0,
-                    degrees_of_freedom: None,
-                    binding_rows: None,
-                    scale: None,
-                    threshold: None,
-                    min_pivot: None,
-                    min_curve_value: None,
-                    tabulation_error: None,
-                },
+                summary: CohortSummary::no_data("BBB"),
                 curve: None,
             },
         ],

@@ -233,20 +233,10 @@ fn admit(
     let raw: Vec<f64> = rows.iter().map(|row| frame.weights[*row]).collect();
     let weight_summary = summarize(&raw);
     let mut summary = CohortSummary {
-        cohort: label.to_string(),
-        outcome: Outcome::NoData {},
         observations: rows.len(),
         weight_sum: weight_summary.sum,
         effective_sample_size: weight_summary.effective_sample_size,
-        knots: Vec::new(),
-        iterations: 0,
-        degrees_of_freedom: None,
-        binding_rows: None,
-        scale: None,
-        threshold: None,
-        min_pivot: None,
-        min_curve_value: None,
-        tabulation_error: None,
+        ..CohortSummary::no_data(label)
     };
     if rows.is_empty() {
         return Ok((summary, None));
