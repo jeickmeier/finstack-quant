@@ -6,7 +6,7 @@ use crate::aggregation::{
     LookbackSample, PeriodStats, PeriodicReturn, group_period_buckets, period_stats_slice,
 };
 use crate::drawdown::{DrawdownEpisode, drawdown_details};
-use crate::returns::{comp_total, excess_returns, finite_result, validate_cash};
+use crate::returns::{comp_total, finite_result, periodic_risk_free_rate};
 use finstack_quant_core::dates::{Date, FiscalConfig, PeriodKind};
 use finstack_quant_core::math::elementary::{expm1, log1p};
 use finstack_quant_core::math::growth::compound_cumulative;
@@ -187,16 +187,18 @@ impl Performance {
                 ),
             ));
         }
-        for &cash in rf {
-            validate_cash(cash)?;
-        }
+        // Conversion is costly, so each date's cash is converted once for all tickers.
+        let cash = rf
+            .iter()
+            .map(|&rate| periodic_risk_free_rate(rate, ann))
+            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
         self.try_map_tickers(|i| {
-            let span = self.active_span_for_ticker(i);
-            let returns = self.active_returns(i);
-            let offset = span.start.saturating_sub(self.start_idx);
-            let rf_aligned =
-                &rf[offset.min(rf.len())..offset.saturating_add(returns.len()).min(rf.len())];
-            excess_returns(returns, rf_aligned, ann)
+            let first = self.active_span_for_ticker(i).start - self.start_idx;
+            self.active_returns(i)
+                .iter()
+                .zip(cash.iter().skip(first))
+                .map(|(r, c)| finite_result(r - c, "arithmetic excess return"))
+                .collect()
         })
     }
 

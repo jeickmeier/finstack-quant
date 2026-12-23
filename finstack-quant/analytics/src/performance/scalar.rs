@@ -847,11 +847,7 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
     if ticker_column.name != "ticker" || ticker_column.role != Some(TableColumnRole::Dimension) {
         return Err(bad());
     }
-    let mut seen = std::collections::HashSet::new();
-    if tickers
-        .iter()
-        .any(|ticker| ticker.trim().is_empty() || !seen.insert(ticker))
-    {
+    if super::engine::find_invalid_ticker(tickers).is_some() {
         return Err(bad());
     }
     let mut metric_values = Vec::with_capacity(23);

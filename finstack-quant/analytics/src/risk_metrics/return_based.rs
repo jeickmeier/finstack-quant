@@ -366,10 +366,6 @@ pub(super) fn checked_sharpe(returns: &[f64], cash: f64, annualization: f64) -> 
 ///
 /// Rejects invalid financial histories and unresolved numerical drawdown paths.
 pub fn max_drawdown(returns: &[f64]) -> Result<f64> {
-    validate_history(returns)?;
-    if returns.is_empty() {
-        return Ok(f64::NAN);
-    }
     Ok(crate::drawdown::deepest(
         &crate::drawdown::to_drawdown_series(returns)?,
     ))

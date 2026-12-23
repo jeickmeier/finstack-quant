@@ -134,10 +134,9 @@ pub struct Performance {
     pub(super) return_spans: Vec<TickerSpan>,
     pub(super) ticker_names: Vec<String>,
     pub(super) benchmark_idx: Option<usize>,
+    /// Each ticker's drawdown path over the active window, rebuilt with it.
     #[serde(skip_serializing)]
     pub(super) drawdowns: Vec<Vec<f64>>,
-    #[serde(skip_serializing)]
-    pub(super) active_window_drawdowns: Option<Vec<Vec<f64>>>,
     pub(super) frequency: Option<PeriodKind>,
     pub(super) start_idx: usize,
     pub(super) end_idx: usize,
@@ -201,36 +200,25 @@ pub(super) fn ticker_index(
         })
 }
 
-pub(super) fn validate_ticker_names(ticker_names: &[String]) -> finstack_quant_core::Result<()> {
-    if ticker_names.len() <= 16 {
-        for (index, name) in ticker_names.iter().enumerate() {
-            if name.trim().is_empty() {
-                return Err(invalid_return_series(
-                    name,
-                    index,
-                    "ticker name must not be blank",
-                ));
-            }
-            if ticker_names[..index].contains(name) {
-                return Err(invalid_return_series(name, index, "duplicate ticker name"));
-            }
-        }
-        return Ok(());
-    }
-    let mut names = HashSet::with_capacity(ticker_names.len());
-    for (index, name) in ticker_names.iter().enumerate() {
+/// Position and reason of the first blank or repeated ticker name.
+pub(crate) fn find_invalid_ticker(ticker_names: &[String]) -> Option<(usize, &'static str)> {
+    let mut seen = HashSet::with_capacity(ticker_names.len());
+    ticker_names.iter().enumerate().find_map(|(index, name)| {
         if name.trim().is_empty() {
-            return Err(invalid_return_series(
-                name,
-                index,
-                "ticker name must not be blank",
-            ));
+            Some((index, "ticker name must not be blank"))
+        } else if !seen.insert(name) {
+            Some((index, "duplicate ticker name"))
+        } else {
+            None
         }
-        if !names.insert(name) {
-            return Err(invalid_return_series(name, index, "duplicate ticker name"));
-        }
+    })
+}
+
+pub(super) fn validate_ticker_names(ticker_names: &[String]) -> finstack_quant_core::Result<()> {
+    match find_invalid_ticker(ticker_names) {
+        Some((index, reason)) => Err(invalid_return_series(&ticker_names[index], index, reason)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Reject empty, duplicate, or non-monotonic date inputs at construction.
@@ -342,6 +330,26 @@ pub(super) fn price_column_to_returns(
     Ok((returns, TickerSpan::new(first, last)))
 }
 
+/// Require finite returns above `-1`, allowing exactly `-1` as the last one.
+///
+/// `first_row` is the panel row of `returns[0]`, used in the error.
+pub(super) fn validate_observed_returns(
+    returns: &[f64],
+    ticker: &str,
+    first_row: usize,
+) -> finstack_quant_core::Result<()> {
+    for (index, &value) in returns.iter().enumerate() {
+        if !value.is_finite() || value < -1.0 || (value <= -1.0 && index + 1 != returns.len()) {
+            return Err(invalid_return_series(
+                ticker,
+                first_row + index,
+                "returns must be finite and at least -1, with wipeout allowed only as the final observation",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn return_column_to_span(
     col: &[f64],
     ticker: &str,
@@ -354,82 +362,76 @@ pub(super) fn return_column_to_span(
             "return column length must equal valuation-grid length minus one",
         ));
     }
-    if col.is_empty() {
+    let Some(first) = col.iter().position(|value| !value.is_nan()) else {
         return Err(invalid_return_series(
             ticker,
             0,
             "return column has no observations",
         ));
-    }
-    if expected_len > 0 && !col[0].is_nan() && !col[expected_len - 1].is_nan() {
-        let prefix = &col[..expected_len - 1];
-        let mut bad = false;
-        let (chunks, chunks_rem) = prefix.as_chunks::<8>();
-        for c in chunks {
-            let ok = (c[0].is_finite() & (c[0] > -1.0))
-                & (c[1].is_finite() & (c[1] > -1.0))
-                & (c[2].is_finite() & (c[2] > -1.0))
-                & (c[3].is_finite() & (c[3] > -1.0))
-                & (c[4].is_finite() & (c[4] > -1.0))
-                & (c[5].is_finite() & (c[5] > -1.0))
-                & (c[6].is_finite() & (c[6] > -1.0))
-                & (c[7].is_finite() & (c[7] > -1.0));
-            if !ok {
-                bad = true;
-                break;
-            }
-        }
-        if !bad {
-            for &v in chunks_rem {
-                if !v.is_finite() || v <= -1.0 {
-                    bad = true;
-                    break;
-                }
-            }
-        }
-        let last_v = col[expected_len - 1];
-        if !bad && last_v.is_finite() && last_v >= -1.0 {
-            return Ok((col.to_vec(), TickerSpan::new(0, expected_len)));
-        }
-    }
-    let first = if !col[0].is_nan() {
-        0
-    } else {
-        let Some(pos) = col.iter().position(|value| !value.is_nan()) else {
-            return Err(invalid_return_series(
-                ticker,
-                0,
-                "return column has no observations",
-            ));
-        };
-        pos
     };
-    let last = if !col[col.len() - 1].is_nan() {
-        col.len() - 1
-    } else {
-        col.iter()
-            .rposition(|value| !value.is_nan())
-            .unwrap_or(first)
-    };
-    let slice = &col[first..=last];
-    let last_idx = slice.len() - 1;
-    let body_bad = slice[..last_idx]
+    let last = col
         .iter()
-        .any(|&value| !value.is_finite() || value <= -1.0);
-    let tail_val = slice[last_idx];
-    let tail_bad = !tail_val.is_finite() || tail_val < -1.0;
-    if body_bad || tail_bad {
-        for (index, &value) in slice.iter().enumerate() {
-            if !value.is_finite() || value < -1.0 || (value <= -1.0 && index != last_idx) {
-                return Err(invalid_return_series(
-                    ticker,
-                    first + index,
-                    "returns must be finite and at least -1, with wipeout allowed only as the final observation",
-                ));
-            }
+        .rposition(|value| !value.is_nan())
+        .unwrap_or(first);
+    let observed = &col[first..=last];
+    validate_observed_returns(observed, ticker, first)?;
+    Ok((observed.to_vec(), TickerSpan::new(first, last + 1)))
+}
+
+/// An admitted panel's columns, each reduced to its observed span.
+pub(super) struct PanelColumns {
+    returns: Vec<Vec<f64>>,
+    prices: Option<Vec<Vec<f64>>>,
+    return_spans: Vec<TickerSpan>,
+    benchmark_idx: Option<usize>,
+}
+
+/// Check a panel's grid, names, benchmark and every observation.
+///
+/// # Errors
+///
+/// Rejects everything [`Performance::new`] documents as malformed.
+pub(super) fn validate_panel(
+    panel: &PerformancePanel,
+) -> finstack_quant_core::Result<PanelColumns> {
+    let what = match panel.kind {
+        PanelSeriesKind::Prices => "prices",
+        PanelSeriesKind::Returns => "returns",
+    };
+    check_panel_inputs(
+        &panel.dates,
+        panel.series.len(),
+        panel.ticker_names.len(),
+        what,
+    )?;
+    validate_ticker_names(&panel.ticker_names)?;
+    let benchmark_idx = panel
+        .benchmark_ticker
+        .as_deref()
+        .map(|benchmark| ticker_index(&panel.ticker_names, benchmark))
+        .transpose()?;
+
+    let mut returns = Vec::with_capacity(panel.series.len());
+    let mut prices = matches!(panel.kind, PanelSeriesKind::Prices)
+        .then(|| Vec::with_capacity(panel.series.len()));
+    let mut return_spans = Vec::with_capacity(panel.series.len());
+    for (ticker, col) in panel.ticker_names.iter().zip(&panel.series) {
+        let (column, span) = match panel.kind {
+            PanelSeriesKind::Prices => price_column_to_returns(col, ticker, panel.dates.len())?,
+            PanelSeriesKind::Returns => return_column_to_span(col, ticker, panel.dates.len() - 1)?,
+        };
+        if let Some(prices) = &mut prices {
+            prices.push(col[span.start..=span.end].to_vec());
         }
+        returns.push(column);
+        return_spans.push(span);
     }
-    Ok((slice.to_vec(), TickerSpan::new(first, last + 1)))
+    Ok(PanelColumns {
+        returns,
+        prices,
+        return_spans,
+        benchmark_idx,
+    })
 }
 
 pub(super) fn local_range(span: TickerSpan, global: TickerSpan) -> core::ops::Range<usize> {
@@ -578,185 +580,26 @@ impl Performance {
     /// ```
     #[tracing::instrument(level = "debug", skip(panel), fields(n_tickers = panel.series.len(), n_dates = panel.dates.len(), kind = ?panel.kind, frequency = ?panel.frequency))]
     pub fn new(panel: &PerformancePanel) -> finstack_quant_core::Result<Self> {
-        let frequency = panel.frequency;
-        let what = match panel.kind {
-            PanelSeriesKind::Prices => "prices",
-            PanelSeriesKind::Returns => "returns",
-        };
-        check_panel_inputs(
-            &panel.dates,
-            panel.series.len(),
-            panel.ticker_names.len(),
-            what,
-        )?;
-
-        validate_ticker_names(&panel.ticker_names)?;
-        let benchmark_idx = match panel.benchmark_ticker.as_deref() {
-            Some(benchmark) => Some(ticker_index(&panel.ticker_names, benchmark)?),
-            None => None,
-        };
-
-        let mut returns: Vec<Vec<f64>> = Vec::with_capacity(panel.series.len());
-        let mut prices = matches!(panel.kind, PanelSeriesKind::Prices)
-            .then(|| Vec::with_capacity(panel.series.len()));
-        let mut return_spans: Vec<TickerSpan> = Vec::with_capacity(panel.series.len());
-        let mut drawdowns: Vec<Vec<f64>> = Vec::with_capacity(panel.series.len());
-        for (ticker, col) in panel.ticker_names.iter().zip(&panel.series) {
-            let (column, span) = match panel.kind {
-                PanelSeriesKind::Prices => price_column_to_returns(col, ticker, panel.dates.len())?,
-                PanelSeriesKind::Returns => {
-                    return_column_to_span(col, ticker, panel.dates.len() - 1)?
-                }
-            };
-            drawdowns.push(if let Some(prices) = &mut prices {
-                let levels = col[span.start..=span.end].to_vec();
-                let path = level_drawdowns(&levels);
-                prices.push(levels);
-                path
-            } else {
-                to_drawdown_series_validated(&column)?
-            });
-            returns.push(column);
-            return_spans.push(span);
-        }
-        let end_idx = panel.dates.len() - 1;
-        Ok(Self {
+        let columns = validate_panel(panel)?;
+        Self {
             price_dates: panel.dates.clone(),
-            returns,
-            prices,
-            return_spans,
+            returns: columns.returns,
+            prices: columns.prices,
+            return_spans: columns.return_spans,
             ticker_names: panel.ticker_names.clone(),
-            benchmark_idx,
-            drawdowns,
-            active_window_drawdowns: None,
-            frequency,
+            benchmark_idx: columns.benchmark_idx,
+            drawdowns: Vec::new(),
+            frequency: panel.frequency,
             start_idx: 0,
-            end_idx,
-        })
+            end_idx: panel.dates.len() - 1,
+        }
+        .with_drawdowns()
     }
 
-    /// Validate restored columns, build per-ticker drawdown caches, and finalize state.
-    ///
-    /// Restored price levels must derive exactly the restored returns, so the
-    /// drawdown path and the return statistics always describe one history.
-    pub(super) fn assemble(
-        price_dates: Vec<Date>,
-        returns: Vec<Vec<f64>>,
-        prices: Option<Vec<Vec<f64>>>,
-        return_spans: Vec<TickerSpan>,
-        ticker_names: Vec<String>,
-        benchmark_ticker: Option<&str>,
-        frequency: Option<PeriodKind>,
-    ) -> finstack_quant_core::Result<Self> {
-        if price_dates.len() < 2 || returns.is_empty() {
-            return Err(invalid_return_series(
-                "<panel>",
-                0,
-                format!(
-                    "a panel needs at least one series and two valuation dates; got {} returns series and {} dates",
-                    returns.len(),
-                    price_dates.len()
-                ),
-            ));
-        }
-        validate_strictly_ascending_dates(&price_dates)?;
-        let end_idx = price_dates.len() - 1;
-        if ticker_names.len() != returns.len() {
-            return Err(invalid_return_series(
-                "<panel>",
-                0,
-                format!(
-                    "ticker_names.len() = {} does not match returns.len() = {}",
-                    ticker_names.len(),
-                    returns.len()
-                ),
-            ));
-        }
-
-        validate_ticker_names(&ticker_names)?;
-
-        let benchmark_idx = match benchmark_ticker {
-            Some(name) => Some(ticker_index(&ticker_names, name)?),
-            None => None,
-        };
-
-        if return_spans.len() != returns.len() {
-            return Err(invalid_return_series(
-                "<panel>",
-                0,
-                format!(
-                    "return_spans.len() = {} does not match returns.len() = {}",
-                    return_spans.len(),
-                    returns.len()
-                ),
-            ));
-        }
-
-        if let Some(prices) = &prices
-            && prices.len() != returns.len()
-        {
-            return Err(invalid_return_series(
-                "<panel>",
-                0,
-                format!(
-                    "prices.len() = {} does not match returns.len() = {}",
-                    prices.len(),
-                    returns.len()
-                ),
-            ));
-        }
-
-        let mut all_drawdowns: Vec<Vec<f64>> = Vec::with_capacity(returns.len());
-        for (i, ((col, span), ticker)) in returns
-            .iter()
-            .zip(&return_spans)
-            .zip(&ticker_names)
-            .enumerate()
-        {
-            if span.start >= span.end || span.end > end_idx || span.len() != col.len() {
-                return Err(invalid_return_series(
-                    ticker,
-                    span.start,
-                    "return span does not match its column or date grid",
-                ));
-            }
-            for (index, &value) in col.iter().enumerate() {
-                if !value.is_finite() || value < -1.0 || (value <= -1.0 && index + 1 != col.len()) {
-                    return Err(invalid_return_series(
-                        ticker,
-                        span.start + index,
-                        "returns must be finite and at least -1; a wipeout must be the final observation",
-                    ));
-                }
-            }
-            all_drawdowns.push(match &prices {
-                Some(prices) => {
-                    if pairwise_returns(&prices[i])? != *col {
-                        return Err(invalid_return_series(
-                            ticker,
-                            span.start,
-                            "price levels do not reproduce the stored returns",
-                        ));
-                    }
-                    level_drawdowns(&prices[i])
-                }
-                None => to_drawdown_series_validated(col)?,
-            });
-        }
-
-        Ok(Self {
-            price_dates,
-            returns,
-            prices,
-            return_spans,
-            ticker_names,
-            benchmark_idx,
-            drawdowns: all_drawdowns,
-            active_window_drawdowns: None,
-            frequency,
-            start_idx: 0,
-            end_idx,
-        })
+    /// Build every ticker's drawdown path over the active window.
+    pub(super) fn with_drawdowns(mut self) -> finstack_quant_core::Result<Self> {
+        self.drawdowns = self.drawdown_paths(self.global_active_span())?;
+        Ok(self)
     }
 
     /// Restrict all subsequent analytics to the `[start, end]` date window.
@@ -767,7 +610,7 @@ impl Performance {
     ///
     /// # Drawdown semantics on a windowed range
     ///
-    /// Drawdown caches are **rebuilt from scratch** within the new window:
+    /// Drawdown paths are **rebuilt from scratch** within the new window:
     /// the peak watermark is reset to the valuation immediately before the
     /// first included return, so any drawdown that began before `start` is *not* carried
     /// over. As a consequence:
@@ -790,7 +633,7 @@ impl Performance {
     ///
     /// # Errors
     ///
-    /// Reversed bounds or a numerical cache failure leave the previous selection unchanged.
+    /// Reversed bounds or a numerical drawdown failure leave the previous selection unchanged.
     pub fn reset_date_range(&mut self, start: Date, end: Date) -> finstack_quant_core::Result<()> {
         if start > end {
             return Err(finstack_quant_core::Error::Validation(
@@ -799,19 +642,16 @@ impl Performance {
         }
         let start_idx = self.get_dates().partition_point(|&d| d < start);
         let end_idx = self.get_dates().partition_point(|&d| d <= end);
-        let next = TickerSpan::new(start_idx, end_idx);
-        let cache = self.build_active_drawdown_cache(next)?;
+        self.drawdowns = self.drawdown_paths(TickerSpan::new(start_idx, end_idx))?;
         self.start_idx = start_idx;
         self.end_idx = end_idx;
-        self.active_window_drawdowns = cache;
         Ok(())
     }
 
     /// Designate a different ticker as the benchmark for all subsequent analytics.
     ///
     /// Updates `benchmark_idx`; all benchmark-aware accessors derive their
-    /// series from `returns[benchmark_idx]` / `drawdowns[benchmark_idx]`
-    /// (or the active windowed-drawdown cache when a date range is set).
+    /// series from `returns[benchmark_idx]` / `drawdowns[benchmark_idx]`.
     ///
     /// # Arguments
     ///
@@ -827,23 +667,13 @@ impl Performance {
         Ok(())
     }
 
-    pub(super) fn using_full_range(&self) -> bool {
-        self.start_idx == 0 && self.end_idx >= self.get_dates().len()
-    }
-
-    pub(super) fn build_active_drawdown_cache(
-        &self,
-        active: TickerSpan,
-    ) -> finstack_quant_core::Result<Option<Vec<Vec<f64>>>> {
-        if active.start == 0 && active.end == self.get_dates().len() {
-            return Ok(None);
-        }
-        (0..self.returns.len())
-            .map(|ticker_idx| {
-                self.drawdown_for_span(ticker_idx, self.return_spans[ticker_idx].intersect(active))
-            })
-            .collect::<finstack_quant_core::Result<Vec<_>>>()
-            .map(Some)
+    /// Drawdown path of every ticker over the part of `active` it observed.
+    fn drawdown_paths(&self, active: TickerSpan) -> finstack_quant_core::Result<Vec<Vec<f64>>> {
+        self.return_spans
+            .iter()
+            .enumerate()
+            .map(|(ticker_idx, span)| self.drawdown_for_span(ticker_idx, span.intersect(active)))
+            .collect()
     }
 
     /// Drawdown path of one ticker over `span`, rebased at the valuation that
@@ -863,12 +693,6 @@ impl Performance {
             }
             None => to_drawdown_series_validated(self.returns_for_span(ticker_idx, span)),
         }
-    }
-
-    pub(super) fn refresh_active_drawdown_cache(&mut self) -> finstack_quant_core::Result<()> {
-        self.active_window_drawdowns =
-            self.build_active_drawdown_cache(self.global_active_span())?;
-        Ok(())
     }
 
     /// Resolve a ticker name to its zero-based column index.
@@ -1011,19 +835,7 @@ impl Performance {
     }
 
     pub(super) fn active_drawdown_values(&self, ticker_idx: usize) -> &[f64] {
-        if self.using_full_range() {
-            return self
-                .drawdowns
-                .get(ticker_idx)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-        }
-
-        self.active_window_drawdowns
-            .as_ref()
-            .and_then(|drawdowns| drawdowns.get(ticker_idx))
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
+        self.drawdowns.get(ticker_idx).map_or(&[], Vec::as_slice)
     }
 
     pub(super) fn ann(&self) -> finstack_quant_core::Result<f64> {
