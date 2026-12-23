@@ -1546,6 +1546,138 @@ mod tests {
     }
 
     #[test]
+    fn fits_match_exact_rational_solve() {
+        // Three predictors and an intercept, solved in exact rational arithmetic outside
+        // this test. The designs are well conditioned, yet nalgebra 0.35's own SVD factors
+        // put these slopes off by up to 2.3e-7 and 1.2e-8.
+        struct Case {
+            x: [f64; 24],
+            y: [f64; 8],
+            weights: Option<[f64; 8]>,
+            coefficients: [f64; 4],
+            residuals: [f64; 8],
+            leverage: [f64; 8],
+            first_slope_weights: [f64; 8],
+        }
+        let cases = [
+            Case {
+                x: [
+                    3.0, -1.0, 2.0, -4.0, 2.0, 3.0, 0.0, 2.0, -5.0, -7.0, -3.0, -9.0, -4.0, -5.0,
+                    3.0, -7.0, -5.0, 9.0, -4.0, -6.0, -9.0, -9.0, -1.0, -4.0,
+                ],
+                y: [2.0, 2.0, -2.0, -9.0, -3.0, -7.0, -1.0, 8.0],
+                weights: None,
+                coefficients: [
+                    0.060124107153882306,
+                    -0.08809038451989332,
+                    0.7893423066989962,
+                    -0.011893405201528968,
+                ],
+                residuals: [
+                    3.0172761635078515,
+                    0.04450995697313902,
+                    -3.6982757465595193,
+                    -7.415770525509908,
+                    0.5699061038661121,
+                    -3.6230046184843943,
+                    3.2165275481467606,
+                    7.888831118059958,
+                ],
+                leverage: [
+                    0.6073354269201495,
+                    0.48092953993547943,
+                    0.4771420622049079,
+                    0.3947416956476847,
+                    0.31536348199936576,
+                    0.6510695499769193,
+                    0.6008320050275509,
+                    0.4725862382879424,
+                ],
+                first_slope_weights: [
+                    0.06734963521618653,
+                    -0.021457206835010102,
+                    0.02535713187889214,
+                    -0.023593574424226407,
+                    0.011045058531716579,
+                    -0.024065695503710103,
+                    0.022193894373614607,
+                    -0.05682924323746324,
+                ],
+            },
+            Case {
+                x: [
+                    7.0, 0.0, -1.0, -2.0, 7.0, -5.0, 6.0, 6.0, 2.0, 8.0, 4.0, 7.0, 2.0, 6.0, 8.0,
+                    -2.0, -5.0, 3.0, 4.0, 1.0, 7.0, -1.0, -8.0, 1.0,
+                ],
+                y: [5.0, 8.0, -6.0, 6.0, -7.0, 0.0, 0.0, 0.0],
+                weights: Some([2.0, 4.0, 1.0, 2.0, 3.0, 3.0, 3.0, 2.0]),
+                coefficients: [
+                    2.8178009590659316,
+                    0.45808929107867624,
+                    -0.024137912584104255,
+                    -0.91981998079234,
+                ],
+                residuals: [
+                    -1.9442459774090053,
+                    1.6682431072184511,
+                    -9.581869268448683,
+                    6.052776228187454,
+                    -3.2305922193799392,
+                    0.7371480025479192,
+                    1.812719654749847,
+                    -1.6329949878677497,
+                ],
+                leverage: [
+                    0.6276927393820365,
+                    0.9401659316695234,
+                    0.1478001765392534,
+                    0.3739840594016465,
+                    0.619338765471301,
+                    0.5236334118209478,
+                    0.28888878484925457,
+                    0.4784961308660368,
+                ],
+                first_slope_weights: [
+                    0.06765943801002179,
+                    -0.03870682553107246,
+                    0.01746565075736595,
+                    0.03891827751318269,
+                    -0.04296156353460664,
+                    -0.043381380608577325,
+                    0.006599385492757975,
+                    -0.0055929820990719935,
+                ],
+            },
+        ];
+        for case in &cases {
+            let weights = case.weights.as_ref().map(|w| &w[..]);
+            for rank_policy in [
+                DesignRankPolicy::CoreOls,
+                DesignRankPolicy::ExplicitInterceptMaxDim,
+            ] {
+                let options = DesignOptions {
+                    intercept: true,
+                    rank_policy,
+                    allow_saturated: false,
+                };
+                let design = PreparedDesign::new(&case.x, 8, 3, weights, options).unwrap();
+                let fit = design.solve(&case.y).unwrap();
+                close(fit.coefficients(), &case.coefficients);
+                close(fit.residuals(), &case.residuals);
+                close(&fit.leverage(), &case.leverage);
+                let slope_weights = fit.coefficient_weight_column(1).unwrap();
+                close(&slope_weights, &case.first_slope_weights);
+                close(
+                    &design.coefficient_weights().unwrap()[8..16],
+                    &case.first_slope_weights,
+                );
+                let projection = design.project_residuals(&case.y).unwrap();
+                close(&projection.residuals, &case.residuals);
+            }
+        }
+    }
+
+    #[test]
     fn coefficient_weights_match_exact_fractions() {
         // Derivatives of the fitted coefficients for x = (0, 1, 2), from the
         // weighted normal equations in exact fractions.

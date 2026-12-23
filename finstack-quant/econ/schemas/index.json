@@ -569,7 +569,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/event_study_fit.schema.json",
-      "bytes": 5505,
+      "bytes": 5491,
       "kind": "output",
       "path": "schemas/econ/1/event_study_fit.schema.json",
       "summary": "Event returns, cumulative abnormal returns and uncertainty with overlap diagnostics.",

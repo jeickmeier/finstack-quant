@@ -228,6 +228,26 @@
 - `MarketBump` no longer reads or writes JSON; only a test did. Scenario files
   use `OperationSpec` and are the same.
 
+### Least-squares fits lost about half their digits on ordinary data
+
+- **Slopes, residuals and standard errors** from core's least-squares solver
+  could be wrong from the seventh digit on, without an error, when the
+  predictors were well conditioned. In 6,400 random fits with 2 to 8
+  predictors, 434 slope vectors missed the exact answer by more than 1e-13,
+  the worst by 2.1e-6. Now none does, and the worst is 4e-15. Standard errors
+  were off by up to 1.2e-5 of their value and now agree to 6e-15. Fits take the
+  same time.
+- **Cause:** nalgebra 0.35 rotates the last 2×2 block of its singular value
+  decomposition inaccurately. `BoundedSvd` now finishes the decomposition with
+  its own rotations. For rank-deficient matrices the old factors and singular
+  values were wrong by the size of the matrix.
+- **Who is affected:** the econ regressions, tests and forecasts that use this
+  solver, and the GMM, dynamic-panel, principal-component and yield-curve
+  models that use `BoundedSvd`. Leverage, projected residuals and the features
+  crate were already right. The econ reference tests hold unchanged. In the
+  schema examples, one event-study intercept is now exactly 0 instead of 4e-19,
+  and one error-correction residual differs in its twelfth digit.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each

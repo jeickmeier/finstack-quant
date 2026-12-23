@@ -111,7 +111,7 @@
           ],
           "car": -0.02,
           "coefficients": [
-            4.33680868994e-19,
+            0.0,
             1.0
           ],
           "estimation_sessions": [
