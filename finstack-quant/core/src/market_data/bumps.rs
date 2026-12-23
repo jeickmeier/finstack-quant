@@ -416,31 +416,6 @@ impl BumpSpec {
         }
         Ok(value)
     }
-
-    pub(crate) fn standard_bump_id(&self, id: &CurveId) -> CurveId {
-        match self.units {
-            BumpUnits::RateBp => id_bump_bp(id.as_str(), self.value),
-            BumpUnits::Percent => id_bump_pct(id.as_str(), self.value),
-            _ => CurveId::new(format!("{}_bump_{}", id, format_bump_magnitude(self.value))),
-        }
-    }
-
-    pub(crate) fn hazard_shift_id(&self, id: &CurveId) -> CurveId {
-        match self.units {
-            BumpUnits::RateBp => id_spread_bp(id.as_str(), self.value),
-            BumpUnits::Percent => id_bump_pct(id.as_str(), self.value),
-            BumpUnits::Fraction => CurveId::new(format!(
-                "{}_shift_{}",
-                id,
-                format_bump_magnitude(self.value)
-            )),
-            BumpUnits::Factor => CurveId::new(format!(
-                "{}_shift_factor_{}",
-                id,
-                format_bump_magnitude(self.value)
-            )),
-        }
-    }
 }
 
 /// Canonical family-typed identifier for an addressable entry in
@@ -755,31 +730,6 @@ impl MarketBump {
     }
 }
 
-/// Format a bump magnitude for embedding in a derived curve ID.
-///
-/// Normalizes `-0.0` to `0.0` and uses Rust's shortest lossless round-trip
-/// decimal representation so distinct bump sizes remain distinguishable.
-#[inline]
-fn format_bump_magnitude(value: f64) -> String {
-    let normalized = if value == 0.0 { 0.0 } else { value };
-    format!("{normalized}")
-}
-
-#[inline]
-pub(crate) fn id_bump_bp(id: &str, bp: f64) -> CurveId {
-    CurveId::new(format!("{}_bump_{}bp", id, format_bump_magnitude(bp)))
-}
-
-#[inline]
-pub(crate) fn id_spread_bp(id: &str, bp: f64) -> CurveId {
-    CurveId::new(format!("{}_spread_{}bp", id, format_bump_magnitude(bp)))
-}
-
-#[inline]
-pub(crate) fn id_bump_pct(id: &str, pct: f64) -> CurveId {
-    CurveId::new(format!("{}_bump_{}pct", id, format_bump_magnitude(pct)))
-}
-
 /// Trait for types that can be bumped with a BumpSpec.
 ///
 /// This trait provides a uniform interface for applying market data bumps
@@ -794,6 +744,8 @@ pub(crate) fn id_bump_pct(id: &str, pct: f64) -> CurveId {
 /// - Input validation fails (e.g., invalid recovery rate for hazard curves)
 pub trait Bumpable: Sized + Send + Sync {
     /// Apply a bump specification to create a new bumped instance.
+    ///
+    /// A curve or surface keeps its identifier.
     ///
     /// # Arguments
     ///

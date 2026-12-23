@@ -26,15 +26,13 @@ fn bump_spec_constructors_normalize_values() {
     assert_eq!(multiplier.value, 1.1);
 }
 
-// Removed test for private ID helper functions
-
 #[test]
 fn discount_curve_parallel_bump_applies_rate_shift() {
     let curve = sample_discount_curve("USD-OIS");
     let bumped = curve
         .apply_bump(BumpSpec::parallel_bp(10.0))
         .expect("bump should succeed");
-    assert_eq!(bumped.id().as_str(), "USD-OIS_bump_10bp");
+    assert_eq!(bumped.id().as_str(), "USD-OIS");
     let original = curve.df(1.0).expect("df");
     let bumped_df = bumped.df(1.0).expect("bumped df");
     assert!(
@@ -55,9 +53,7 @@ fn forward_curve_supports_additive_zero_bumps_and_rejects_multiplier() {
             bump_type: BumpType::Parallel,
         })
         .expect("percent bumps supported");
-    // Fractional magnitudes keep one decimal so ±0.4bp-style bumps get
-    // distinct IDs instead of colliding at "{:.0}" rounding.
-    assert_eq!(additive.id().as_str(), "USD-LIBOR_bump_1.5pct");
+    assert_eq!(additive.id().as_str(), "USD-LIBOR");
     assert!(additive.df(1.0).expect("df") < curve.df(1.0).expect("df"));
 
     assert!(
@@ -140,7 +136,7 @@ fn hazard_curve_requires_additive_fraction() {
     let additive = curve
         .apply_bump(BumpSpec::parallel_bp(50.0))
         .expect("hazard supports additive bp bumps");
-    assert_eq!(additive.id().as_str(), "CDX_spread_50bp");
+    assert_eq!(additive.id().as_str(), "CDX");
 
     let err = curve.apply_bump(BumpSpec::multiplier(1.2));
     assert!(err.is_err(), "hazard curves only support additive bumps");

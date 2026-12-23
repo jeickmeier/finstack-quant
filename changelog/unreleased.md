@@ -197,6 +197,15 @@
   each leg, takes about 475 ns, down from 573. Evaluating many rows is slower:
   a 256-row arithmetic chain over 16 columns takes about 12 µs, up from 1.2.
 
+### Bumped curves keep their id (Rust)
+
+- `Bumpable::apply_bump` on a discount, forward, hazard or parametric curve now
+  returns a curve with the original id. It used to add a suffix such as
+  `USD-OIS_bump_10bp` or `CDX_spread_50bp`. The other curve types and volatility
+  surfaces already kept theirs.
+- Bumped values do not change. Bumps made through `MarketContext` always kept
+  the id, so Python and WASM results are the same.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each
