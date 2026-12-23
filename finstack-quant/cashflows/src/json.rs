@@ -300,10 +300,8 @@ impl CashflowScheduleBuildSpec {
                     let _ = builder.fixed_to_float(*switch, fixed.clone(), floating.clone());
                 }
                 CouponLegSpec::FloatingMarginProgram { steps, base } => {
-                    builder.margin_steps(
-                        steps.iter().map(|step| (step.date, step.spread_bp)),
-                        base.clone(),
-                    );
+                    let steps: Vec<_> = steps.iter().map(|s| (s.date, s.spread_bp)).collect();
+                    let _ = builder.float_margin_steps(&steps, base.clone());
                 }
             }
         }
@@ -313,7 +311,8 @@ impl CashflowScheduleBuildSpec {
                     let _ = builder.add_payment_window(*start, *end, *split);
                 }
                 PaymentProgramSpec::Program { steps } => {
-                    builder.payment_steps(steps.iter().map(|step| (step.date, step.split)));
+                    let steps: Vec<_> = steps.iter().map(|s| (s.date, s.split)).collect();
+                    let _ = builder.payment_split_program(&steps);
                 }
             }
         }

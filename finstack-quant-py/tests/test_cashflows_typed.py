@@ -6,7 +6,7 @@ import datetime as dt
 import json
 import math
 import pickle
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -1879,32 +1879,6 @@ def test_floating_rate_valid_equal_bounds_preserve_json_and_pickle() -> None:
     assert restored.to_json() == spec.to_json()
 
 
-class _ListColumn:
-    def __init__(self, values: list) -> None:
-        self._values = values
-
-    def tolist(self) -> list:
-        return list(self._values)
-
-
-class _RaggedFrame:
-    """Duck-typed frame whose ``amount`` column is shorter than ``date``."""
-
-    columns: ClassVar[list[str]] = ["date", "amount", "currency", "kind", "accrual_factor"]
-
-    def __init__(self) -> None:
-        self._values = {
-            "date": [dt.date(2025, 6, 1), dt.date(2025, 12, 1)],
-            "amount": [1.0],
-            "currency": ["USD", "USD"],
-            "kind": ["fixed", "fixed"],
-            "accrual_factor": [0.5, 0.5],
-        }
-
-    def __getitem__(self, name: str) -> _ListColumn:
-        return _ListColumn(self._values[name])
-
-
 class TestValidationAndLabels:
     def test_spec_constructors_reject_invalid_inputs(self) -> None:
         from finstack_quant.cashflows.builder import Notional, RecoveryModelSpec
@@ -1915,14 +1889,6 @@ class TestValidationAndLabels:
             RecoveryModelSpec(1.5, 0)
         with pytest.raises(ValueError, match="notional"):
             Notional.par(-1.0, "USD")
-
-    def test_ragged_dataframe_columns_raise_value_error(self) -> None:
-        from finstack_quant.cashflows.builder import CashFlowSchedule, Notional
-        from finstack_quant.core.dates import DayCount
-
-        frame = _RaggedFrame()
-        with pytest.raises(ValueError, match="column 'amount' has 1 rows, expected 2"):
-            CashFlowSchedule.from_flows(frame, Notional.par(1000.0, "USD"), DayCount.ACT_360)
 
 
 def test_accrual_config_defaults_and_index_currency() -> None:

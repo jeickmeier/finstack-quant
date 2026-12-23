@@ -1,6 +1,5 @@
 //! Materialize crossed index observations from canonical coupon projections.
 
-use crate::builder::CashFlowSchedule;
 use crate::builder::index_conventions::{index, rate_publication_date};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -45,14 +44,18 @@ where
     serde::Serialize::serialize(value, serializer)
 }
 
-/// Materialize reset observations crossed by a realized-forward market roll.
+/// Materialize raw reset observations crossed by a realized-forward market roll.
+///
+/// Existing exact-date observations already stored in `market` take precedence
+/// over every supplied projection and are retained unchanged.
 ///
 /// # Arguments
 ///
 /// * `market` - Immutable pre-roll market; existing exact-date observations
 ///   take precedence over every projection and are retained unchanged.
-/// * `schedules` - Canonical schedules projected on `market` at `old_date`.
-///   Their metadata carries the raw observations used by the coupon engines.
+/// * `observations` - Opening projections keyed by fixing series and value date,
+///   expressed as raw index quotes before any spread, gearing or strike. A
+///   schedule carries its own in [`CashFlowMeta::projected_fixings`](crate::builder::CashFlowMeta).
 /// * `old_date` - Opening valuation date. Each benchmark's publication
 ///   calendar, lag and same-day release marker define the opening information set.
 /// * `new_date` - Closing valuation date on or after `old_date`. The roll carries
@@ -65,40 +68,7 @@ where
 /// projections of the same index/date. The input market is never mutated.
 pub fn materialize_fixings<'a>(
     market: &MarketContext,
-    schedules: impl IntoIterator<Item = &'a CashFlowSchedule>,
-    old_date: Date,
-    new_date: Date,
-) -> Result<MarketContext> {
-    let observations = schedules
-        .into_iter()
-        .flat_map(|schedule| &schedule.get_meta().projected_fixings);
-    fill_crossed_fixings(market, observations, old_date, new_date, true)
-}
-
-/// Materialize raw reset observations crossed by a realized-forward market roll.
-///
-/// Existing exact-date observations already stored in `market` take precedence
-/// over every supplied projection and are retained unchanged.
-///
-/// # Arguments
-///
-/// * `market` - Immutable pre-roll market; existing exact-date observations
-///   take precedence over every projection and are retained unchanged.
-/// * `observations` - Opening projections keyed by fixing series and value date,
-///   expressed as raw index quotes before any spread, gearing or strike.
-/// * `old_date` - Opening valuation date. Each benchmark's publication
-///   calendar, lag and same-day release marker define the opening information set.
-/// * `new_date` - Closing valuation date on or after `old_date`. The roll carries
-///   the opening benchmark release phases to this date. An equal date returns a clone.
-///
-/// # Errors
-///
-/// Returns a validation error for a backward window, malformed fixing-series
-/// identifiers, unavailable or non-finite crossed projections, or inconsistent
-/// projections of the same index/date. The input market is never mutated.
-pub fn materialize_fixing_observations(
-    market: &MarketContext,
-    observations: &[ProjectedFixing],
+    observations: impl IntoIterator<Item = &'a ProjectedFixing>,
     old_date: Date,
     new_date: Date,
 ) -> Result<MarketContext> {
@@ -113,38 +83,11 @@ pub fn materialize_fixing_observations(
 ///
 /// # Arguments
 ///
-/// * `market` - Opening market providing the release phase and historical fixings.
-/// * `schedule` - Contractual schedule built on the opening market and cutoff,
-///   carrying raw index projections before coupon spread and gearing.
-/// * `old_date` - Opening valuation date that determines the available information.
-/// * `new_date` - Later pricing or settlement date at the same benchmark release phase.
-///
-/// # Errors
-///
-/// Returns a validation error for a backward window or a crossed reset that
-/// has an invalid identifier, unavailable projection, or conflicting projected values.
-pub fn project_fixings(
-    market: &MarketContext,
-    schedule: &CashFlowSchedule,
-    old_date: Date,
-    new_date: Date,
-) -> Result<MarketContext> {
-    project_fixing_observations(
-        market,
-        &schedule.get_meta().projected_fixings,
-        old_date,
-        new_date,
-    )
-}
-
-/// Freeze raw option or coupon observations as their publications cross a pricing horizon.
-///
-/// # Arguments
-///
 /// * `market` - Opening market whose dated benchmark release markers define which
 ///   observations are already known. Existing series retain their metadata.
 /// * `observations` - Opening projections keyed by fixing series and value date,
-///   expressed as raw index quotes before any spread, gearing or strike.
+///   expressed as raw index quotes before any spread, gearing or strike. A
+///   schedule carries its own in [`CashFlowMeta::projected_fixings`](crate::builder::CashFlowMeta).
 /// * `old_date` - Opening valuation date at the market's publication phase.
 /// * `new_date` - Rolled valuation date, at the same benchmark publication phase.
 ///
@@ -152,9 +95,9 @@ pub fn project_fixings(
 ///
 /// Returns an error for a backward roll, invalid fixing key, or conflicting,
 /// non-finite or missing projections for a crossed release.
-pub fn project_fixing_observations(
+pub fn project_fixings<'a>(
     market: &MarketContext,
-    observations: &[ProjectedFixing],
+    observations: impl IntoIterator<Item = &'a ProjectedFixing>,
     old_date: Date,
     new_date: Date,
 ) -> Result<MarketContext> {

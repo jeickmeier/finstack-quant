@@ -95,12 +95,12 @@ pub use overnight::{
 pub use overnight_fixings::{OvernightFixing, OvernightFixings};
 pub use periods::{
     BuildPeriodsParams, SchedulePeriod, build_periods, build_single_period, compute_reset_date,
-    contractual_accrual, period_accrual, schedule_cashflow_accrual, term_reset_starts,
+    contractual_accrual, period_accrual, schedule_cashflow_accrual,
 };
 pub use pipeline::CompiledCashFlowPlan;
 pub use rate_helpers::{
     FloatingRateParams, apply_bp_bounds, calculate_floating_rate, observed_index_fixing,
-    observed_published_fixing, project_floating_rate, project_index_rate, project_overnight_rate,
+    observed_published_fixing, project_index_rate, project_overnight_rate,
 };
 pub use schedule::merge::merge_cashflow_schedules;
 pub use schedule::table::CashFlowRow;

@@ -874,8 +874,13 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
     let mut cur_sched = s0.clone();
 
     for next_date in horizons {
-        cur_market = materialize_fixings(&cur_market, [&cur_sched], cur_date, next_date)
-            .expect("sequential pre-release materialize");
+        cur_market = materialize_fixings(
+            &cur_market,
+            &cur_sched.get_meta().projected_fixings,
+            cur_date,
+            next_date,
+        )
+        .expect("sequential pre-release materialize");
         assert!(!cur_market.get_fixing_published("USD-SOFR", next_date));
         cur_sched = b
             .build(Some(&cur_market), Some(next_date))
@@ -899,16 +904,25 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
 
     // 2. Also verify post-publication phase carry on a Monday publication date (2025-03-03 -> 2025-06-02).
     let mon_t0 = d(2025, Month::March, 3);
-    let post_market0 = materialize_fixings(&market0, [&s0], t0, d(2025, Month::March, 4))
-        .expect("populate Feb 28 fixing")
-        .with_published_fixings(mon_t0, vec!["USD-SOFR".into()])
-        .expect("mark published on mon_t0");
+    let post_market0 = materialize_fixings(
+        &market0,
+        &s0.get_meta().projected_fixings,
+        t0,
+        d(2025, Month::March, 4),
+    )
+    .expect("populate Feb 28 fixing")
+    .with_published_fixings(mon_t0, vec!["USD-SOFR".into()])
+    .expect("mark published on mon_t0");
     let post_s0 = b
         .build(Some(&post_market0), Some(mon_t0))
         .expect("post-pub build at mon_t0");
-    let post_rolled =
-        materialize_fixings(&post_market0, [&post_s0], mon_t0, d(2025, Month::June, 2))
-            .expect("post-pub roll to June 2");
+    let post_rolled = materialize_fixings(
+        &post_market0,
+        &post_s0.get_meta().projected_fixings,
+        mon_t0,
+        d(2025, Month::June, 2),
+    )
+    .expect("post-pub roll to June 2");
     assert!(post_rolled.get_fixing_published("USD-SOFR", d(2025, Month::June, 2)));
     assert!(
         post_rolled

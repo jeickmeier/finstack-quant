@@ -388,14 +388,6 @@ fn build_schedule(
                 rate_spec: spec.clone(),
                 schedule: loan_schedule_params(loan),
             };
-            if let Some(starts) = finstack_quant_cashflows::builder::term_reset_starts(
-                spec,
-                &base_spec.schedule,
-                loan.issue_date,
-                effective_maturity,
-            )? {
-                builder.term_reset_starts(starts);
-            }
             let _ = builder.floating_step_cf(base_spec, steps);
         }
     }

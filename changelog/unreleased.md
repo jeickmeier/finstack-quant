@@ -165,6 +165,19 @@
   once.** A commitment fee made the schedule list each overnight coupon twice, so
   the call price and accrued interest inside a coupon period were too high. USD
   100m drawn at 2% SOFR earned 155,608.03 after 14 days. It earns 77,804.02.
+- **Term resets more frequent than payments** need no setup. The builder works
+  out the reset grid itself, so Python and WASM can build these coupons. They
+  failed before. `term_reset_starts` is no longer public.
+- **Two fixing functions instead of four (breaking, Rust).**
+  `materialize_fixings` and `project_fixings` take the projected fixings. A
+  schedule holds its own in `get_meta().projected_fixings`. Python and WASM have
+  not changed.
+- **`project_floating_rate` is removed (breaking, Rust).** Call
+  `project_index_rate`, then `calculate_floating_rate`.
+- **`CashFlowSchedule.from_flows` (Python)** takes `CashFlow` lists, data frames
+  and Arrow tables. Other objects with a `columns` attribute are a `TypeError`.
+- **`CompiledFloatingCoupon::compile`** is the new name of
+  `compile_with_nominal_dates` (breaking, Rust).
 - **`calendar_ids` is optional** in a stored schedule's metadata. Rust and WASM
   used to reject a schedule without it, and Python filled it in.
 - **Error messages.** A negative PIK coupon has one message for fixed and

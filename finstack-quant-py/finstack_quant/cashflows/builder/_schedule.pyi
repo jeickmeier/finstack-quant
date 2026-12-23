@@ -286,7 +286,8 @@ class CashFlowSchedule(_FactoryOnly):
     """
     Canonical, deterministically ordered cashflow schedule.
 
-    The output of :meth:`builder`, which is the only construction path.
+    Build one from terms with :meth:`builder`, or from classified rows with
+    :meth:`from_flows`.
 
     Examples
     --------

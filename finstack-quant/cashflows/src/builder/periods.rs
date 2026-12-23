@@ -608,32 +608,21 @@ pub fn build_periods(
     generate_periods(&params, |period, cal| enrich_period(period, &params, cal))
 }
 
-/// Resolve a facility's contractual term-rate reset grid within its payment periods.
+/// Resolve a floating coupon's term-rate reset grid within its payment periods.
 ///
-/// # Arguments
-///
-/// * `spec` - Contractual rate terms. Simple coupons use the specified reset
-///   frequency independently of the index deposit tenor. Overnight coupons
-///   retain their daily observation conventions.
-/// * `schedule` - Coupon payment frequency, stub, end-of-month, calendar and
-///   roll conventions used to determine the parent accrual periods.
-/// * `start` - First contractual accrual date of the facility or term-out phase.
-/// * `end` - Last contractual accrual date, including any accelerated maturity.
-///
-/// Returns the ordered component starts for a distinct term reset cadence: every
-/// reset date on the facility's own roll day, and every coupon start.
-/// An overnight or single-reset coupon needs no separate grid.
+/// Returns every reset date on the coupon's own roll day and every coupon
+/// start, or `None` for an overnight coupon or one that resets once a period.
 ///
 /// # Errors
 ///
 /// Returns an error for invalid schedule conventions or for a term reset
 /// cadence longer than its contractual payment cadence.
-pub fn term_reset_starts(
+pub(super) fn term_reset_starts(
     spec: &super::FloatingRateSpec,
     schedule: &ScheduleParams,
     start: Date,
     end: Date,
-) -> finstack_quant_core::Result<Option<Vec<Date>>> {
+) -> finstack_quant_core::Result<Option<std::sync::Arc<[Date]>>> {
     use super::FloatingLegCompounding;
     use BusinessDayConvention::Unadjusted;
 
@@ -650,12 +639,13 @@ pub fn term_reset_starts(
         if spec.reset_frequency.add_to_date(start, None, Unadjusted)?
             > schedule.frequency.add_to_date(start, None, Unadjusted)?
         {
-            return Err(finstack_quant_core::Error::Validation(
-                "loan reset cadence must be at least as frequent as payments".into(),
-            ));
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "term reset cadence {} is longer than payment cadence {}",
+                spec.reset_frequency, schedule.frequency
+            )));
         }
     }
-    // One grid across the whole facility keeps the contractual roll day. A grid
+    // One grid across the whole coupon keeps the contractual roll day. A grid
     // per coupon would take it from a coupon end that February has shortened.
     let mut reset_schedule = schedule.clone();
     reset_schedule.frequency = spec.reset_frequency;
@@ -672,13 +662,14 @@ pub fn term_reset_starts(
         .collect();
     starts.sort_unstable();
     starts.dedup();
-    Ok(Some(starts))
+    Ok(Some(starts.into()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use time::Month;
+    use time::macros::date;
 
     fn params() -> BuildPeriodsParams<'static> {
         BuildPeriodsParams {
@@ -949,5 +940,102 @@ mod tests {
         let expected_front = 0.12365591397849462;
         assert!((front_periods[0].accrual_year_fraction - expected_front).abs() < 1e-14);
         assert!((front_periods[1].accrual_year_fraction - 0.08333333333333333).abs() < 1e-14);
+    }
+
+    fn monthly_resets(start: Date, end: Date, stub: StubKind) -> Vec<Date> {
+        let rate: crate::builder::FloatingRateSpec = serde_json::from_value(serde_json::json!({
+            "index_id": "USD-SOFR-1M",
+            "forward_curve_id": "USD-SOFR-1M",
+            "spread_bp": "0",
+            "reset_frequency": {"count": 1, "unit": "months"},
+        }))
+        .expect("rate spec");
+        let schedule = ScheduleParams {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            stub,
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
+        };
+        term_reset_starts(&rate, &schedule, start, end)
+            .expect("reset grid")
+            .expect("monthly resets differ from quarterly payments")
+            .to_vec()
+    }
+
+    /// February shortens one coupon, and only that coupon's own dates.
+    #[test]
+    fn monthly_resets_keep_the_facility_roll_day() {
+        for stub in [
+            StubKind::None,
+            StubKind::ShortFront,
+            StubKind::LongFront,
+            StubKind::ShortBack,
+            StubKind::LongBack,
+        ] {
+            assert_eq!(
+                monthly_resets(date!(2025 - 11 - 30), date!(2026 - 11 - 30), stub),
+                [
+                    date!(2025 - 11 - 30),
+                    date!(2025 - 12 - 30),
+                    date!(2026 - 01 - 30),
+                    date!(2026 - 02 - 28),
+                    date!(2026 - 03 - 30),
+                    date!(2026 - 04 - 30),
+                    date!(2026 - 05 - 30),
+                    date!(2026 - 06 - 30),
+                    date!(2026 - 07 - 30),
+                    date!(2026 - 08 - 30),
+                    date!(2026 - 09 - 30),
+                    date!(2026 - 10 - 30),
+                ],
+                "{stub:?}"
+            );
+            assert_eq!(
+                monthly_resets(date!(2025 - 08 - 31), date!(2026 - 08 - 31), stub),
+                [
+                    date!(2025 - 08 - 31),
+                    date!(2025 - 09 - 30),
+                    date!(2025 - 10 - 31),
+                    date!(2025 - 11 - 30),
+                    date!(2025 - 12 - 31),
+                    date!(2026 - 01 - 31),
+                    date!(2026 - 02 - 28),
+                    date!(2026 - 03 - 31),
+                    date!(2026 - 04 - 30),
+                    date!(2026 - 05 - 31),
+                    date!(2026 - 06 - 30),
+                    date!(2026 - 07 - 31),
+                ],
+                "{stub:?}"
+            );
+        }
+    }
+
+    /// The front stub of the payment grid is one month and ten days shorter than a
+    /// quarter. Its resets still fall on the 15th.
+    #[test]
+    fn monthly_resets_in_a_front_stub_follow_the_maturity_day() {
+        assert_eq!(
+            monthly_resets(
+                date!(2025 - 02 - 25),
+                date!(2025 - 10 - 15),
+                StubKind::ShortFront
+            ),
+            [
+                date!(2025 - 02 - 25),
+                date!(2025 - 03 - 15),
+                date!(2025 - 04 - 15),
+                date!(2025 - 05 - 15),
+                date!(2025 - 06 - 15),
+                date!(2025 - 07 - 15),
+                date!(2025 - 08 - 15),
+                date!(2025 - 09 - 15),
+            ]
+        );
     }
 }

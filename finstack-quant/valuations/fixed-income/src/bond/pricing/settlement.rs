@@ -185,7 +185,7 @@ impl QuoteDateContext {
         let schedule = bond.full_cashflow_schedule(market, as_of)?;
         finstack_quant_cashflows::fixings::project_fixings(
             market,
-            &schedule,
+            &schedule.get_meta().projected_fixings,
             as_of,
             self.quote_date,
         )

@@ -10,7 +10,7 @@ use finstack_quant_cashflows::builder::{
     FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec, IcmaGrid,
     LevelPaymentResetPolicy, OvernightIndexConstraintApplication, PrincipalEventSpec, RollRule,
     ScheduleParams, StepUpCouponSpec, icma_coupon_period, icma_year_fraction,
-    observed_published_fixing, term_reset_date, term_reset_starts,
+    observed_published_fixing, term_reset_date,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -679,7 +679,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
 // ---------------------------------------------------------------------------
 // GAP-2: Mixed Float-to-Fixed LevelPayment, Overnight CachedFloatProjections
 //        multi-segment fallback + RateCutoff, fixed multi-seg & Split neg-amort,
-//        step_up_cf edge cases, and term_reset_starts + initial=0 DDTL
+//        step_up_cf edge cases, and quarterly resets + initial=0 DDTL
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1672,7 +1672,7 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         usd_i(0)
     );
 
-    // 4. `LevelPayment` + `term_reset_starts` + DDTL starting at `initial = 0`:
+    // 4. `LevelPayment` + quarterly resets + DDTL starting at `initial = 0`:
     //    semi-annual payment with quarterly `reset_frequency`, mid-P1 and mid-P3 draws.
     let ddtl_rate_spec = FloatingRateSpec {
         index_id: "CUSTOM-STEEP".into(),
@@ -1704,10 +1704,6 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         adjust_accrual_dates: false,
         roll_rule: RollRule::None,
     };
-    let reset_starts = term_reset_starts(&ddtl_rate_spec, &ddtl_sched_params, y0, y2)
-        .expect("term_reset_starts")
-        .expect("quarterly sub-resets");
-    assert_eq!(reset_starts.len(), 8);
 
     for policy in [
         LevelPaymentResetPolicy::ReamortizeOnReset,
@@ -1739,11 +1735,10 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                 rate_spec: ddtl_rate_spec.clone(),
                 coupon_type: CouponType::Cash,
                 schedule: ddtl_sched_params.clone(),
-            })
-            .term_reset_starts(reset_starts.clone());
+            });
         let sched_ddtl = b_ddtl
             .build(Some(&market), Some(y0))
-            .unwrap_or_else(|err| panic!("DDTL term_reset_starts {policy:?} failed: {err}"));
+            .unwrap_or_else(|err| panic!("DDTL {policy:?} failed: {err}"));
         sched_ddtl.validate().expect("DDTL validates");
         // Verify P1 (2025-07-15) only accrues after the initial 2025-03-01 DDTL draw (zero balance skipped)
         // and total principal amortization + PIK matches total draws (100_000).

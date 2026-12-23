@@ -9,9 +9,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
-use super::compiler::{
-    CouponProgramPiece, CouponSpec, PaymentProgramPiece, ProgramWindow, WindowBound,
-};
+use super::compiler::{CouponSpec, ProgramWindow, WindowBound};
 use super::orchestrator::CashFlowBuilder;
 use super::specs::{
     AmortizationSpec, CouponType, FeeSpec, FixedCouponSpec, FloatingCouponSpec,
@@ -26,8 +24,7 @@ impl CashFlowBuilder {
     }
 
     fn push_coupon_program(&mut self, window: ProgramWindow, coupon: CouponSpec) -> &mut Self {
-        self.coupon_program
-            .push(CouponProgramPiece { window, coupon });
+        self.coupon_program.push((window, coupon));
         self
     }
 
@@ -53,8 +50,7 @@ impl CashFlowBuilder {
     }
 
     fn push_payment_program(&mut self, window: ProgramWindow, split: CouponType) -> &mut Self {
-        self.payment_program
-            .push(PaymentProgramPiece { window, split });
+        self.payment_program.push((window, split));
         self
     }
 
@@ -399,19 +395,12 @@ impl CashFlowBuilder {
     ///   [window boundaries](CashFlowBuilder#window-boundaries)
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
     pub fn payment_split_program(&mut self, steps: &[(Date, CouponType)]) -> &mut Self {
-        self.payment_steps(steps.iter().copied())
-    }
-
-    pub(crate) fn payment_steps(
-        &mut self,
-        steps: impl Iterator<Item = (Date, CouponType)> + Clone,
-    ) -> &mut Self {
-        if !self.valid_step_dates("payment_split_program", steps.clone().map(|(date, _)| date)) {
+        if !self.valid_step_dates("payment_split_program", steps.iter().map(|step| step.0)) {
             return self;
         }
         // Each split ends at its date. The base coupon supplies the trailing split.
         let mut start = WindowBound::Issue;
-        for (date, split) in steps {
+        for &(date, split) in steps {
             let end = WindowBound::Date(date);
             self.push_payment_program(ProgramWindow { start, end }, split);
             start = end;
@@ -633,36 +622,28 @@ impl CashFlowBuilder {
     pub fn float_margin_steps(
         &mut self,
         steps: &[(Date, Decimal)],
-        base_spec: FloatingCouponSpec,
+        mut base_spec: FloatingCouponSpec,
     ) -> &mut Self {
-        self.margin_steps(steps.iter().copied(), base_spec)
-    }
-
-    pub(crate) fn margin_steps(
-        &mut self,
-        steps: impl Iterator<Item = (Date, Decimal)> + Clone,
-        mut spec: FloatingCouponSpec,
-    ) -> &mut Self {
-        if !self.valid_step_dates("float_margin_steps", steps.clone().map(|(date, _)| date)) {
+        if !self.valid_step_dates("float_margin_steps", steps.iter().map(|step| step.0)) {
             return self;
         }
         // Each new spread starts at its date. Move the last spec into the final window.
         let mut start = WindowBound::Issue;
-        for (date, spread_bp) in steps {
+        for &(date, spread_bp) in steps {
             let end = WindowBound::Date(date);
             self.push_coupon_program(
                 ProgramWindow { start, end },
-                CouponSpec::Float(spec.clone(), Vec::new()),
+                CouponSpec::Float(base_spec.clone(), Vec::new()),
             );
             start = end;
-            spec.rate_spec.spread_bp = spread_bp;
+            base_spec.rate_spec.spread_bp = spread_bp;
         }
         self.push_coupon_program(
             ProgramWindow {
                 start,
                 end: WindowBound::Maturity,
             },
-            CouponSpec::Float(spec, Vec::new()),
+            CouponSpec::Float(base_spec, Vec::new()),
         )
     }
 

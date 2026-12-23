@@ -74,13 +74,8 @@ pub(crate) fn frozen_market_at_horizon(
         return Ok(opening.clone());
     }
     let observations = instrument.projected_fixing_observations(opening, as_of_t0)?;
-    finstack_quant_cashflows::fixings::project_fixing_observations(
-        opening,
-        &observations,
-        as_of_t0,
-        as_of_t1,
-    )?
-    .condition_from(as_of_t0, as_of_t1)
+    finstack_quant_cashflows::fixings::project_fixings(opening, &observations, as_of_t0, as_of_t1)?
+        .condition_from(as_of_t0, as_of_t1)
 }
 
 /// Gather the repricing-based pieces of the carry decomposition over `[as_of_t0, as_of_t1]`,

@@ -551,8 +551,13 @@ fn roll_record(leg: Leg) -> Value {
         .unwrap();
     history_workloads::check(&fixture, &initial);
     let horizon = d(2025, Month::October, 15);
-    let realized =
-        materialize_fixings(&fixture.market, [&initial], fixture.as_of, horizon).unwrap();
+    let realized = materialize_fixings(
+        &fixture.market,
+        &initial.get_meta().projected_fixings,
+        fixture.as_of,
+        horizon,
+    )
+    .unwrap();
     assert_eq!(content_hash(&fixture.market).unwrap(), before);
     let curve_base_before = realized.get_forward(leg.index()).unwrap().base_date();
     assert_eq!(curve_base_before, history_workloads::curve_base());

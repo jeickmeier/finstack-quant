@@ -211,7 +211,7 @@ impl CompiledFloatingCoupon {
     /// An ICMA period crossing a nominal boundary requires a non-empty
     /// `nominal_dates`; an explicit grid incompatible with the accrual's dates,
     /// frequency, or convention is rejected.
-    pub fn compile_with_nominal_dates(
+    pub fn compile(
         period: FloatingCouponPeriod,
         mut economics: FloatingCouponEconomics,
         observation: FloatingRateObservation,

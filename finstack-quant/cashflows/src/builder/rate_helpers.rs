@@ -16,7 +16,6 @@
 //!
 //! ## API
 //!
-//! - [`project_floating_rate`]: all-in coupon rate from a resolved forward curve and params
 //! - [`project_index_rate`] / [`project_overnight_rate`]: the raw term or overnight index rate
 //! - [`observed_index_fixing`]: the realized term or overnight fixing at a valuation cutoff
 //! - [`calculate_floating_rate`]: gearing, spread, floors and caps applied to an index rate
@@ -226,83 +225,6 @@ pub fn calculate_floating_rate(index_rate: f64, params: &FloatingRateParams) -> 
 pub fn apply_bp_bounds(rate: f64, floor_bp: Option<f64>, cap_bp: Option<f64>) -> f64 {
     let floored = floor_bp.map_or(rate, |floor| rate.max(floor * 1e-4));
     cap_bp.map_or(floored, |cap| floored.min(cap * 1e-4))
-}
-
-/// Project the all-in floating rate from a resolved forward curve and coupon parameters.
-///
-/// Projects the quote over its benchmark value interval, then applies
-/// [`calculate_floating_rate`]. Spreads and rate bounds use the contractual
-/// convention and are not rescaled.
-///
-/// # Arguments
-///
-/// * `fwd` - Resolved forward curve supplying the underlying index rate at the
-///   reset date.
-/// * `params` - Floating-rate adjustments: spread and gearing plus index and
-///   all-in floors or caps, quoted in the documented parameter units.
-/// * `accrual_start` - Effective date of the benchmark loan whose rate was requested.
-/// * `accrual_end` - Exclusive end of that coupon period, after `accrual_start`.
-/// * `accrual_year_fraction` - Finite positive contractual coupon accrual,
-///   including any frequency, reference-period, stub, or termination context.
-///
-/// # Returns
-///
-/// All-in projected coupon rate as a decimal.
-///
-/// # Errors
-///
-/// Returns an error if:
-///
-/// - `params` fails validation
-/// - the accrual window or fraction is invalid, or a required curve-time
-///   conversion fails
-///
-/// # References
-///
-/// - `docs/REFERENCES.md#andersen-piterbarg-interest-rate-modeling`
-/// - `docs/REFERENCES.md#hull-options-futures`
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
-/// use finstack_quant_core::market_data::term_structures::ForwardCurve;
-/// use finstack_quant_core::math::Compounding;
-/// use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-/// use finstack_quant_cashflows::builder::{project_floating_rate, FloatingRateParams};
-/// use time::Month;
-///
-/// let reset = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
-/// let period_end = Date::from_calendar_date(2025, Month::April, 15).expect("valid date");
-///
-/// let fwd = ForwardCurve::from_zero_rates(
-///     "USD-SOFR-3M",
-///     reset,
-///     &[(0.0, 0.03), (1.0, 0.04)],
-///     Compounding::Continuous,
-///     DayCount::Act360,
-///     InterpStyle::LogLinear,
-///     ExtrapolationPolicy::Extend,
-/// )?;
-///
-/// let params = FloatingRateParams {
-///     spread_bp: 200.0, // SOFR + 200 bp
-///     ..Default::default()
-/// };
-/// let accrual = DayCount::Act360.year_fraction(reset, period_end, DayCountContext::default())?;
-/// let rate = project_floating_rate(&fwd, &params, reset, period_end, accrual)?;
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-pub fn project_floating_rate(
-    fwd: &ForwardCurve,
-    params: &FloatingRateParams,
-    accrual_start: Date,
-    accrual_end: Date,
-    accrual_year_fraction: f64,
-) -> Result<f64> {
-    params.validate()?;
-    let index_rate = project_index_rate(fwd, accrual_start, accrual_end, accrual_year_fraction)?;
-    Ok(calculate_floating_rate(index_rate, params))
 }
 
 /// Recorded term or overnight index fixing at a valuation cutoff.

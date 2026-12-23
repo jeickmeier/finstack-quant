@@ -10,9 +10,7 @@ use finstack_quant_cashflows::builder::{
     OvernightRateConstraints, PrepaymentModelSpec, PrincipalEventSpec, RateSpec, RecoveryModelSpec,
     RollRule, ScheduleParams, project_overnight_rate,
 };
-use finstack_quant_cashflows::fixings::{
-    ProjectedFixing, materialize_fixings, project_fixing_observations,
-};
+use finstack_quant_cashflows::fixings::{ProjectedFixing, materialize_fixings, project_fixings};
 use finstack_quant_cashflows::sculpting::{
     CfadsAlignment, SculptedDebtResult, SculptingConstraints, SculptingRequest, TargetDscrSpec,
     sculpt_debt,
@@ -1332,7 +1330,7 @@ fn tier5_m5_gap6_fixings_safe_range_empty_windows_premarked_new_date_and_skipped
 
     // Strictly before `safe_lo` -> `in_fast_range == false -> is_crossed_exact` -> calendar error!
     assert_validation_err_contains(
-        project_fixing_observations(&base_mkt, &[pf(d(2018, Month::March, 20))], old_dt, new_dt),
+        project_fixings(&base_mkt, &[pf(d(2018, Month::March, 20))], old_dt, new_dt),
         "does not support",
     );
     // Exact `safe_lo` (in fast range), plus `2149-12-15` & `2150-01-05` (> safe_hi = 2149-12-01,
@@ -1342,12 +1340,12 @@ fn tier5_m5_gap6_fixings_safe_range_empty_windows_premarked_new_date_and_skipped
         d(2149, Month::December, 15),
         d(2150, Month::January, 5),
     ] {
-        let out = project_fixing_observations(&base_mkt, &[pf(valid_boundary)], old_dt, new_dt)
+        let out = project_fixings(&base_mkt, &[pf(valid_boundary)], old_dt, new_dt)
             .unwrap_or_else(|err| panic!("boundary {valid_boundary} should succeed: {err}"));
         assert_input_not_found(out.get_series("FIXING:USD-SOFR"), "FIXING:USD-SOFR");
     }
     // `Date::MAX` (> safe_hi, `add_business_days(1)` overflows) -> `is_crossed_exact` error!
-    match project_fixing_observations(&base_mkt, &[pf(Date::MAX)], old_dt, new_dt) {
+    match project_fixings(&base_mkt, &[pf(Date::MAX)], old_dt, new_dt) {
         Err(finstack_quant_core::Error::Input(
             finstack_quant_core::InputError::InvalidDateRange,
         )) => {}
@@ -1365,7 +1363,7 @@ fn tier5_m5_gap6_fixings_safe_range_empty_windows_premarked_new_date_and_skipped
     let window_span: Vec<ProjectedFixing> = (0..=8_i64)
         .map(|off| pf(d(2024, Month::December, 30) + Duration::days(off)))
         .collect();
-    let out_wknd = project_fixing_observations(
+    let out_wknd = project_fixings(
         &mkt_fri_pub,
         &window_span,
         d(2025, Month::January, 3),
@@ -1376,7 +1374,7 @@ fn tier5_m5_gap6_fixings_safe_range_empty_windows_premarked_new_date_and_skipped
 
     // 2b. `PublicationWindow::Empty` across unpublished Sat -> Sun weekend (`b_first > b_last`)
     //     and equal-date identity roll (`old_date == new_date` early return).
-    let out_sat_sun = project_fixing_observations(
+    let out_sat_sun = project_fixings(
         &base_mkt,
         &window_span,
         d(2025, Month::January, 4),
@@ -1385,7 +1383,7 @@ fn tier5_m5_gap6_fixings_safe_range_empty_windows_premarked_new_date_and_skipped
     .expect("unpublished Sat->Sun empty window succeeds");
     assert_input_not_found(out_sat_sun.get_series("FIXING:USD-SOFR"), "FIXING:USD-SOFR");
 
-    let out_same_day = project_fixing_observations(
+    let out_same_day = project_fixings(
         &base_mkt,
         &window_span,
         d(2025, Month::January, 6),
@@ -1397,7 +1395,7 @@ fn tier5_m5_gap6_fixings_safe_range_empty_windows_premarked_new_date_and_skipped
         "FIXING:USD-SOFR",
     );
     // Note: `pub_min > pub_max` inside private `compute_publication_window` is mathematically
-    // unreachable via `project_fixing_observations` because `new_date > old_date` and
+    // unreachable via `project_fixings` because `new_date > old_date` and
     // `roll_fixing_publications` guarantees `published_old => published_new`.
 
     // 2c. Pre-marked `new_date` published (`published_old == false && published_new == true`)
@@ -1417,7 +1415,7 @@ fn tier5_m5_gap6_fixings_safe_range_empty_windows_premarked_new_date_and_skipped
         .insert_series(existing_series)
         .with_published_fixings(new_dt, vec!["USD-SOFR".into()])
         .expect("premark new_date published");
-    let rolled = project_fixing_observations(
+    let rolled = project_fixings(
         &mkt_premarked,
         &[
             ProjectedFixing {
@@ -1503,8 +1501,13 @@ fn tier5_m5_gap6_fixings_safe_range_empty_windows_premarked_new_date_and_skipped
         },
     )
     .expect("sched with dup nan");
-    let mat_res = materialize_fixings(&mkt_existing, [&sched_dup_nan], old_dt, new_dt)
-        .expect("SkippedExisting must skip conflicting & NaN duplicates on existing date");
+    let mat_res = materialize_fixings(
+        &mkt_existing,
+        &sched_dup_nan.get_meta().projected_fixings,
+        old_dt,
+        new_dt,
+    )
+    .expect("SkippedExisting must skip conflicting & NaN duplicates on existing date");
     let mat_series = mat_res.get_series("FIXING:USD-SOFR").expect("mat series");
     assert_eq!(
         mat_series

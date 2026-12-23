@@ -5,7 +5,7 @@
       "bytes": 1741,
       "kind": "input",
       "path": "schemas/cashflow/1/accrual_config.schema.json",
-      "summary": "Optional ex-coupon rule and coupon frequency for linear quotation of the original cash coupon.",
+      "summary": "Optional ex-coupon rule for linear quotation of the original cash coupon.",
       "title": "AccrualConfig",
       "type_name": "AccrualConfig"
     },
@@ -122,7 +122,7 @@
       "bytes": 88235,
       "kind": "output",
       "path": "schemas/cashflow/1/sculpted_debt_result.schema.json",
-      "summary": "Sized principal, binding constraint, CustomPrincipal amortization, materialized CashFlowSchedule, and per-period DSCR diagnostics.",
+      "summary": "Sized principal, binding constraint, replayable amortization, materialized CashFlowSchedule, and per-period DSCR diagnostics.",
       "title": "SculptedDebtResult",
       "type_name": "SculptedDebtResult"
     },

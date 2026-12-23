@@ -15,7 +15,6 @@ use finstack_quant_cashflows::builder::{
     ScheduleParams, StepUpCouponSpec, abs_to_smm, annual_to_monthly, build_periods,
     build_single_period, calculate_floating_rate, contractual_accrual, evaluate_fee_tiers,
     icma_coupon_period, icma_grid_from_dates, icma_year_fraction, monthly_to_annual, psa_cpr,
-    term_reset_starts,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -1037,18 +1036,11 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
         },
     };
 
-    // term_reset_starts yields quarterly sub-resets for a semi-annual schedule.
-    let reset_starts = term_reset_starts(&base_float.rate_spec, &base_float.schedule, issue, mat)
-        .expect("term_reset_starts")
-        .expect("Some starts");
-    assert_eq!(reset_starts.len(), 8);
-
-    // Build with float_margin_steps + term_reset_starts + payment_split_program + PrincipalExchange::None + build_as_of.
+    // Build with float_margin_steps + quarterly resets + payment_split_program + PrincipalExchange::None + build_as_of.
     let mut b = CashFlowSchedule::builder();
     let _ = b
         .principal(usd_i(100_000), issue, mat)
         .principal_exchange(PrincipalExchange::None)
-        .term_reset_starts(reset_starts)
         .float_margin_steps(&[(y1, dec!(250))], base_float.clone())
         .payment_split_program(&[
             (y1, CouponType::Cash),

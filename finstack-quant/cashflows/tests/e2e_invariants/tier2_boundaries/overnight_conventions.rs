@@ -992,7 +992,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
 
     // Reversed dates, non-positive accrual_factor, cash+pik != 1, mismatched factor.
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             FloatingCouponPeriod {
                 accrual_start: end,
                 accrual_end: start,
@@ -1005,7 +1005,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         "must follow start",
     );
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             FloatingCouponPeriod {
                 accrual_factor: 0.0,
                 ..valid_period
@@ -1017,7 +1017,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         "accrual factor",
     );
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             valid_period,
             FloatingCouponEconomics {
                 cash_fraction: 0.6,
@@ -1030,7 +1030,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         "must equal 1",
     );
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             FloatingCouponPeriod {
                 accrual_factor: 0.5,
                 ..valid_period
@@ -1051,7 +1051,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
     )
     .expect("short ov sched");
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             valid_period,
             valid_econ.clone(),
             FloatingRateObservation::Overnight {
@@ -1071,14 +1071,10 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
     )
     .expect("ok ov sched");
     // Lifecycle misuse errors: wrong observation method, missing notional, incomplete settle, stale accrued_amount.
-    let term_c = CompiledFloatingCoupon::compile_with_nominal_dates(
-        valid_period,
-        valid_econ.clone(),
-        term_obs,
-        Vec::new(),
-    )
-    .expect("term coupon");
-    let ov_c = CompiledFloatingCoupon::compile_with_nominal_dates(
+    let term_c =
+        CompiledFloatingCoupon::compile(valid_period, valid_econ.clone(), term_obs, Vec::new())
+            .expect("term coupon");
+    let ov_c = CompiledFloatingCoupon::compile(
         valid_period,
         valid_econ.clone(),
         FloatingRateObservation::Overnight {
@@ -1118,7 +1114,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         ..valid_period
     };
     assert_validation_err_contains(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             act365l_bad,
             valid_econ.clone(),
             FloatingRateObservation::Term {
@@ -1134,7 +1130,7 @@ fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
         ..valid_period
     };
     assert!(
-        CompiledFloatingCoupon::compile_with_nominal_dates(
+        CompiledFloatingCoupon::compile(
             act365l_ok,
             valid_econ,
             FloatingRateObservation::Term {

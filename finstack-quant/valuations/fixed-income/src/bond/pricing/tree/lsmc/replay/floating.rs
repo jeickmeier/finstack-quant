@@ -278,7 +278,7 @@ impl ReplayTemplate {
                     FloatingRateObservation::Term { reset_date: reset },
                 )
             };
-            let compiled = CompiledFloatingCoupon::compile_with_nominal_dates(
+            let compiled = CompiledFloatingCoupon::compile(
                 FloatingCouponPeriod {
                     accrual_start: start,
                     accrual_end: end,

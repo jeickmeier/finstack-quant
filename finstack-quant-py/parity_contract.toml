@@ -274,7 +274,7 @@ sculpting   = { python = "finstack_quant.cashflows",             status = "flatt
 # FloatingRateObservation}, overnight {OvernightObservationSchedule,
 # OvernightObservationSlice, OvernightRateAccumulator, OvernightRateConstraints,
 # OvernightRateReplay, overnight_day_count_basis} and rate_helpers
-# {FloatingRateParams, project_floating_rate, project_index_rate,
+# {FloatingRateParams, project_index_rate,
 # project_overnight_rate, calculate_floating_rate, observed_index_fixing,
 # apply_bp_bounds} (pricer coupon-replay plumbing; raw observations are exposed
 # through fixings.ProjectedFixing); periods {SchedulePeriod, BuildPeriodsParams,
@@ -284,7 +284,7 @@ sculpting   = { python = "finstack_quant.cashflows",             status = "flatt
 # (spec internals reachable through the spec types); and the
 # credit-rate helpers psa_cpr /
 # PSA_RAMP_MONTHS / PSA_TERMINAL_CPR / SDA_PEAK_CDR.
-note = "Typed CashFlowBuilder matches the Rust coupon-program methods (including fixed_to_float and float_margin_steps). Its add_principal_event / addPrincipalEvent takes one PrincipalEventSpec dict or object, the same shape as an item in principal_events, including signed settlement_cash, cap_to_outstanding and application_order. WASM binds CashFlowSchedule / CashFlowBuilder as classes, and the spec types cross as plain objects whose constructors and methods are free functions (see the [parity] ledger)."
+note = "Typed CashFlowBuilder matches the Rust coupon-program methods (including fixed_to_float and float_margin_steps). Rust-only: floating_step_cf and coupon_type_steps, which the term loan and revolver compilers use to change a spread or settlement type without moving a coupon date; hosts reach them through those instruments. Its add_principal_event / addPrincipalEvent takes one PrincipalEventSpec dict or object, the same shape as an item in principal_events, including signed settlement_cash, cap_to_outstanding and application_order. WASM binds CashFlowSchedule / CashFlowBuilder as classes, and the spec types cross as plain objects whose constructors and methods are free functions (see the [parity] ledger)."
 public = [
     "AmortizationSpec", "CashFlowBuilder", "CashFlowMeta", "CashFlowSchedule", "CouponType",
     "DefaultModelSpec", "FeeAccrualBasis", "FeeBase",

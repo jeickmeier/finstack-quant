@@ -196,14 +196,6 @@ fn configure_cashflows(builder: &mut CashFlowBuilder, request: &SculptingRequest
             });
         }
         RateSpec::Floating(spec) => {
-            if let Some(starts) = crate::builder::term_reset_starts(
-                spec,
-                &request.schedule,
-                request.issue_date,
-                request.maturity,
-            )? {
-                builder.term_reset_starts(starts);
-            }
             let _ = builder.floating_cf(FloatingCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate_spec: spec.clone(),

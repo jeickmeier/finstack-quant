@@ -187,15 +187,18 @@ fn floating_projection_applies_full_coupon_economics() {
     )
     .expect("forward curve");
 
-    let rate = finstack_quant_cashflows::builder::project_floating_rate(
+    let index_rate = finstack_quant_cashflows::builder::project_index_rate(
         &forward,
-        &finstack_quant_cashflows::builder::FloatingRateParams::try_from(&spec)
-            .expect("rate params"),
         reset,
         Date::from_calendar_date(2025, Month::April, 2).expect("date"),
         0.25,
     )
-    .expect("projected coupon");
+    .expect("projected index");
+    let rate = finstack_quant_cashflows::builder::calculate_floating_rate(
+        index_rate,
+        &finstack_quant_cashflows::builder::FloatingRateParams::try_from(&spec)
+            .expect("rate params"),
+    );
     assert!((rate - 0.02).abs() < 1e-12, "all-in cap must bind: {rate}");
 }
 

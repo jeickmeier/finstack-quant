@@ -157,7 +157,8 @@ fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
     let missing = |name: &str| {
         crate::errors::value_error(format!(
             "cashflow DataFrame is missing required column '{name}' \
-             (required: date, amount, currency, kind, accrual_factor; optional: reset_date, rate)"
+             (required: date, amount, currency, kind, accrual_factor; optional: reset_date, rate, \
+             accrual, principal_delta, principal_date, settlement_source)"
         ))
     };
     let dates = table_column_to_pylist(obj, "date")?.ok_or_else(|| missing("date"))?;
@@ -173,31 +174,6 @@ fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
     let principal_dates = table_column_to_pylist(obj, "principal_date")?;
     let sources = table_column_to_pylist(obj, "settlement_source")?;
     let rows = dates.len();
-    let optional = [
-        ("reset_date", resets.as_ref().map(Vec::len)),
-        ("rate", rates.as_ref().map(Vec::len)),
-        ("accrual", accruals.as_ref().map(Vec::len)),
-        ("principal_delta", deltas.as_ref().map(Vec::len)),
-        ("principal_date", principal_dates.as_ref().map(Vec::len)),
-        ("settlement_source", sources.as_ref().map(Vec::len)),
-    ];
-    let required = [
-        ("amount", amounts.len()),
-        ("currency", currencies.len()),
-        ("kind", kinds.len()),
-        ("accrual_factor", factors.len()),
-    ];
-    for (name, len) in required.into_iter().chain(
-        optional
-            .into_iter()
-            .filter_map(|(name, len)| len.map(|len| (name, len))),
-    ) {
-        if len != rows {
-            return Err(crate::errors::value_error(format!(
-                "cashflow DataFrame column '{name}' has {len} rows, expected {rows}"
-            )));
-        }
-    }
     let mut out = Vec::with_capacity(rows);
     for (i, date) in dates.iter().enumerate() {
         let reset_date = match resets.as_ref().map(|r| &r[i]) {
@@ -268,7 +244,7 @@ impl PyCashFlowSchedule {
             .map_err(core_to_py)?;
             return Ok(Self::from_inner(schedule));
         }
-        if is_dataframe_like(flows)? || flows.hasattr("columns")? {
+        if is_dataframe_like(flows)? {
             let rows = extract_flow_rows(flows)?;
             let schedule =
                 CashFlowSchedule::from_rows(&rows, notional.inner.clone(), day_count.inner, meta)
@@ -276,7 +252,8 @@ impl PyCashFlowSchedule {
             return Ok(Self::from_inner(schedule));
         }
         Err(crate::errors::type_error(
-            "expected list[CashFlow] or a pandas DataFrame with columns date, amount, currency, kind",
+            "expected list[CashFlow], or a DataFrame or Arrow table with columns date, amount, \
+             currency, kind, accrual_factor",
         ))
     }
 

@@ -798,14 +798,6 @@ impl<'a> CashflowEngine<'a> {
                     running += delta_bp;
                     steps.push((date, running));
                 }
-                if let Some(starts) = finstack_quant_cashflows::builder::term_reset_starts(
-                    spec,
-                    &schedule_params,
-                    conversion,
-                    self.effective_maturity,
-                )? {
-                    builder.term_reset_starts(starts);
-                }
                 let mut rate_spec = spec.clone();
                 rate_spec.spread_bp = base_spread;
                 let _ = builder.floating_step_cf(

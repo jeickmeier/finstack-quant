@@ -2576,7 +2576,7 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
     assert!(b.build(Some(&missing), Some(mon)).is_err());
     let projected = b.build(Some(&market), Some(fri)).unwrap();
     assert!(
-        materialize_fixings(&market, [&projected], fri, mon)
+        materialize_fixings(&market, &projected.get_meta().projected_fixings, fri, mon)
             .unwrap()
             .get_series("FIXING:USD-SOFR")
             .is_err()
@@ -2584,7 +2584,13 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
     let post_session = market
         .with_published_fixings(fri, vec!["USD-SOFR".into()])
         .unwrap();
-    let rolled = materialize_fixings(&post_session, [&projected], fri, mon).unwrap();
+    let rolled = materialize_fixings(
+        &post_session,
+        &projected.get_meta().projected_fixings,
+        fri,
+        mon,
+    )
+    .unwrap();
     assert!(
         (rolled
             .get_series("FIXING:USD-SOFR")

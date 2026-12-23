@@ -29,13 +29,15 @@ use finstack_quant_core::InputError;
 use finstack_quant_core::dates::{Date, StubKind};
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
+use std::cmp::Reverse;
 
 use super::date_generation::{CompiledPeriod, generate_compiled_periods};
 use super::index_conventions::is_overnight_index;
 use super::legs::{AccrualGrid, CouponLeg, CouponRate, FloatingTerms, PeriodicFee};
-use super::periods::BuildPeriodsParams;
+use super::periods::{BuildPeriodsParams, term_reset_starts};
 use super::specs::{
-    CouponType, FeeBase, FeeSpec, FixedCouponSpec, FloatingCouponSpec, ScheduleParams,
+    CouponType, FeeBase, FeeSpec, FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec,
+    ScheduleParams,
 };
 use finstack_quant_core::dates::calendar_by_id_strict;
 
@@ -229,18 +231,6 @@ impl CouponSpec {
     }
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct CouponProgramPiece {
-    pub(super) window: ProgramWindow,
-    pub(super) coupon: CouponSpec,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct PaymentProgramPiece {
-    pub(super) window: ProgramWindow,
-    pub(super) split: CouponType, // Cash | PIK | Split
-}
-
 /// Value of the last step dated on or before a period's start.
 fn effective<T: Copy>(base: T, steps: &[(Date, T)], period: &CompiledPeriod) -> T {
     let started = steps.partition_point(|(date, _)| *date <= period.period.unadjusted_start);
@@ -263,104 +253,51 @@ fn group_periods<K: PartialEq>(
     groups
 }
 
-#[derive(Clone, Copy)]
-struct ResolvedCouponPiece<'a> {
-    window: DateWindow,
-    piece: &'a CouponProgramPiece,
-}
-
-#[derive(Clone, Copy)]
-struct ResolvedPaymentPiece<'a> {
-    window: DateWindow,
-    piece: &'a PaymentProgramPiece,
-}
-
 pub(super) fn compute_coupon_schedules(
     builder: &crate::builder::orchestrator::CashFlowBuilder,
     issue: Date,
     maturity: Date,
 ) -> finstack_quant_core::Result<Vec<CouponLeg>> {
-    if let Some(starts) = &builder.term_reset_starts
-        && (starts.is_empty()
-            || starts.windows(2).any(|dates| dates[0] >= dates[1])
-            || starts.first().is_some_and(|start| *start < issue)
-            || starts.last().is_some_and(|start| *start >= maturity))
-    {
-        return Err(finstack_quant_core::Error::Validation(
-            "term reset starts must increase strictly within the instrument horizon".into(),
-        ));
-    }
-    let coupon_pieces: Vec<_> = builder
+    let mut coupon_pieces: Vec<_> = builder
         .coupon_program
         .iter()
-        .filter_map(|piece| {
-            piece
-                .window
-                .resolve_piece(issue, maturity)
-                .map(|window| ResolvedCouponPiece { window, piece })
-        })
+        .filter_map(|(window, coupon)| Some((window.resolve_piece(issue, maturity)?, coupon)))
         .collect();
 
     if coupon_pieces.is_empty() && builder.payment_program.is_empty() {
         return Ok(Vec::new());
     }
 
-    let payment_pieces: Vec<_> = builder
+    let mut payment_pieces: Vec<_> = builder
         .payment_program
         .iter()
-        .filter_map(|piece| {
-            piece
-                .window
-                .resolve_piece(issue, maturity)
-                .map(|window| ResolvedPaymentPiece { window, piece })
-        })
+        .filter_map(|(window, split)| Some((window.resolve_piece(issue, maturity)?, split)))
         .collect();
 
-    let mut bounds: Vec<Date> =
-        Vec::with_capacity(2 + coupon_pieces.len() * 2 + payment_pieces.len() * 2);
-    bounds.push(issue);
-    bounds.push(maturity);
-    for p in &coupon_pieces {
-        if !p.window.is_within(issue, maturity) {
+    let mut grid = vec![issue, maturity];
+    let windows = coupon_pieces.iter().map(|(window, _)| ("coupon", window));
+    for (kind, window) in windows.chain(payment_pieces.iter().map(|(w, _)| ("payment", w))) {
+        if !window.is_within(issue, maturity) {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "coupon window [{}, {}) is outside the instrument horizon [{issue}, {maturity}] \
+                "{kind} window [{}, {}) is outside the instrument horizon [{issue}, {maturity}] \
                  or empty",
-                p.window.start, p.window.end
+                window.start, window.end
             )));
         }
-        bounds.push(p.window.start);
-        bounds.push(p.window.end);
+        grid.extend([window.start, window.end]);
     }
-    for p in &payment_pieces {
-        if !p.window.is_within(issue, maturity) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "payment window [{}, {}) is outside the instrument horizon [{issue}, {maturity}] \
-                 or empty",
-                p.window.start, p.window.end
-            )));
-        }
-        bounds.push(p.window.start);
-        bounds.push(p.window.end);
-    }
-    bounds.sort_unstable();
-    bounds.dedup();
-    let grid: Vec<Date> = bounds;
+    grid.sort_unstable();
+    grid.dedup();
     if grid.len() < 2 {
         return Err(InputError::TooFewPoints.into());
     }
 
-    let mut coupon_pieces = coupon_pieces;
-    if coupon_pieces.len() > 1 {
-        coupon_pieces.sort_unstable_by_key(|p| (p.window.start, p.window.end));
-    }
-    let mut payment_pieces = payment_pieces;
-    if payment_pieces.len() > 1 {
-        payment_pieces.sort_unstable_by_key(|p| (p.window.start, std::cmp::Reverse(p.window.end)));
-    }
+    coupon_pieces.sort_unstable_by_key(|(window, _)| (window.start, window.end));
+    payment_pieces.sort_unstable_by_key(|(window, _)| (window.start, Reverse(window.end)));
     let mut coupon_idx: usize = 0;
-    let mut active_coupon: Option<ResolvedCouponPiece<'_>> = None;
+    let mut active_coupon: Option<(DateWindow, &CouponSpec)> = None;
     let mut payment_idx: usize = 0;
-    let mut payment_stack: Vec<ResolvedPaymentPiece<'_>> = Vec::new();
+    let mut payment_stack: Vec<(DateWindow, &CouponType)> = Vec::new();
 
     let mut legs = Vec::new();
     let mut previous_accrual_end = None;
@@ -369,11 +306,11 @@ pub(super) fn compute_coupon_schedules(
         let s = w[0];
         let e = w[1];
 
-        if active_coupon.is_some_and(|c| c.window.end <= s) {
+        if active_coupon.is_some_and(|(window, _)| window.end <= s) {
             active_coupon = None;
         }
         while let Some(&piece) = coupon_pieces.get(coupon_idx) {
-            if piece.window.start > s {
+            if piece.0.start > s {
                 break;
             }
             coupon_idx += 1;
@@ -384,39 +321,36 @@ pub(super) fn compute_coupon_schedules(
             }
             active_coupon = Some(piece);
         }
-        let chosen_coupon = active_coupon
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "no coupon window covers [{s}, {e}); coupon program must cover the \
-                     full [issue, maturity] horizon"
-                ))
-            })?
-            .piece;
+        let (coupon_window, coupon) = active_coupon.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "no coupon window covers [{s}, {e}); coupon program must cover the \
+                 full [issue, maturity] horizon"
+            ))
+        })?;
 
-        while payment_stack.last().is_some_and(|top| top.window.end <= s) {
+        while payment_stack.last().is_some_and(|(top, _)| top.end <= s) {
             payment_stack.pop();
         }
         while let Some(&piece) = payment_pieces.get(payment_idx) {
-            if piece.window.start > s {
+            if piece.0.start > s {
                 break;
             }
             payment_idx += 1;
-            if let Some(&top) = payment_stack.last()
-                && !top.window.contains_window(piece.window)
+            if let Some((top, _)) = payment_stack.last()
+                && !top.contains_window(piece.0)
             {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "overlapping payment windows [{}, {}) and [{}, {}) cover [{s}, {e}) \
                      without containment; nest payment windows or make them disjoint",
-                    top.window.start, top.window.end, piece.window.start, piece.window.end
+                    top.start, top.end, piece.0.start, piece.0.end
                 )));
             }
             payment_stack.push(piece);
         }
         let split = payment_stack
             .last()
-            .map(|p| p.piece.split)
-            .unwrap_or_else(|| chosen_coupon.coupon.coupon_type());
-        let schedule = chosen_coupon.coupon.schedule();
+            .map_or_else(|| coupon.coupon_type(), |(_, split)| **split);
+        let schedule = coupon.schedule();
 
         let periods =
             generate_compiled_periods(&BuildPeriodsParams::from_schedule(schedule, s, e, None))?;
@@ -435,7 +369,7 @@ pub(super) fn compute_coupon_schedules(
         }
         previous_accrual_end = Some(last.period.accrual_end);
 
-        let (quote, steps, floating) = match &chosen_coupon.coupon {
+        let (quote, steps, floating) = match coupon {
             CouponSpec::Fixed(spec, steps) => (spec.rate, steps, None),
             CouponSpec::Float(spec, steps) => {
                 let rate_spec = &spec.rate_spec;
@@ -449,28 +383,20 @@ pub(super) fn compute_coupon_schedules(
                              rate of a whole period"
                         )));
                     }
-                    let reset = rate_spec.reset_frequency;
-                    let payment = schedule.frequency;
-                    let same_cadence =
-                        reset.months() == payment.months() && reset.days() == payment.days();
-                    if let Some(starts) = &builder.term_reset_starts {
-                        for entry in &periods {
-                            if starts.binary_search(&entry.period.accrual_start).is_err() {
-                                return Err(finstack_quant_core::Error::Validation(format!(
-                                    "term reset grid is missing coupon start {}",
-                                    entry.period.accrual_start
-                                )));
-                            }
-                        }
-                    } else if !same_cadence {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "term reset cadence {reset} differs from payment cadence {payment}; supply the instrument's resolved reset starts"
-                        )));
-                    }
-                } else if builder.term_reset_starts.is_some() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "term reset components cannot be applied to an overnight coupon".into(),
-                    ));
+                }
+                // The grid spans the coupon's whole window, so that a payment
+                // window inside it does not move the resets.
+                let reset_starts =
+                    term_reset_starts(rate_spec, schedule, coupon_window.start, coupon_window.end)?;
+                if let Some(starts) = &reset_starts
+                    && let Some(missing) = periods
+                        .iter()
+                        .map(|entry| entry.period.accrual_start)
+                        .find(|start| starts.binary_search(start).is_err())
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "term reset grid is missing coupon start {missing}"
+                    )));
                 }
                 let fixing_calendar_id = rate_spec.get_fixing_calendar_id()?;
                 let fixing_calendar = if fixing_calendar_id == schedule.calendar_id.as_ref() {
@@ -481,7 +407,7 @@ pub(super) fn compute_coupon_schedules(
                 (
                     rate_spec.spread_bp,
                     steps,
-                    Some((rate_spec, fixing_calendar)),
+                    Some((rate_spec, fixing_calendar, reset_starts)),
                 )
             }
         };
@@ -497,16 +423,16 @@ pub(super) fn compute_coupon_schedules(
             )
         });
         for ((coupon_type, quote), periods) in groups {
-            let rate = match floating {
+            let rate = match &floating {
                 None => CouponRate::Fixed(quote),
-                Some((rate_spec, fixing_calendar)) => {
-                    let mut rate_spec = rate_spec.clone();
+                Some((rate_spec, fixing_calendar, reset_starts)) => {
+                    let mut rate_spec = FloatingRateSpec::clone(rate_spec);
                     rate_spec.spread_bp = quote;
                     CouponRate::Floating(Box::new(FloatingTerms::new(
                         rate_spec,
                         coupon_type,
-                        fixing_calendar,
-                        builder.term_reset_starts.clone(),
+                        *fixing_calendar,
+                        reset_starts.clone(),
                     )?))
                 }
             };

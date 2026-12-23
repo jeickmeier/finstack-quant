@@ -670,7 +670,13 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         );
     }
 
-    let materialized = materialize_fixings(&market, [&schedule], origin, horizon).unwrap();
+    let materialized = materialize_fixings(
+        &market,
+        &schedule.get_meta().projected_fixings,
+        origin,
+        horizon,
+    )
+    .unwrap();
     let observations = materialized
         .get_series("FIXING:USD-OIS")
         .unwrap()
@@ -690,7 +696,13 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
             .collect::<Vec<_>>(),
         vec![origin, date!(2025 - 01 - 03)]
     );
-    let repeated = materialize_fixings(&materialized, [&schedule], origin, horizon).unwrap();
+    let repeated = materialize_fixings(
+        &materialized,
+        &schedule.get_meta().projected_fixings,
+        origin,
+        horizon,
+    )
+    .unwrap();
     assert_eq!(
         repeated
             .get_series("FIXING:USD-OIS")
@@ -704,10 +716,15 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
 
     // Accrual has ended on Jan10, but the delayed Jan14 coupon is still owed.
     let before_payment = date!(2025 - 01 - 13);
-    let fully_realized = materialize_fixings(&market, [&schedule], origin, before_payment)
-        .unwrap()
-        .condition(before_payment)
-        .unwrap();
+    let fully_realized = materialize_fixings(
+        &market,
+        &schedule.get_meta().projected_fixings,
+        origin,
+        before_payment,
+    )
+    .unwrap()
+    .condition(before_payment)
+    .unwrap();
     let (_, unpaid_record) = check_compact(&swap, &fully_realized, before_payment, "unpaid");
     assert_ne!(
         swap.value(&fully_realized, before_payment)

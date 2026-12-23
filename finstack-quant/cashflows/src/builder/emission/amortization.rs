@@ -67,35 +67,6 @@ fn pro_rated(amount: Decimal, state: &BuildState) -> Decimal {
     }
 }
 
-fn emit_principal_repayment(
-    d: Date,
-    payment_date: Date,
-    ccy: Currency,
-    outstanding: &mut Decimal,
-    pay: Decimal,
-    new_flows: &mut Vec<CashFlow>,
-) -> finstack_quant_core::Result<()> {
-    let pay = pay.min(*outstanding);
-    if pay <= Decimal::ZERO {
-        return Ok(());
-    }
-
-    // Amortization cash is par: the balance falls by the amount paid
-    // (record CORE-CONVENTIONS-015 #4, #5).
-    let (closing, movement) = super::post_modelled_principal(
-        Money::from_decimal(*outstanding, ccy),
-        Money::from_decimal(-pay, ccy),
-    )?;
-    let cash = movement.checked_neg();
-    new_flows.push(
-        CashFlowParams::new(payment_date, None, cash, CFKind::Amortization, 0.0, None)
-            .with_principal(movement, d)
-            .build()?,
-    );
-    *outstanding = closing.amount_decimal();
-    Ok(())
-}
-
 /// Apply `ForwardOrder` prepayment crediting to a raw scheduled installment.
 fn apply_forward_credit(raw_pay: Decimal, state: &mut BuildState) -> Decimal {
     if raw_pay <= Decimal::ZERO || state.prepayment_credit_pool <= Decimal::ZERO {
@@ -313,17 +284,6 @@ pub(in crate::builder) fn emit_amortization_on(
 
     let opening = Money::from_decimal(state.outstanding, ccy);
     let payoff_to = |target: Decimal, reserved: Decimal| {
-        let s1 = state.outstanding.scale().max(target.scale());
-        if let Some(d1) = state.outstanding.checked_sub(target)
-            && d1.scale() == s1
-        {
-            let s2 = d1.scale().max(reserved.scale());
-            if let Some(d2) = d1.checked_sub(reserved)
-                && d2.scale() == s2
-            {
-                return Ok(d2.max(Decimal::ZERO));
-            }
-        }
         opening
             .checked_sum_exact([
                 Money::from_decimal(-target, ccy),
@@ -556,15 +516,21 @@ pub(in crate::builder) fn emit_amortization_on(
     if pay <= Decimal::ZERO {
         return Ok(());
     }
-    let payment_date = boundary_payment_date.unwrap_or(d);
-    emit_principal_repayment(
-        d,
-        payment_date,
-        ccy,
-        &mut state.outstanding,
-        pay,
-        &mut state.flows,
-    )?;
+    let pay = pay.min(state.outstanding);
+    if pay > Decimal::ZERO {
+        // Amortization cash is par: the balance falls by the amount paid
+        // (record CORE-CONVENTIONS-015 #4, #5).
+        let (closing, movement) =
+            super::post_modelled_principal(opening, Money::from_decimal(-pay, ccy))?;
+        let payment_date = boundary_payment_date.unwrap_or(d);
+        let cash = movement.checked_neg();
+        state.flows.push(
+            CashFlowParams::new(payment_date, None, cash, CFKind::Amortization, 0.0, None)
+                .with_principal(movement, d)
+                .build()?,
+        );
+        state.outstanding = closing.amount_decimal();
+    }
     state.end_prepayment_credits(&setup.rule);
     Ok(())
 }

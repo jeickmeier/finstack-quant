@@ -17,8 +17,7 @@ use finstack_quant_core::{FxHashMap, InputError};
 use rust_decimal::Decimal;
 
 use super::compiler::{
-    CouponProgramPiece, FeeSchedules, PaymentProgramPiece, build_fee_schedules,
-    compute_coupon_schedules,
+    CouponSpec, FeeSchedules, ProgramWindow, build_fee_schedules, compute_coupon_schedules,
 };
 use super::date_generation::{CompiledPeriod, continue_grid};
 use super::emission::{ProjectedCoupons, generated_principal};
@@ -666,9 +665,8 @@ pub struct CashFlowBuilder {
     pub(super) maturity: Option<Date>,
     pub(super) fees: Vec<FeeSpec>,
     pub(super) principal_events: Vec<PrincipalEventSpec>,
-    pub(super) coupon_program: Vec<CouponProgramPiece>,
-    pub(super) term_reset_starts: Option<std::sync::Arc<[Date]>>,
-    pub(super) payment_program: Vec<PaymentProgramPiece>,
+    pub(super) coupon_program: Vec<(ProgramWindow, CouponSpec)>,
+    pub(super) payment_program: Vec<(ProgramWindow, CouponType)>,
     pub(super) coupon_type_steps: Vec<(Date, CouponType)>,
     /// Whether to emit issue funding and maturity redemption notionals.
     pub(super) principal_exchange: PrincipalExchange,
@@ -701,21 +699,6 @@ impl std::fmt::Display for CashFlowBuilder {
 }
 
 impl CashFlowBuilder {
-    /// Supply the economic starts of term-index components resolved by the instrument.
-    ///
-    /// Each component fixes once and settles on its parent coupon's payment or
-    /// capitalization date. Principal installments keep the parent payment grid.
-    ///
-    /// # Arguments
-    ///
-    /// * `starts` - Strictly increasing contractual starts including the first
-    ///   accrual start of every term coupon. The compiler rejects a missing
-    ///   parent start or a date outside the instrument horizon.
-    pub fn term_reset_starts(&mut self, starts: Vec<Date>) -> &mut Self {
-        self.term_reset_starts = Some(starts.into());
-        self
-    }
-
     /// Build the cashflow schedule.
     ///
     /// Floating rate coupons use observed fixings and forward rates:

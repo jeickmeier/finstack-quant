@@ -808,7 +808,7 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
     close(known[0].value.expect("raw fixing"), expected);
     let realized = finstack_quant_cashflows::fixings::materialize_fixings(
         &market,
-        [&schedule],
+        &schedule.get_meta().projected_fixings,
         date("2025-01-02"),
         date("2025-01-07"),
     )

@@ -1630,7 +1630,9 @@ mod slice3_regressions {
         let s2 = s(0.0300000000001);
         let err = materialize_fixings(
             &MarketContext::new(),
-            [&s1, &s2],
+            [&s1, &s2]
+                .into_iter()
+                .flat_map(|s| &s.get_meta().projected_fixings),
             d(2025, Month::January, 2),
             d(2025, Month::January, 7),
         )

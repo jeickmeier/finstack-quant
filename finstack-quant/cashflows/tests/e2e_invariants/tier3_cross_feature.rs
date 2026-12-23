@@ -311,8 +311,13 @@ fn tier3_level_payment_with_floating_term_and_overnight_resets() {
     assert!((ov_coupons[1].get_amount().amount() - 11623.03990647583).abs() < 1e-6);
     assert!((ov_jul1_amort.get_amount().amount() - 66627.08330210701).abs() < 1e-6);
 
-    let rolled = materialize_fixings(&ov_market, [&s_ov_before], old_date, new_date)
-        .expect("materialize overnight fixings");
+    let rolled = materialize_fixings(
+        &ov_market,
+        &s_ov_before.get_meta().projected_fixings,
+        old_date,
+        new_date,
+    )
+    .expect("materialize overnight fixings");
     let s_ov_after = b_ov
         .build(Some(&rolled), Some(new_date))
         .expect("overnight level payment after roll");
@@ -892,8 +897,15 @@ fn tier3_merge_schedules_materialize_fixings_aggregate_by_period_and_ladder() {
     assert!(!merged_usd.get_meta().projected_fixings.is_empty());
 
     // Roll all schedules together via materialize_fixings.
-    let rolled =
-        materialize_fixings(&market, [&merged_usd, &s3], old_date, new_date).expect("materialize");
+    let rolled = materialize_fixings(
+        &market,
+        [&merged_usd, &s3]
+            .into_iter()
+            .flat_map(|s| &s.get_meta().projected_fixings),
+        old_date,
+        new_date,
+    )
+    .expect("materialize");
     assert!(rolled.get_series("FIXING:USD-SOFR").is_ok());
     assert!(rolled.get_series("FIXING:USD-SOFR-3M").is_ok());
     assert!(rolled.get_series("FIXING:EUR-ESTR").is_ok());
@@ -989,8 +1001,11 @@ fn tier3_overnight_shift_lockout_simple_avg_fixings_roll_and_accrual_index() {
         assert_eq!(s0.get_meta().overnight_coupons.len(), 2);
 
         let rolled_mat =
-            materialize_fixings(&market, [&s0], as_of_0, as_of_1).expect("materialize");
-        let rolled_proj = project_fixings(&market, &s0, as_of_0, as_of_1).expect("project");
+            materialize_fixings(&market, &s0.get_meta().projected_fixings, as_of_0, as_of_1)
+                .expect("materialize");
+        let rolled_proj =
+            project_fixings(&market, &s0.get_meta().projected_fixings, as_of_0, as_of_1)
+                .expect("project");
 
         for rolled in [&rolled_mat, &rolled_proj] {
             let s1 = b.build(Some(rolled), Some(as_of_1)).expect("s1");
