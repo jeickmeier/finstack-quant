@@ -1,6 +1,10 @@
-//! Serde wire type for [`super::Performance`]; caches are rebuilt on load.
+//! Serde wire type for [`super::Performance`]; drawdown paths are rebuilt on load.
 
+use super::engine::{
+    check_panel_inputs, find_invalid_ticker, validate_observed_returns, validate_ticker_names,
+};
 use super::{Performance, TickerSpan, invalid_return_series};
+use crate::returns::pairwise_returns;
 use finstack_quant_core::dates::{Date, PeriodKind};
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]
@@ -25,36 +29,85 @@ impl TryFrom<PerformanceState> for Performance {
     type Error = finstack_quant_core::Error;
 
     fn try_from(state: PerformanceState) -> Result<Self, Self::Error> {
-        let benchmark = state
-            .benchmark_idx
-            .map(|index| {
-                state.ticker_names.get(index).cloned().ok_or_else(|| {
-                    invalid_return_series("<panel>", index, "benchmark index out of range")
-                })
-            })
-            .transpose()?;
-        if state.start_idx > state.end_idx
-            || state.end_idx > state.price_dates.len().saturating_sub(1)
+        if let Some(index) = state.benchmark_idx
+            && index >= state.ticker_names.len()
         {
+            return Err(invalid_return_series(
+                "<panel>",
+                index,
+                "benchmark index out of range",
+            ));
+        }
+        let grid_len = state.price_dates.len().saturating_sub(1);
+        if state.start_idx > state.end_idx || state.end_idx > grid_len {
             return Err(invalid_return_series(
                 "<panel>",
                 state.start_idx,
                 "active window out of range",
             ));
         }
-        let mut perf = Self::assemble(
-            state.price_dates,
-            state.returns,
-            state.prices,
-            state.return_spans,
-            state.ticker_names,
-            benchmark.as_deref(),
-            state.frequency,
+        let n_columns = state.returns.len();
+        check_panel_inputs(
+            &state.price_dates,
+            n_columns,
+            state.ticker_names.len(),
+            "returns",
         )?;
-        perf.start_idx = state.start_idx;
-        perf.end_idx = state.end_idx;
-        perf.refresh_active_drawdown_cache()?;
-        Ok(perf)
+        validate_ticker_names(&state.ticker_names)?;
+        let mismatch = |field: &str, len: usize| {
+            invalid_return_series(
+                "<panel>",
+                0,
+                format!("{field}.len() = {len} does not match returns.len() = {n_columns}"),
+            )
+        };
+        if state.return_spans.len() != n_columns {
+            return Err(mismatch("return_spans", state.return_spans.len()));
+        }
+        if let Some(prices) = &state.prices
+            && prices.len() != n_columns
+        {
+            return Err(mismatch("prices", prices.len()));
+        }
+        for (i, ((column, span), ticker)) in state
+            .returns
+            .iter()
+            .zip(&state.return_spans)
+            .zip(&state.ticker_names)
+            .enumerate()
+        {
+            if span.start >= span.end || span.end > grid_len || span.len() != column.len() {
+                return Err(invalid_return_series(
+                    ticker,
+                    span.start,
+                    "return span does not match its column or date grid",
+                ));
+            }
+            validate_observed_returns(column, ticker, span.start)?;
+            // The drawdown path and the return statistics must describe one history.
+            if let Some(prices) = &state.prices
+                && pairwise_returns(&prices[i])? != *column
+            {
+                return Err(invalid_return_series(
+                    ticker,
+                    span.start,
+                    "price levels do not reproduce the stored returns",
+                ));
+            }
+        }
+        Self {
+            price_dates: state.price_dates,
+            returns: state.returns,
+            prices: state.prices,
+            return_spans: state.return_spans,
+            ticker_names: state.ticker_names,
+            benchmark_idx: state.benchmark_idx,
+            drawdowns: Vec::new(),
+            frequency: state.frequency,
+            start_idx: state.start_idx,
+            end_idx: state.end_idx,
+        }
+        .with_drawdowns()
     }
 }
 
@@ -103,13 +156,7 @@ impl TryFrom<LookbackReturnsState> for super::LookbackReturns {
 impl super::LookbackReturns {
     pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
         let error = |message: &str| finstack_quant_core::Error::Validation(message.to_string());
-        let mut names = std::collections::HashSet::new();
-        if self.ticker_names.is_empty()
-            || self
-                .ticker_names
-                .iter()
-                .any(|name| name.trim().is_empty() || !names.insert(name))
-        {
+        if self.ticker_names.is_empty() || find_invalid_ticker(&self.ticker_names).is_some() {
             return Err(error("lookback ticker names must be nonempty and unique"));
         }
         let starts = super::lookback_starts(self.ref_date, self.fiscal_config)?;

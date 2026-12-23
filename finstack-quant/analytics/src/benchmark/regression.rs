@@ -6,7 +6,9 @@ use finstack_quant_core::math::stats::exact::{
     exact_pair, rational, rational_sqrt, rational_to_f64 as rational_output,
 };
 use finstack_quant_core::math::summation::neumaier_sum;
-use finstack_quant_core::validation::{require_with, validate_f64_slice_finite};
+use finstack_quant_core::validation::{
+    require_with, validate_f64_positive, validate_f64_slice_finite,
+};
 use finstack_quant_core::wire::NonFiniteFields;
 use finstack_quant_core::{Error, Result};
 use num_traits::{Signed, ToPrimitive, Zero};
@@ -170,22 +172,20 @@ pub(super) struct Fit {
     pub(super) se: f64,
 }
 
-pub(super) fn fit(
-    portfolio: &[f64],
-    benchmark: &[f64],
-    uncertainty: bool,
-    fit_stats: bool,
-) -> Result<Fit> {
-    validate_pairs(portfolio, benchmark)?;
-    fit_validated(portfolio, benchmark, uncertainty, fit_stats)
+/// What a fit reports beside the slope and the two means; the rest is NaN.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FitDetail {
+    SlopeOnly,
+    RSquared,
+    StdErr,
 }
 
-fn fit_validated(
-    portfolio: &[f64],
-    benchmark: &[f64],
-    uncertainty: bool,
-    fit_stats: bool,
-) -> Result<Fit> {
+pub(super) fn fit(portfolio: &[f64], benchmark: &[f64], detail: FitDetail) -> Result<Fit> {
+    validate_pairs(portfolio, benchmark)?;
+    fit_validated(portfolio, benchmark, detail)
+}
+
+fn fit_validated(portfolio: &[f64], benchmark: &[f64], detail: FitDetail) -> Result<Fit> {
     let n = portfolio.len();
     let undefined = Fit {
         beta: f64::NAN,
@@ -197,7 +197,7 @@ fn fit_validated(
     let Some(beta) = finstack_quant_core::math::stats::simple_slope(benchmark, portfolio)? else {
         return Ok(undefined);
     };
-    if !uncertainty && !fit_stats {
+    if detail == FitDetail::SlopeOnly {
         return Ok(Fit {
             beta,
             mean_portfolio: finstack_quant_core::math::stats::mean(portfolio)?.unwrap_or(f64::NAN),
@@ -220,10 +220,10 @@ fn fit_validated(
     let cross = finite(cross_sum + cross_comp)?;
     let cross_size = finite(size_sum + size_comp)?;
     if cross.abs() <= f64::EPSILON.sqrt() * cross_size {
-        return exact_fit(portfolio, benchmark, uncertainty, fit_stats);
+        return exact_fit(portfolio, benchmark, detail);
     }
     let normalized_slope = cross / b.sum_squares;
-    let residual_ss = if uncertainty {
+    let residual_ss = if detail == FitDetail::StdErr {
         neumaier_sum(p.values.iter().zip(&b.values).map(|(x, y)| {
             let residual = (-normalized_slope).mul_add(*y, *x);
             residual * residual
@@ -231,18 +231,18 @@ fn fit_validated(
     } else {
         0.0
     };
-    if uncertainty && portfolio.len() >= 3 && residual_ss <= f64::EPSILON.sqrt() * p.sum_squares {
-        return exact_fit(portfolio, benchmark, uncertainty, fit_stats);
+    if detail == FitDetail::StdErr && n >= 3 && residual_ss <= f64::EPSILON.sqrt() * p.sum_squares {
+        return exact_fit(portfolio, benchmark, detail);
     }
     if !residual_ss.is_finite() || residual_ss < 0.0 {
         return Err(calculation("invalid centered residual variation"));
     }
-    let r_squared = if fit_stats {
+    let r_squared = if detail == FitDetail::RSquared {
         centered_r_squared(&p, &b, cross)?
     } else {
         f64::NAN
     };
-    let se = if !uncertainty || n < 3 {
+    let se = if detail != FitDetail::StdErr || n < 3 {
         f64::NAN
     } else if p.scale == 0.0 || residual_ss == 0.0 {
         0.0
@@ -262,21 +262,16 @@ fn fit_validated(
     })
 }
 
-pub(super) fn exact_fit(
-    portfolio: &[f64],
-    benchmark: &[f64],
-    uncertainty: bool,
-    fit_stats: bool,
-) -> Result<Fit> {
+fn exact_fit(portfolio: &[f64], benchmark: &[f64], detail: FitDetail) -> Result<Fit> {
     let pair = exact_pair(benchmark, portfolio)?;
     let slope = &pair.sxy / &pair.sxx;
     let beta = rational_output(&slope)?;
-    let r_squared = if !fit_stats || pair.syy.is_zero() {
+    let r_squared = if detail != FitDetail::RSquared || pair.syy.is_zero() {
         f64::NAN
     } else {
         rational_output(&((&pair.sxy * &pair.sxy) / (&pair.sxx * &pair.syy)))?
     };
-    let se = if !uncertainty || portfolio.len() < 3 {
+    let se = if detail != FitDetail::StdErr || portfolio.len() < 3 {
         f64::NAN
     } else {
         let sse = &pair.syy - (&pair.sxy * &pair.sxy) / &pair.sxx;
@@ -367,6 +362,46 @@ pub(super) fn exact_active(
     })
 }
 
+fn validate_active_request(returns: &[f64], benchmark: &[f64], ann_factor: f64) -> Result<()> {
+    validate_pairs(returns, benchmark)?;
+    validate_f64_positive(ann_factor, "observation frequency")
+}
+
+/// Mean and sample SD of the active returns; absent when they need exact arithmetic.
+fn active_moments(returns: &[f64], benchmark: &[f64]) -> Option<(f64, f64)> {
+    let active: Vec<f64> = returns.iter().zip(benchmark).map(|(p, b)| p - b).collect();
+    if active.iter().any(|x| !x.is_finite()) {
+        return None;
+    }
+    crate::risk_metrics::mean_sample_sd(&active).ok()
+}
+
+fn annualized_active_risk(
+    returns: &[f64],
+    benchmark: &[f64],
+    ann_factor: f64,
+    moments: Option<(f64, f64)>,
+) -> Result<f64> {
+    // Zero dispersion is certain only when neither series moves.
+    let moves = |values: &[f64]| values.windows(2).any(|w| w[0] - w[1] != 0.0);
+    moments
+        .filter(|&(_, sd)| sd != 0.0 || !(moves(returns) || moves(benchmark)))
+        .and_then(|(_, sd)| finite(sd * ann_factor.sqrt()).ok())
+        .map_or_else(|| exact_active(returns, benchmark, ann_factor, false), Ok)
+}
+
+fn active_reward_to_risk(
+    returns: &[f64],
+    benchmark: &[f64],
+    ann_factor: f64,
+    moments: Option<(f64, f64)>,
+) -> Result<f64> {
+    moments
+        .filter(|&(_, sd)| sd != 0.0)
+        .and_then(|(mean, sd)| product_ratio(mean, ann_factor.sqrt(), sd).ok())
+        .map_or_else(|| exact_active(returns, benchmark, ann_factor, true), Ok)
+}
+
 /// Annualized sample SD of exactly paired arithmetic active returns.
 ///
 /// # Arguments
@@ -377,25 +412,12 @@ pub(super) fn exact_active(
 /// # Errors
 /// Rejects invalid pairing/frequency and unrepresentable calculations.
 pub(crate) fn tracking_error(returns: &[f64], benchmark: &[f64], ann_factor: f64) -> Result<f64> {
-    validate_pairs(returns, benchmark)?;
-    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
+    validate_active_request(returns, benchmark, ann_factor)?;
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
-    let active: Vec<f64> = returns.iter().zip(benchmark).map(|(p, b)| p - b).collect();
-    if active.iter().any(|x| !x.is_finite()) {
-        return exact_active(returns, benchmark, ann_factor, false);
-    }
-    let Ok((_, sd)) = crate::risk_metrics::mean_sample_sd(&active) else {
-        return exact_active(returns, benchmark, ann_factor, false);
-    };
-    if sd == 0.0
-        && (returns.windows(2).any(|w| w[0] - w[1] != 0.0)
-            || benchmark.windows(2).any(|w| w[0] - w[1] != 0.0))
-    {
-        return exact_active(returns, benchmark, ann_factor, false);
-    }
-    finite(sd * ann_factor.sqrt()).or_else(|_| exact_active(returns, benchmark, ann_factor, false))
+    let moments = active_moments(returns, benchmark);
+    annualized_active_risk(returns, benchmark, ann_factor, moments)
 }
 
 /// Annual arithmetic active reward divided by annualized sample active risk.
@@ -409,23 +431,12 @@ pub(crate) fn information_ratio(
     benchmark: &[f64],
     ann_factor: f64,
 ) -> Result<f64> {
-    validate_pairs(returns, benchmark)?;
-    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
+    validate_active_request(returns, benchmark, ann_factor)?;
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
-    let active: Vec<f64> = returns.iter().zip(benchmark).map(|(p, b)| p - b).collect();
-    if active.iter().any(|x| !x.is_finite()) {
-        return exact_active(returns, benchmark, ann_factor, true);
-    }
-    let Ok((mean, sd)) = crate::risk_metrics::mean_sample_sd(&active) else {
-        return exact_active(returns, benchmark, ann_factor, true);
-    };
-    if sd == 0.0 {
-        return exact_active(returns, benchmark, ann_factor, true);
-    }
-    product_ratio(mean, ann_factor.sqrt(), sd)
-        .or_else(|_| exact_active(returns, benchmark, ann_factor, true))
+    let moments = active_moments(returns, benchmark);
+    active_reward_to_risk(returns, benchmark, ann_factor, moments)
 }
 
 /// Squared Pearson correlation of exactly paired finite observations.
@@ -462,42 +473,16 @@ pub(crate) fn pair_summary_metrics(
     benchmark: &[f64],
     ann_factor: f64,
 ) -> Result<(f64, f64, f64)> {
-    validate_pairs(returns, benchmark)?;
-    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
+    validate_active_request(returns, benchmark, ann_factor)?;
     if returns.len() < 2 {
         return Ok((f64::NAN, f64::NAN, f64::NAN));
     }
-    let active: Vec<f64> = returns.iter().zip(benchmark).map(|(p, b)| p - b).collect();
-    let (te, ir) = if active.iter().any(|x| !x.is_finite()) {
-        (
-            exact_active(returns, benchmark, ann_factor, false)?,
-            exact_active(returns, benchmark, ann_factor, true)?,
-        )
-    } else if let Ok((mean, sd)) = crate::risk_metrics::mean_sample_sd(&active) {
-        let te = if sd == 0.0
-            && (returns.windows(2).any(|w| w[0] - w[1] != 0.0)
-                || benchmark.windows(2).any(|w| w[0] - w[1] != 0.0))
-        {
-            exact_active(returns, benchmark, ann_factor, false)?
-        } else {
-            finite(sd * ann_factor.sqrt())
-                .or_else(|_| exact_active(returns, benchmark, ann_factor, false))?
-        };
-        let ir = if sd == 0.0 {
-            exact_active(returns, benchmark, ann_factor, true)?
-        } else {
-            product_ratio(mean, ann_factor.sqrt(), sd)
-                .or_else(|_| exact_active(returns, benchmark, ann_factor, true))?
-        };
-        (te, ir)
-    } else {
-        (
-            exact_active(returns, benchmark, ann_factor, false)?,
-            exact_active(returns, benchmark, ann_factor, true)?,
-        )
-    };
-    let r2 = r_squared_validated(returns, benchmark)?;
-    Ok((te, ir, r2))
+    let moments = active_moments(returns, benchmark);
+    Ok((
+        annualized_active_risk(returns, benchmark, ann_factor, moments)?,
+        active_reward_to_risk(returns, benchmark, ann_factor, moments)?,
+        r_squared_validated(returns, benchmark)?,
+    ))
 }
 
 /// OLS beta result with standard error and 95% confidence interval.
@@ -532,7 +517,7 @@ pub struct BetaResult {
     /// estimates are [`f64::NAN`]. Required in the serialized result.
     pub n_obs: usize,
     /// Two-sided confidence level of `ci_lower`/`ci_upper` as a decimal
-    /// probability (`0.95` = 95%). The interval is
+    /// probability, always `0.95`. The interval is
     /// `beta ± t_{n_obs − 2, (1 + confidence_level) / 2} × std_err`.
     pub confidence_level: f64,
 }
@@ -616,7 +601,7 @@ impl NonFiniteFields for BetaResult {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn beta(portfolio: &[f64], benchmark: &[f64]) -> Result<BetaResult> {
-    let estimate = fit(portfolio, benchmark, true, false)?;
+    let estimate = fit(portfolio, benchmark, FitDetail::StdErr)?;
     let mut result = BetaResult {
         beta: estimate.beta,
         std_err: estimate.se,
@@ -734,7 +719,7 @@ pub(crate) fn greeks(
     risk_free_rate: f64,
 ) -> Result<GreeksResult> {
     let cash = crate::returns::periodic_risk_free_rate(risk_free_rate, ann_factor)?;
-    let estimate = fit(returns, benchmark, false, true)?;
+    let estimate = fit(returns, benchmark, FitDetail::RSquared)?;
     let alpha = if estimate.beta.is_nan() {
         f64::NAN
     } else {
@@ -755,8 +740,9 @@ pub(crate) fn greeks(
 }
 
 /// Complete-window OLS/Jensen point estimates, labelled by window end dates.
-#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "RollingGreeksWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct RollingGreeks {
     /// Strictly increasing return-ending dates, one per completed window.
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
@@ -771,20 +757,20 @@ pub struct RollingGreeks {
     pub betas: Vec<f64>,
 }
 
-impl<'de> serde::Deserialize<'de> for RollingGreeks {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Wire {
-            dates: Vec<Date>,
-            #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
-            alphas: Vec<f64>,
-            #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
-            betas: Vec<f64>,
-        }
-        let wire = Wire::deserialize(deserializer)?;
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RollingGreeksWire {
+    dates: Vec<Date>,
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
+    alphas: Vec<f64>,
+    #[serde(with = "finstack_quant_core::wire::non_finite_f64_seq")]
+    betas: Vec<f64>,
+}
+
+impl TryFrom<RollingGreeksWire> for RollingGreeks {
+    type Error = Error;
+
+    fn try_from(wire: RollingGreeksWire) -> Result<Self> {
         if wire.dates.len() != wire.alphas.len()
             || wire.dates.len() != wire.betas.len()
             || wire.dates.windows(2).any(|w| w[0] >= w[1])
@@ -794,8 +780,8 @@ impl<'de> serde::Deserialize<'de> for RollingGreeks {
                 .zip(&wire.betas)
                 .any(|(a, b)| a.is_infinite() || b.is_infinite() || a.is_nan() != b.is_nan())
         {
-            return Err(serde::de::Error::custom(
-                "invalid rolling greeks dates, shape or coefficient domain",
+            return Err(Error::Validation(
+                "invalid rolling greeks dates, shape or coefficient domain".into(),
             ));
         }
         Ok(Self {
@@ -806,36 +792,56 @@ impl<'de> serde::Deserialize<'de> for RollingGreeks {
     }
 }
 
-pub(super) fn recompute_rolling_greeks_sums(
-    returns: &[f64],
-    benchmark: &[f64],
+/// Compensated sums over one window of `r`, `b`, `r * b` and `b * b`, each
+/// observation less the window's first one at the last rebuild.
+///
+/// Overflow leaves a nonfinite total until the next rebuild.
+struct WindowSums {
     shift_r: f64,
     shift_b: f64,
-) -> Option<(f64, f64, f64, f64)> {
-    let mut sr_sum = 0.0_f64;
-    let mut sr_comp = 0.0_f64;
-    let mut sb_sum = 0.0_f64;
-    let mut sb_comp = 0.0_f64;
-    let mut srb_sum = 0.0_f64;
-    let mut srb_comp = 0.0_f64;
-    let mut sb2_sum = 0.0_f64;
-    let mut sb2_comp = 0.0_f64;
-    for (&r, &b) in returns.iter().zip(benchmark) {
-        let dr = r - shift_r;
-        let db = b - shift_b;
-        neumaier_step(&mut sr_sum, &mut sr_comp, dr);
-        neumaier_step(&mut sb_sum, &mut sb_comp, db);
-        neumaier_step(&mut srb_sum, &mut srb_comp, dr * db);
-        neumaier_step(&mut sb2_sum, &mut sb2_comp, db * db);
+    sum: [f64; 4],
+    comp: [f64; 4],
+}
+
+impl WindowSums {
+    fn of(returns: &[f64], benchmark: &[f64]) -> Self {
+        let mut sums = Self {
+            shift_r: returns[0],
+            shift_b: benchmark[0],
+            sum: [0.0; 4],
+            comp: [0.0; 4],
+        };
+        for (&r, &b) in returns.iter().zip(benchmark) {
+            sums.add(sums.terms(r, b));
+        }
+        sums.sum = sums.totals();
+        sums.comp = [0.0; 4];
+        sums
     }
-    let sr = sr_sum + sr_comp;
-    let sb = sb_sum + sb_comp;
-    let srb = srb_sum + srb_comp;
-    let sb2 = sb2_sum + sb2_comp;
-    if sr.is_finite() && sb.is_finite() && srb.is_finite() && sb2.is_finite() {
-        Some((sr, sb, srb, sb2))
-    } else {
-        None
+
+    #[inline(always)]
+    fn terms(&self, r: f64, b: f64) -> [f64; 4] {
+        let (dr, db) = (r - self.shift_r, b - self.shift_b);
+        [dr, db, dr * db, db * db]
+    }
+
+    #[inline(always)]
+    fn add(&mut self, terms: [f64; 4]) {
+        for ((sum, comp), term) in self.sum.iter_mut().zip(&mut self.comp).zip(terms) {
+            neumaier_step(sum, comp, term);
+        }
+    }
+
+    #[inline(always)]
+    fn replace(&mut self, outgoing: (f64, f64), incoming: (f64, f64)) {
+        let old = self.terms(outgoing.0, outgoing.1);
+        let new = self.terms(incoming.0, incoming.1);
+        self.add(std::array::from_fn(|k| new[k] - old[k]));
+    }
+
+    #[inline(always)]
+    fn totals(&self) -> [f64; 4] {
+        std::array::from_fn(|k| self.sum[k] + self.comp[k])
     }
 }
 
@@ -890,27 +896,7 @@ pub(crate) fn rolling_greeks(
     let inv_w = 1.0 / w;
     let eps_sqrt = f64::EPSILON.sqrt();
     let alpha_tol_base = eps_sqrt * ann_factor;
-    let mut shift_r = returns[0];
-    let mut shift_b = benchmark[0];
-    let mut sr_sum = 0.0_f64;
-    let mut sr_comp = 0.0_f64;
-    let mut sb_sum = 0.0_f64;
-    let mut sb_comp = 0.0_f64;
-    let mut srb_sum = 0.0_f64;
-    let mut srb_comp = 0.0_f64;
-    let mut sb2_sum = 0.0_f64;
-    let mut sb2_comp = 0.0_f64;
-    let mut acc_valid = if let Some((sr, sb, srb, sb2)) =
-        recompute_rolling_greeks_sums(&returns[..window], &benchmark[..window], shift_r, shift_b)
-    {
-        sr_sum = sr;
-        sb_sum = sb;
-        srb_sum = srb;
-        sb2_sum = sb2;
-        true
-    } else {
-        false
-    };
+    let mut sums = WindowSums::of(&returns[..window], &benchmark[..window]);
     let mut steps_since_recompute = 0usize;
     let mut variance_scale = 0.0_f64;
     let mut cov_scale = 0.0_f64;
@@ -918,16 +904,7 @@ pub(crate) fn rolling_greeks(
     let mut b_scale = 0.0_f64;
 
     for i in window..=n {
-        let (mut sr, mut sb, mut srb, mut sb2) = if acc_valid {
-            (
-                sr_sum + sr_comp,
-                sb_sum + sb_comp,
-                srb_sum + srb_comp,
-                sb2_sum + sb2_comp,
-            )
-        } else {
-            (f64::NAN, f64::NAN, f64::NAN, f64::NAN)
-        };
+        let [mut sr, mut sb, mut srb, mut sb2] = sums.totals();
         let mut denom = w * sb2 - sb * sb;
         // Remember the largest power-sum scale since the last rebuild:
         // removing an outlier can leave rounding residue even when the
@@ -941,45 +918,15 @@ pub(crate) fn rolling_greeks(
             || (cov_scale > 0.0 && (w * srb - sb * sr).abs() <= eps_sqrt * cov_scale)
             || (r_scale > 0.0
                 && (sr.abs() <= eps_sqrt * r_scale
-                    || (sr + w * shift_r).abs() <= eps_sqrt * sr.abs()))
+                    || (sr + w * sums.shift_r).abs() <= eps_sqrt * sr.abs()))
             || (b_scale > 0.0
                 && (sb.abs() <= eps_sqrt * b_scale
-                    || (sb + w * shift_b).abs() <= eps_sqrt * sb.abs()));
-        let sums_non_finite =
-            !(sr.is_finite() && sb.is_finite() && srb.is_finite() && sb2.is_finite());
-        if cancellation
-            || sums_non_finite
-            || steps_since_recompute >= ROLLING_GREEKS_RECOMPUTE_INTERVAL
+                    || (sb + w * sums.shift_b).abs() <= eps_sqrt * sb.abs()));
+        let overflowed = ![sr, sb, srb, sb2].iter().all(|total| total.is_finite());
+        if cancellation || overflowed || steps_since_recompute >= ROLLING_GREEKS_RECOMPUTE_INTERVAL
         {
-            let start = i - window;
-            shift_r = returns[start];
-            shift_b = benchmark[start];
-            if let Some((r, b, rb, b2)) = recompute_rolling_greeks_sums(
-                &returns[start..i],
-                &benchmark[start..i],
-                shift_r,
-                shift_b,
-            ) {
-                sr = r;
-                sb = b;
-                srb = rb;
-                sb2 = b2;
-                sr_sum = r;
-                sr_comp = 0.0;
-                sb_sum = b;
-                sb_comp = 0.0;
-                srb_sum = rb;
-                srb_comp = 0.0;
-                sb2_sum = b2;
-                sb2_comp = 0.0;
-                acc_valid = true;
-            } else {
-                sr = f64::NAN;
-                sb = f64::NAN;
-                srb = f64::NAN;
-                sb2 = f64::NAN;
-                acc_valid = false;
-            }
+            sums = WindowSums::of(&returns[i - window..i], &benchmark[i - window..i]);
+            [sr, sb, srb, sb2] = sums.totals();
             steps_since_recompute = 0;
             variance_scale = (w * sb2).abs() + sb * sb;
             cov_scale = (w * srb).abs() + (sb * sr).abs();
@@ -990,13 +937,13 @@ pub(crate) fn rolling_greeks(
         // A cancelled power-sum state is rebuilt using bounded centered
         // coordinates before a field is classified as unavailable.
         let raw_beta = (w * srb - sb * sr) / denom;
-        let mean_r = sr * inv_w + shift_r;
-        let mean_b = sb * inv_w + shift_b;
+        let mean_r = sr * inv_w + sums.shift_r;
+        let mean_b = sb * inv_w + sums.shift_b;
         let raw_alpha = jensen_alpha(mean_r, mean_b, raw_beta, ann_factor, rf_period);
         let (alpha, beta) = if window < 2 {
             (f64::NAN, f64::NAN)
         } else if cancellation
-            || sums_non_finite
+            || overflowed
             || denom <= 0.0
             || raw_beta == 0.0
             || raw_alpha.abs()
@@ -1007,8 +954,7 @@ pub(crate) fn rolling_greeks(
             let estimate = fit_validated(
                 &returns[i - window..i],
                 &benchmark[i - window..i],
-                false,
-                false,
+                FitDetail::SlopeOnly,
             )?;
             if estimate.beta.is_nan() {
                 (f64::NAN, f64::NAN)
@@ -1031,31 +977,10 @@ pub(crate) fn rolling_greeks(
         betas.push(beta);
 
         if i < n {
-            let old_r = returns[i - window] - shift_r;
-            let old_b = benchmark[i - window] - shift_b;
-            let new_r = returns[i] - shift_r;
-            let new_b = benchmark[i] - shift_b;
-            if acc_valid {
-                let d_sr = new_r - old_r;
-                let d_sb = new_b - old_b;
-                let d_srb = new_r * new_b - old_r * old_b;
-                let d_sb2 = new_b * new_b - old_b * old_b;
-                if d_sr.is_finite() && d_sb.is_finite() && d_srb.is_finite() && d_sb2.is_finite() {
-                    neumaier_step(&mut sr_sum, &mut sr_comp, d_sr);
-                    neumaier_step(&mut sb_sum, &mut sb_comp, d_sb);
-                    neumaier_step(&mut srb_sum, &mut srb_comp, d_srb);
-                    neumaier_step(&mut sb2_sum, &mut sb2_comp, d_sb2);
-                    if !(sr_sum.is_finite()
-                        && sb_sum.is_finite()
-                        && srb_sum.is_finite()
-                        && sb2_sum.is_finite())
-                    {
-                        acc_valid = false;
-                    }
-                } else {
-                    acc_valid = false;
-                }
-            }
+            sums.replace(
+                (returns[i - window], benchmark[i - window]),
+                (returns[i], benchmark[i]),
+            );
             steps_since_recompute += 1;
         }
     }

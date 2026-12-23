@@ -33,6 +33,7 @@ struct YearKey {
     rules_len: usize,
     exceptions_len: usize,
     ignore_weekends: bool,
+    open_month_ends: bool,
     id: &'static str,
 }
 
@@ -46,6 +47,7 @@ impl YearKey {
             rules_len: cal.rules.len(),
             exceptions_len: cal.exceptions.len(),
             ignore_weekends: cal.ignore_weekends,
+            open_month_ends: cal.open_month_ends,
             id: cal.id,
         }
     }

@@ -126,6 +126,24 @@ pub fn js_date(value: &JsValue, label: &str) -> Result<Date, JsValue> {
     super::parse_iso_date(&js_string(value, label)?)
 }
 
+/// `[isoDate, value]` pairs, in input order.
+///
+/// # Arguments
+///
+/// * `value` - The JavaScript argument: an array of pairs, or its JSON text.
+/// * `label` - The camelCase argument name, used in the error message.
+///
+/// # Errors
+///
+/// Throws a `TypeError` (`kind: "invalid_type"`) when `value` is not an array
+/// of `[string, number]` pairs and a validation error for a malformed date.
+pub fn js_dated_values(value: &JsValue, label: &str) -> Result<Vec<(Date, f64)>, JsValue> {
+    from_js_json::<Vec<(String, f64)>>(value, label)?
+        .into_iter()
+        .map(|(date, value)| Ok((super::parse_iso_date(&date)?, value)))
+        .collect()
+}
+
 /// An optional ISO-8601 calendar date string: `undefined` and `null` are `None`.
 ///
 /// # Arguments

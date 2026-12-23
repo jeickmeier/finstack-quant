@@ -4,7 +4,7 @@ use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_opt_string, js_st
 use std::sync::Arc;
 
 use super::curve_args::js_compounding;
-use crate::utils::wire::js_date;
+use crate::utils::wire::{js_date, js_dated_values, js_parse};
 use crate::utils::{date_to_iso, parse_iso_date, to_js_err};
 use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::term_structures::ForwardCurve as RustForwardCurve;
@@ -97,27 +97,45 @@ impl JsForwardCurve {
     }
 }
 
+wasm_getters!(JsForwardCurve, ForwardCurve |s| {
+    /// Curve identifier.
+    id -> String = s.inner.id().as_str().to_string();
+    /// Base date as ISO string.
+    base_date as baseDate -> String = date_to_iso(s.inner.base_date());
+    /// Accrual tenor of the projected index (for example `"3M"`), or `undefined` when not recorded.
+    index_tenor as indexTenor -> Option<String> =
+        s.inner.index_tenor().map(|tenor| tenor.to_string());
+    /// Knot times in years from `baseDate`, ascending and starting at `0`.
+    knots -> Box<[f64]> = s.inner.knots().into();
+    /// Projection factors at the knots, aligned with `knots` (`1` at `t = 0`).
+    factors -> Box<[f64]> = s.inner.factors().into();
+    /// Day-count convention label (e.g. `"act_360"`).
+    day_count as dayCount -> String = s.inner.day_count().to_string();
+    /// Registered holiday calendar of the curve's time axis (for example
+    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
+    calendar_id as calendarId -> Option<String> = s.inner.calendar_id().map(str::to_owned);
+    /// Interpolation style label (e.g. `"log_linear"`).
+    interp_style as interpStyle -> String = s.inner.interp_style().to_string();
+    /// Extrapolation policy label (e.g. `"extend"`).
+    extrapolation -> String = s.inner.extrapolation().to_string();
+    /// Calibration recipe stamped on this curve by the calibration engine.
+    ///
+    /// The same object found under `rate_calibration` in `toJson()`: currency,
+    /// method, curve day count, OIS compounding, curve role and the complete
+    /// typed quote set (rates and spreads as decimals, futures as prices).
+    ///
+    /// @returns The `RateCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
+    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
+    rate_calibration as rateCalibration returns "RateCalibrationRecipe | undefined"
+        -> Result<JsValue, JsValue> = match s.inner.rate_calibration() {
+        Some(recipe) => crate::utils::to_js_value(recipe),
+        None => Ok(JsValue::UNDEFINED),
+    };
+});
+
 #[wasm_bindgen(js_class = ForwardCurve)]
 impl JsForwardCurve {
     /// Construct a forward curve from named options.
-    ///
-    /// # Arguments
-    ///
-    /// * `options` - ForwardCurveOptions object (or its JSON text) with: `id`
-    ///   (curve identifier, the `MarketContext` lookup key); `baseDate`
-    ///   (ISO-8601 `"YYYY-MM-DD"`; knot times are year fractions from it under
-    ///   `dayCount`); `knots` (flat `[t0, p0, t1, p1, …]` array or typed array
-    ///   of strictly ascending times in years and strictly positive projection
-    ///   factors; `(0, 1)` is prepended when absent and a supplied `t = 0`
-    ///   factor must be `1`); `interp` (`"log_linear"`, `"linear"`,
-    ///   `"monotone_convex"`, `"cubic_hermite"`,
-    ///   `"piecewise_quadratic_forward"`); `extrapolation` (`"extend"`,
-    ///   `"flat"`, or `"error"`, which rejects queries outside the pillar
-    ///   range); `dayCount` (converts dates to curve time; not inferred from
-    ///   the ID); optional `calendarId` (registered calendar ID required for
-    ///   `"bus_252"`); and optional `indexTenor` (accrual tenor of the projected
-    ///   index such as `"3M"`, required by term-rate consumers). Unknown keys
-    ///   are rejected.
     ///
     /// @returns The constructed `ForwardCurve`.
     /// @throws `TypeError` (kind `invalid_type`) if `options` is not a JSON
@@ -135,15 +153,6 @@ impl JsForwardCurve {
 
     /// Construct a flat continuously-compounded projection curve (Rust
     /// `ForwardCurve::flat`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Curve identifier stored on the curve.
-    /// * `base_date` - ISO-8601 valuation date anchoring `t = 0`.
-    /// * `continuous_rate` - Continuously-compounded projection zero rate as a
-    ///   decimal (`0.04` is 4%).
-    /// * `day_count` - Explicit curve day-count convention label (for example
-    ///   `"act_360"`).
     ///
     /// @returns A log-linear `ForwardCurve` with `df(t) == exp(-continuousRate * t)`, `"extend"` tails and no `indexTenor`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -165,9 +174,7 @@ impl JsForwardCurve {
         let id = js_string(&id, "id")?;
         let base_date = js_date(&base_date, "baseDate")?;
         let continuous_rate = js_f64(&continuous_rate, "continuousRate")?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
         RustForwardCurve::flat(id, base_date, continuous_rate, day_count)
             .map(Self::from_inner)
             .map_err(to_js_err)
@@ -179,14 +186,6 @@ impl JsForwardCurve {
     /// The forward curve reuses the discount curve's factors, interpolator,
     /// day count, calendar, tail policy and any retained shock, so `df(t)`
     /// matches `discount.df(t)` everywhere.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Identifier of the resulting forward curve.
-    /// * `discount` - Source `DiscountCurve` whose factor state is copied; its
-    ///   calibration recipe is dropped.
-    /// * `index_tenor` - Optional accrual tenor of the projected index (for
-    ///   example `"3M"`); omitted leaves the curve without index-period metadata.
     ///
     /// @returns A `ForwardCurve` sharing `discount`'s factor function.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -219,28 +218,16 @@ impl JsForwardCurve {
 
     /// Construct a forward curve from zero rates (Rust `ForwardCurve::from_zero_rates`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Curve identifier stored on the curve.
-    /// * `base_date` - ISO-8601 valuation date anchoring `t = 0`.
-    /// * `points` - Flat `[t0, z0, t1, z1, …]` array: times in years and
-    ///   zero rates as decimals (`0.04` is 4%), with strictly increasing times.
-    /// * `compounding` - Compounding of the zero rates: `"continuous"`,
-    ///   `"simple"`, `"periodic(1)"`, `"semi_annual"`, `"quarterly"` or `"monthly"`.
-    /// * `day_count` - Explicit curve day-count convention label.
-    /// * `interp` - Explicit interpolation style label.
-    /// * `extrapolation` - Explicit tail extrapolation policy (`"flat"`, `"extend"`, or `"error"`).
-    ///
     /// @returns Forward curve whose projection factors reproduce every zero rate.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`)
     /// for empty/odd/unsorted `points`, a malformed date, an unknown label, or invalid zero rates.
     /// @param id - Curve identifier stored on the curve.
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
-    /// @param points - Flat `[t0, z0, t1, z1, …]` array: times in years and decimal zero rates.
-    /// @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
+    /// @param points - Flat `[t0, z0, t1, z1, …]` array: strictly increasing times in years and zero rates as decimals (`0.04` is 4%).
+    /// @param compounding - Zero-rate compounding: a value from `compoundingPeriodic`, or one of the labels `"continuous"`, `"simple"`, `"semi_annual"`, `"quarterly"`, `"monthly"` and `"periodic(n)"` with `n` periods per year.
     /// @param dayCount - Explicit curve day-count convention label.
     /// @param interp - Explicit interpolation style label.
-    /// @param extrapolation - Explicit tail extrapolation policy label.
+    /// @param extrapolation - Explicit tail extrapolation policy: `"flat"`, `"extend"` or `"error"`, which rejects queries outside the pillar range.
     #[wasm_bindgen(js_name = fromZeroRates)]
     pub fn from_zero_rates(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -255,15 +242,9 @@ impl JsForwardCurve {
         let base_date = js_date(&base_date, "baseDate")?;
         let points = flat_pairs(&js_f64_seq(&points, "points")?, "points")?;
         let compounding = js_compounding(&compounding)?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
-        let interp = js_string(&interp, "interp")?
-            .parse::<InterpStyle>()
-            .map_err(to_js_err)?;
-        let extrapolation = js_string(&extrapolation, "extrapolation")?
-            .parse::<ExtrapolationPolicy>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
+        let interp = js_parse::<InterpStyle>(&interp, "interp")?;
+        let extrapolation = js_parse::<ExtrapolationPolicy>(&extrapolation, "extrapolation")?;
         RustForwardCurve::from_zero_rates(
             id,
             base_date,
@@ -279,25 +260,15 @@ impl JsForwardCurve {
 
     /// Construct a forward curve from dated projection factors (Rust `ForwardCurve::from_dates`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Curve identifier stored on the curve.
-    /// * `base_date` - ISO-8601 valuation date anchoring `t = 0`.
-    /// * `points` - Array of `[isoDate, factor]` pairs with strictly increasing dates on or after `baseDate` and strictly positive projection factors.
-    /// * `day_count` - Explicit day count that converts each date to curve time.
-    /// * `interp` - Explicit interpolation style label.
-    /// * `extrapolation` - Explicit tail extrapolation policy label.
-    /// * `calendar_id` - Optional registered holiday calendar identifier required for calendar-dependent day counts (for example `bus_252`).
-    ///
     /// @returns Curve with one pillar per dated point.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for empty `points`, a malformed date, an unknown label, or invalid projection factors.
     /// @param id - Curve identifier stored on the curve.
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
-    /// @param points - Array of `[isoDate, factor]` pairs with strictly increasing dates and positive factors.
+    /// @param points - Array of `[isoDate, factor]` pairs with strictly increasing dates on or after `baseDate` and strictly positive projection factors.
     /// @param dayCount - Explicit day count converting dates to curve time.
     /// @param interp - Explicit interpolation style label.
-    /// @param extrapolation - Explicit tail extrapolation policy label.
-    /// @param calendarId - Optional holiday calendar identifier, required for calendar-dependent day counts.
+    /// @param extrapolation - Explicit tail extrapolation policy: `"flat"`, `"extend"` or `"error"`, which rejects queries outside the pillar range.
+    /// @param calendarId - Optional registered holiday calendar identifier, required for calendar-dependent day counts such as `"bus_252"`.
     #[wasm_bindgen(js_name = fromDates)]
     pub fn from_dates(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -312,19 +283,10 @@ impl JsForwardCurve {
     ) -> Result<JsForwardCurve, JsValue> {
         let id = js_string(&id, "id")?;
         let base_date = js_date(&base_date, "baseDate")?;
-        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
-            .into_iter()
-            .map(|(date, factor)| Ok((parse_iso_date(&date)?, factor)))
-            .collect::<Result<Vec<_>, JsValue>>()?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
-        let interp = js_string(&interp, "interp")?
-            .parse::<InterpStyle>()
-            .map_err(to_js_err)?;
-        let extrapolation = js_string(&extrapolation, "extrapolation")?
-            .parse::<ExtrapolationPolicy>()
-            .map_err(to_js_err)?;
+        let points = js_dated_values(&points, "points")?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
+        let interp = js_parse::<InterpStyle>(&interp, "interp")?;
+        let extrapolation = js_parse::<ExtrapolationPolicy>(&extrapolation, "extrapolation")?;
         let calendar_id = calendar_id
             .as_ref()
             .map(|cal| js_string(cal, "calendarId"))
@@ -344,12 +306,6 @@ impl JsForwardCurve {
 
     /// Projection factor `P_x(t)` at year fraction `t` or on an ISO-8601 date.
     ///
-    /// # Arguments
-    ///
-    /// * `t` - Time from `baseDate` in years (`number`) or an ISO-8601 target
-    ///   date (`"YYYY-MM-DD"`, converted with the curve day count); times
-    ///   before the base date follow the tail policy.
-    ///
     /// @returns Unitless, strictly positive projection factor (`1` at `t = 0`).
     /// @throws `TypeError` if `t` is neither a number nor a string;
     /// `FinstackError` (kind `validation`) for a malformed date, a non-finite
@@ -368,11 +324,6 @@ impl JsForwardCurve {
 
     /// Relative projection factor between two dates, `P_x(toDate) / P_x(fromDate)`
     /// (Rust `ForwardCurve::df_between_dates`).
-    ///
-    /// # Arguments
-    ///
-    /// * `from_date` - ISO-8601 start date of the projection interval.
-    /// * `to_date` - ISO-8601 end date of the projection interval.
     ///
     /// @returns Unitless relative projection factor (`1` when equal).
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`)
@@ -398,13 +349,6 @@ impl JsForwardCurve {
     /// endpoints are curve times; the accrual fraction is the index's own
     /// day-count fraction for the same dated period, which may differ from
     /// `t2 - t1` when the index and curve conventions differ.
-    ///
-    /// # Arguments
-    ///
-    /// * `t1` - Start year fraction from `baseDate` on the curve day count.
-    /// * `t2` - End year fraction on the same basis; finite and greater than `t1`.
-    /// * `accrual_year_fraction` - Strictly positive accrual year fraction of
-    ///   the index period under its contractual day count (for example `91 / 360`).
     ///
     /// @returns Simple forward rate as a decimal, annualized on `accrualYearFraction`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -433,18 +377,12 @@ impl JsForwardCurve {
     /// Simple forward rate over date interval `[start, end]` on a contractual accrual fraction
     /// (Rust `ForwardCurve::rate_between_dates`).
     ///
-    /// # Arguments
-    ///
-    /// * `start` - ISO-8601 period start date (`start < end`).
-    /// * `end` - ISO-8601 exclusive period end date strictly after `start`.
-    /// * `accrual_year_fraction` - Strictly positive accrual year fraction of the index period under its contractual day count.
-    ///
     /// @returns Simple forward rate as a decimal, annualized on `accrualYearFraction`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`)
     /// if `end <= start`, mapped coordinates reverse order, `accrualYearFraction` is not finite and positive, or factors/rate fail admission.
-    /// @param start - ISO-8601 period start date.
+    /// @param start - ISO-8601 period start date, before `end`.
     /// @param end - ISO-8601 exclusive period end date strictly after `start`.
-    /// @param accrualYearFraction - Strictly positive accrual year fraction under contractual convention.
+    /// @param accrualYearFraction - Strictly positive accrual year fraction of the index period under its contractual day count.
     #[wasm_bindgen(js_name = rateBetweenDates)]
     pub fn rate_between_dates(
         &self,
@@ -467,12 +405,6 @@ impl JsForwardCurve {
     /// Both curves use `rateBetweenDates` with the same accrual year fraction, so the change is the
     /// basis between the two projections over each period.
     ///
-    /// # Arguments
-    ///
-    /// * `moved` - The curve to compare against this one, for example an index projection curve.
-    /// * `periods` - `[start, end]` ISO-8601 date pairs with `end` after `start`, in row order.
-    /// * `day_count` - Contractual accrual day-count label of the index, for example `"act_360"`.
-    ///
     /// @param moved - The curve to compare against this one, for example an index projection curve.
     /// @param periods - `[start, end]` ISO-8601 date pairs with `end` after `start`, in row order.
     /// @param dayCount - Contractual accrual day-count label of the index, for example `"act_360"`.
@@ -490,9 +422,7 @@ impl JsForwardCurve {
             .iter()
             .map(|(start, end)| Ok((parse_iso_date(start)?, parse_iso_date(end)?)))
             .collect::<Result<Vec<_>, JsValue>>()?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
         let table = self
             .inner
             .rate_change_table(&moved.inner, &periods, day_count)
@@ -501,11 +431,6 @@ impl JsForwardCurve {
     }
 
     /// Instantaneous projection forward `-P_x'(t) / P_x(t)` at year fraction `t`.
-    ///
-    /// # Arguments
-    ///
-    /// * `t` - Curve time in years from `baseDate`; at a knot a one-sided
-    ///   derivative of the interpolator is used.
     ///
     /// @returns Continuously-compounded instantaneous forward rate as a decimal.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -519,77 +444,6 @@ impl JsForwardCurve {
     ) -> Result<f64, JsValue> {
         let t = js_f64(&t, "t")?;
         self.inner.instantaneous_forward(t).map_err(to_js_err)
-    }
-
-    /// Curve identifier.
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Base date as ISO string.
-    #[wasm_bindgen(getter, js_name = baseDate)]
-    pub fn base_date(&self) -> String {
-        date_to_iso(self.inner.base_date())
-    }
-
-    /// Accrual tenor of the projected index (for example `"3M"`), or `undefined` when not recorded.
-    #[wasm_bindgen(getter, js_name = indexTenor)]
-    pub fn index_tenor(&self) -> Option<String> {
-        self.inner.index_tenor().map(|tenor| tenor.to_string())
-    }
-
-    /// Knot times in years from `baseDate`, ascending and starting at `0`.
-    #[wasm_bindgen(getter, js_name = knots)]
-    pub fn knots(&self) -> Box<[f64]> {
-        self.inner.knots().into()
-    }
-
-    /// Projection factors at the knots, aligned with `knots` (`1` at `t = 0`).
-    #[wasm_bindgen(getter, js_name = factors)]
-    pub fn factors(&self) -> Box<[f64]> {
-        self.inner.factors().into()
-    }
-
-    /// Day-count convention label (e.g. `"act_360"`).
-    #[wasm_bindgen(getter, js_name = dayCount)]
-    pub fn day_count(&self) -> String {
-        self.inner.day_count().to_string()
-    }
-
-    /// Registered holiday calendar of the curve's time axis (for example
-    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
-    #[wasm_bindgen(getter, js_name = calendarId)]
-    pub fn calendar_id(&self) -> Option<String> {
-        self.inner.calendar_id().map(str::to_owned)
-    }
-
-    /// Interpolation style label (e.g. `"log_linear"`).
-    #[wasm_bindgen(getter, js_name = interpStyle)]
-    pub fn interp_style(&self) -> String {
-        self.inner.interp_style().to_string()
-    }
-
-    /// Extrapolation policy label (e.g. `"extend"`).
-    #[wasm_bindgen(getter, js_name = extrapolation)]
-    pub fn extrapolation(&self) -> String {
-        self.inner.extrapolation().to_string()
-    }
-
-    /// Calibration recipe stamped on this curve by the calibration engine.
-    ///
-    /// The same object found under `rate_calibration` in `toJson()`: currency,
-    /// method, curve day count, OIS compounding, curve role and the complete
-    /// typed quote set (rates and spreads as decimals, futures as prices).
-    ///
-    /// @returns The `RateCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
-    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
-    #[wasm_bindgen(getter, js_name = rateCalibration, unchecked_return_type = "RateCalibrationRecipe | undefined")]
-    pub fn rate_calibration(&self) -> Result<JsValue, JsValue> {
-        match self.inner.rate_calibration() {
-            Some(recipe) => crate::utils::to_js_value(recipe),
-            None => Ok(JsValue::UNDEFINED),
-        }
     }
 }
 

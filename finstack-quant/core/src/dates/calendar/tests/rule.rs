@@ -858,6 +858,7 @@ fn builtin_holiday_tables_match_the_golden_digest() {
         ("target2", 15338, 0x6d9ea002e2de0039),
         ("tsx", 18628, 0x0f9745296f8653f0),
         ("usny", 25568, 0x740467543f4f5b78),
+        ("weekday-me", 25933, 0xc19c33606091db78),
         ("weekends_only", 25933, 0xc05542c1026387df),
     ];
     let mut actual: Vec<(&str, usize, u64)> = super::calendars_generated::ALL_CALENDARS

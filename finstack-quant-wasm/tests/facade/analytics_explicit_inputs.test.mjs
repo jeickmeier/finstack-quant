@@ -136,6 +136,20 @@ test('rolling carriers and summary retain native unavailable numbers', () => {
   const invalid = structuredClone(summary);
   invalid.metadata.rows[0].paired_sample_count = 2;
   assert.throws(() => analytics.validateSummary(invalid));
+  const misshapen = structuredClone(summary);
+  misshapen.columns[0].data.type = 'float32';
+  for (const table of [misshapen, '{']) {
+    assert.throws(() => analytics.validateSummary(table), {
+      name: 'FinstackError',
+      kind: 'validation',
+      message: /^Validation error: table: /,
+    });
+  }
+  assert.throws(() => analytics.validateSummary(42), {
+    name: 'TypeError',
+    kind: 'invalid_type',
+    message: /^table: /,
+  });
   const vol = summary.columns.find((column) => column.name === 'volatility');
   assert.ok(Number.isNaN(vol.data.values[0]));
   const sharpe = summary.columns.find((column) => column.name === 'sharpe');

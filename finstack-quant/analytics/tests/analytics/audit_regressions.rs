@@ -422,11 +422,10 @@ fn constructors_reject_duplicate_identity_and_unrepresentable_returns() {
 }
 
 #[test]
-fn restored_state_is_validated_and_caches_are_recomputed() {
+fn restored_state_is_validated_and_drawdowns_are_recomputed() {
     let perf = panel(vec![-0.2, 0.25, 0.01], PeriodKind::Daily);
     let state = serde_json::to_value(&perf).unwrap();
     assert!(state.get("drawdowns").is_none());
-    assert!(state.get("active_window_drawdowns").is_none());
     let mut changed = state.clone();
     changed["returns"][0][0] = json!(-0.3);
     let restored: Performance = serde_json::from_value(changed).unwrap();

@@ -34,14 +34,20 @@ pub struct JsTenor {
     pub(crate) inner: RustTenor,
 }
 
+wasm_getters!(JsTenor, Tenor |s| {
+    /// Unit count of this tenor, such as `3` for `"3M"`.
+    count -> u32 = s.inner.count();
+    /// Unit designator: `"D"`, `"W"`, `"M"` or `"Y"` (Rust `TenorUnit::designator`).
+    unit -> String = s.inner.unit().designator().to_string();
+    /// Equivalent whole months, or `undefined` for day/week tenors.
+    months -> Option<u32> = s.inner.months();
+    /// Equivalent whole days, or `undefined` for month/year tenors.
+    days -> Option<u32> = s.inner.days();
+});
+
 #[wasm_bindgen(js_class = Tenor)]
 impl JsTenor {
     /// Construct a tenor from a unit count and unit (Rust `Tenor::new`).
-    ///
-    /// # Arguments
-    ///
-    /// * `count` - Positive integer count within the unit's 200-year ceiling.
-    /// * `unit` - Calendar unit (`TenorUnit`).
     ///
     /// @returns The constructed `Tenor`.
     /// @throws `TypeError` (kind `invalid_type`) if `count` is not a
@@ -62,10 +68,6 @@ impl JsTenor {
 
     /// Parse a tenor string (Rust `Tenor::parse`).
     ///
-    /// # Arguments
-    ///
-    /// * `s` - Tenor text such as `"3M"`, `"1Y"`, `"2W"` or `"7D"`.
-    ///
     /// @returns The parsed `Tenor`.
     /// @throws If `s` is not a string or cannot be parsed.
     /// @param s - Tenor text such as `"3M"`, `"1Y"`, `"2W"` or `"7D"`.
@@ -81,11 +83,6 @@ impl JsTenor {
 
     /// Tenor for a coupon frequency (Rust `Tenor::from_payments_per_year`;
     /// `4` gives `3M`).
-    ///
-    /// # Arguments
-    ///
-    /// * `payments` - Coupon payments per year; must be positive and divide 12
-    ///   (`12` monthly, `4` quarterly, `2` semi-annual, `1` annual).
     ///
     /// @returns The matching `Tenor`.
     /// @throws `TypeError` if `payments` is not a non-negative integer;
@@ -173,30 +170,6 @@ impl JsTenor {
         }
     }
 
-    /// Unit count of this tenor, such as `3` for `"3M"`.
-    #[wasm_bindgen(getter, js_name = count)]
-    pub fn count(&self) -> u32 {
-        self.inner.count()
-    }
-
-    /// Unit designator: `"D"`, `"W"`, `"M"` or `"Y"` (Rust `TenorUnit::designator`).
-    #[wasm_bindgen(getter, js_name = unit)]
-    pub fn unit(&self) -> String {
-        self.inner.unit().designator().to_string()
-    }
-
-    /// Equivalent whole months, or `undefined` for day/week tenors.
-    #[wasm_bindgen(getter, js_name = months)]
-    pub fn months(&self) -> Option<u32> {
-        self.inner.months()
-    }
-
-    /// Equivalent whole days, or `undefined` for month/year tenors.
-    #[wasm_bindgen(getter, js_name = days)]
-    pub fn days(&self) -> Option<u32> {
-        self.inner.days()
-    }
-
     /// Approximate length in years (simple estimate, no calendar).
     /// @returns Approximate tenor length in years, such as `0.25` for `"3M"`.
     #[wasm_bindgen(js_name = toYearsApprox)]
@@ -229,14 +202,6 @@ impl JsTenor {
     ///
     /// Month and year tenors clamp to the last valid day of the target month.
     ///
-    /// # Arguments
-    ///
-    /// * `epoch_days` - Anchor date as days since 1970-01-01.
-    /// * `calendar_code` - Registered holiday-calendar identifier used to roll
-    ///   the result; pass null for no calendar.
-    /// * `convention` - Business-day convention name applied whenever
-    ///   `calendar_code` is provided; required (there is no default convention).
-    ///
     /// @returns The (optionally adjusted) end date as epoch days.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` if the date
     /// is out of range, `calendarCode` is supplied without `convention`, the
@@ -265,18 +230,6 @@ impl JsTenor {
     /// Exact year fraction of this tenor from a date under a day count
     /// (Rust `Tenor::to_years_with_context`).
     ///
-    /// # Arguments
-    ///
-    /// * `as_of_epoch_days` - Start date as days since 1970-01-01.
-    /// * `day_count` - Convention used to measure the span.
-    /// * `calendar_code` - Registered holiday-calendar identifier used to roll
-    ///   the end date; pass null for no calendar.
-    /// * `convention` - Business-day convention name applied with the
-    ///   calendar; required, there is no default convention.
-    /// * `ctx` - Caller's `DayCountContext` for conventions that need one; the
-    ///   published facade makes it optional (omitted is the empty context). No
-    ///   frequency or coupon period is invented from the tenor.
-    ///
     /// @returns Year fraction between the start and the rolled end date.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` if the date
     /// is out of range, the convention or calendar is unknown, the day count
@@ -285,8 +238,8 @@ impl JsTenor {
     /// @param asOfEpochDays - Start date as days since 1970-01-01.
     /// @param dayCount - Convention used to measure the span.
     /// @param calendarCode - Registered holiday-calendar identifier used to roll the end date; pass null for no calendar.
-    /// @param convention - Business-day convention name; required (omitting it throws), there is no default convention.
-    /// @param ctx - Caller's `DayCountContext` for conventions that need one; omitted is the empty context.
+    /// @param convention - Business-day convention name applied with the calendar; required (omitting it throws), there is no default convention.
+    /// @param ctx - Caller's `DayCountContext` for conventions that need one; omitted is the empty context. No frequency or coupon period is invented from the tenor.
     #[wasm_bindgen(js_name = toYearsWithContext)]
     pub fn to_years_with_context(
         &self,

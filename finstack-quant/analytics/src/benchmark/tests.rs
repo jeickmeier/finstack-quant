@@ -790,7 +790,7 @@ fn exact_treynor_avoids_unrequested_unrepresentable_beta() {
 fn exact_slope_and_alpha_recover_cancelled_cross_scale_terms() {
     let p = [1e308, 0.0, 1.0];
     let b = [0.0, 1.0, -1.0];
-    let result = fit(&p, &b, false, false).unwrap();
+    let result = fit(&p, &b, FitDetail::SlopeOnly).unwrap();
     assert_eq!(result.beta, -0.5);
     let point = greeks(&p, &b, 1.0, 0.0).unwrap_err();
     // The nonzero R squared is below binary64 range, an explicit failure.

@@ -332,7 +332,7 @@ impl NormalizedSvd {
             fit_scale.push(gross.div_scaled(s).div_scaled(v));
         }
         let stationarity: Vec<(Scaled, Scaled)> = if let Some(weights) = active_weights {
-            let holdings: Vec<Scaled> = weights.iter().copied().map(Scaled::new).collect();
+            let holdings = scaled(weights);
             let b: Vec<Scaled> = (0..p)
                 .map(|j| {
                     let column = self.original_design.column(j);
@@ -573,24 +573,27 @@ impl NormalizedSvd {
         ))
     }
 
-    /// Check the weighted equality and stationarity of rounded coefficients.
+    /// Check stationarity, and with `weights` the weighted equality too.
     ///
     /// The equality has the same last-place allowance as stationarity: moving
     /// each coefficient by one unit in its last place moves the weighted fit by
     /// at most `EPSILON * sum(|f_j| * |w' x_j|)`. Only held assets enter it.
-    fn constrained_acceptance(
+    fn acceptance(
         &self,
         target: &[Scaled],
         coefficients: &[f64],
         fitted: &[Scaled],
-        weights: &[f64],
+        weights: Option<&[f64]>,
         constraint: Option<&ConstraintStep<'_>>,
     ) -> finstack_quant_core::Result<Acceptance> {
+        let Some(weights) = weights else {
+            return self.stationarity(target, coefficients, fitted, constraint);
+        };
         let (satisfied, mismatch) = equality(weights, target, fitted)?;
         let feasibility = if satisfied {
             Acceptance::Met
         } else {
-            let holdings: Vec<Scaled> = weights.iter().copied().map(Scaled::new).collect();
+            let holdings = scaled(weights);
             let terms: Vec<Scaled> = coefficients
                 .iter()
                 .zip(self.original_design.column_iter())
@@ -707,90 +710,123 @@ impl ShiftedDesign {
     }
 }
 
+/// A full-rank design and, for offset-dominated predictors, its shifted twin.
+struct Solver {
+    original: NormalizedSvd,
+    shifted: Option<ShiftedDesign>,
+}
+
+impl Solver {
+    fn new(design: DMatrix<f64>) -> finstack_quant_core::Result<Self> {
+        let original = NormalizedSvd::new(design)?;
+        let shifted = ShiftedDesign::try_build(&original.original_design)?;
+        Ok(Self { original, shifted })
+    }
+
+    /// The model whose coordinates the solve uses.
+    fn model(&self) -> &NormalizedSvd {
+        self.shifted
+            .as_ref()
+            .map_or(&self.original, |shifted| shifted.model.as_ref())
+    }
+
+    /// Round solved coordinates to coefficients and accept or reject them.
+    ///
+    /// Coefficients that miss the objective are refined once more before they
+    /// fail. `weights` asks for the weighted equality as well as optimality, and
+    /// `step` is set only when that equality moved the solution. Coefficients
+    /// return in the original design's units, beside their fitted responses.
+    fn accept(
+        &self,
+        response: &[f64],
+        coordinates: &[Scaled],
+        weights: Option<&[f64]>,
+        step: Option<&ConstraintStep<'_>>,
+    ) -> finstack_quant_core::Result<(Vec<f64>, Vec<Scaled>)> {
+        let model = self.model();
+        let target = scaled(response);
+        let active_weights = step.map(|step| step.weights);
+        let (mut coefficients, underflowed) = model.coefficients(coordinates)?;
+        // One unit in a coefficient's last place leaves a residual near
+        // `EPSILON` times the largest response. If that is below the normal
+        // range, a perfect fit can be rejected, so refine the unit away first.
+        let tiny = largest_magnitude(response) * f64::EPSILON < f64::MIN_POSITIVE;
+        if underflowed || tiny {
+            coefficients = model.refine_rounded_coefficients(&target, coefficients, step)?;
+        }
+        let mut fitted = model.fitted(&coefficients)?;
+        model.check_underflow(
+            underflowed,
+            response,
+            &coefficients,
+            &fitted,
+            active_weights,
+        )?;
+        if model.acceptance(&target, &coefficients, &fitted, weights, step)? != Acceptance::Met {
+            coefficients = model.refine_rounded_coefficients(&target, coefficients, step)?;
+            fitted = model.fitted(&coefficients)?;
+            if let Acceptance::Failed(message) =
+                model.acceptance(&target, &coefficients, &fitted, weights, step)?
+            {
+                return Err(model.unresolved(message));
+            }
+        }
+        if let Some(shifted) = &self.shifted {
+            let (restored, constant_underflowed) = shifted.restore_coefficients(&coefficients)?;
+            if constant_underflowed || underflowed && weights.is_some() {
+                self.original.check_underflow(
+                    true,
+                    response,
+                    &restored,
+                    &fitted,
+                    active_weights,
+                )?;
+            }
+            coefficients = restored;
+        }
+        Ok((coefficients, fitted))
+    }
+}
+
+fn scaled(values: &[f64]) -> Vec<Scaled> {
+    values.iter().copied().map(Scaled::new).collect()
+}
+
+fn largest_magnitude(values: &[f64]) -> f64 {
+    values.iter().map(|v| v.abs()).fold(0.0, f64::max)
+}
+
 /// Coefficients and fitted values from the same normalized full-rank solve.
 pub(crate) struct LeastSquaresFit {
-    /// Coefficients in the original design/target units.
-    pub coefficients: DMatrix<f64>,
-    /// Fitted responses divided by their corresponding target scale.
-    pub fitted: DMatrix<f64>,
-    /// Maximum absolute target values, or one for a zero target.
-    pub target_scales: Vec<f64>,
+    /// Coefficients in the original design/response units.
+    pub coefficients: Vec<f64>,
+    /// Fitted responses divided by `response_scale`.
+    pub fitted: Vec<f64>,
+    /// Maximum absolute response, or one for a zero response.
+    pub response_scale: f64,
 }
 
 /// Solve equal-weight full-rank OLS and retain normalized fitted responses.
 pub(crate) fn normalized_svd_fit(
     design: DMatrix<f64>,
-    targets: &DMatrix<f64>,
+    response: &[f64],
 ) -> finstack_quant_core::Result<LeastSquaresFit> {
-    if targets.nrows() != design.nrows() || targets.ncols() == 0 {
+    if response.len() != design.nrows() {
         return Err(InputError::DimensionMismatch.into());
     }
-    validate_f64_slice_finite_input(targets.as_slice())?;
-    let orig_model = NormalizedSvd::new(design)?;
-    let shifted = ShiftedDesign::try_build(&orig_model.original_design)?;
-    let active_model = shifted.as_ref().map_or(&orig_model, |s| s.model.as_ref());
-
-    let mut coefficients = DMatrix::zeros(orig_model.design.ncols(), targets.ncols());
-    let mut fitted = DMatrix::zeros(targets.nrows(), targets.ncols());
-    let mut target_scales = Vec::with_capacity(targets.ncols());
-    for j in 0..targets.ncols() {
-        let column = targets.column(j);
-        let target: Vec<Scaled> = column.iter().copied().map(Scaled::new).collect();
-        let coordinates = active_model.refined_coordinates(&target)?;
-        let (solution_shifted, underflowed) = active_model.coefficients(&coordinates)?;
-        let mut solution_shifted =
-            active_model.refine_rounded_coefficients(&target, solution_shifted, None)?;
-        let mut actual_fitted = active_model.fitted(&solution_shifted)?;
-        active_model.check_underflow(
-            underflowed,
-            column.as_slice(),
-            &solution_shifted,
-            &actual_fitted,
-            None,
-        )?;
-        if active_model.stationarity(&target, &solution_shifted, &actual_fitted, None)?
-            != Acceptance::Met
-        {
-            solution_shifted =
-                active_model.refine_rounded_coefficients(&target, solution_shifted, None)?;
-            actual_fitted = active_model.fitted(&solution_shifted)?;
-            if let Acceptance::Failed(message) =
-                active_model.stationarity(&target, &solution_shifted, &actual_fitted, None)?
-            {
-                return Err(active_model.unresolved(message));
-            }
-        }
-
-        let solution = if let Some(s) = &shifted {
-            let (orig_coeffs, const_underflow) = s.restore_coefficients(&solution_shifted)?;
-            if const_underflow {
-                orig_model.check_underflow(
-                    true,
-                    column.as_slice(),
-                    &orig_coeffs,
-                    &actual_fitted,
-                    None,
-                )?;
-            }
-            orig_coeffs
-        } else {
-            solution_shifted
-        };
-
-        let scale = column.iter().map(|v| v.abs()).fold(0.0, f64::max);
-        let scale = if scale <= 0.0 { 1.0 } else { scale };
-        target_scales.push(scale);
-        for (i, value) in solution.into_iter().enumerate() {
-            coefficients[(i, j)] = value;
-        }
-        for (i, value) in actual_fitted.into_iter().enumerate() {
-            fitted[(i, j)] = value.div_scaled(Scaled::new(scale)).to_f64()?;
-        }
-    }
+    validate_f64_slice_finite_input(response)?;
+    let solver = Solver::new(design)?;
+    let coordinates = solver.model().refined_coordinates(&scaled(response))?;
+    let (coefficients, fitted) = solver.accept(response, &coordinates, None, None)?;
+    let largest = largest_magnitude(response);
+    let response_scale = if largest <= 0.0 { 1.0 } else { largest };
     Ok(LeastSquaresFit {
         coefficients,
-        fitted,
-        target_scales,
+        fitted: fitted
+            .into_iter()
+            .map(|value| value.div_scaled(Scaled::new(response_scale)).to_f64())
+            .collect::<finstack_quant_core::Result<_>>()?,
+        response_scale,
     })
 }
 
@@ -880,15 +916,14 @@ pub fn constrained_least_squares(
     validate_f64_slice_finite_input(weights)?;
 
     let design = DMatrix::from_row_slice(n, n_factors, exposures);
-    let orig_model = NormalizedSvd::new(design)?;
-    let shifted = ShiftedDesign::try_build(&orig_model.original_design)?;
-    let model = shifted.as_ref().map_or(&orig_model, |s| s.model.as_ref());
+    let solver = Solver::new(design)?;
+    let model = solver.model();
 
-    let target: Vec<Scaled> = returns.iter().copied().map(Scaled::new).collect();
+    let target = scaled(returns);
     let coordinates = model.refined_coordinates(&target)?;
     let y0 = model.projected_values(&coordinates)?;
     let (satisfied, delta) = equality(weights, &target, &y0)?;
-    let holdings: Vec<Scaled> = weights.iter().copied().map(Scaled::new).collect();
+    let holdings = scaled(weights);
     let direction = model.resolved_projection_coordinates(&holdings)?;
     let normalized = common_values(&[&direction])?;
     let direction_norm = norm(&normalized[0])?;
@@ -933,49 +968,13 @@ pub fn constrained_least_squares(
             .collect::<finstack_quant_core::Result<_>>()?;
         active_constraint = Some((unit, h_norm));
     }
-    let (coefficients_shifted, mut underflowed) = model.coefficients(&corrected)?;
-    let constraint_step = active_constraint
+    let step = active_constraint
         .as_ref()
         .map(|(unit, h_norm)| ConstraintStep {
             weights,
             unit,
             h_norm: *h_norm,
         });
-    let mut coefficients_shifted = model.refine_rounded_coefficients(
-        &target,
-        coefficients_shifted,
-        constraint_step.as_ref(),
-    )?;
-    let mut fitted = model.fitted(&coefficients_shifted)?;
-    let active_weights = active_constraint.as_ref().map(|_| weights);
-    model.check_underflow(
-        underflowed,
-        returns,
-        &coefficients_shifted,
-        &fitted,
-        active_weights,
-    )?;
-    let step = constraint_step.as_ref();
-    if model.constrained_acceptance(&target, &coefficients_shifted, &fitted, weights, step)?
-        != Acceptance::Met
-    {
-        coefficients_shifted =
-            model.refine_rounded_coefficients(&target, coefficients_shifted, step)?;
-        fitted = model.fitted(&coefficients_shifted)?;
-        if let Acceptance::Failed(message) =
-            model.constrained_acceptance(&target, &coefficients_shifted, &fitted, weights, step)?
-        {
-            return Err(model.unresolved(message));
-        }
-    }
-    if let Some(s) = &shifted {
-        let (orig_coeffs, const_underflow) = s.restore_coefficients(&coefficients_shifted)?;
-        underflowed |= const_underflow;
-        if underflowed {
-            orig_model.check_underflow(true, returns, &orig_coeffs, &fitted, active_weights)?;
-        }
-        Ok(orig_coeffs)
-    } else {
-        Ok(coefficients_shifted)
-    }
+    let (coefficients, _) = solver.accept(returns, &corrected, Some(weights), step.as_ref())?;
+    Ok(coefficients)
 }

@@ -17,90 +17,59 @@
 //! [`CohortDesign::template_row`] the whole row at one `x`, clamped as every
 //! other row is.
 
-use finstack_quant_core::Result;
+use std::ops::Range;
+
+use finstack_quant_core::{Error, Result};
 
 use crate::constraint::TemplateEffect;
 use crate::data::Frame;
-use crate::spec::{ModelSpec, Term, Unseen};
-use crate::terms::{CategoricalState, NaturalCubic, SplineState};
+use crate::spec::{ModelSpec, Scope, Term, Unseen};
+use crate::terms::{CategoricalState, SplineState};
 
-/// One prepared term.
-#[derive(Debug, Clone)]
-pub(crate) enum TermState {
-    /// The spline with the cohort's supported range.
-    Spline(SplineState),
-    /// A categorical with the cohort's levels and shares.
-    Categorical(CategoricalState),
-}
-
-/// The prepared terms of one cohort, in the spec's term order, with the
-/// layout of their coefficients.
+/// The prepared terms of one cohort, with the layout of their coefficients.
 #[derive(Debug, Clone)]
 pub(crate) struct CohortDesign {
-    terms: Vec<TermState>,
-    /// Index of each term's first coefficient.
-    offsets: Vec<usize>,
-    /// Total number of coefficients.
-    width: usize,
-    /// The range of `x` the cohort's training rows cover, smallest first.
-    range: (f64, f64),
-}
-
-/// A level a term's training rows did not hold: a prediction under `unseen:
-/// error` meets it, and so does a hypothetical observation under either policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct UnseenLevel {
-    /// Index of the term in the spec.
-    pub(crate) term: usize,
-    /// Position of the term among the categorical terms, which is the
-    /// argument the level lookup was called with.
-    pub(crate) categorical: usize,
-}
-
-impl TermState {
-    /// Number of coefficients of the term.
-    pub(crate) fn width(&self) -> usize {
-        match self {
-            Self::Spline(spline) => spline.basis().width(),
-            Self::Categorical(levels) => levels.width(),
-        }
-    }
+    /// The spline with the cohort's supported range.
+    spline: SplineState,
+    /// Index of the spline among the spec's terms.
+    spline_term: usize,
+    /// The categorical terms, in term order: the index of each among the
+    /// spec's terms, and its levels and shares.
+    categoricals: Vec<(usize, CategoricalState)>,
+    /// The coefficients of each of the spec's terms, in term order.
+    columns: Vec<Range<usize>>,
 }
 
 impl CohortDesign {
     /// Prepare the terms of `spec` on the rows `rows` of `frame`, which are
     /// one cohort's training rows and carry the fitting weights `weights`.
-    /// `rows` is not empty.
     ///
-    /// `basis` is the spline basis on the cohort's knots. `shared` has one
-    /// entry per categorical term, in term order: the state a shared term
-    /// was prepared with on the rows of every cohort it is shared by, or
-    /// `None` for a term the cohort prepares from its own rows.
+    /// `spline` is the spline on the cohort's knots and range. `shared` has
+    /// one entry per categorical term, in term order: the state a shared
+    /// term was prepared with on the rows of every cohort it is shared by,
+    /// or `None` for a term the cohort prepares from its own rows.
     pub(crate) fn prepare(
         spec: &ModelSpec,
-        basis: &NaturalCubic,
+        spline: &SplineState,
         frame: &Frame<'_>,
         rows: &[usize],
         weights: &[f64],
         shared: &[Option<CategoricalState>],
     ) -> Self {
-        let mut terms = Vec::with_capacity(spec.terms.len());
-        let mut offsets = Vec::with_capacity(spec.terms.len());
-        let mut width = 0;
-        let mut categorical = 0;
-        let range = rows
-            .iter()
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), row| {
-                (low.min(frame.x[*row]), high.max(frame.x[*row]))
-            });
-        for term in &spec.terms {
-            let state = match term {
+        let mut spline_term = 0;
+        let mut categoricals = Vec::with_capacity(shared.len());
+        let mut columns = Vec::with_capacity(spec.terms.len());
+        let mut end = 0;
+        for (index, term) in spec.terms.iter().enumerate() {
+            let first = end;
+            match term {
                 Term::Spline { .. } => {
-                    TermState::Spline(SplineState::new(basis.clone(), range.0, range.1))
+                    spline_term = index;
+                    end += spline.basis().width();
                 }
                 Term::Categorical { unseen, .. } => {
-                    let levels = &frame.levels[categorical];
-                    let state = shared[categorical].clone().unwrap_or_else(|| {
+                    let levels = &frame.levels[categoricals.len()];
+                    let state = shared[categoricals.len()].clone().unwrap_or_else(|| {
                         CategoricalState::prepare(
                             rows.iter()
                                 .zip(weights)
@@ -108,85 +77,69 @@ impl CohortDesign {
                             *unseen,
                         )
                     });
-                    categorical += 1;
-                    TermState::Categorical(state)
+                    end += state.width();
+                    categoricals.push((index, state));
                 }
-            };
-            offsets.push(width);
-            width += state.width();
-            terms.push(state);
+            }
+            columns.push(first..end);
         }
         Self {
-            terms,
-            offsets,
-            width,
-            range,
+            spline: spline.clone(),
+            spline_term,
+            categoricals,
+            columns,
         }
     }
 
     /// Total number of coefficients.
     pub(crate) fn width(&self) -> usize {
-        self.width
+        self.columns.last().map_or(0, |columns| columns.end)
     }
 
-    /// The range of `x` the cohort's training rows cover, smallest first:
-    /// the range the spline is clamped to.
-    pub(crate) fn range(&self) -> (f64, f64) {
-        self.range
+    /// The coefficients of the spec's term at `term`.
+    pub(crate) fn columns(&self, term: usize) -> Range<usize> {
+        self.columns[term].clone()
     }
 
-    /// The knots of the cohort's spline, ascending; empty when the spec has
-    /// no spline term, which a validated spec always has.
-    pub(crate) fn knots(&self) -> &[f64] {
-        self.terms
-            .iter()
-            .find_map(|state| match state {
-                TermState::Spline(spline) => Some(spline.basis().knots()),
-                TermState::Categorical(_) => None,
-            })
-            .unwrap_or(&[])
+    /// The spline with the cohort's supported range.
+    pub(crate) fn spline(&self) -> &SplineState {
+        &self.spline
     }
 
-    /// The prepared terms with the index of each one's first coefficient.
-    pub(crate) fn terms(&self) -> impl Iterator<Item = (&TermState, usize)> {
-        self.terms.iter().zip(self.offsets.iter().copied())
+    /// The coefficients of the spline.
+    pub(crate) fn spline_columns(&self) -> Range<usize> {
+        self.columns(self.spline_term)
     }
 
-    /// Write the design row of one observation into `row`, which has one
-    /// entry per coefficient.
+    /// The categorical terms, in term order: the index of each among the
+    /// spec's terms, and its levels and shares.
+    pub(crate) fn categoricals(&self) -> impl Iterator<Item = (usize, &CategoricalState)> {
+        self.categoricals.iter().map(|(term, state)| (*term, state))
+    }
+
+    /// Write the design row of the observation at `index` of `frame` into
+    /// `row`, which has one entry per coefficient.
     ///
-    /// `x` is the spline's input and is clamped to the supported range.
-    /// `level` gives the observation's level for the categorical term at a
-    /// position counted among the categorical terms only. A level the cohort
-    /// did not see contributes zero under `unseen: zero` and is returned as
-    /// an error under `unseen: error`.
-    pub(crate) fn row<'a>(
+    /// The observation's `x` is clamped to the supported range. A level the
+    /// cohort did not see contributes zero under `unseen: zero` and is an
+    /// error under `unseen: error`. `spec` is the spec the terms were
+    /// prepared from.
+    pub(crate) fn row(
         &self,
-        x: f64,
-        level: impl Fn(usize) -> &'a str,
+        spec: &ModelSpec,
+        frame: &Frame<'_>,
+        index: usize,
         row: &mut [f64],
-    ) -> std::result::Result<(), UnseenLevel> {
-        let mut categorical = 0;
-        for (index, (state, offset)) in self.terms().enumerate() {
-            match state {
-                TermState::Spline(spline) => {
-                    let width = spline.basis().width();
-                    spline.row(x, &mut row[offset..offset + width]);
-                }
-                TermState::Categorical(levels) => {
-                    let out = &mut row[offset..offset + levels.width()];
-                    match levels.level_index(level(categorical)) {
-                        Some(seen) => levels.row(seen, out),
-                        None if levels.unseen() == Unseen::Zero => out.fill(0.0),
-                        None => {
-                            return Err(UnseenLevel {
-                                term: index,
-                                categorical,
-                            });
-                        }
-                    }
-                    categorical += 1;
-                }
+    ) -> Result<()> {
+        self.spline
+            .row(frame.x[index], &mut row[self.spline_columns()]);
+        for ((term, state), levels) in self.categoricals().zip(&frame.levels) {
+            let level = levels[index];
+            let out = &mut row[self.columns(term)];
+            match state.level_index(level) {
+                Some(seen) => state.row(seen, out),
+                None if state.unseen() == Unseen::Zero => out.fill(0.0),
+                None => return Err(unseen_level(&spec.terms[term], level, index)),
             }
         }
         Ok(())
@@ -195,47 +148,39 @@ impl CohortDesign {
     /// The entries a hypothetical observation has in the categorical terms,
     /// one entry per coefficient, with zero in the spline's.
     ///
-    /// `effects` says how each categorical term enters, one entry per
-    /// categorical term in term order: `average` leaves the term's entries
-    /// zero, `level` gives them the level's design row, and `mix` the
-    /// share-weighted sum of its levels' rows. A level the term did not see is
-    /// returned as an error whatever the term's `unseen` policy: the policy
-    /// says what a prediction uses in place of the level's effect, and there
-    /// is no estimate of it to compare.
+    /// `effects` says how each categorical term of `spec` enters: `average`
+    /// leaves the term's entries zero, `level` gives them the level's design
+    /// row, and `mix` the share-weighted sum of its levels' rows. The result
+    /// is `None` when a level is one the term did not see, whatever the
+    /// term's `unseen` policy: the policy says what a prediction uses in
+    /// place of the level's effect, and there is no estimate of it to
+    /// compare.
     pub(crate) fn template(
         &self,
-        effects: &[&TemplateEffect],
-    ) -> std::result::Result<Vec<f64>, UnseenLevel> {
-        let mut template = vec![0.0; self.width];
-        let mut categorical = 0;
-        for (index, (state, offset)) in self.terms().enumerate() {
-            let TermState::Categorical(levels) = state else {
-                continue;
-            };
-            let out = &mut template[offset..offset + levels.width()];
-            let unseen = UnseenLevel {
-                term: index,
-                categorical,
-            };
-            let seen = |level: &str| levels.level_index(level).ok_or(unseen);
-            match effects.get(categorical) {
+        spec: &ModelSpec,
+        effects: &[TemplateEffect],
+    ) -> Option<Vec<f64>> {
+        let mut template = vec![0.0; self.width()];
+        for (term, state) in self.categoricals() {
+            let name = spec.terms[term].name();
+            let out = &mut template[self.columns(term)];
+            match effects.iter().find(|effect| effect.term() == name) {
                 Some(TemplateEffect::Average { .. }) | None => {}
                 Some(TemplateEffect::Level { level, .. }) => {
-                    levels.row(seen(level)?, out);
+                    state.row(state.level_index(level)?, out);
                 }
                 Some(TemplateEffect::Mix { shares, .. }) => {
-                    let mut row = vec![0.0; levels.width()];
+                    let mut row = vec![0.0; state.width()];
                     for (level, share) in shares {
-                        levels.row(seen(level)?, &mut row);
+                        state.row(state.level_index(level)?, &mut row);
                         for (entry, value) in out.iter_mut().zip(&row) {
                             *entry += share * value;
                         }
                     }
                 }
             }
-            categorical += 1;
         }
-        Ok(template)
+        Some(template)
     }
 
     /// Write into `row` the design row of the hypothetical observation
@@ -243,31 +188,28 @@ impl CohortDesign {
     /// with the spline's at `x` clamped to the supported range.
     pub(crate) fn template_row(&self, template: &[f64], x: f64, row: &mut [f64]) {
         row.copy_from_slice(template);
-        for (state, offset) in self.terms() {
-            if let TermState::Spline(spline) = state {
-                let width = spline.basis().width();
-                spline.row(x, &mut row[offset..offset + width]);
-            }
-        }
+        self.spline.row(x, &mut row[self.spline_columns()]);
     }
 
     /// The penalty of the cohort, `sum_j lambda_j P_j`, row-major over every
     /// coefficient, with each hyperparameter read from `spec` for `cohort`.
     pub(crate) fn penalty(&self, spec: &ModelSpec, cohort: &str) -> Result<Vec<f64>> {
-        let width = self.width;
+        let width = self.width();
         let mut penalty = vec![0.0; width * width];
-        for ((state, offset), term) in self.terms().zip(&spec.terms) {
-            for item in term.penalties() {
+        // A validated spec gives a spline only curvature penalties and a
+        // categorical only ridge penalties.
+        let curvature = (self.spline_term, self.spline.basis().penalty());
+        let ridges = self
+            .categoricals()
+            .map(|(term, state)| (term, state.ridge()));
+        for (term, block) in std::iter::once(curvature).chain(ridges) {
+            let columns = self.columns(term);
+            let size = columns.len();
+            for item in spec.terms[term].penalties() {
                 let lambda = spec.hyperparameter(item.weight(), cohort)?;
-                // A validated spec gives a spline only curvature penalties
-                // and a categorical only ridge penalties.
-                let (block, size) = match state {
-                    TermState::Spline(spline) => (spline.basis().penalty(), spline.basis().width()),
-                    TermState::Categorical(levels) => (levels.ridge(), levels.width()),
-                };
                 for row in 0..size {
                     for column in 0..size {
-                        penalty[(offset + row) * width + offset + column] +=
+                        penalty[(columns.start + row) * width + columns.start + column] +=
                             lambda * block[row * size + column];
                     }
                 }
@@ -275,4 +217,18 @@ impl CohortDesign {
         }
         Ok(penalty)
     }
+}
+
+/// The error for `level`, held at `row` by the column of `term`, which did
+/// not see it and whose `unseen` policy is `error`.
+fn unseen_level(term: &Term, level: &str, row: usize) -> Error {
+    let seen_by = match term.scope() {
+        Scope::PerCohort => "in the row's cohort",
+        Scope::Shared => "in any fitted cohort",
+    };
+    Error::Validation(format!(
+        "column '{}' holds '{level}' at row {row}, a level term '{}' did not see {seen_by}; the term's unseen policy is 'error'",
+        term.column(),
+        term.name()
+    ))
 }
