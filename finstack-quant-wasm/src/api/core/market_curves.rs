@@ -86,6 +86,27 @@ impl JsInflationCurve {
     }
 }
 
+wasm_getters!(JsInflationCurve, InflationCurve |s| {
+    /// Curve identifier (the `MarketContext` lookup key).
+    id -> String = s.inner.id().as_str().to_string();
+    /// Base date as an ISO-8601 string; knot times are measured from it.
+    base_date as baseDate -> String = date_to_iso(s.inner.base_date());
+    /// Day count that converts dates to curve time, such as `"act_365f"`.
+    day_count as dayCount -> String = s.inner.day_count().to_string();
+    /// Registered calendar identifier used by the source clock, or `undefined`.
+    calendar_id as calendarId -> Option<String> = s.inner.calendar_id().map(str::to_owned);
+    /// CPI index level at the base date.
+    base_cpi as baseCpi -> f64 = s.inner.base_cpi();
+    /// Pillar times in years from the base date, strictly increasing.
+    knots -> Box<[f64]> = s.inner.knots().into();
+    /// CPI index level at each pillar, aligned with `knots`.
+    cpi_levels as cpiLevels -> Box<[f64]> = s.inner.cpi_levels().into();
+    /// Interpolation style between pillars, such as `"log_linear"`.
+    interp_style as interpStyle -> String = s.inner.interp_style().to_string();
+    /// Extrapolation policy beyond the pillar range, such as `"extend"`.
+    extrapolation -> String = s.inner.extrapolation().to_string();
+});
+
 #[wasm_bindgen(js_class = InflationCurve)]
 impl JsInflationCurve {
     /// Construct an inflation curve from dated projected CPI levels.
@@ -201,60 +222,6 @@ impl JsInflationCurve {
             .inflation_rate(js_f64(&t1, "t1")?, js_f64(&t2, "t2")?)
             .map_err(to_js_err)
     }
-
-    /// Curve identifier (the `MarketContext` lookup key).
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Base date as an ISO-8601 string; knot times are measured from it.
-    #[wasm_bindgen(getter, js_name = baseDate)]
-    pub fn base_date(&self) -> String {
-        date_to_iso(self.inner.base_date())
-    }
-
-    /// Day count that converts dates to curve time, such as `"act_365f"`.
-    #[wasm_bindgen(getter, js_name = dayCount)]
-    pub fn day_count(&self) -> String {
-        self.inner.day_count().to_string()
-    }
-
-    /// Registered calendar identifier used by the source clock, or `undefined`.
-    #[wasm_bindgen(getter, js_name = calendarId)]
-    pub fn calendar_id(&self) -> Option<String> {
-        self.inner.calendar_id().map(str::to_owned)
-    }
-
-    /// CPI index level at the base date.
-    #[wasm_bindgen(getter, js_name = baseCpi)]
-    pub fn base_cpi(&self) -> f64 {
-        self.inner.base_cpi()
-    }
-
-    /// Pillar times in years from the base date, strictly increasing.
-    #[wasm_bindgen(getter, js_name = knots)]
-    pub fn knots(&self) -> Box<[f64]> {
-        self.inner.knots().into()
-    }
-
-    /// CPI index level at each pillar, aligned with `knots`.
-    #[wasm_bindgen(getter, js_name = cpiLevels)]
-    pub fn cpi_levels(&self) -> Box<[f64]> {
-        self.inner.cpi_levels().into()
-    }
-
-    /// Interpolation style between pillars, such as `"log_linear"`.
-    #[wasm_bindgen(getter, js_name = interpStyle)]
-    pub fn interp_style(&self) -> String {
-        self.inner.interp_style().to_string()
-    }
-
-    /// Extrapolation policy beyond the pillar range, such as `"extend"`.
-    #[wasm_bindgen(getter, js_name = extrapolation)]
-    pub fn extrapolation(&self) -> String {
-        self.inner.extrapolation().to_string()
-    }
 }
 
 json_round_trip!(JsInflationCurve, InflationCurve, arc);
@@ -334,6 +301,27 @@ impl JsPriceCurve {
             .map_err(to_js_err)
     }
 }
+
+wasm_getters!(JsPriceCurve, PriceCurve |s| {
+    /// Curve identifier (the `MarketContext` lookup key).
+    id -> String = s.inner.id().as_str().to_string();
+    /// Base date as an ISO-8601 string; knot times are measured from it.
+    base_date as baseDate -> String = date_to_iso(s.inner.base_date());
+    /// Level family of the curve: `"price"` or `"vol_index"`.
+    kind -> String = s.inner.kind().to_string();
+    /// Registered calendar identifier used by the source clock, or `undefined`.
+    calendar_id as calendarId -> Option<String> = s.inner.calendar_id().map(str::to_owned);
+    /// Pillar times in years from the base date, strictly increasing.
+    knots -> Box<[f64]> = s.inner.knots().into();
+    /// Forward level at each pillar, aligned with `knots`.
+    prices -> Box<[f64]> = s.inner.prices().into();
+    /// Day count that converts dates to curve time, such as `"act_365f"`.
+    day_count as dayCount -> String = s.inner.day_count().to_string();
+    /// Interpolation style between pillars, such as `"linear"`.
+    interp_style as interpStyle -> String = s.inner.interp_style().to_string();
+    /// Extrapolation policy beyond the pillar range, such as `"flat"`.
+    extrapolation -> String = s.inner.extrapolation().to_string();
+});
 
 #[wasm_bindgen(js_class = PriceCurve)]
 impl JsPriceCurve {
@@ -486,60 +474,6 @@ impl JsPriceCurve {
             TimePoint::Date(d) => self.inner.price_on_date(d).map_err(to_js_err),
         }
     }
-
-    /// Curve identifier (the `MarketContext` lookup key).
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Base date as an ISO-8601 string; knot times are measured from it.
-    #[wasm_bindgen(getter, js_name = baseDate)]
-    pub fn base_date(&self) -> String {
-        date_to_iso(self.inner.base_date())
-    }
-
-    /// Level family of the curve: `"price"` or `"vol_index"`.
-    #[wasm_bindgen(getter, js_name = kind)]
-    pub fn kind(&self) -> String {
-        self.inner.kind().to_string()
-    }
-
-    /// Registered calendar identifier used by the source clock, or `undefined`.
-    #[wasm_bindgen(getter, js_name = calendarId)]
-    pub fn calendar_id(&self) -> Option<String> {
-        self.inner.calendar_id().map(str::to_owned)
-    }
-
-    /// Pillar times in years from the base date, strictly increasing.
-    #[wasm_bindgen(getter, js_name = knots)]
-    pub fn knots(&self) -> Box<[f64]> {
-        self.inner.knots().into()
-    }
-
-    /// Forward level at each pillar, aligned with `knots`.
-    #[wasm_bindgen(getter, js_name = prices)]
-    pub fn prices(&self) -> Box<[f64]> {
-        self.inner.prices().into()
-    }
-
-    /// Day count that converts dates to curve time, such as `"act_365f"`.
-    #[wasm_bindgen(getter, js_name = dayCount)]
-    pub fn day_count(&self) -> String {
-        self.inner.day_count().to_string()
-    }
-
-    /// Interpolation style between pillars, such as `"linear"`.
-    #[wasm_bindgen(getter, js_name = interpStyle)]
-    pub fn interp_style(&self) -> String {
-        self.inner.interp_style().to_string()
-    }
-
-    /// Extrapolation policy beyond the pillar range, such as `"flat"`.
-    #[wasm_bindgen(getter, js_name = extrapolation)]
-    pub fn extrapolation(&self) -> String {
-        self.inner.extrapolation().to_string()
-    }
 }
 
 json_round_trip!(JsPriceCurve, PriceCurve, arc);
@@ -564,6 +498,19 @@ impl JsBaseCorrelationCurve {
         Self { inner }
     }
 }
+
+wasm_getters!(JsBaseCorrelationCurve, BaseCorrelationCurve |s| {
+    /// Curve identifier (the `MarketContext` lookup key).
+    id -> String = s.inner.id().as_str().to_string();
+    /// Detachment points in percent, strictly increasing.
+    detachment_points as detachmentPoints -> Box<[f64]> = s.inner.detachment_points().into();
+    /// Base correlation at each detachment point, aligned with `detachmentPoints`.
+    correlations -> Box<[f64]> = s.inner.correlations().into();
+    /// Interpolation style between detachment points, such as `"linear"`.
+    interp_style as interpStyle -> String = s.inner.interp_style().to_string();
+    /// Extrapolation policy beyond the pillar range, such as `"flat"`.
+    extrapolation -> String = s.inner.extrapolation().to_string();
+});
 
 #[wasm_bindgen(js_class = BaseCorrelationCurve)]
 impl JsBaseCorrelationCurve {
@@ -616,36 +563,6 @@ impl JsBaseCorrelationCurve {
             .get_correlation(js_f64(&detachment_pct, "detachmentPct")?)
             .map_err(to_js_err)
     }
-
-    /// Curve identifier (the `MarketContext` lookup key).
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Detachment points in percent, strictly increasing.
-    #[wasm_bindgen(getter, js_name = detachmentPoints)]
-    pub fn detachment_points(&self) -> Box<[f64]> {
-        self.inner.detachment_points().into()
-    }
-
-    /// Base correlation at each detachment point, aligned with `detachmentPoints`.
-    #[wasm_bindgen(getter, js_name = correlations)]
-    pub fn correlations(&self) -> Box<[f64]> {
-        self.inner.correlations().into()
-    }
-
-    /// Interpolation style between detachment points, such as `"linear"`.
-    #[wasm_bindgen(getter, js_name = interpStyle)]
-    pub fn interp_style(&self) -> String {
-        self.inner.interp_style().to_string()
-    }
-
-    /// Extrapolation policy beyond the pillar range, such as `"flat"`.
-    #[wasm_bindgen(getter, js_name = extrapolation)]
-    pub fn extrapolation(&self) -> String {
-        self.inner.extrapolation().to_string()
-    }
 }
 
 json_round_trip!(JsBaseCorrelationCurve, BaseCorrelationCurve, arc);
@@ -677,6 +594,25 @@ impl JsCreditIndexData {
         Self { inner }
     }
 }
+
+wasm_getters!(JsCreditIndexData, CreditIndexData |s| {
+    /// Number of names in the index.
+    num_constituents as numConstituents -> u16 = s.inner.num_constituents();
+    /// Index-level recovery rate on default, as a decimal.
+    recovery_rate as recoveryRate -> f64 = s.inner.recovery_rate();
+    /// Hazard curve of the index as a whole, as a `HazardCurve`.
+    index_credit_curve as indexCreditCurve -> JsHazardCurve = JsHazardCurve {
+        inner: Arc::clone(s.inner.index_credit_curve()),
+    };
+    /// Read the qualified correlation curve for each calibrated tranche market.
+    /// @returns Entries identifying the curve by series, version, maturity and copula fingerprint, or an empty list for an unqualified input index.
+    /// @throws FinstackError if the stored records cannot be encoded as wire values.
+    correlation_bindings as correlationBindings returns "generated.core.TrancheCorrelationBinding[]"
+        -> Result<JsValue, JsValue> = crate::utils::to_js_value(&s.inner.correlation_bindings());
+    /// Unqualified correlation curve supplied with the initial credit index.
+    base_correlation_curve as baseCorrelationCurve -> JsBaseCorrelationCurve =
+        JsBaseCorrelationCurve::from_inner(Arc::clone(s.inner.base_correlation_curve()));
+});
 
 #[wasm_bindgen(js_class = CreditIndexData)]
 impl JsCreditIndexData {
@@ -715,40 +651,6 @@ impl JsCreditIndexData {
             .build()
             .map(|data| Self::from_inner(Arc::new(data)))
             .map_err(to_js_err)
-    }
-
-    /// Number of names in the index.
-    #[wasm_bindgen(getter, js_name = numConstituents)]
-    pub fn num_constituents(&self) -> u16 {
-        self.inner.num_constituents()
-    }
-
-    /// Index-level recovery rate on default, as a decimal.
-    #[wasm_bindgen(getter, js_name = recoveryRate)]
-    pub fn recovery_rate(&self) -> f64 {
-        self.inner.recovery_rate()
-    }
-
-    /// Hazard curve of the index as a whole, as a `HazardCurve`.
-    #[wasm_bindgen(getter, js_name = indexCreditCurve)]
-    pub fn index_credit_curve(&self) -> JsHazardCurve {
-        JsHazardCurve {
-            inner: Arc::clone(self.inner.index_credit_curve()),
-        }
-    }
-
-    /// Read the qualified correlation curve for each calibrated tranche market.
-    /// @returns Entries identifying the curve by series, version, maturity and copula fingerprint, or an empty list for an unqualified input index.
-    /// @throws FinstackError if the stored records cannot be encoded as wire values.
-    #[wasm_bindgen(getter, js_name = correlationBindings, unchecked_return_type = "generated.core.TrancheCorrelationBinding[]")]
-    pub fn correlation_bindings(&self) -> Result<JsValue, JsValue> {
-        crate::utils::to_js_value(&self.inner.correlation_bindings())
-    }
-
-    /// Unqualified correlation curve supplied with the initial credit index.
-    #[wasm_bindgen(getter, js_name = baseCorrelationCurve)]
-    pub fn base_correlation_curve(&self) -> JsBaseCorrelationCurve {
-        JsBaseCorrelationCurve::from_inner(Arc::clone(self.inner.base_correlation_curve()))
     }
 
     /// Hazard curve of one issuer (Rust `CreditIndexData::get_issuer_curve`).

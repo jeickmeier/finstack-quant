@@ -86,20 +86,12 @@ pub struct JsFxRateResult {
     pub(crate) inner: RustFxRateResult,
 }
 
-#[wasm_bindgen(js_class = FxRateResult)]
-impl JsFxRateResult {
+wasm_getters!(JsFxRateResult, FxRateResult |s| {
     /// The FX conversion rate.
-    #[wasm_bindgen(getter, js_name = rate)]
-    pub fn rate(&self) -> f64 {
-        self.inner.rate
-    }
-
+    rate -> f64 = s.inner.rate;
     /// Whether the rate was obtained via triangulation.
-    #[wasm_bindgen(getter, js_name = triangulated)]
-    pub fn triangulated(&self) -> bool {
-        self.inner.triangulated
-    }
-}
+    triangulated -> bool = s.inner.triangulated;
+});
 
 json_round_trip!(JsFxRateResult, FxRateResult);
 
@@ -123,6 +115,22 @@ json_round_trip!(JsFxRateResult, FxRateResult);
 pub struct JsFxPairConvention {
     pub(crate) inner: RustFxPairConvention,
 }
+
+wasm_getters!(JsFxPairConvention, FxPairConvention |s| {
+    /// Base currency of the ordered pair.
+    /// @returns The base `Currency`.
+    base -> JsCurrency = JsCurrency {
+        inner: s.inner.get_base(),
+    };
+    /// Quote currency of the ordered pair.
+    /// @returns The quote `Currency`.
+    quote -> JsCurrency = JsCurrency {
+        inner: s.inner.get_quote(),
+    };
+    /// Outright-rate increment per pip.
+    /// @returns The pip size in quote units per base unit.
+    pip_size as pipSize -> f64 = s.inner.get_pip_size();
+});
 
 #[wasm_bindgen(js_class = FxPairConvention)]
 impl JsFxPairConvention {
@@ -151,31 +159,6 @@ impl JsFxPairConvention {
         RustFxPairConvention::new(base, quote, pip_size)
             .map(|inner| Self { inner })
             .map_err(to_js_err)
-    }
-
-    /// Base currency of the ordered pair.
-    /// @returns The base `Currency`.
-    #[wasm_bindgen(getter, js_name = base)]
-    pub fn base(&self) -> JsCurrency {
-        JsCurrency {
-            inner: self.inner.get_base(),
-        }
-    }
-
-    /// Quote currency of the ordered pair.
-    /// @returns The quote `Currency`.
-    #[wasm_bindgen(getter, js_name = quote)]
-    pub fn quote(&self) -> JsCurrency {
-        JsCurrency {
-            inner: self.inner.get_quote(),
-        }
-    }
-
-    /// Outright-rate increment per pip.
-    /// @returns The pip size in quote units per base unit.
-    #[wasm_bindgen(getter, js_name = pipSize)]
-    pub fn pip_size(&self) -> f64 {
-        self.inner.get_pip_size()
     }
 
     /// Rate points for a signed number of forward pips (`pips * pipSize`).

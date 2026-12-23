@@ -92,6 +92,38 @@ pub struct JsVolCube {
     pub(crate) inner: Arc<RustVolCube>,
 }
 
+wasm_getters!(JsVolCube, VolCube |s| {
+    /// Read the calibration clock for date-based expiry lookups.
+    ///
+    /// @returns A VolatilityClock handle, or `undefined` for an unqualified numeric expiry grid.
+    expiry_clock as expiryClock -> Option<JsVolatilityClock> = s.inner
+        .expiry_clock()
+        .cloned()
+        .map(|inner| JsVolatilityClock { inner });
+    /// Interpolation contract used across the expiry axis.
+    interpolation_mode as interpolationMode -> Result<String, JsValue> =
+        label(&s.inner.interpolation_mode());
+    /// Cube identifier.
+    id -> String = s.inner.id().as_str().to_string();
+    /// Option expiry axis in years.
+    expiries -> Box<[f64]> = s.inner.expiries().into();
+    /// Underlying swap tenor axis in years.
+    tenors -> Box<[f64]> = s.inner.tenors().into();
+    /// Grid shape as `[nExpiries, nTenors]`.
+    grid_shape as gridShape -> Box<[usize]> = {
+        let (n_exp, n_ten) = s.inner.grid_shape();
+        Box::new([n_exp, n_ten])
+    };
+    /// Row-major forward rates (decimals), one per grid node.
+    forwards -> Box<[f64]> = s.inner.forwards().into();
+    /// Row-major SABR nodes as plain `{alpha, beta, rho, nu, shift?}` objects.
+    ///
+    /// @returns One object per grid node in row-major (expiry, tenor) order.
+    /// @throws If serialization fails (not expected for a valid cube).
+    params returns "SabrParameterData[]" -> Result<JsValue, JsValue> =
+        crate::utils::to_js_value(&s.inner.params());
+});
+
 #[wasm_bindgen(js_class = VolCube)]
 impl JsVolCube {
     /// Construct a vol cube from SABR parameter nodes (Rust `VolCube::from_grid`).
@@ -176,63 +208,6 @@ impl JsVolCube {
                     .with_expiry_clock(clock.inner.clone()),
             ),
         }
-    }
-
-    /// Read the calibration clock for date-based expiry lookups.
-    ///
-    /// @returns A VolatilityClock handle, or `undefined` for an unqualified numeric expiry grid.
-    #[wasm_bindgen(getter, js_name = expiryClock)]
-    pub fn expiry_clock(&self) -> Option<JsVolatilityClock> {
-        self.inner
-            .expiry_clock()
-            .cloned()
-            .map(|inner| JsVolatilityClock { inner })
-    }
-
-    /// Interpolation contract used across the expiry axis.
-    #[wasm_bindgen(getter, js_name = interpolationMode)]
-    pub fn interpolation_mode(&self) -> Result<String, JsValue> {
-        label(&self.inner.interpolation_mode())
-    }
-
-    /// Cube identifier.
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Option expiry axis in years.
-    #[wasm_bindgen(getter, js_name = expiries)]
-    pub fn expiries(&self) -> Box<[f64]> {
-        self.inner.expiries().into()
-    }
-
-    /// Underlying swap tenor axis in years.
-    #[wasm_bindgen(getter, js_name = tenors)]
-    pub fn tenors(&self) -> Box<[f64]> {
-        self.inner.tenors().into()
-    }
-
-    /// Grid shape as `[nExpiries, nTenors]`.
-    #[wasm_bindgen(getter, js_name = gridShape)]
-    pub fn grid_shape(&self) -> Box<[usize]> {
-        let (n_exp, n_ten) = self.inner.grid_shape();
-        Box::new([n_exp, n_ten])
-    }
-
-    /// Row-major forward rates (decimals), one per grid node.
-    #[wasm_bindgen(getter, js_name = forwards)]
-    pub fn forwards(&self) -> Box<[f64]> {
-        self.inner.forwards().into()
-    }
-
-    /// Row-major SABR nodes as plain `{alpha, beta, rho, nu, shift?}` objects.
-    ///
-    /// @returns One object per grid node in row-major (expiry, tenor) order.
-    /// @throws If serialization fails (not expected for a valid cube).
-    #[wasm_bindgen(getter, js_name = params, unchecked_return_type = "SabrParameterData[]")]
-    pub fn params(&self) -> Result<JsValue, JsValue> {
-        crate::utils::to_js_value(&self.inner.params())
     }
 
     /// SABR parameters at grid indices, as a plain `{alpha, beta, rho, nu, shift?}` object.
@@ -434,6 +409,32 @@ pub struct JsFxDeltaVolSurface {
     pub(crate) inner: Arc<RustFxDeltaVolSurface>,
 }
 
+wasm_getters!(JsFxDeltaVolSurface, FxDeltaVolSurface |s| {
+    /// Surface identifier.
+    id -> String = s.inner.id().as_str().to_string();
+    /// Ordered currency pair (`"BASE/QUOTE"`).
+    pair -> String = s.inner.pair().to_string();
+    /// Expiry axis in years.
+    expiries -> Box<[f64]> = s.inner.expiries().into();
+    /// ATM delta-neutral straddle vols per expiry (decimals).
+    atm_vols as atmVols -> Box<[f64]> = s.inner.atm_vols().into();
+    /// 25-delta risk reversals per expiry (call vol minus put vol, decimals).
+    rr_25d as rr25d -> Box<[f64]> = s.inner.rr_25d().into();
+    /// 25-delta butterflies per expiry (wing average minus ATM, decimals).
+    bf_25d as bf25d -> Box<[f64]> = s.inner.bf_25d().into();
+    /// 10-delta risk reversals per expiry, or `undefined` without 10-delta wings.
+    rr_10d as rr10d -> Option<Box<[f64]>> = s.inner.rr_10d().map(Into::into);
+    /// 10-delta butterflies per expiry, or `undefined` without 10-delta wings.
+    bf_10d as bf10d -> Option<Box<[f64]>> = s.inner.bf_10d().map(Into::into);
+    /// Output volatility quote type (`"black_lognormal"`).
+    quote_type as quoteType -> String = s.inner.quote_type().to_string();
+    /// Optional volatility expiry clock, or `undefined` when not configured.
+    expiry_clock as expiryClock -> Option<JsVolatilityClock> = s.inner
+        .expiry_clock()
+        .cloned()
+        .map(|inner| JsVolatilityClock { inner });
+});
+
 #[wasm_bindgen(js_class = FxDeltaVolSurface)]
 impl JsFxDeltaVolSurface {
     /// Construct an FX delta-quoted vol surface with 25-delta wings on an
@@ -499,69 +500,6 @@ impl JsFxDeltaVolSurface {
         Ok(Self {
             inner: Arc::new(surface),
         })
-    }
-
-    /// Surface identifier.
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Ordered currency pair (`"BASE/QUOTE"`).
-    #[wasm_bindgen(getter, js_name = pair)]
-    pub fn pair(&self) -> String {
-        self.inner.pair().to_string()
-    }
-
-    /// Expiry axis in years.
-    #[wasm_bindgen(getter, js_name = expiries)]
-    pub fn expiries(&self) -> Box<[f64]> {
-        self.inner.expiries().into()
-    }
-
-    /// ATM delta-neutral straddle vols per expiry (decimals).
-    #[wasm_bindgen(getter, js_name = atmVols)]
-    pub fn atm_vols(&self) -> Box<[f64]> {
-        self.inner.atm_vols().into()
-    }
-
-    /// 25-delta risk reversals per expiry (call vol minus put vol, decimals).
-    #[wasm_bindgen(getter, js_name = rr25d)]
-    pub fn rr_25d(&self) -> Box<[f64]> {
-        self.inner.rr_25d().into()
-    }
-
-    /// 25-delta butterflies per expiry (wing average minus ATM, decimals).
-    #[wasm_bindgen(getter, js_name = bf25d)]
-    pub fn bf_25d(&self) -> Box<[f64]> {
-        self.inner.bf_25d().into()
-    }
-
-    /// 10-delta risk reversals per expiry, or `undefined` without 10-delta wings.
-    #[wasm_bindgen(getter, js_name = rr10d)]
-    pub fn rr_10d(&self) -> Option<Box<[f64]>> {
-        self.inner.rr_10d().map(Into::into)
-    }
-
-    /// 10-delta butterflies per expiry, or `undefined` without 10-delta wings.
-    #[wasm_bindgen(getter, js_name = bf10d)]
-    pub fn bf_10d(&self) -> Option<Box<[f64]>> {
-        self.inner.bf_10d().map(Into::into)
-    }
-
-    /// Output volatility quote type (`"black_lognormal"`).
-    #[wasm_bindgen(getter, js_name = quoteType)]
-    pub fn quote_type(&self) -> String {
-        self.inner.quote_type().to_string()
-    }
-
-    /// Optional volatility expiry clock, or `undefined` when not configured.
-    #[wasm_bindgen(getter, js_name = expiryClock)]
-    pub fn expiry_clock(&self) -> Option<JsVolatilityClock> {
-        self.inner
-            .expiry_clock()
-            .cloned()
-            .map(|inner| JsVolatilityClock { inner })
     }
 }
 
@@ -641,6 +579,46 @@ fn parse_vol_surface_options(value: &JsValue) -> Result<ParsedVolSurfaceOptions,
         expiry_clock,
     })
 }
+
+wasm_getters!(JsVolSurface, VolSurface |s| {
+    /// Surface identifier (the `MarketContext` lookup key).
+    id -> String = s.inner.id().as_str().to_string();
+    /// Whether the surface quotes one level at every expiry and secondary
+    /// coordinate (Rust `VolSurface::is_flat`).
+    ///
+    /// @returns `true` only for a surface built by `VolSurface.flat` or
+    /// restored from its JSON. A grid is never flat by shape: a one-node grid
+    /// without the mark answers a checked lookup only at its own node.
+    is_flat as isFlat -> bool = s.inner.is_flat();
+    /// Expiry axis in years, strictly increasing.
+    expiries -> Box<[f64]> = s.inner.expiries().into();
+    /// Secondary axis (strikes, or swap tenors in years), strictly increasing.
+    secondary_values as secondaryValues -> Box<[f64]> = s.inner.secondary_values().into();
+    /// Flat row-major grid of decimal volatilities (`gridShape[0]` rows of `gridShape[1]`).
+    vols -> Box<[f64]> = s.inner.vols().into();
+    /// What the secondary axis holds: `"strike"` or `"tenor"`.
+    secondary_axis as secondaryAxis -> String = s.inner.secondary_axis().to_string();
+    /// Volatility quote convention: `"black_lognormal"`, `"shifted_black_lognormal"` or `"normal"`.
+    quote_type as quoteType -> String = s.inner.quote_type().to_string();
+    /// Per-expiry shifted-Black displacements (Rust `VolSurface::displacements`).
+    ///
+    /// @returns One displacement per expiry in strike/rate units, or
+    /// `undefined` for unshifted and normal quotes.
+    displacements -> Option<Box<[f64]>> = s.inner.displacements().map(Into::into);
+    /// Optional volatility expiry clock, or `undefined` when not configured.
+    expiry_clock as expiryClock -> Option<JsVolatilityClock> = s.inner
+        .expiry_clock()
+        .cloned()
+        .map(|inner| JsVolatilityClock { inner });
+    /// Interpolation across the expiry axis: `"vol"` or `"total_variance"`.
+    interpolation_mode as interpolationMode -> Result<String, JsValue> =
+        label(&s.inner.interpolation_mode());
+    /// Grid dimensions as `[expiryCount, secondaryValueCount]`.
+    grid_shape as gridShape -> Box<[usize]> = {
+        let (expiries, secondary_values) = s.inner.grid_shape();
+        Box::new([expiries, secondary_values])
+    };
+});
 
 #[wasm_bindgen(js_class = VolSurface)]
 impl JsVolSurface {
@@ -773,84 +751,6 @@ impl JsVolSurface {
             .map(|surface| Self::from_inner(Arc::new(surface)))
             .map_err(to_js_err)
     }
-
-    /// Surface identifier (the `MarketContext` lookup key).
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Whether the surface quotes one level at every expiry and secondary
-    /// coordinate (Rust `VolSurface::is_flat`).
-    ///
-    /// @returns `true` only for a surface built by `VolSurface.flat` or
-    /// restored from its JSON. A grid is never flat by shape: a one-node grid
-    /// without the mark answers a checked lookup only at its own node.
-    #[wasm_bindgen(getter, js_name = isFlat)]
-    pub fn is_flat(&self) -> bool {
-        self.inner.is_flat()
-    }
-
-    /// Expiry axis in years, strictly increasing.
-    #[wasm_bindgen(getter, js_name = expiries)]
-    pub fn expiries(&self) -> Box<[f64]> {
-        self.inner.expiries().into()
-    }
-
-    /// Secondary axis (strikes, or swap tenors in years), strictly increasing.
-    #[wasm_bindgen(getter, js_name = secondaryValues)]
-    pub fn secondary_values(&self) -> Box<[f64]> {
-        self.inner.secondary_values().into()
-    }
-
-    /// Flat row-major grid of decimal volatilities (`gridShape[0]` rows of `gridShape[1]`).
-    #[wasm_bindgen(getter, js_name = vols)]
-    pub fn vols(&self) -> Box<[f64]> {
-        self.inner.vols().into()
-    }
-
-    /// What the secondary axis holds: `"strike"` or `"tenor"`.
-    #[wasm_bindgen(getter, js_name = secondaryAxis)]
-    pub fn secondary_axis(&self) -> String {
-        self.inner.secondary_axis().to_string()
-    }
-
-    /// Volatility quote convention: `"black_lognormal"`, `"shifted_black_lognormal"` or `"normal"`.
-    #[wasm_bindgen(getter, js_name = quoteType)]
-    pub fn quote_type(&self) -> String {
-        self.inner.quote_type().to_string()
-    }
-
-    /// Per-expiry shifted-Black displacements (Rust `VolSurface::displacements`).
-    ///
-    /// @returns One displacement per expiry in strike/rate units, or
-    /// `undefined` for unshifted and normal quotes.
-    #[wasm_bindgen(getter, js_name = displacements)]
-    pub fn displacements(&self) -> Option<Box<[f64]>> {
-        self.inner.displacements().map(Into::into)
-    }
-
-    /// Optional volatility expiry clock, or `undefined` when not configured.
-    #[wasm_bindgen(getter, js_name = expiryClock)]
-    pub fn expiry_clock(&self) -> Option<JsVolatilityClock> {
-        self.inner
-            .expiry_clock()
-            .cloned()
-            .map(|inner| JsVolatilityClock { inner })
-    }
-
-    /// Interpolation across the expiry axis: `"vol"` or `"total_variance"`.
-    #[wasm_bindgen(getter, js_name = interpolationMode)]
-    pub fn interpolation_mode(&self) -> Result<String, JsValue> {
-        label(&self.inner.interpolation_mode())
-    }
-
-    /// Grid dimensions as `[expiryCount, secondaryValueCount]`.
-    #[wasm_bindgen(getter, js_name = gridShape)]
-    pub fn grid_shape(&self) -> Box<[usize]> {
-        let (expiries, secondary_values) = self.inner.grid_shape();
-        Box::new([expiries, secondary_values])
-    }
 }
 
 json_round_trip!(JsVolSurface, VolSurface, arc);
@@ -880,6 +780,28 @@ json_round_trip!(JsVolSurface, VolSurface, arc);
 pub struct JsVolCubeExpirySlice {
     pub(crate) inner: Arc<RustVolCubeExpirySlice>,
 }
+
+wasm_getters!(JsVolCubeExpirySlice, VolCubeExpirySlice |s| {
+    /// Identifier of the materialized grid.
+    id -> String = s.inner.id().as_str().to_string();
+    /// Fixed option expiry of the slice in years.
+    expiry -> f64 = s.inner.expiry();
+    /// Underlying-tenor axis in years, strictly increasing.
+    tenors -> Box<[f64]> = s.inner.tenors().into();
+    /// Strike axis in forward-rate units, strictly increasing.
+    strikes -> Box<[f64]> = s.inner.strikes().into();
+    /// Flat tenor-major volatility grid in the declared quote convention.
+    vols -> Box<[f64]> = s.inner.vols().into();
+    /// Quote convention: `"black_lognormal"`, `"shifted_black_lognormal"` or `"normal"`.
+    quote_type as quoteType -> String = s.inner.quote_type().to_string();
+    /// Per-tenor shifted-Black displacements in rate units, or `undefined` for unshifted quotes.
+    displacements -> Option<Box<[f64]>> = s.inner.displacements().map(Into::into);
+    /// Grid dimensions as `[tenorCount, strikeCount]`.
+    grid_shape as gridShape -> Box<[usize]> = {
+        let (tenors, strikes) = s.inner.grid_shape();
+        Box::new([tenors, strikes])
+    };
+});
 
 #[wasm_bindgen(js_class = VolCubeExpirySlice)]
 impl JsVolCubeExpirySlice {
@@ -937,55 +859,6 @@ impl JsVolCubeExpirySlice {
             inner: Arc::new(slice),
         })
         .map_err(to_js_err)
-    }
-
-    /// Identifier of the materialized grid.
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Fixed option expiry of the slice in years.
-    #[wasm_bindgen(getter, js_name = expiry)]
-    pub fn expiry(&self) -> f64 {
-        self.inner.expiry()
-    }
-
-    /// Underlying-tenor axis in years, strictly increasing.
-    #[wasm_bindgen(getter, js_name = tenors)]
-    pub fn tenors(&self) -> Box<[f64]> {
-        self.inner.tenors().into()
-    }
-
-    /// Strike axis in forward-rate units, strictly increasing.
-    #[wasm_bindgen(getter, js_name = strikes)]
-    pub fn strikes(&self) -> Box<[f64]> {
-        self.inner.strikes().into()
-    }
-
-    /// Flat tenor-major volatility grid in the declared quote convention.
-    #[wasm_bindgen(getter, js_name = vols)]
-    pub fn vols(&self) -> Box<[f64]> {
-        self.inner.vols().into()
-    }
-
-    /// Quote convention: `"black_lognormal"`, `"shifted_black_lognormal"` or `"normal"`.
-    #[wasm_bindgen(getter, js_name = quoteType)]
-    pub fn quote_type(&self) -> String {
-        self.inner.quote_type().to_string()
-    }
-
-    /// Per-tenor shifted-Black displacements in rate units, or `undefined` for unshifted quotes.
-    #[wasm_bindgen(getter, js_name = displacements)]
-    pub fn displacements(&self) -> Option<Box<[f64]>> {
-        self.inner.displacements().map(Into::into)
-    }
-
-    /// Grid dimensions as `[tenorCount, strikeCount]`.
-    #[wasm_bindgen(getter, js_name = gridShape)]
-    pub fn grid_shape(&self) -> Box<[usize]> {
-        let (tenors, strikes) = self.inner.grid_shape();
-        Box::new([tenors, strikes])
     }
 }
 

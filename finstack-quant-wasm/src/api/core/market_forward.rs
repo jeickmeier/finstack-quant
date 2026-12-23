@@ -97,6 +97,42 @@ impl JsForwardCurve {
     }
 }
 
+wasm_getters!(JsForwardCurve, ForwardCurve |s| {
+    /// Curve identifier.
+    id -> String = s.inner.id().as_str().to_string();
+    /// Base date as ISO string.
+    base_date as baseDate -> String = date_to_iso(s.inner.base_date());
+    /// Accrual tenor of the projected index (for example `"3M"`), or `undefined` when not recorded.
+    index_tenor as indexTenor -> Option<String> =
+        s.inner.index_tenor().map(|tenor| tenor.to_string());
+    /// Knot times in years from `baseDate`, ascending and starting at `0`.
+    knots -> Box<[f64]> = s.inner.knots().into();
+    /// Projection factors at the knots, aligned with `knots` (`1` at `t = 0`).
+    factors -> Box<[f64]> = s.inner.factors().into();
+    /// Day-count convention label (e.g. `"act_360"`).
+    day_count as dayCount -> String = s.inner.day_count().to_string();
+    /// Registered holiday calendar of the curve's time axis (for example
+    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
+    calendar_id as calendarId -> Option<String> = s.inner.calendar_id().map(str::to_owned);
+    /// Interpolation style label (e.g. `"log_linear"`).
+    interp_style as interpStyle -> String = s.inner.interp_style().to_string();
+    /// Extrapolation policy label (e.g. `"extend"`).
+    extrapolation -> String = s.inner.extrapolation().to_string();
+    /// Calibration recipe stamped on this curve by the calibration engine.
+    ///
+    /// The same object found under `rate_calibration` in `toJson()`: currency,
+    /// method, curve day count, OIS compounding, curve role and the complete
+    /// typed quote set (rates and spreads as decimals, futures as prices).
+    ///
+    /// @returns The `RateCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
+    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
+    rate_calibration as rateCalibration returns "RateCalibrationRecipe | undefined"
+        -> Result<JsValue, JsValue> = match s.inner.rate_calibration() {
+        Some(recipe) => crate::utils::to_js_value(recipe),
+        None => Ok(JsValue::UNDEFINED),
+    };
+});
+
 #[wasm_bindgen(js_class = ForwardCurve)]
 impl JsForwardCurve {
     /// Construct a forward curve from named options.
@@ -500,77 +536,6 @@ impl JsForwardCurve {
     ) -> Result<f64, JsValue> {
         let t = js_f64(&t, "t")?;
         self.inner.instantaneous_forward(t).map_err(to_js_err)
-    }
-
-    /// Curve identifier.
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Base date as ISO string.
-    #[wasm_bindgen(getter, js_name = baseDate)]
-    pub fn base_date(&self) -> String {
-        date_to_iso(self.inner.base_date())
-    }
-
-    /// Accrual tenor of the projected index (for example `"3M"`), or `undefined` when not recorded.
-    #[wasm_bindgen(getter, js_name = indexTenor)]
-    pub fn index_tenor(&self) -> Option<String> {
-        self.inner.index_tenor().map(|tenor| tenor.to_string())
-    }
-
-    /// Knot times in years from `baseDate`, ascending and starting at `0`.
-    #[wasm_bindgen(getter, js_name = knots)]
-    pub fn knots(&self) -> Box<[f64]> {
-        self.inner.knots().into()
-    }
-
-    /// Projection factors at the knots, aligned with `knots` (`1` at `t = 0`).
-    #[wasm_bindgen(getter, js_name = factors)]
-    pub fn factors(&self) -> Box<[f64]> {
-        self.inner.factors().into()
-    }
-
-    /// Day-count convention label (e.g. `"act_360"`).
-    #[wasm_bindgen(getter, js_name = dayCount)]
-    pub fn day_count(&self) -> String {
-        self.inner.day_count().to_string()
-    }
-
-    /// Registered holiday calendar of the curve's time axis (for example
-    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
-    #[wasm_bindgen(getter, js_name = calendarId)]
-    pub fn calendar_id(&self) -> Option<String> {
-        self.inner.calendar_id().map(str::to_owned)
-    }
-
-    /// Interpolation style label (e.g. `"log_linear"`).
-    #[wasm_bindgen(getter, js_name = interpStyle)]
-    pub fn interp_style(&self) -> String {
-        self.inner.interp_style().to_string()
-    }
-
-    /// Extrapolation policy label (e.g. `"extend"`).
-    #[wasm_bindgen(getter, js_name = extrapolation)]
-    pub fn extrapolation(&self) -> String {
-        self.inner.extrapolation().to_string()
-    }
-
-    /// Calibration recipe stamped on this curve by the calibration engine.
-    ///
-    /// The same object found under `rate_calibration` in `toJson()`: currency,
-    /// method, curve day count, OIS compounding, curve role and the complete
-    /// typed quote set (rates and spreads as decimals, futures as prices).
-    ///
-    /// @returns The `RateCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
-    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
-    #[wasm_bindgen(getter, js_name = rateCalibration, unchecked_return_type = "RateCalibrationRecipe | undefined")]
-    pub fn rate_calibration(&self) -> Result<JsValue, JsValue> {
-        match self.inner.rate_calibration() {
-            Some(recipe) => crate::utils::to_js_value(recipe),
-            None => Ok(JsValue::UNDEFINED),
-        }
     }
 }
 

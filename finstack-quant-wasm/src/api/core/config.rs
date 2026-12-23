@@ -147,6 +147,16 @@ pub struct JsFinstackConfig {
     pub(crate) inner: FinstackConfig,
 }
 
+wasm_getters!(JsFinstackConfig, FinstackConfig |s| {
+    /// Explicitly selected rounding mode as a `RoundingMode`, or `undefined`
+    /// when none was selected.
+    rounding_mode as roundingMode -> Option<JsRoundingMode> =
+        s.inner.rounding_mode().map(JsRoundingMode::from_inner);
+    /// Numeric tolerances as a plain `ToleranceConfig` object (`generic_epsilon`).
+    tolerances returns "ToleranceConfig" -> Result<JsValue, JsValue> =
+        to_js_value(&s.inner.tolerances);
+});
+
 #[wasm_bindgen(js_class = FinstackConfig)]
 impl JsFinstackConfig {
     /// Create a configuration from the Rust defaults.
@@ -185,19 +195,6 @@ impl JsFinstackConfig {
             inner.tolerances = from_js_json::<ToleranceConfig>(&value, "tolerances")?;
         }
         Ok(Self { inner })
-    }
-
-    /// Explicitly selected rounding mode as a `RoundingMode`, or `undefined`
-    /// when none was selected.
-    #[wasm_bindgen(getter, js_name = roundingMode)]
-    pub fn rounding_mode(&self) -> Option<JsRoundingMode> {
-        self.inner.rounding_mode().map(JsRoundingMode::from_inner)
-    }
-
-    /// Numeric tolerances as a plain `ToleranceConfig` object (`generic_epsilon`).
-    #[wasm_bindgen(getter, js_name = tolerances, unchecked_return_type = "ToleranceConfig")]
-    pub fn tolerances(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.inner.tolerances)
     }
 
     /// Decimal places used when formatting amounts in a currency (Rust

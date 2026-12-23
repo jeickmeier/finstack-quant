@@ -88,6 +88,47 @@ impl JsHazardCurve {
     }
 }
 
+wasm_getters!(JsHazardCurve, HazardCurve |s| {
+    /// Curve identifier.
+    id -> String = s.inner.id().as_str().to_string();
+    /// Base date as ISO string.
+    base_date as baseDate -> String = date_to_iso(s.inner.base_date());
+    /// Recovery rate assumed on default.
+    recovery_rate as recoveryRate -> f64 = s.inner.recovery_rate();
+    /// Knot coordinates in years from the base date, in increasing order.
+    /// @returns A Float64Array of dates expressed as years from the base date.
+    knots -> Box<[f64]> = s.inner.knots().into();
+    /// Continuous decimal hazard intensities per year, aligned with the knots.
+    /// @returns A Float64Array of hazard intensities.
+    hazard_rates as hazardRates -> Box<[f64]> = s.inner.hazard_rates().into();
+    /// Day-count convention label (e.g. `"act_365f"`).
+    day_count as dayCount -> String = s.inner.day_count().to_string();
+    /// Registered holiday calendar of the curve's time axis (for example
+    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
+    calendar_id as calendarId -> Option<String> = s.inner.calendar_id().map(str::to_owned);
+    /// Currency of the protection leg, or `undefined`.
+    currency -> Option<JsCurrency> = s.inner.currency().map(|inner| JsCurrency { inner });
+    /// Issuer name metadata, or `undefined`.
+    issuer -> Option<String> = s.inner.issuer().map(str::to_owned);
+    /// Debt seniority label (`"senior_secured"`, `"senior"`, `"subordinated"`,
+    /// `"junior"`), or `undefined`.
+    seniority -> Option<String> = s.inner.seniority().map(|s| s.to_string());
+    /// Calibration recipe stamped on this curve by the calibration engine.
+    ///
+    /// The same object found under `hazard_calibration` in `toJson()`: the
+    /// serialized hazard-curve parameters, the calibration and spread-risk
+    /// quote inputs with their pillar dates and times, and the calibration
+    /// configuration used for the original solve.
+    ///
+    /// @returns The `HazardCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
+    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
+    hazard_calibration as hazardCalibration returns "HazardCalibrationRecipe | undefined"
+        -> Result<JsValue, JsValue> = match s.inner.hazard_calibration() {
+        Some(recipe) => crate::utils::to_js_value(recipe),
+        None => Ok(JsValue::UNDEFINED),
+    };
+});
+
 #[wasm_bindgen(js_class = HazardCurve)]
 impl JsHazardCurve {
     /// Construct an annual default-intensity curve from dated segment ends.
@@ -418,87 +459,6 @@ impl JsHazardCurve {
             .with_recovery_rate(recovery_rate)
             .map(Self::from_inner)
             .map_err(to_js_err)
-    }
-
-    /// Curve identifier.
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Base date as ISO string.
-    #[wasm_bindgen(getter, js_name = baseDate)]
-    pub fn base_date(&self) -> String {
-        date_to_iso(self.inner.base_date())
-    }
-
-    /// Recovery rate assumed on default.
-    #[wasm_bindgen(getter, js_name = recoveryRate)]
-    pub fn recovery_rate(&self) -> f64 {
-        self.inner.recovery_rate()
-    }
-
-    /// Knot coordinates in years from the base date, in increasing order.
-    /// @returns A Float64Array of dates expressed as years from the base date.
-    #[wasm_bindgen(getter)]
-    pub fn knots(&self) -> Box<[f64]> {
-        self.inner.knots().into()
-    }
-
-    /// Continuous decimal hazard intensities per year, aligned with the knots.
-    /// @returns A Float64Array of hazard intensities.
-    #[wasm_bindgen(getter, js_name = hazardRates)]
-    pub fn hazard_rates(&self) -> Box<[f64]> {
-        self.inner.hazard_rates().into()
-    }
-
-    /// Day-count convention label (e.g. `"act_365f"`).
-    #[wasm_bindgen(getter, js_name = dayCount)]
-    pub fn day_count(&self) -> String {
-        self.inner.day_count().to_string()
-    }
-
-    /// Registered holiday calendar of the curve's time axis (for example
-    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
-    #[wasm_bindgen(getter, js_name = calendarId)]
-    pub fn calendar_id(&self) -> Option<String> {
-        self.inner.calendar_id().map(str::to_owned)
-    }
-
-    /// Currency of the protection leg, or `undefined`.
-    #[wasm_bindgen(getter, js_name = currency)]
-    pub fn currency(&self) -> Option<JsCurrency> {
-        self.inner.currency().map(|inner| JsCurrency { inner })
-    }
-
-    /// Issuer name metadata, or `undefined`.
-    #[wasm_bindgen(getter, js_name = issuer)]
-    pub fn issuer(&self) -> Option<String> {
-        self.inner.issuer().map(str::to_owned)
-    }
-
-    /// Debt seniority label (`"senior_secured"`, `"senior"`, `"subordinated"`,
-    /// `"junior"`), or `undefined`.
-    #[wasm_bindgen(getter, js_name = seniority)]
-    pub fn seniority(&self) -> Option<String> {
-        self.inner.seniority().map(|s| s.to_string())
-    }
-
-    /// Calibration recipe stamped on this curve by the calibration engine.
-    ///
-    /// The same object found under `hazard_calibration` in `toJson()`: the
-    /// serialized hazard-curve parameters, the calibration and spread-risk
-    /// quote inputs with their pillar dates and times, and the calibration
-    /// configuration used for the original solve.
-    ///
-    /// @returns The `HazardCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
-    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
-    #[wasm_bindgen(getter, js_name = hazardCalibration, unchecked_return_type = "HazardCalibrationRecipe | undefined")]
-    pub fn hazard_calibration(&self) -> Result<JsValue, JsValue> {
-        match self.inner.hazard_calibration() {
-            Some(recipe) => crate::utils::to_js_value(recipe),
-            None => Ok(JsValue::UNDEFINED),
-        }
     }
 }
 

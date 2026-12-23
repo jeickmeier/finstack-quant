@@ -66,6 +66,23 @@ enum_factories!(JsPeriodKind, PeriodKind, PeriodKind {
     annual => Annual,
 });
 
+wasm_getters!(JsPeriodKind, PeriodKind |s| {
+    /// Conventional statistical annualization factor for observations at
+    /// this frequency (Rust `PeriodKind::annualization_factor`).
+    ///
+    /// @returns Daily trading 252, weekly 52, monthly 12, quarterly 4,
+    /// semi-annual 2, annual 1. It scales return statistics only; use
+    /// `slotsPerYear` for calendar partitions.
+    annualization_factor as annualizationFactor -> u16 = s.inner.annualization_factor();
+    /// Number of periods of this kind in every year, Gregorian or fiscal
+    /// (Rust `PeriodKind::slots_per_year`).
+    ///
+    /// @returns Monthly 12, quarterly 4, semi-annual 2, annual 1;
+    /// `undefined` for daily and weekly periods, whose count depends on the
+    /// year and calendar.
+    slots_per_year as slotsPerYear -> Option<u16> = s.inner.slots_per_year();
+});
+
 #[wasm_bindgen(js_class = PeriodKind)]
 impl JsPeriodKind {
     /// Parse a frequency name (Rust `PeriodKind::from_str`).
@@ -84,28 +101,6 @@ impl JsPeriodKind {
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<JsPeriodKind, JsValue> {
         js_parse(&name, "name").map(Self::from_inner)
-    }
-
-    /// Conventional statistical annualization factor for observations at
-    /// this frequency (Rust `PeriodKind::annualization_factor`).
-    ///
-    /// @returns Daily trading 252, weekly 52, monthly 12, quarterly 4,
-    /// semi-annual 2, annual 1. It scales return statistics only; use
-    /// `slotsPerYear` for calendar partitions.
-    #[wasm_bindgen(getter, js_name = annualizationFactor)]
-    pub fn annualization_factor(&self) -> u16 {
-        self.inner.annualization_factor()
-    }
-
-    /// Number of periods of this kind in every year, Gregorian or fiscal
-    /// (Rust `PeriodKind::slots_per_year`).
-    ///
-    /// @returns Monthly 12, quarterly 4, semi-annual 2, annual 1;
-    /// `undefined` for daily and weekly periods, whose count depends on the
-    /// year and calendar.
-    #[wasm_bindgen(getter, js_name = slotsPerYear)]
-    pub fn slots_per_year(&self) -> Option<u16> {
-        self.inner.slots_per_year()
     }
 
     /// Canonical snake_case name of the frequency.
@@ -150,6 +145,17 @@ impl JsPeriodId {
         Self { inner }
     }
 }
+
+wasm_getters!(JsPeriodId, PeriodId |s| {
+    /// Calendar (or fiscal) year of the period.
+    year -> i32 = s.inner.year();
+    /// One-based index of the period within its year (quarter, month, week or day number).
+    index -> u16 = s.inner.index();
+    /// Frequency of the period as a `PeriodKind`.
+    kind -> JsPeriodKind = JsPeriodKind::from_inner(s.inner.kind());
+    /// Whether the identifier uses fiscal-year (`FY…`) semantics.
+    is_fiscal as isFiscal -> bool = s.inner.is_fiscal();
+});
 
 #[wasm_bindgen(js_class = PeriodId)]
 impl JsPeriodId {
@@ -302,30 +308,6 @@ impl JsPeriodId {
             .map_err(to_js_err)
     }
 
-    /// Calendar (or fiscal) year of the period.
-    #[wasm_bindgen(getter, js_name = year)]
-    pub fn year(&self) -> i32 {
-        self.inner.year()
-    }
-
-    /// One-based index of the period within its year (quarter, month, week or day number).
-    #[wasm_bindgen(getter, js_name = index)]
-    pub fn index(&self) -> u16 {
-        self.inner.index()
-    }
-
-    /// Frequency of the period as a `PeriodKind`.
-    #[wasm_bindgen(getter, js_name = kind)]
-    pub fn kind(&self) -> JsPeriodKind {
-        JsPeriodKind::from_inner(self.inner.kind())
-    }
-
-    /// Whether the identifier uses fiscal-year (`FY…`) semantics.
-    #[wasm_bindgen(getter, js_name = isFiscal)]
-    pub fn is_fiscal(&self) -> bool {
-        self.inner.is_fiscal()
-    }
-
     /// Move by a whole number of periods of the same kind in `calendar`
     /// (Rust `PeriodId::shift`).
     ///
@@ -396,6 +378,13 @@ impl JsFiscalConfig {
     }
 }
 
+wasm_getters!(JsFiscalConfig, FiscalConfig |s| {
+    /// Month the fiscal year starts in (1 = January).
+    start_month as startMonth -> u8 = s.inner.start_month();
+    /// Day of the start month the fiscal year starts on.
+    start_day as startDay -> u8 = s.inner.start_day();
+});
+
 #[wasm_bindgen(js_class = FiscalConfig)]
 impl JsFiscalConfig {
     /// Create a fiscal configuration (Rust `FiscalConfig::new`).
@@ -434,18 +423,6 @@ impl JsFiscalConfig {
     #[wasm_bindgen(js_name = calendarYear)]
     pub fn calendar_year() -> Self {
         Self::from_inner(FiscalConfig::calendar_year())
-    }
-
-    /// Month the fiscal year starts in (1 = January).
-    #[wasm_bindgen(getter, js_name = startMonth)]
-    pub fn start_month(&self) -> u8 {
-        self.inner.start_month()
-    }
-
-    /// Day of the start month the fiscal year starts on.
-    #[wasm_bindgen(getter, js_name = startDay)]
-    pub fn start_day(&self) -> u8 {
-        self.inner.start_day()
     }
 }
 

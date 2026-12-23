@@ -37,6 +37,26 @@ pub struct JsHolidayCalendar {
     code: String,
 }
 
+wasm_getters!(JsHolidayCalendar, HolidayCalendar |s| {
+    /// Inclusive coverage intervals, intersected across the members of a joint calendar.
+    ///
+    /// @returns Sorted pairs of ISO dates. A null lower or upper endpoint extends
+    /// to the date domain limit. Dates in gaps between pairs are unsupported.
+    /// @throws Throws if the coverage pairs cannot be represented as a JavaScript array.
+    supported_periods as supportedPeriods returns "Array<[string | null, string | null]>"
+        -> Result<JsValue, JsValue> = to_js_value(&s.calendar.supported_periods());
+    /// Calendar metadata, or `undefined` for union calendars.
+    ///
+    /// @returns A plain object with the market ID, name, weekend-label setting
+    /// and exact inclusive ISO `supported_periods`, or `undefined` for a joint calendar.
+    /// @throws Throws if the metadata cannot be represented as a JavaScript object.
+    metadata returns "CalendarMetadata | undefined"
+        -> Result<JsValue, JsValue> = match s.calendar.metadata() {
+        Some(metadata) => to_js_value(&metadata),
+        None => Ok(JsValue::UNDEFINED),
+    };
+});
+
 #[wasm_bindgen(js_class = HolidayCalendar)]
 impl JsHolidayCalendar {
     /// Resolve a calendar by its registry id.
@@ -127,29 +147,6 @@ impl JsHolidayCalendar {
         self.calendar
             .count_business_days(js_epoch_days(&start, "start")?, js_epoch_days(&end, "end")?)
             .map_err(to_js_err)
-    }
-
-    /// Inclusive coverage intervals, intersected across the members of a joint calendar.
-    ///
-    /// @returns Sorted pairs of ISO dates. A null lower or upper endpoint extends
-    /// to the date domain limit. Dates in gaps between pairs are unsupported.
-    /// @throws Throws if the coverage pairs cannot be represented as a JavaScript array.
-    #[wasm_bindgen(getter, js_name = supportedPeriods, unchecked_return_type = "Array<[string | null, string | null]>")]
-    pub fn supported_periods(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.calendar.supported_periods())
-    }
-
-    /// Calendar metadata, or `undefined` for union calendars.
-    ///
-    /// @returns A plain object with the market ID, name, weekend-label setting
-    /// and exact inclusive ISO `supported_periods`, or `undefined` for a joint calendar.
-    /// @throws Throws if the metadata cannot be represented as a JavaScript object.
-    #[wasm_bindgen(getter, js_name = metadata, unchecked_return_type = "CalendarMetadata | undefined")]
-    pub fn metadata(&self) -> Result<JsValue, JsValue> {
-        match self.calendar.metadata() {
-            Some(metadata) => to_js_value(&metadata),
-            None => Ok(JsValue::UNDEFINED),
-        }
     }
 
     /// Canonical calendar id: the registry id, or the sorted `a+b` union form.

@@ -87,6 +87,39 @@ impl JsDiscountCurve {
     }
 }
 
+wasm_getters!(JsDiscountCurve, DiscountCurve |s| {
+    /// Curve identifier.
+    id -> String = s.inner.id().as_str().to_string();
+    /// Base date as ISO string.
+    base_date as baseDate -> String = date_to_iso(s.inner.base_date());
+    /// Pillar times in years from the base date, strictly increasing.
+    knots -> Box<[f64]> = s.inner.knots().into();
+    /// Discount factor at each pillar, aligned with `knots`.
+    dfs -> Box<[f64]> = s.inner.dfs().into();
+    /// Day count that converts dates to curve time, such as `"act_365f"`.
+    day_count as dayCount -> String = s.inner.day_count().to_string();
+    /// Registered holiday calendar of the curve's time axis (for example
+    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
+    calendar_id as calendarId -> Option<String> = s.inner.calendar_id().map(str::to_owned);
+    /// Interpolation style between pillars, such as `"monotone_convex"`.
+    interp_style as interpStyle -> String = s.inner.interp_style().to_string();
+    /// Extrapolation policy beyond the last pillar, such as `"extend"`.
+    extrapolation -> String = s.inner.extrapolation().to_string();
+    /// Calibration recipe stamped on this curve by the calibration engine.
+    ///
+    /// The same object found under `rate_calibration` in `toJson()`: currency,
+    /// method, curve day count, OIS compounding, curve role and the complete
+    /// typed quote set (rates and spreads as decimals, futures as prices).
+    ///
+    /// @returns The `RateCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
+    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
+    rate_calibration as rateCalibration returns "RateCalibrationRecipe | undefined"
+        -> Result<JsValue, JsValue> = match s.inner.rate_calibration() {
+        Some(recipe) => crate::utils::to_js_value(recipe),
+        None => Ok(JsValue::UNDEFINED),
+    };
+});
+
 #[wasm_bindgen(js_class = DiscountCurve)]
 impl JsDiscountCurve {
     /// Construct a discount curve from named options.
@@ -416,71 +449,6 @@ impl JsDiscountCurve {
         self.inner
             .df_between_dates(from_date, to_date)
             .map_err(to_js_err)
-    }
-
-    /// Curve identifier.
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Base date as ISO string.
-    #[wasm_bindgen(getter, js_name = baseDate)]
-    pub fn base_date(&self) -> String {
-        date_to_iso(self.inner.base_date())
-    }
-
-    /// Pillar times in years from the base date, strictly increasing.
-    #[wasm_bindgen(getter, js_name = knots)]
-    pub fn knots(&self) -> Box<[f64]> {
-        self.inner.knots().into()
-    }
-
-    /// Discount factor at each pillar, aligned with `knots`.
-    #[wasm_bindgen(getter, js_name = dfs)]
-    pub fn dfs(&self) -> Box<[f64]> {
-        self.inner.dfs().into()
-    }
-
-    /// Day count that converts dates to curve time, such as `"act_365f"`.
-    #[wasm_bindgen(getter, js_name = dayCount)]
-    pub fn day_count(&self) -> String {
-        self.inner.day_count().to_string()
-    }
-
-    /// Registered holiday calendar of the curve's time axis (for example
-    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
-    #[wasm_bindgen(getter, js_name = calendarId)]
-    pub fn calendar_id(&self) -> Option<String> {
-        self.inner.calendar_id().map(str::to_owned)
-    }
-
-    /// Interpolation style between pillars, such as `"monotone_convex"`.
-    #[wasm_bindgen(getter, js_name = interpStyle)]
-    pub fn interp_style(&self) -> String {
-        self.inner.interp_style().to_string()
-    }
-
-    /// Extrapolation policy beyond the last pillar, such as `"extend"`.
-    #[wasm_bindgen(getter, js_name = extrapolation)]
-    pub fn extrapolation(&self) -> String {
-        self.inner.extrapolation().to_string()
-    }
-
-    /// Calibration recipe stamped on this curve by the calibration engine.
-    ///
-    /// The same object found under `rate_calibration` in `toJson()`: currency,
-    /// method, curve day count, OIS compounding, curve role and the complete
-    /// typed quote set (rates and spreads as decimals, futures as prices).
-    ///
-    /// @returns The `RateCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
-    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
-    #[wasm_bindgen(getter, js_name = rateCalibration, unchecked_return_type = "RateCalibrationRecipe | undefined")]
-    pub fn rate_calibration(&self) -> Result<JsValue, JsValue> {
-        match self.inner.rate_calibration() {
-            Some(recipe) => crate::utils::to_js_value(recipe),
-            None => Ok(JsValue::UNDEFINED),
-        }
     }
 }
 

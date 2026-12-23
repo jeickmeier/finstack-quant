@@ -31,6 +31,23 @@ pub struct JsRate {
     pub(crate) inner: RustRate,
 }
 
+wasm_getters!(JsRate, Rate |s| {
+    /// Rate as a decimal (e.g. `0.05` for 5%).
+    ///
+    /// @returns Decimal rate.
+    as_decimal as asDecimal -> f64 = s.inner.as_decimal();
+    /// Rate as a percent (`decimal * 100`, e.g. `5.0` for 5%).
+    ///
+    /// @returns Percent rate.
+    /// @throws `FinstackError` when the percent view overflows (a huge finite rate).
+    as_percent as asPercent -> Result<f64, JsValue> = s.inner.as_percent().map_err(to_js_err);
+    /// Rate in fractional basis points (`decimal * 10000`), never rounded.
+    ///
+    /// @returns Rate in fractional bp.
+    /// @throws `FinstackError` when the basis-point view overflows.
+    as_bp as asBp -> Result<f64, JsValue> = s.inner.as_bp().map_err(to_js_err);
+});
+
 #[wasm_bindgen(js_class = Rate)]
 impl JsRate {
     /// The zero rate (Rust `Rate::ZERO`).
@@ -111,32 +128,6 @@ impl JsRate {
             .map_err(to_js_err)
     }
 
-    /// Rate as a decimal (e.g. `0.05` for 5%).
-    ///
-    /// @returns Decimal rate.
-    #[wasm_bindgen(getter, js_name = asDecimal)]
-    pub fn as_decimal(&self) -> f64 {
-        self.inner.as_decimal()
-    }
-
-    /// Rate as a percent (`decimal * 100`, e.g. `5.0` for 5%).
-    ///
-    /// @returns Percent rate.
-    /// @throws `FinstackError` when the percent view overflows (a huge finite rate).
-    #[wasm_bindgen(getter, js_name = asPercent)]
-    pub fn as_percent(&self) -> Result<f64, JsValue> {
-        self.inner.as_percent().map_err(to_js_err)
-    }
-
-    /// Rate in fractional basis points (`decimal * 10000`), never rounded.
-    ///
-    /// @returns Rate in fractional bp.
-    /// @throws `FinstackError` when the basis-point view overflows.
-    #[wasm_bindgen(getter, js_name = asBp)]
-    pub fn as_bp(&self) -> Result<f64, JsValue> {
-        self.inner.as_bp().map_err(to_js_err)
-    }
-
     /// Parse a rate quote through Rust `Rate::from_str` (the twin of Python `Rate(text)`).
     ///
     /// # Arguments
@@ -215,6 +206,23 @@ pub struct JsBps {
     pub(crate) inner: RustBps,
 }
 
+wasm_getters!(JsBps, Bps |s| {
+    /// Value as a decimal (e.g. 25 bp → 0.0025).
+    ///
+    /// @returns Decimal equivalent.
+    as_decimal as asDecimal -> f64 = s.inner.as_decimal();
+    /// Value in whole basis points.
+    ///
+    /// @returns Integer bp.
+    as_bp as asBp -> i32 = s.inner.as_bp();
+    /// Value in percent (e.g. 25 bp → 0.25).
+    as_percent as asPercent -> f64 = s.inner.as_percent();
+    /// Value as a decimal `Rate`.
+    as_rate as asRate -> JsRate = JsRate {
+        inner: s.inner.as_rate(),
+    };
+});
+
 #[wasm_bindgen(js_class = Bps)]
 impl JsBps {
     /// The zero basis-point value (Rust `Bps::ZERO`).
@@ -245,36 +253,6 @@ impl JsBps {
         RustBps::try_new(bp)
             .map(|inner| JsBps { inner })
             .map_err(to_js_err)
-    }
-
-    /// Value as a decimal (e.g. 25 bp → 0.0025).
-    ///
-    /// @returns Decimal equivalent.
-    #[wasm_bindgen(getter, js_name = asDecimal)]
-    pub fn as_decimal(&self) -> f64 {
-        self.inner.as_decimal()
-    }
-
-    /// Value in whole basis points.
-    ///
-    /// @returns Integer bp.
-    #[wasm_bindgen(getter, js_name = asBp)]
-    pub fn as_bp(&self) -> i32 {
-        self.inner.as_bp()
-    }
-
-    /// Value in percent (e.g. 25 bp → 0.25).
-    #[wasm_bindgen(getter, js_name = asPercent)]
-    pub fn as_percent(&self) -> f64 {
-        self.inner.as_percent()
-    }
-
-    /// Value as a decimal `Rate`.
-    #[wasm_bindgen(getter, js_name = asRate)]
-    pub fn as_rate(&self) -> JsRate {
-        JsRate {
-            inner: self.inner.as_rate(),
-        }
     }
 
     /// Absolute value (Rust `Bps::checked_abs`).
@@ -548,6 +526,11 @@ pub struct JsAttributes {
     pub(crate) inner: Attributes,
 }
 
+wasm_getters!(JsAttributes, Attributes |s| {
+    /// Tags in sorted order.
+    tags -> Vec<String> = s.inner.tags.iter().cloned().collect();
+});
+
 #[wasm_bindgen(js_class = Attributes)]
 impl JsAttributes {
     /// Create an empty attribute set (no tags, no metadata).
@@ -556,12 +539,6 @@ impl JsAttributes {
     #[wasm_bindgen(constructor)]
     pub fn new() -> JsAttributes {
         Self::default()
-    }
-
-    /// Tags in sorted order.
-    #[wasm_bindgen(getter, js_name = tags)]
-    pub fn tags(&self) -> Vec<String> {
-        self.inner.tags.iter().cloned().collect()
     }
 
     /// Add a tag; adding an existing tag has no effect.

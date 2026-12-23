@@ -45,6 +45,19 @@ pub struct JsSchedule {
     pub(crate) inner: Schedule,
 }
 
+wasm_getters!(JsSchedule, Schedule |s| {
+    /// Unadjusted accrual grid as epoch days: the period start plus each period end.
+    dates -> Box<[i32]> = epoch_day_array(s.inner.get_dates());
+    /// Payment date of each accrual period as epoch days (one per period end).
+    payment_dates as paymentDates -> Box<[i32]> = epoch_day_array(s.inner.get_payment_dates());
+    /// Fixing date of each accrual period as epoch days; empty when no fixing lag is set.
+    fixing_dates as fixingDates -> Box<[i32]> = epoch_day_array(s.inner.get_fixing_dates());
+    /// Distinct payment dates in ascending order as epoch days: business-day
+    /// adjustment can put several period ends on one date, which appears once.
+    distinct_payment_dates as distinctPaymentDates -> Box<[i32]> =
+        epoch_day_array(&s.inner.distinct_payment_dates());
+});
+
 #[wasm_bindgen(js_class = Schedule)]
 impl JsSchedule {
     /// Start a schedule builder for an accrual range (Rust `Schedule::builder`).
@@ -97,31 +110,6 @@ impl JsSchedule {
         Schedule::from_spec(from_js_json::<ScheduleSpec>(&spec, "spec")?)
             .map(|inner| JsSchedule { inner })
             .map_err(to_js_err)
-    }
-
-    /// Unadjusted accrual grid as epoch days: the period start plus each period end.
-    #[wasm_bindgen(getter, js_name = dates)]
-    pub fn dates(&self) -> Box<[i32]> {
-        epoch_day_array(self.inner.get_dates())
-    }
-
-    /// Payment date of each accrual period as epoch days (one per period end).
-    #[wasm_bindgen(getter, js_name = paymentDates)]
-    pub fn payment_dates(&self) -> Box<[i32]> {
-        epoch_day_array(self.inner.get_payment_dates())
-    }
-
-    /// Fixing date of each accrual period as epoch days; empty when no fixing lag is set.
-    #[wasm_bindgen(getter, js_name = fixingDates)]
-    pub fn fixing_dates(&self) -> Box<[i32]> {
-        epoch_day_array(self.inner.get_fixing_dates())
-    }
-
-    /// Distinct payment dates in ascending order as epoch days: business-day
-    /// adjustment can put several period ends on one date, which appears once.
-    #[wasm_bindgen(getter, js_name = distinctPaymentDates)]
-    pub fn distinct_payment_dates(&self) -> Box<[i32]> {
-        epoch_day_array(&self.inner.distinct_payment_dates())
     }
 }
 

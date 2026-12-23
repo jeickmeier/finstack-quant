@@ -32,6 +32,29 @@ pub struct JsMoney {
     pub(crate) inner: RustMoney,
 }
 
+wasm_getters!(JsMoney, Money |s| {
+    /// Numeric amount in major units as `f64`.
+    ///
+    /// The Rust core stores money as `Decimal`; this getter exposes the finite
+    /// JavaScript number view for interop.
+    ///
+    /// @returns Amount in major units (e.g. dollars, not cents).
+    amount -> f64 = s.inner.amount();
+    /// Lossless amount as a decimal string (e.g. `"1234.56"`).
+    ///
+    /// Renders the internal Rust `Decimal` directly, so no `f64` round-trip
+    /// occurs. Parse with a JavaScript decimal library for exact arithmetic.
+    ///
+    /// @returns The exact decimal amount as a string.
+    amount_decimal as amountDecimal -> String = s.inner.amount_decimal().to_string();
+    /// Currency of this amount.
+    ///
+    /// @returns The `Currency` this amount is tagged with.
+    currency -> JsCurrency = JsCurrency {
+        inner: s.inner.currency(),
+    };
+});
+
 #[wasm_bindgen(js_class = Money)]
 impl JsMoney {
     /// Creates a new money value, optionally scaling to the ingest scale in `config`.
@@ -77,38 +100,6 @@ impl JsMoney {
         }
         .map_err(to_js_err)?;
         Ok(JsMoney { inner })
-    }
-
-    /// Numeric amount in major units as `f64`.
-    ///
-    /// The Rust core stores money as `Decimal`; this getter exposes the finite
-    /// JavaScript number view for interop.
-    ///
-    /// @returns Amount in major units (e.g. dollars, not cents).
-    #[wasm_bindgen(getter, js_name = amount)]
-    pub fn amount(&self) -> f64 {
-        self.inner.amount()
-    }
-
-    /// Lossless amount as a decimal string (e.g. `"1234.56"`).
-    ///
-    /// Renders the internal Rust `Decimal` directly, so no `f64` round-trip
-    /// occurs. Parse with a JavaScript decimal library for exact arithmetic.
-    ///
-    /// @returns The exact decimal amount as a string.
-    #[wasm_bindgen(getter, js_name = amountDecimal)]
-    pub fn amount_decimal(&self) -> String {
-        self.inner.amount_decimal().to_string()
-    }
-
-    /// Currency of this amount.
-    ///
-    /// @returns The `Currency` this amount is tagged with.
-    #[wasm_bindgen(getter, js_name = currency)]
-    pub fn currency(&self) -> JsCurrency {
-        JsCurrency {
-            inner: self.inner.currency(),
-        }
     }
 
     /// Convert with an already-resolved exact FX rate (Rust `Money::convert_at_rate`).

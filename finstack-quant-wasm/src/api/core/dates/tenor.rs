@@ -34,6 +34,17 @@ pub struct JsTenor {
     pub(crate) inner: RustTenor,
 }
 
+wasm_getters!(JsTenor, Tenor |s| {
+    /// Unit count of this tenor, such as `3` for `"3M"`.
+    count -> u32 = s.inner.count();
+    /// Unit designator: `"D"`, `"W"`, `"M"` or `"Y"` (Rust `TenorUnit::designator`).
+    unit -> String = s.inner.unit().designator().to_string();
+    /// Equivalent whole months, or `undefined` for day/week tenors.
+    months -> Option<u32> = s.inner.months();
+    /// Equivalent whole days, or `undefined` for month/year tenors.
+    days -> Option<u32> = s.inner.days();
+});
+
 #[wasm_bindgen(js_class = Tenor)]
 impl JsTenor {
     /// Construct a tenor from a unit count and unit (Rust `Tenor::new`).
@@ -171,30 +182,6 @@ impl JsTenor {
         JsTenor {
             inner: RustTenor::annual(),
         }
-    }
-
-    /// Unit count of this tenor, such as `3` for `"3M"`.
-    #[wasm_bindgen(getter, js_name = count)]
-    pub fn count(&self) -> u32 {
-        self.inner.count()
-    }
-
-    /// Unit designator: `"D"`, `"W"`, `"M"` or `"Y"` (Rust `TenorUnit::designator`).
-    #[wasm_bindgen(getter, js_name = unit)]
-    pub fn unit(&self) -> String {
-        self.inner.unit().designator().to_string()
-    }
-
-    /// Equivalent whole months, or `undefined` for day/week tenors.
-    #[wasm_bindgen(getter, js_name = months)]
-    pub fn months(&self) -> Option<u32> {
-        self.inner.months()
-    }
-
-    /// Equivalent whole days, or `undefined` for month/year tenors.
-    #[wasm_bindgen(getter, js_name = days)]
-    pub fn days(&self) -> Option<u32> {
-        self.inner.days()
     }
 
     /// Approximate length in years (simple estimate, no calendar).

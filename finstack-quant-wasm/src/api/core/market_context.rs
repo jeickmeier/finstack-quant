@@ -130,6 +130,13 @@ impl JsMarketContext {
     }
 }
 
+wasm_getters!(JsMarketContext, MarketContext |s| {
+    /// The attached FX matrix, or `undefined` when none is attached.
+    fx -> Option<JsFxMatrix> = s.inner.fx().map(|fx| JsFxMatrix {
+        inner: Arc::clone(fx),
+    });
+});
+
 #[wasm_bindgen(js_class = MarketContext)]
 impl JsMarketContext {
     /// Create an empty market context.
@@ -848,14 +855,6 @@ impl JsMarketContext {
             .map_err(to_js_err)
     }
 
-    /// The attached FX matrix, or `undefined` when none is attached.
-    #[wasm_bindgen(getter, js_name = fx)]
-    pub fn fx(&self) -> Option<JsFxMatrix> {
-        self.inner.fx().map(|fx| JsFxMatrix {
-            inner: Arc::clone(fx),
-        })
-    }
-
     /// The attached FX matrix, required (Rust `MarketContext::fx_required`).
     ///
     /// @returns The attached `FxMatrix`; it shares the context's quotes.
@@ -1048,28 +1047,20 @@ pub struct JsConvertedMoney {
     inner: ConvertedMoney,
 }
 
-#[wasm_bindgen(js_class = ConvertedMoney)]
-impl JsConvertedMoney {
+wasm_getters!(JsConvertedMoney, ConvertedMoney |s| {
     /// The amount in the target currency.
     ///
     /// @returns The converted `Money`.
-    #[wasm_bindgen(getter, js_name = amount)]
-    pub fn amount(&self) -> JsMoney {
-        JsMoney {
-            inner: self.inner.amount,
-        }
-    }
-
+    amount -> JsMoney = JsMoney {
+        inner: s.inner.amount,
+    };
     /// The FX rate lookup behind the conversion.
     ///
     /// @returns The applied `FxRateResult`, or `undefined` for a same-currency input.
-    #[wasm_bindgen(getter, js_name = rate)]
-    pub fn rate(&self) -> Option<JsFxRateResult> {
-        self.inner
-            .rate
-            .clone()
-            .map(|inner| JsFxRateResult { inner })
-    }
-}
+    rate -> Option<JsFxRateResult> = s.inner
+        .rate
+        .clone()
+        .map(|inner| JsFxRateResult { inner });
+});
 
 json_round_trip!(JsConvertedMoney, ConvertedMoney);

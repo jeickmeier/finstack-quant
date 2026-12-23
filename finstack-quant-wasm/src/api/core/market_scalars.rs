@@ -49,6 +49,29 @@ pub struct JsScalarTimeSeries {
     pub(crate) inner: RustScalarTimeSeries,
 }
 
+wasm_getters!(JsScalarTimeSeries, ScalarTimeSeries |s| {
+    /// Read the declared provenance of the fixing series.
+    /// @returns Official source, version and price basis, or null for unqualified observations.
+    /// @throws FinstackError if the source metadata cannot be serialized.
+    authority returns "generated.core.SeriesAuthority | null" -> Result<JsValue, JsValue> =
+        to_js_value(&s.inner.authority());
+    /// Series identifier (the `MarketContext` lookup key).
+    id -> String = s.inner.id().as_str().to_string();
+    /// Currency of the series values, or `undefined` for a unitless series.
+    currency -> Option<JsCurrency> = s.inner.currency().map(|inner| JsCurrency { inner });
+    /// Interpolation between observations: `"step"` or `"linear"`.
+    interpolation -> String = s.inner.interpolation().to_string();
+    /// Right-tail extrapolation policy after the latest observation: `"flat"` or `"error"`.
+    extrapolation -> String = s.inner.extrapolation().to_string();
+    /// Observations in date order as `[isoDate, value]` pairs.
+    observations returns "[string, number][]" -> Result<JsValue, JsValue> =
+        observations_value(s.inner.observations());
+    /// Date of the first observation as an ISO-8601 string, or `undefined` when empty.
+    first_date as firstDate -> Option<String> = s.inner.first_date().map(date_to_iso);
+    /// Date of the last observation as an ISO-8601 string, or `undefined` when empty.
+    last_date as lastDate -> Option<String> = s.inner.last_date().map(date_to_iso);
+});
+
 #[wasm_bindgen(js_class = ScalarTimeSeries)]
 impl JsScalarTimeSeries {
     /// Construct a series from dated observations (Rust `ScalarTimeSeries::new`).
@@ -107,14 +130,6 @@ impl JsScalarTimeSeries {
         Ok(Self { inner })
     }
 
-    /// Read the declared provenance of the fixing series.
-    /// @returns Official source, version and price basis, or null for unqualified observations.
-    /// @throws FinstackError if the source metadata cannot be serialized.
-    #[wasm_bindgen(getter, js_name = authority, unchecked_return_type = "generated.core.SeriesAuthority | null")]
-    pub fn authority(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.inner.authority())
-    }
-
     /// Value on a date under the series interpolation and right-tail
     /// extrapolation policies (Rust `ScalarTimeSeries::get_value`).
     ///
@@ -158,48 +173,6 @@ impl JsScalarTimeSeries {
             .get_value_exact(js_date(&date, "date")?)
             .map_err(to_js_err)
     }
-
-    /// Series identifier (the `MarketContext` lookup key).
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Currency of the series values, or `undefined` for a unitless series.
-    #[wasm_bindgen(getter, js_name = currency)]
-    pub fn currency(&self) -> Option<JsCurrency> {
-        self.inner.currency().map(|inner| JsCurrency { inner })
-    }
-
-    /// Interpolation between observations: `"step"` or `"linear"`.
-    #[wasm_bindgen(getter, js_name = interpolation)]
-    pub fn interpolation(&self) -> String {
-        self.inner.interpolation().to_string()
-    }
-
-    /// Right-tail extrapolation policy after the latest observation: `"flat"` or `"error"`.
-    #[wasm_bindgen(getter, js_name = extrapolation)]
-    pub fn extrapolation(&self) -> String {
-        self.inner.extrapolation().to_string()
-    }
-
-    /// Observations in date order as `[isoDate, value]` pairs.
-    #[wasm_bindgen(getter, js_name = observations, unchecked_return_type = "[string, number][]")]
-    pub fn observations(&self) -> Result<JsValue, JsValue> {
-        observations_value(self.inner.observations())
-    }
-
-    /// Date of the first observation as an ISO-8601 string, or `undefined` when empty.
-    #[wasm_bindgen(getter, js_name = firstDate)]
-    pub fn first_date(&self) -> Option<String> {
-        self.inner.first_date().map(date_to_iso)
-    }
-
-    /// Date of the last observation as an ISO-8601 string, or `undefined` when empty.
-    #[wasm_bindgen(getter, js_name = lastDate)]
-    pub fn last_date(&self) -> Option<String> {
-        self.inner.last_date().map(date_to_iso)
-    }
 }
 
 json_round_trip!(JsScalarTimeSeries, ScalarTimeSeries);
@@ -233,6 +206,22 @@ impl JsInflationIndex {
         Self { inner }
     }
 }
+
+wasm_getters!(JsInflationIndex, InflationIndex |s| {
+    /// Index identifier (the `MarketContext` lookup key).
+    id -> String = s.inner.id().to_owned();
+    /// Currency of the index.
+    currency -> JsCurrency = JsCurrency {
+        inner: s.inner.currency(),
+    };
+    /// Inclusive snapshot knowledge cutoff as an ISO-8601 date.
+    knowledge_date as knowledgeDate -> String = date_to_iso(s.inner.knowledge_date());
+    /// Stored monthly records in ascending reference-month order.
+    /// @returns Records with snake_case fields and ISO dates; empty when no history exists.
+    /// @throws `FinstackError` if host serialization fails.
+    observations returns "InflationObservation[]" -> Result<JsValue, JsValue> =
+        to_js_value(&s.inner.observations());
+});
 
 #[wasm_bindgen(js_class = InflationIndex)]
 impl JsInflationIndex {
@@ -345,34 +334,6 @@ impl JsInflationIndex {
                 .date_range()
                 .map(|(first, last)| (date_to_iso(first), date_to_iso(last))),
         )
-    }
-
-    /// Index identifier (the `MarketContext` lookup key).
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().to_owned()
-    }
-
-    /// Currency of the index.
-    #[wasm_bindgen(getter, js_name = currency)]
-    pub fn currency(&self) -> JsCurrency {
-        JsCurrency {
-            inner: self.inner.currency(),
-        }
-    }
-
-    /// Inclusive snapshot knowledge cutoff as an ISO-8601 date.
-    #[wasm_bindgen(getter, js_name = knowledgeDate)]
-    pub fn knowledge_date(&self) -> String {
-        date_to_iso(self.inner.knowledge_date())
-    }
-
-    /// Stored monthly records in ascending reference-month order.
-    /// @returns Records with snake_case fields and ISO dates; empty when no history exists.
-    /// @throws `FinstackError` if host serialization fails.
-    #[wasm_bindgen(getter, js_name = observations, unchecked_return_type = "InflationObservation[]")]
-    pub fn observations(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.inner.observations())
     }
 
     /// Copy the snapshot with a replacement expected-release schedule.
