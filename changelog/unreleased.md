@@ -131,6 +131,15 @@
   an R-squared of 3 or a negative volatility, is rejected.
 - **Python:** `ticker_idx` accepts NumPy integers.
 
+### Cashflows: one path for building, reading and rolling a schedule
+
+- **`calendar_ids` is optional** in a stored schedule's metadata. Rust and WASM
+  used to reject a schedule without it, and Python filled it in.
+- **Error messages.** A negative PIK coupon has one message for fixed and
+  floating coupons and shows the whole coupon's amount. A Bus/252 coupon outside
+  its calendar shows the whole range asked for. When a schedule has two errors,
+  a missing fixing is now reported before a negative PIK coupon.
+
 ### Unused core functions removed (Rust)
 
 - **Removed from `finstack_quant_core::math::stats`,** with no production

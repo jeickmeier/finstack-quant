@@ -64,7 +64,10 @@ impl CashFlowBuilder {
     /// dates on each side; see [window boundaries](CashFlowBuilder#window-boundaries).
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
     pub fn add_fixed_window(&mut self, start: Date, end: Date, spec: FixedCouponSpec) -> &mut Self {
-        self.push_coupon_program(ProgramWindow::explicit(start, end), CouponSpec::Fixed(spec))
+        self.push_coupon_program(
+            ProgramWindow::explicit(start, end),
+            CouponSpec::Fixed(spec, Vec::new()),
+        )
     }
 
     /// Adds a floating coupon over the half-open window `[start, end)`.
@@ -132,7 +135,10 @@ impl CashFlowBuilder {
     /// ```
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
     pub fn fixed_cf(&mut self, spec: FixedCouponSpec) -> &mut Self {
-        self.push_coupon_program(ProgramWindow::full_horizon(), CouponSpec::Fixed(spec))
+        self.push_coupon_program(
+            ProgramWindow::full_horizon(),
+            CouponSpec::Fixed(spec, Vec::new()),
+        )
     }
 
     /// Adds a floating coupon specification.
@@ -428,7 +434,15 @@ impl CashFlowBuilder {
     /// ```
     #[must_use = "builder methods should be chained or terminated with .build(...)"]
     pub fn step_up_cf(&mut self, spec: StepUpCouponSpec) -> &mut Self {
-        self.push_coupon_program(ProgramWindow::full_horizon(), CouponSpec::StepUp(spec))
+        let base = FixedCouponSpec {
+            coupon_type: spec.coupon_type,
+            rate: spec.initial_rate,
+            schedule: spec.schedule,
+        };
+        self.push_coupon_program(
+            ProgramWindow::full_horizon(),
+            CouponSpec::Fixed(base, spec.step_schedule),
+        )
     }
 
     /// Floating coupons on one full-horizon grid whose margin steps by period.
@@ -699,7 +713,7 @@ impl CashFlowBuilder {
                 start: WindowBound::Issue,
                 end: WindowBound::Date(switch),
             },
-            CouponSpec::Fixed(fixed),
+            CouponSpec::Fixed(fixed, Vec::new()),
         );
         let _ = self.push_coupon_program(
             ProgramWindow {

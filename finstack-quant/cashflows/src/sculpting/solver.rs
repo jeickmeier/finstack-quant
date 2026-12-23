@@ -744,8 +744,9 @@ pub fn sculpt_debt(
     );
     configure_cashflows(&mut builder, request)?;
     let plan = builder.compile_plan()?;
-    let (projected, projections) = plan.project_period_rates(market, request.as_of)?;
-    let fee_segments = plan.sculpting_fee_segments(&projected)?;
+    let projections = plan.project_coupons(market, request.as_of)?;
+    let projected = &projections.periods;
+    let fee_segments = plan.sculpting_fee_segments(projected)?;
     if projected.is_empty() {
         return Err(Error::Validation(
             "sculpt_debt: schedule conventions produced zero coupon periods".into(),
@@ -753,12 +754,12 @@ pub fn sculpt_debt(
     }
 
     // Align CFADS to coupon periods
-    let period_cfads = align_cfads(request, &projected)?;
+    let period_cfads = align_cfads(request, projected)?;
 
     let fee_rate = request.periodic_fee_bp.as_f64() * 1e-4;
     let mut segments = fee_segments.iter().peekable();
     let mut periods = Vec::with_capacity(projected.len());
-    for (proj, cfads_amt) in projected.into_iter().zip(period_cfads) {
+    for (proj, cfads_amt) in projected.iter().zip(period_cfads) {
         let target_dscr = request.target_dscr.at(proj.accrual_end)?;
         let mut fee_fraction = 0.0;
         while let Some(segment) = segments.next_if(|s| s.coupon == periods.len()) {
@@ -776,7 +777,7 @@ pub fn sculpt_debt(
             .grace_end
             .is_some_and(|ge| proj.accrual_end <= ge);
         periods.push(PreparedPeriod {
-            coupon: proj,
+            coupon: proj.clone(),
             fee_factor: fee_rate * fee_fraction,
             cost_factor,
             cfads: cfads_amt,

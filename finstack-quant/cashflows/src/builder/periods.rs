@@ -203,79 +203,6 @@ impl<'a> BuildPeriodsParams<'a> {
     }
 }
 
-/// Schedule conventions that resolve a period's [`DayCountContext`]: the
-/// coupon frequency, accrual day count, stub, end-of-month flag and optional
-/// unclamped grid anchor.
-#[derive(Clone, Copy)]
-pub(crate) struct AccrualConventions {
-    /// Coupon frequency of the regular grid.
-    pub(crate) frequency: Tenor,
-    /// Accrual day count.
-    pub(crate) day_count: DayCount,
-    /// Stub treatment of off-grid boundaries.
-    pub(crate) stub: StubKind,
-    /// Whether nominal dates roll to month-end.
-    pub(crate) end_of_month: bool,
-    /// Optional regular grid anchor preserving unclamped roll day across February.
-    pub(crate) grid_anchor: Option<Date>,
-    /// True when the period is already known to satisfy `is_regular_period` on a plain roll grid.
-    pub(crate) is_known_regular: bool,
-}
-
-impl AccrualConventions {
-    /// Take the accrual conventions of a schedule specification unchanged.
-    pub(crate) fn from_schedule(schedule: &ScheduleParams) -> Self {
-        Self {
-            frequency: schedule.frequency,
-            day_count: schedule.day_count,
-            stub: schedule.stub,
-            end_of_month: schedule.end_of_month,
-            grid_anchor: None,
-            is_known_regular: false,
-        }
-    }
-}
-
-/// Build a [`DayCountContext`] for `period`, resolving `Act365L` full-period
-/// bounds vs ICMA reference coupon dates.
-pub(crate) fn period_day_count_context<'a>(
-    period: &SchedulePeriod,
-    calendar: &'a dyn finstack_quant_core::dates::HolidayCalendar,
-    conventions: AccrualConventions,
-    end_is_termination_date: bool,
-) -> finstack_quant_core::Result<DayCountContext<'a>> {
-    let AccrualConventions {
-        frequency,
-        day_count,
-        stub,
-        end_of_month,
-        grid_anchor,
-        is_known_regular,
-    } = conventions;
-    // Regularity uses unadjusted dates (ISDA 2006 §4.16(c)); ICMA stubs use the adjacent regular coupon.
-    let coupon_period = if day_count == DayCount::Act365L {
-        (period.accrual_start, period.accrual_end)
-    } else if is_known_regular && day_count != DayCount::ActActIsma && grid_anchor.is_none() {
-        (period.unadjusted_start, period.unadjusted_end)
-    } else {
-        icma_coupon_period(
-            period.unadjusted_start,
-            period.unadjusted_end,
-            frequency,
-            stub,
-            end_of_month,
-            grid_anchor,
-        )?
-    };
-    Ok(DayCountContext {
-        calendar: Some(calendar),
-        frequency: Some(frequency),
-        bus_basis: None,
-        coupon_period: Some(coupon_period),
-        end_is_termination_date: Some(end_is_termination_date),
-    })
-}
-
 /// Build a coupon or fee accrual slice, recording the contractual nominal dates
 /// when an ICMA slice crosses its reference interval.
 ///
@@ -386,49 +313,45 @@ fn period_accrual_with_cal(
             "accrual subinterval lies outside its contractual period".into(),
         ));
     }
-    let end_is_termination_date = period.unadjusted_end == params.end;
+    let grid_anchor = match params.stub {
+        StubKind::ShortFront | StubKind::LongFront => params.end,
+        _ => params.start,
+    };
+    // No other convention reads the reference coupon.
+    let coupon_period = match params.day_count {
+        DayCount::ActActIsma => Some(icma_coupon_period(
+            period.unadjusted_start,
+            period.unadjusted_end,
+            params.frequency,
+            params.stub,
+            params.end_of_month,
+            Some(grid_anchor),
+        )?),
+        DayCount::Act365L => Some((period.accrual_start, period.accrual_end)),
+        _ => None,
+    };
+    let context = DayCountContext {
+        calendar: Some(cal),
+        frequency: Some(params.frequency),
+        bus_basis: None,
+        coupon_period,
+        end_is_termination_date: Some(period.unadjusted_end == params.end),
+    };
     if params.day_count == DayCount::ActActIsma {
-        let grid_anchor = match params.stub {
-            StubKind::ShortFront | StubKind::LongFront => params.end,
-            _ => params.start,
-        };
-        let day_count_context = period_day_count_context(
-            period,
-            cal,
-            AccrualConventions {
-                frequency: params.frequency,
-                day_count: params.day_count,
-                stub: params.stub,
-                end_of_month: params.end_of_month,
-                grid_anchor: Some(grid_anchor),
-                is_known_regular: false,
-            },
-            end_is_termination_date,
-        )?;
         return icma_sliced_year_fraction(
             start,
             end,
-            day_count_context,
+            context,
             Some(params.end_of_month),
             Some(grid_anchor),
         );
     }
-    // `day_count_context` does not escape `period_accrual_with_cal`, and no convention other than
-    // `ActActIsma` and `Act365L` reads `coupon_period`.
-    let day_count_context = DayCountContext {
-        calendar: Some(cal),
-        frequency: Some(params.frequency),
-        bus_basis: None,
-        coupon_period: (params.day_count == DayCount::Act365L)
-            .then_some((period.accrual_start, period.accrual_end)),
-        end_is_termination_date: Some(end_is_termination_date),
-    };
     contractual_accrual(
         params.day_count,
         (period.accrual_start, period.accrual_end),
         start,
         end,
-        day_count_context,
+        context,
     )
 }
 

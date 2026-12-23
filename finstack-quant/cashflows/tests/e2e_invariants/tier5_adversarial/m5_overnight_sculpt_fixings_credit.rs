@@ -1,4 +1,4 @@
-//! Tier 5 adversarial regression tests for M5 Overnight Curve Cache & Leading Slices,
+//! Tier 5 adversarial regression tests for M5 Overnight Coupon & Leading Slices,
 //! Debt Sculpting Fee and Coupon Attribution, Fixings Safe-Range &
 //! Empty Windows, and Credit-Rate 4-Lane SIMD & `ScaledTimingU128` Spill/Subnormal/Ties,
 //! closing Challenger 2 `GAP-4`, `GAP-5`, `GAP-6`, and `GAP-7`.
@@ -39,11 +39,11 @@ use super::super::support::{
 };
 
 // ---------------------------------------------------------------------------
-// GAP-4: OvernightCurveCache fallbacks & streaming has_leading == true
+// GAP-4: overnight projection across curve shapes and a leading weekend
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tier5_m5_gap4_overnight_curve_cache_fallbacks_and_weekend_leading_slices() {
+fn tier5_m5_gap4_overnight_curve_shapes_and_weekend_leading_slices() {
     let start = d(2025, Month::January, 15);
     let end = d(2025, Month::April, 15);
     let usny = calendar_by_id_strict("usny").expect("usny");

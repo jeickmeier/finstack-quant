@@ -48,6 +48,7 @@ pub(crate) mod date_generation;
 mod emission;
 mod floating_replay;
 pub(crate) mod index_conventions;
+mod legs;
 mod orchestrator;
 mod overnight;
 mod overnight_fixings;

@@ -1,6 +1,6 @@
 //! Tier 5 adversarial regression tests for M4 Builder Pipeline, Compiler, Date-Gen,
 //! ICMA, Fixed/Fee/Term, `LevelPayment`, `payoff_to`, `ResolvedTermConventions`,
-//! `resolve_joint_calendar`, and `observed_published_fixing`, closing Challenger 2
+//! long joint-calendar ids, and `observed_published_fixing`, closing Challenger 2
 //! `GAP-1`, `GAP-2`, `GAP-3`, and `GAP-8`.
 
 use std::collections::BTreeSet;
@@ -1857,7 +1857,7 @@ fn tier5_m4_gap3_payoff_to_scale_loss_fallback_to_checked_sum_exact() {
 // ---------------------------------------------------------------------------
 // GAP-8: icma_coupon_period k=2401 & Date::MAX overflow, icma_year_fraction
 //        p_start>start & grid-limit errors, deferred seasoned validation,
-//        resolve_joint_calendar >128B, observed_published_fixing fallbacks
+//        long joint-calendar ids, observed_published_fixing fallbacks
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -2034,7 +2034,7 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
         "differs",
     );
 
-    // 4. `resolve_joint_calendar` crossing the 128-byte stack buffer boundary via `term_reset_date`.
+    // 4. `term_reset_date` reports an unknown fixing calendar of any length in full.
     for len in [121_usize, 122, 123, 145] {
         let cal_name = "x".repeat(len);
         match term_reset_date(

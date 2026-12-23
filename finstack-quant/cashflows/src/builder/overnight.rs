@@ -21,7 +21,6 @@ use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::{Error, FxHashMap, InputError, Result};
 use std::sync::Arc;
 
-use super::compiler::FloatSchedule;
 use super::index_conventions::RatePublication;
 use super::overnight_fixings::OvernightFixing;
 use super::rate_helpers::{
@@ -901,7 +900,7 @@ fn overnight_period_rate_adjustment(
 
 /// Inputs for multi-segment overnight projection across intraperiod balance changes.
 pub(crate) struct MultiSegmentOvernightInput<'a> {
-    pub(crate) schedule: &'a FloatSchedule,
+    pub(crate) rate_params: &'a FloatingRateParams,
     pub(crate) observations: &'a OvernightObservationSchedule,
     pub(crate) day_count_basis: f64,
     pub(crate) constraints: OvernightRateConstraints,
@@ -991,7 +990,7 @@ pub(crate) fn project_multisegment_overnight(
     let adjustment = overnight_period_rate_adjustment(
         final_index_rate,
         input.constraints.application,
-        &input.schedule.rate_params,
+        input.rate_params,
     );
     for segment in &mut rates {
         segment.constrained_rate += adjustment;
