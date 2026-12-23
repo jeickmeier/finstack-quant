@@ -249,17 +249,7 @@ impl CashFlowSchedule {
         day_count: DayCount,
         meta: CashFlowMeta,
     ) -> finstack_quant_core::Result<Self> {
-        sort_flows_canonical(&mut flows);
-        Self::from_sorted_flows(flows, notional, day_count, meta)
-    }
-
-    pub(super) fn from_sorted_flows(
-        flows: Vec<CashFlow>,
-        notional: Notional,
-        day_count: DayCount,
-        meta: CashFlowMeta,
-    ) -> finstack_quant_core::Result<Self> {
-        debug_assert!(is_canonically_sorted(&flows));
+        flows.sort_by(compare_flows);
         let schedule = Self {
             flows,
             notional,
@@ -336,7 +326,7 @@ impl CashFlowSchedule {
         &mut self,
         mut flows: Vec<CashFlow>,
     ) -> finstack_quant_core::Result<()> {
-        sort_flows_canonical(&mut flows);
+        flows.sort_by(compare_flows);
         validate_parts(&flows, &self.notional, &self.meta)?;
         self.flows = flows;
         Ok(())
@@ -495,7 +485,7 @@ impl CashFlowSchedule {
         // The remaining rows already resolve the contractual amortization.
         // An inception recipe cannot be reapplied to the rebased opening balance.
         self.notional.amort = AmortizationSpec::None;
-        sort_flows_canonical(&mut self.flows);
+        self.flows.sort_by(compare_flows);
         self.notional.validate()?;
         validate_dates(&self.flows, self.meta.issue_date)?;
         Ok(self)

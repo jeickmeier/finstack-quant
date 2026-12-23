@@ -270,9 +270,9 @@ fn canonical_order_distinguishes_enclosing_coupons_on_same_component() {
     let long = row(date!(2025 - 07 - 15));
     assert_every_row_order_is_canonical(vec![short.clone(), long.clone()]);
 
-    // Exercise the packed-key sort as well as the small schedule and merge paths.
+    // Repeated rows keep the same order.
     let mut rows = [vec![long.clone(); 8], vec![short.clone(); 8]].concat();
-    sort_flows_canonical(&mut rows);
+    rows.sort_by(compare_flows);
     assert_eq!(rows, [vec![short; 8], vec![long; 8]].concat());
 }
 

@@ -2,7 +2,7 @@
 
 use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams, SettlementSource};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, TenorUnit};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
@@ -124,7 +124,7 @@ impl CashFlowSchedule {
             let amount = flow.get_amount();
             dates.push(flow.get_date());
             reset_dates.push(flow.get_reset_date());
-            kinds.push(cf_kind_to_string(flow.get_kind()));
+            kinds.push(flow.get_kind().to_string());
             amounts.push(amount.amount());
             currencies.push(amount.currency().code().to_owned());
             factors.push(flow.get_accrual_factor());
@@ -132,10 +132,20 @@ impl CashFlowSchedule {
             accruals.push(
                 flow.get_accrual()
                     .as_ref()
-                    .map(encode_accrual_json)
-                    .transpose()?,
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(|err| {
+                        Error::Validation(format!("cashflow accrual JSON encode: {err}"))
+                    })?,
             );
-            principal_deltas.push(flow.get_principal_delta().map(encode_money_json));
+            principal_deltas.push(
+                flow.get_principal_delta()
+                    .map(|delta| serde_json::to_string(&delta))
+                    .transpose()
+                    .map_err(|err| {
+                        Error::Validation(format!("principal delta JSON encode: {err}"))
+                    })?,
+            );
             principal_dates.push(flow.get_balance_date());
             settlement_sources.push(
                 flow.get_settlement_source()
@@ -147,8 +157,9 @@ impl CashFlowSchedule {
             );
         }
 
-        let outstanding = if include_outstanding {
-            Some(self.outstanding_f64_at_dates(&dates)?)
+        let outstanding: Option<Vec<f64>> = if include_outstanding {
+            let balances = self.outstanding_at_dates(&dates)?;
+            Some(balances.iter().map(Money::amount).collect())
         } else {
             None
         };
@@ -239,252 +250,4 @@ impl CashFlowSchedule {
             Default::default(),
         )
     }
-}
-
-#[inline]
-fn cf_kind_to_string(kind: CFKind) -> String {
-    let label = match kind {
-        CFKind::Fixed => "fixed",
-        CFKind::Floating => "floating",
-        CFKind::InflationCoupon => "inflation_coupon",
-        CFKind::Fee => "fee",
-        CFKind::CommitmentFee => "commitment_fee",
-        CFKind::UsageFee => "usage_fee",
-        CFKind::FacilityFee => "facility_fee",
-        CFKind::LcFee => "lc_fee",
-        CFKind::FrontingFee => "fronting_fee",
-        CFKind::Notional => "notional",
-        CFKind::Pik => "pik",
-        CFKind::Amortization => "amortization",
-        CFKind::PrePayment => "pre_payment",
-        CFKind::RevolvingDraw => "revolving_draw",
-        CFKind::RevolvingRepayment => "revolving_repayment",
-        CFKind::DefaultedNotional => "defaulted_notional",
-        CFKind::Recovery => "recovery",
-        CFKind::AccruedOnDefault => "accrued_on_default",
-        CFKind::ProtectionPayment => "protection_payment",
-        CFKind::Stub => "stub",
-        CFKind::InitialMarginPost => "initial_margin_post",
-        CFKind::InitialMarginReturn => "initial_margin_return",
-        CFKind::VariationMarginReceive => "variation_margin_receive",
-        CFKind::VariationMarginPay => "variation_margin_pay",
-        CFKind::MarginInterest => "margin_interest",
-        CFKind::CollateralSubstitutionIn => "collateral_substitution_in",
-        CFKind::CollateralSubstitutionOut => "collateral_substitution_out",
-        CFKind::DerivativeSettlement => "derivative_settlement",
-        _ => return kind.to_string(),
-    };
-    debug_assert_eq!(label, kind.to_string());
-    label.to_owned()
-}
-
-#[inline]
-fn day_count_wire_str(day_count: DayCount) -> Option<&'static str> {
-    match day_count {
-        DayCount::OneOne => Some("one_one"),
-        DayCount::Act360 => Some("act_360"),
-        DayCount::Act365F => Some("act_365f"),
-        DayCount::Act365L => Some("act_365l"),
-        DayCount::Thirty360 => Some("30_360"),
-        DayCount::Thirty360Isda => Some("30_360_isda"),
-        DayCount::ThirtyE360 => Some("30e_360"),
-        DayCount::ThirtyE360Isda => Some("30e_360_isda"),
-        DayCount::Thirty360It => Some("30_360_it"),
-        DayCount::Nl365 => Some("nl_365"),
-        DayCount::ActAct => Some("act_act"),
-        DayCount::ActActIsma => Some("act_act_isma"),
-        DayCount::ActActAfb => Some("act_act_afb"),
-        DayCount::Bus252 => Some("bus_252"),
-        _ => None,
-    }
-}
-
-#[inline]
-fn tenor_unit_wire_str(unit: TenorUnit) -> &'static str {
-    match unit {
-        TenorUnit::Days => "days",
-        TenorUnit::Weeks => "weeks",
-        TenorUnit::Months => "months",
-        TenorUnit::Years => "years",
-    }
-}
-
-#[inline]
-fn is_four_digit_year(date: Date) -> bool {
-    (0..=9999).contains(&date.year())
-}
-
-#[inline]
-fn needs_json_escape(s: &str) -> bool {
-    s.bytes()
-        .any(|b| b < 0x20 || b == b'"' || b == b'\\' || b >= 0x7f)
-}
-
-#[inline]
-fn push_iso_date(out: &mut String, date: Date) {
-    let year = date.year() as u32;
-    let month = u8::from(date.month());
-    let day = date.day();
-    let bytes = [
-        b'0' + ((year / 1000) % 10) as u8,
-        b'0' + ((year / 100) % 10) as u8,
-        b'0' + ((year / 10) % 10) as u8,
-        b'0' + (year % 10) as u8,
-        b'-',
-        b'0' + (month / 10),
-        b'0' + (month % 10),
-        b'-',
-        b'0' + (day / 10),
-        b'0' + (day % 10),
-    ];
-    if let Ok(text) = core::str::from_utf8(&bytes) {
-        out.push_str(text);
-    }
-}
-
-#[inline]
-fn push_u32(out: &mut String, mut value: u32) {
-    let mut buf = [0_u8; 10];
-    let mut pos = buf.len();
-    loop {
-        pos -= 1;
-        buf[pos] = b'0' + (value % 10) as u8;
-        value /= 10;
-        if value == 0 {
-            break;
-        }
-    }
-    if let Ok(text) = core::str::from_utf8(&buf[pos..]) {
-        out.push_str(text);
-    }
-}
-
-#[inline]
-fn push_decimal_wire(out: &mut String, dec: Decimal) {
-    if dec.is_zero() {
-        out.push('0');
-        return;
-    }
-    let neg = dec.is_sign_negative();
-    let mut mag = dec.mantissa().unsigned_abs();
-    let mut scale = dec.scale();
-    while scale > 0 && mag.is_multiple_of(10) {
-        mag /= 10;
-        scale -= 1;
-    }
-    let mut buf = [0_u8; 40];
-    let mut pos = buf.len();
-    if scale > 0 {
-        for _ in 0..scale {
-            pos -= 1;
-            buf[pos] = b'0' + (mag % 10) as u8;
-            mag /= 10;
-        }
-        pos -= 1;
-        buf[pos] = b'.';
-    }
-    loop {
-        pos -= 1;
-        buf[pos] = b'0' + (mag % 10) as u8;
-        mag /= 10;
-        if mag == 0 {
-            break;
-        }
-    }
-    if neg {
-        pos -= 1;
-        buf[pos] = b'-';
-    }
-    if let Ok(text) = core::str::from_utf8(&buf[pos..]) {
-        out.push_str(text);
-    }
-}
-
-fn encode_money_json(money: Money) -> String {
-    let mut out = String::with_capacity(64);
-    out.push_str(r#"{"amount":""#);
-    push_decimal_wire(&mut out, money.amount_decimal());
-    out.push_str(r#"","currency":""#);
-    out.push_str(money.currency().code());
-    out.push_str(r#""}"#);
-    debug_assert!(serde_json::to_string(&money).ok().as_deref() == Some(out.as_str()));
-    out
-}
-
-fn encode_accrual_json(accrual: &CashFlowAccrual) -> Result<String> {
-    let ctx = accrual.get_context();
-    let start = accrual.get_start();
-    let end = accrual.get_end();
-    let coupon_period = ctx.get_coupon_period();
-    let calendar_id = ctx.get_calendar_id();
-
-    let Some(dc_str) = day_count_wire_str(accrual.get_day_count()) else {
-        return serde_json::to_string(accrual)
-            .map_err(|err| Error::Validation(format!("cashflow accrual JSON encode: {err}")));
-    };
-
-    if accrual.get_projected_index_rate().is_some()
-        || accrual.get_coupon_period().is_some()
-        || !accrual.get_nominal_dates().is_empty()
-        || !is_four_digit_year(start)
-        || !is_four_digit_year(end)
-        || coupon_period.is_some_and(|(s, e)| !is_four_digit_year(s) || !is_four_digit_year(e))
-        || calendar_id.is_some_and(needs_json_escape)
-    {
-        return serde_json::to_string(accrual)
-            .map_err(|err| Error::Validation(format!("cashflow accrual JSON encode: {err}")));
-    }
-
-    let mut out = String::with_capacity(224);
-    out.push_str(r#"{"start":""#);
-    push_iso_date(&mut out, start);
-    out.push_str(r#"","end":""#);
-    push_iso_date(&mut out, end);
-    out.push_str(r#"","day_count":""#);
-    out.push_str(dc_str);
-    out.push_str(r#"","context":{"calendar_id":"#);
-    match calendar_id {
-        Some(cal) => {
-            out.push('"');
-            out.push_str(cal);
-            out.push('"');
-        }
-        None => out.push_str("null"),
-    }
-    out.push_str(r#","frequency":"#);
-    match ctx.get_frequency() {
-        Some(frequency) => {
-            out.push_str(r#"{"count":"#);
-            push_u32(&mut out, frequency.count());
-            out.push_str(r#","unit":""#);
-            out.push_str(tenor_unit_wire_str(frequency.unit()));
-            out.push_str(r#""}"#);
-        }
-        None => out.push_str("null"),
-    }
-    out.push_str(r#","bus_basis":"#);
-    match ctx.get_bus_basis() {
-        Some(basis) => push_u32(&mut out, u32::from(basis)),
-        None => out.push_str("null"),
-    }
-    out.push_str(r#","coupon_period":"#);
-    match coupon_period {
-        Some((cp_start, cp_end)) => {
-            out.push_str("[\"");
-            push_iso_date(&mut out, cp_start);
-            out.push_str(r#"",""#);
-            push_iso_date(&mut out, cp_end);
-            out.push_str(r#""]"#);
-        }
-        None => out.push_str("null"),
-    }
-    out.push_str(r#","end_is_termination_date":"#);
-    match ctx.get_end_is_termination_date() {
-        Some(true) => out.push_str("true"),
-        Some(false) => out.push_str("false"),
-        None => out.push_str("null"),
-    }
-    out.push_str("}}");
-    debug_assert!(serde_json::to_string(accrual).ok().as_deref() == Some(out.as_str()));
-    Ok(out)
 }
