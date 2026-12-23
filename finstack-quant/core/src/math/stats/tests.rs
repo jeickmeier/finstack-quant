@@ -1503,3 +1503,26 @@ fn log_ratios_growth_and_excess_risk_match_reference_values() {
         ScaledRatioOutcome::ZeroDispersion { numerator_sign: 1 }
     ));
 }
+
+/// Shifts outside the normal exponent range round once, half to even, and never
+/// return negative zero. Expected values follow from the binary64 format.
+#[test]
+fn ldexp_extreme_shifts_round_once() {
+    use super::ldexp;
+    let two_pow = |biased: u64| f64::from_bits(biased << 52);
+    let (two_999, two_1000) = (two_pow(1023 + 999), two_pow(1023 + 1000));
+    for (x, shift, expected) in [
+        (f64::from_bits(1), 1100, 67_108_864.0),
+        (f64::MAX, -2098, f64::from_bits(1)),
+        (1.5 * two_1000, -2074, f64::from_bits(2)),
+        (two_999, -2074, 0.0),
+        (-two_999, -2074, 0.0),
+        (-1.0, 1024, f64::NEG_INFINITY),
+    ] {
+        assert_eq!(
+            ldexp(x, shift).to_bits(),
+            expected.to_bits(),
+            "{x:e} * 2^{shift}"
+        );
+    }
+}
