@@ -31,7 +31,7 @@
 //! `rate = cap( max( all_in_floor, (gearing * max(index, floor)) + spread ) )`
 
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, HolidayCalendar};
 use finstack_quant_core::market_data::fixings::{FIXING_PREFIX, require_fixing_value_exact};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -436,4 +436,28 @@ pub fn project_index_rate(
     accrual_year_fraction: f64,
 ) -> Result<f64> {
     fwd.rate_between_dates(accrual_start, accrual_end, accrual_year_fraction)
+}
+
+/// Project the term index a floating coupon resets on, over the index's own dates and basis.
+///
+/// `period` is the contractual component start, end and year fraction. Only a
+/// custom index without its own tenor or day count reads them.
+pub(crate) fn project_term_rate(
+    spec: &super::FloatingRateSpec,
+    reset_date: Date,
+    period: (Date, Date, f64),
+    curve: &ForwardCurve,
+    fixing_calendar: &dyn HolidayCalendar,
+) -> Result<f64> {
+    let index_id = spec.index_id.as_str();
+    super::validate_projection_tenor(index_id, spec.index_tenor, curve)?;
+    let (start, end, alpha) = super::term_index_interval(
+        index_id,
+        spec.index_tenor,
+        spec.index_day_count,
+        reset_date,
+        period,
+        fixing_calendar,
+    )?;
+    project_index_rate(curve, start, end, alpha)
 }

@@ -2,6 +2,7 @@
 
 use super::coupon::FloatingRateSpec;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::types::Rate;
 
 /// Contractual coupon of a loan facility or note: a fixed all-in rate or a
@@ -93,52 +94,8 @@ impl RateSpec {
             Self::Floating(spec) => {
                 require_term_coupon(spec, "rate_for_period")?;
                 let params = crate::builder::FloatingRateParams::try_from(spec)?;
-                let calendar_id = spec.get_fixing_calendar_id()?;
-                let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
-                let reset_date = crate::builder::term_reset_date(
-                    spec.index_id.as_str(),
-                    accrual_start,
-                    spec.reset_lag_days,
-                    None,
-                    Some(calendar_id),
-                )?;
-                let index_id = spec.index_id.as_str();
-                let cutoff = market.get_information_date(as_of);
-                let fixings = market
-                    .get_series(finstack_quant_core::market_data::fixings::fixing_series_id(
-                        index_id,
-                    ))
-                    .ok();
-                let publication = crate::builder::rate_publication_date(index_id, reset_date)?;
-                let observed = crate::builder::observed_published_fixing(
-                    reset_date,
-                    publication,
-                    fixings,
-                    index_id,
-                    cutoff,
-                    market.get_fixing_published(index_id, cutoff),
-                )?;
-                let raw = match observed {
-                    Some(rate) => rate,
-                    None => {
-                        let curve = market.get_forward(spec.forward_curve_id.as_str())?;
-                        crate::builder::index_conventions::validate_projection_tenor(
-                            spec.index_id.as_str(),
-                            spec.index_tenor,
-                            curve.as_ref(),
-                        )?;
-                        let (start, end, alpha) =
-                            crate::builder::index_conventions::term_index_interval(
-                                spec.index_id.as_str(),
-                                spec.index_tenor,
-                                spec.index_day_count,
-                                reset_date,
-                                (accrual_start, accrual_end, accrual_year_fraction),
-                                calendar,
-                            )?;
-                        crate::builder::project_index_rate(curve.as_ref(), start, end, alpha)?
-                    }
-                };
+                let period = (accrual_start, accrual_end, accrual_year_fraction);
+                let (_, raw, _) = term_fixing(spec, period, as_of, market)?;
                 Ok(crate::builder::calculate_floating_rate(raw, &params))
             }
         }
@@ -179,52 +136,50 @@ impl RateSpec {
             return Ok(None);
         };
         require_term_coupon(spec, "projected_fixing_for_period")?;
-        let calendar_id = spec.get_fixing_calendar_id()?;
-        let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
-        let reset_date = crate::builder::term_reset_date(
-            spec.index_id.as_str(),
-            accrual_start,
-            spec.reset_lag_days,
-            None,
-            Some(calendar_id),
-        )?;
-        let index_id = spec.index_id.as_str();
-        let cutoff = market.get_information_date(as_of);
-        let series_id = finstack_quant_core::market_data::fixings::fixing_series_id(index_id);
-        let fixings = market.get_series(&series_id).ok();
-        let publication = crate::builder::rate_publication_date(index_id, reset_date)?;
-        let observed = crate::builder::observed_published_fixing(
-            reset_date,
-            publication,
-            fixings,
-            index_id,
-            cutoff,
-            market.get_fixing_published(index_id, cutoff),
-        )?;
-        if observed.is_some() {
-            return Ok(None);
-        }
-        let curve = market.get_forward(spec.forward_curve_id.as_str())?;
-        crate::builder::index_conventions::validate_projection_tenor(
-            index_id,
-            spec.index_tenor,
-            curve.as_ref(),
-        )?;
-        let (start, end, alpha) = crate::builder::index_conventions::term_index_interval(
-            index_id,
-            spec.index_tenor,
-            spec.index_day_count,
-            reset_date,
-            (accrual_start, accrual_end, accrual_year_fraction),
-            calendar,
-        )?;
-        let raw = crate::builder::project_index_rate(curve.as_ref(), start, end, alpha)?;
-        Ok(Some(crate::fixings::ProjectedFixing {
-            series_id,
-            date: reset_date,
-            value: Some(raw),
+        let period = (accrual_start, accrual_end, accrual_year_fraction);
+        let (date, rate, published) = term_fixing(spec, period, as_of, market)?;
+        Ok((!published).then(|| crate::fixings::ProjectedFixing {
+            series_id: fixing_series_id(spec.index_id.as_str()),
+            date,
+            value: Some(rate),
         }))
     }
+}
+
+/// Reset date and benchmark rate of one term-rate period, and whether the rate
+/// is a published fixing rather than a projection.
+fn term_fixing(
+    spec: &FloatingRateSpec,
+    period: (Date, Date, f64),
+    as_of: Date,
+    market: &finstack_quant_core::market_data::context::MarketContext,
+) -> finstack_quant_core::Result<(Date, f64, bool)> {
+    let index_id = spec.index_id.as_str();
+    let calendar_id = spec.get_fixing_calendar_id()?;
+    let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
+    let reset_date = crate::builder::term_reset_date(
+        index_id,
+        period.0,
+        spec.reset_lag_days,
+        None,
+        Some(calendar_id),
+    )?;
+    let cutoff = market.get_information_date(as_of);
+    let observed = crate::builder::observed_index_fixing(
+        reset_date,
+        market.get_series(fixing_series_id(index_id)).ok(),
+        index_id,
+        cutoff,
+        market.get_fixing_published(index_id, cutoff),
+    )?;
+    if let Some(rate) = observed {
+        return Ok((reset_date, rate, true));
+    }
+    let curve = market.get_forward(spec.forward_curve_id.as_str())?;
+    let rate = crate::builder::rate_helpers::project_term_rate(
+        spec, reset_date, period, &curve, calendar,
+    )?;
+    Ok((reset_date, rate, false))
 }
 
 /// One period rate reads one term fixing. An overnight coupon needs the daily

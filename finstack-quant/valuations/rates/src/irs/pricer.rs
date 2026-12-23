@@ -517,15 +517,9 @@ impl IrsRateView {
                             fixing_cal_opt,
                             fwd_opt.as_ref(),
                         ) {
-                            let publication =
-                                finstack_quant_cashflows::builder::rate_publication_date(
-                                    float_spec.index_id.as_str(),
-                                    reset_date,
-                                )?;
                             let is_fixed =
-                                finstack_quant_cashflows::builder::observed_published_fixing(
+                                finstack_quant_cashflows::builder::observed_index_fixing(
                                     reset_date,
-                                    publication,
                                     fixings,
                                     float_spec.index_id.as_str(),
                                     as_of,

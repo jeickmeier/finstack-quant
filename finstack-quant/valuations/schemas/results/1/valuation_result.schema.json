@@ -911,6 +911,7 @@
       "description": "Metadata shared by an entire cashflow schedule.\n\nCarries the representation tag, the issue and maturity dates, projected\nfixings for time rolls, and two informational fields (`calendar_ids`,\n`commitment`) that no Rust engine reads.",
       "properties": {
         "calendar_ids": {
+          "default": [],
           "description": "Holiday calendar IDs used for schedule adjustments.\n\nInformational: carried through merge and host views, but no Rust\nengine reads it; accrual uses each flow's `accrual.calendar_id`.",
           "items": {
             "type": "string"
@@ -974,9 +975,6 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "calendar_ids"
-      ],
       "type": "object"
     },
     "CashFlowSchedule": {

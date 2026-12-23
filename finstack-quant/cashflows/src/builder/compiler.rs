@@ -30,10 +30,8 @@ use finstack_quant_core::dates::{Date, HolidayCalendar, StubKind};
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
-use super::date_generation::{
-    CompiledPeriod, generate_compiled_periods_with_cal, validate_accrual_grid,
-};
-use super::index_conventions::{ResolvedTermConventions, is_overnight_index};
+use super::date_generation::{CompiledPeriod, generate_compiled_periods};
+use super::index_conventions::is_overnight_index;
 use super::periods::BuildPeriodsParams;
 use super::rate_helpers::FloatingRateParams;
 use super::specs::{
@@ -116,38 +114,6 @@ impl DateWindow {
     }
 }
 
-/// Tiny stack-resident 2-entry calendar cache eliminating repeat registry lookups across windows.
-struct CalendarCache<'a> {
-    slots: [Option<(&'a str, &'static dyn HolidayCalendar)>; 2],
-    next_slot: usize,
-}
-
-impl<'a> CalendarCache<'a> {
-    #[inline]
-    fn new() -> Self {
-        Self {
-            slots: [None, None],
-            next_slot: 0,
-        }
-    }
-
-    #[inline]
-    fn resolve(
-        &mut self,
-        id: &'a str,
-    ) -> finstack_quant_core::Result<&'static dyn HolidayCalendar> {
-        for &(cached_id, cal) in self.slots.iter().flatten() {
-            if cached_id == id {
-                return Ok(cal);
-            }
-        }
-        let cal = calendar_by_id_strict(id)?;
-        self.slots[self.next_slot] = Some((id, cal));
-        self.next_slot ^= 1;
-        Ok(cal)
-    }
-}
-
 /// Adjusted accrual end of the instrument maturity period, if present.
 /// Rate-group and coupon-window boundaries are not termination dates.
 fn terminal_accrual_end(periods: &[CompiledPeriod], maturity: Date) -> Option<Date> {
@@ -176,7 +142,6 @@ pub(crate) struct FloatSchedule {
     pub(crate) spec: FloatingCouponSpec,
     pub(crate) calendar: &'static dyn HolidayCalendar,
     pub(crate) fixing_calendar: &'static dyn HolidayCalendar,
-    pub(crate) term_conventions: ResolvedTermConventions,
     pub(crate) rate_params: FloatingRateParams,
     /// Contractual starts of separately observed simple term components.
     pub(crate) term_reset_starts: Option<std::sync::Arc<[Date]>>,
@@ -213,7 +178,6 @@ pub(super) fn build_fee_schedules(
 ) -> finstack_quant_core::Result<FeeSchedules> {
     let mut periodic_fees = Vec::new();
     let mut fixed_fees = Vec::new();
-    let mut cal_cache = CalendarCache::new();
     for fee in fees {
         match fee {
             FeeSpec::Fixed { date, amount } => fixed_fees.push((*date, *amount)),
@@ -245,19 +209,10 @@ pub(super) fn build_fee_schedules(
                     adjust_accrual_dates: false,
                     roll_rule: crate::builder::specs::RollRule::None,
                 };
-                validate_accrual_grid(
-                    issue,
-                    maturity,
-                    schedule.stub,
-                    schedule.end_of_month,
-                    schedule.day_count,
-                    schedule.roll_rule,
-                )?;
-                let calendar = cal_cache.resolve(calendar_id.as_str())?;
-                let periods = generate_compiled_periods_with_cal(
-                    &BuildPeriodsParams::from_schedule(&schedule, issue, maturity, None),
-                    calendar,
-                )?;
+                let periods = generate_compiled_periods(&BuildPeriodsParams::from_schedule(
+                    &schedule, issue, maturity, None,
+                ))?;
+                let calendar = calendar_by_id_strict(calendar_id.as_str())?;
                 if periods.is_empty() {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "periodic fee ({bp} bp, {frequency} on '{calendar_id}') produced an empty \
@@ -455,7 +410,6 @@ pub(super) fn compute_coupon_schedules(
     let mut active_coupon: Option<ResolvedCouponPiece<'_>> = None;
     let mut payment_idx: usize = 0;
     let mut payment_stack: Vec<ResolvedPaymentPiece<'_>> = Vec::new();
-    let mut cal_cache = CalendarCache::new();
 
     let mut fixed_schedules: Vec<FixedSchedule> = Vec::new();
     let mut float_schedules: Vec<FloatSchedule> = Vec::new();
@@ -518,25 +472,9 @@ pub(super) fn compute_coupon_schedules(
             StubKind::ShortFront | StubKind::LongFront => e,
             _ => s,
         };
-        validate_accrual_grid(
-            s,
-            e,
-            schedule.stub,
-            schedule.end_of_month,
-            schedule.day_count,
-            schedule.roll_rule,
-        )?;
-        if schedule.payment_lag_days < 0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "payment_lag_days must be non-negative; got {}",
-                schedule.payment_lag_days
-            )));
-        }
-        let calendar = cal_cache.resolve(schedule.calendar_id.as_ref())?;
-        let periods = generate_compiled_periods_with_cal(
-            &BuildPeriodsParams::from_schedule(schedule, s, e, None),
-            calendar,
-        )?;
+        let periods =
+            generate_compiled_periods(&BuildPeriodsParams::from_schedule(schedule, s, e, None))?;
+        let calendar = calendar_by_id_strict(schedule.calendar_id.as_ref())?;
         let (Some(first), Some(last)) = (periods.first(), periods.last()) else {
             return Err(InputError::TooFewPoints.into());
         };
@@ -627,14 +565,8 @@ pub(super) fn compute_coupon_schedules(
                 let fixing_calendar = if fixing_calendar_id == schedule.calendar_id.as_ref() {
                     calendar
                 } else {
-                    cal_cache.resolve(fixing_calendar_id)?
+                    calendar_by_id_strict(fixing_calendar_id)?
                 };
-                let term_conventions = ResolvedTermConventions::compile(
-                    spec.rate_spec.index_id.as_str(),
-                    fixing_calendar_id,
-                    fixing_calendar,
-                    is_overnight,
-                )?;
                 let groups = group_periods(&periods, |period| {
                     (
                         coupon_type(period),
@@ -651,7 +583,6 @@ pub(super) fn compute_coupon_schedules(
                         spec,
                         calendar,
                         fixing_calendar,
-                        term_conventions: term_conventions.clone(),
                         term_reset_starts: builder.term_reset_starts.clone(),
                         terminal_accrual_end: terminal_accrual_end(&periods, maturity),
                         periods,

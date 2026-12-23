@@ -28768,7 +28768,7 @@ class CashFlowMetaDict(TypedDict):
     `commitment`) that no Rust engine reads.
     """
 
-    calendar_ids: list[str]
+    calendar_ids: NotRequired[list[str]]
     """
     Holiday calendar IDs used for schedule adjustments.
 

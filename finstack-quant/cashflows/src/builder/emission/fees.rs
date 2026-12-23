@@ -61,15 +61,7 @@ impl PeriodicFee {
             },
             self.terminal_accrual_end == Some(end),
         )?;
-        // Sizing can populate the fraction on this exact fee period. A
-        // skeletal period starts at zero. Recompute zero and partial slices
-        // using the original reference dates and termination convention.
-        let fraction = if start == period.accrual_start
-            && end == period.accrual_end
-            && period.accrual_year_fraction > 0.0
-        {
-            period.accrual_year_fraction
-        } else if icma {
+        let fraction = if icma {
             crate::builder::date_generation::icma_sliced_year_fraction(
                 start,
                 end,
@@ -92,7 +84,6 @@ impl PeriodicFee {
 
 /// Portion of the contractual fee grid earned during one coupon period.
 pub(crate) struct ProjectedFeeSegment {
-    pub(crate) start: Date,
     pub(crate) end: Date,
     pub(crate) coupon: usize,
     pub(crate) year_fraction: f64,
@@ -102,16 +93,15 @@ impl crate::builder::CompiledCashFlowPlan {
     /// Sculpting has one drawn fee leg. Intersect its independent calendar with
     /// coupon balance boundaries without moving any fee settlements.
     pub(crate) fn sculpting_fee_segments(
-        &mut self,
+        &self,
         coupons: &[super::ProjectedPeriodRate],
     ) -> finstack_quant_core::Result<Vec<ProjectedFeeSegment>> {
-        let Some(fee) = self.periodic_fees.first_mut() else {
+        let Some(fee) = self.periodic_fees.first() else {
             return Ok(Vec::new());
         };
         let mut segments = Vec::with_capacity(coupons.len());
         let mut coupon = 0;
-        for i in 0..fee.periods.len() {
-            let entry = fee.periods[i];
+        for entry in &fee.periods {
             let mut start = entry.period.accrual_start;
             let fee_end = entry.period.accrual_end;
             while start < fee_end {
@@ -121,12 +111,8 @@ impl crate::builder::CompiledCashFlowPlan {
                 };
                 let end = period.accrual_end.min(fee_end);
                 if start < end {
-                    let (year_fraction, _) = fee.segment_accrual(&entry, start, end)?;
-                    if start == entry.period.accrual_start && end == fee_end {
-                        fee.periods[i].period.accrual_year_fraction = year_fraction;
-                    }
+                    let (year_fraction, _) = fee.segment_accrual(entry, start, end)?;
                     segments.push(ProjectedFeeSegment {
-                        start,
                         end,
                         coupon,
                         year_fraction,

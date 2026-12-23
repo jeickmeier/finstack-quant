@@ -48,12 +48,9 @@ impl PyCashFlowMeta {
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let fields = match fields {
-            Some(fields) => fields.copy()?,
+            Some(fields) => fields.clone(),
             None => pyo3::types::PyDict::new(py),
         };
-        if !fields.contains("calendar_ids")? {
-            fields.set_item("calendar_ids", Vec::<String>::new())?;
-        }
         Ok(Self {
             inner: py_to_serde(py, fields.as_any(), "CashFlowMeta")?,
         })

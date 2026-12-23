@@ -74,11 +74,8 @@ pub(super) fn build_overnight_coupon(
         }
         let observation_date = observation.observation_date;
         let observation_end = observation.observation_end;
-        let publication =
-            finstack_quant_cashflows::builder::rate_publication_date(index_id, observation_date)?;
-        let observed = finstack_quant_cashflows::builder::observed_published_fixing(
+        let observed = finstack_quant_cashflows::builder::observed_index_fixing(
             observation_date,
-            publication,
             fixings,
             index_id,
             as_of,

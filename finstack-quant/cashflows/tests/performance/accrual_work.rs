@@ -8,8 +8,7 @@ mod reference;
 use finstack_quant_core::math::summation::neumaier_sum;
 
 use super::engine::{
-    AccrualConfig, AccrualIndex, PeriodInputs, accrued_interest_amount,
-    find_active_periods_and_elapsed,
+    AccrualConfig, AccrualIndex, PeriodInputs, accrued_interest_amount, active_periods,
 };
 use crate::builder::{CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams};
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
@@ -101,13 +100,22 @@ fn identities(inputs: &[PeriodInputs], active: &[(&PeriodInputs, f64)]) -> Vec<(
 }
 
 fn private_rows(inputs: &[PeriodInputs]) -> Vec<Value> {
-    inputs.iter().enumerate().map(|(ordinal, p)| json!({
-        "ordinal":ordinal, "payment_date":p.payment_date, "coupon_start":p.start,
-        "start":p.start, "end":p.end, "day_count":p.day_count,
-        "calendar_id":p.calendar_id.as_ref().map(|slot| slot.as_str()),
-        "coupon_period":p.coupon_period, "end_is_termination_date":p.end_is_termination_date,
-        "coupon_total_bits":p.coupon_total.to_bits(), "total_yf_bits":p.total_yf.to_bits(),
-    })).collect()
+    inputs
+        .iter()
+        .enumerate()
+        .map(|(ordinal, p)| {
+            let (start, end) = (p.accrual.get_start(), p.accrual.get_end());
+            let context = p.accrual.get_context();
+            json!({
+                "ordinal":ordinal, "payment_date":p.payment_date, "coupon_start":start,
+                "start":start, "end":end, "day_count":p.accrual.get_day_count(),
+                "calendar_id":context.get_calendar_id(),
+                "coupon_period":context.get_coupon_period().or(Some((start, end))),
+                "end_is_termination_date":context.get_end_is_termination_date(),
+                "coupon_total_bits":p.coupon_total.to_bits(), "total_yf_bits":p.total_yf.to_bits(),
+            })
+        })
+        .collect()
 }
 
 fn case_record(periods: usize, shape: Shape, rebuild: bool) -> Value {
@@ -169,9 +177,9 @@ fn case_record(periods: usize, shape: Shape, rebuild: bool) -> Value {
         let range = index.candidate_range(date, date);
         assert_eq!(range, first..upper);
         let candidates = &inputs[range.clone()];
-        let full = find_active_periods_and_elapsed(inputs, date, &config)
-            .expect("full production visitor");
-        let active = find_active_periods_and_elapsed(candidates, date, &config)
+        let full =
+            active_periods(inputs, inputs.len(), date, &config).expect("full production visitor");
+        let active = active_periods(candidates, candidates.len(), date, &config)
             .expect("indexed production visitor");
         let full_ids = identities(inputs, &full);
         assert_eq!(full_ids, identities(inputs, &active));

@@ -9,8 +9,8 @@ use finstack_quant_core::dates::{
 };
 
 use super::date_generation::{
-    build_schedule_period, generate_periods_mapped_with_cal, icma_coupon_period,
-    icma_sliced_year_fraction, validate_accrual_grid,
+    build_schedule_period, generate_periods, icma_coupon_period, icma_sliced_year_fraction,
+    validate_accrual_grid,
 };
 use super::specs::{RollRule, ScheduleParams};
 use finstack_quant_core::dates::calendar_by_id_strict;
@@ -123,7 +123,8 @@ pub struct BuildPeriodsParams<'a> {
 }
 
 impl<'a> BuildPeriodsParams<'a> {
-    fn validated_effective(self) -> finstack_quant_core::Result<Self> {
+    /// Reject lags, dates and grid combinations that define no schedule.
+    pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
         if self.start >= self.end {
             return Err(finstack_quant_core::Error::Validation(
                 "a period schedule requires start strictly before end".into(),
@@ -140,6 +141,19 @@ impl<'a> BuildPeriodsParams<'a> {
                 "reset_lag_days must be non-negative".into(),
             ));
         }
+        validate_accrual_grid(
+            self.start,
+            self.end,
+            self.stub,
+            self.end_of_month,
+            self.day_count,
+            self.roll_rule,
+        )
+    }
+
+    /// Public period builders also reject an IMM grid without a quarterly frequency.
+    fn validate_with_frequency(&self) -> finstack_quant_core::Result<()> {
+        self.validate()?;
         if matches!(self.roll_rule, RollRule::Imm)
             && !self
                 .frequency
@@ -150,16 +164,7 @@ impl<'a> BuildPeriodsParams<'a> {
                 "IMM roll grids require a quarterly-multiple coupon frequency".into(),
             ));
         }
-        let effective = self;
-        validate_accrual_grid(
-            effective.start,
-            effective.end,
-            effective.stub,
-            effective.end_of_month,
-            effective.day_count,
-            effective.roll_rule,
-        )?;
-        Ok(effective)
+        Ok(())
     }
 
     /// Create period-generation parameters from canonical schedule conventions.
@@ -364,9 +369,9 @@ pub fn period_accrual(
     end: Date,
     params: &BuildPeriodsParams<'_>,
 ) -> finstack_quant_core::Result<f64> {
-    let params = params.validated_effective()?;
+    params.validate_with_frequency()?;
     let cal = calendar_by_id_strict(params.calendar_id)?;
-    period_accrual_with_cal(period, start, end, &params, cal)
+    period_accrual_with_cal(period, start, end, params, cal)
 }
 
 fn period_accrual_with_cal(
@@ -610,7 +615,7 @@ fn enrich_period(
 pub fn build_single_period(
     params: BuildPeriodsParams<'_>,
 ) -> finstack_quant_core::Result<SchedulePeriod> {
-    let params = params.validated_effective()?;
+    params.validate_with_frequency()?;
     let cal = calendar_by_id_strict(params.calendar_id)?;
     let period = build_schedule_period(
         params.start,
@@ -676,9 +681,8 @@ pub fn build_single_period(
 pub fn build_periods(
     params: BuildPeriodsParams<'_>,
 ) -> finstack_quant_core::Result<Vec<SchedulePeriod>> {
-    let params = params.validated_effective()?;
-    let cal = calendar_by_id_strict(params.calendar_id)?;
-    generate_periods_mapped_with_cal(&params, cal, |period| enrich_period(period, &params, cal))
+    params.validate_with_frequency()?;
+    generate_periods(&params, |period, cal| enrich_period(period, &params, cal))
 }
 
 /// Resolve a facility's contractual term-rate reset grid within its payment periods.

@@ -10152,7 +10152,7 @@ export interface CashFlowMeta {
    * Informational: carried through merge and host views, but no Rust
    * engine reads it; accrual uses each flow's `accrual.calendar_id`.
    */
-  calendar_ids: string[];
+  calendar_ids?: string[];
   /**
    * Total facility commitment for revolving and delayed-draw facilities;
    * `None` for instruments without one.
