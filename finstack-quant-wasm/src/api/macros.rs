@@ -1,4 +1,5 @@
-//! Shared WASM handle macros (`json_round_trip!` and `wasm_getters!`).
+//! Shared WASM handle macros (`json_round_trip!`, `wasm_getters!` and
+//! `enum_factories!`).
 
 /// Generate the `fromJson` / `toJson` pair for a handle wrapping a serde
 /// type (or `Arc<T>`) in `inner`.
@@ -118,6 +119,26 @@ macro_rules! wasm_getters {
                 pub fn $name(&self) -> $ret {
                     let $s = self;
                     $body
+                }
+            )+
+        }
+    };
+}
+
+/// Generate one zero-argument static factory per enum value:
+/// `name as jsName => Variant`.
+macro_rules! enum_factories {
+    ($js:ident, $class:ident, $rust:ident {
+        $( $(#[$doc:meta])* $name:ident $(as $js_name:ident)? => $variant:ident, )+
+    }) => {
+        #[finstack_quant_wasm_macros::plain_docs]
+        #[wasm_bindgen::prelude::wasm_bindgen(js_class = $class)]
+        impl $js {
+            $(
+                $(#[$doc])*
+                $(#[wasm_bindgen(js_name = $js_name)])?
+                pub fn $name() -> $js {
+                    $js { inner: $rust::$variant }
                 }
             )+
         }

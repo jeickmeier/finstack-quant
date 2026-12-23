@@ -66,48 +66,31 @@ impl JsRoundingMode {
     }
 }
 
-#[wasm_bindgen(js_class = RoundingMode)]
-impl JsRoundingMode {
+enum_factories!(JsRoundingMode, RoundingMode, RoundingMode {
     /// Round half to even (banker's rounding).
     ///
     /// @returns The `bankers` mode (exact midpoint to even).
-    #[wasm_bindgen(js_name = bankers)]
-    pub fn bankers() -> Self {
-        Self::from_inner(RoundingMode::Bankers)
-    }
-
+    bankers => Bankers,
     /// Round an exact midpoint away from zero; other fractions to nearest.
     ///
     /// @returns The `midpoint_away_from_zero` mode.
-    #[wasm_bindgen(js_name = midpointAwayFromZero)]
-    pub fn midpoint_away_from_zero() -> Self {
-        Self::from_inner(RoundingMode::MidpointAwayFromZero)
-    }
-
+    midpoint_away_from_zero as midpointAwayFromZero => MidpointAwayFromZero,
     /// Truncate toward zero.
     ///
     /// @returns The `toward_zero` mode.
-    #[wasm_bindgen(js_name = towardZero)]
-    pub fn toward_zero() -> Self {
-        Self::from_inner(RoundingMode::TowardZero)
-    }
-
+    toward_zero as towardZero => TowardZero,
     /// Round toward negative infinity.
     ///
     /// @returns The `floor` mode.
-    #[wasm_bindgen(js_name = floor)]
-    pub fn floor() -> Self {
-        Self::from_inner(RoundingMode::Floor)
-    }
-
+    floor => Floor,
     /// Round toward positive infinity.
     ///
     /// @returns The `ceil` mode.
-    #[wasm_bindgen(js_name = ceil)]
-    pub fn ceil() -> Self {
-        Self::from_inner(RoundingMode::Ceil)
-    }
+    ceil => Ceil,
+});
 
+#[wasm_bindgen(js_class = RoundingMode)]
+impl JsRoundingMode {
     /// Parse a rounding-mode name (Rust `RoundingMode::from_str`).
     ///
     /// # Arguments

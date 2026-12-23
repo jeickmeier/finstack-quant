@@ -4769,3 +4769,5 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `+0.0`, not `-0.0`, when cash and refinancing exactly cover a period's payments.
 - **reporting (Python):** `plots.scenario_comparison` labels the rows of a `scenario_pnl` batch by
   each scenario's name, falling back to its ID, as `ScenarioPnlBatchItem.concat` tables do.
+- **WASM docs:** the 161 `Currency` factories no longer show stray `r"` text at the start of
+  each line of their TypeScript documentation.

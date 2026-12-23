@@ -30,26 +30,17 @@ pub struct JsFxConversionPolicy {
     pub(crate) inner: RustFxConversionPolicy,
 }
 
-#[wasm_bindgen(js_class = FxConversionPolicy)]
-impl JsFxConversionPolicy {
+enum_factories!(JsFxConversionPolicy, FxConversionPolicy, RustFxConversionPolicy {
     /// Use spot/forward on the cashflow date.
     /// @returns An `FxConversionPolicy` handle.
-    #[wasm_bindgen(js_name = cashflowDate)]
-    pub fn cashflow_date() -> Self {
-        Self {
-            inner: RustFxConversionPolicy::CashflowDate,
-        }
-    }
-
+    cashflow_date as cashflowDate => CashflowDate,
     /// Use period end date.
     /// @returns An `FxConversionPolicy` handle.
-    #[wasm_bindgen(js_name = periodEnd)]
-    pub fn period_end() -> Self {
-        Self {
-            inner: RustFxConversionPolicy::PeriodEnd,
-        }
-    }
+    period_end as periodEnd => PeriodEnd,
+});
 
+#[wasm_bindgen(js_class = FxConversionPolicy)]
+impl JsFxConversionPolicy {
     /// Parse from a string label such as ``\"cashflow_date\"``.
     /// @param name - Policy label: `cashflow_date` or `period_end`.
     ///

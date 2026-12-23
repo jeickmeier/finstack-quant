@@ -39,56 +39,35 @@ impl JsPeriodKind {
     }
 }
 
-#[wasm_bindgen(js_class = PeriodKind)]
-impl JsPeriodKind {
+enum_factories!(JsPeriodKind, PeriodKind, PeriodKind {
     /// Daily periods (252 trading days per year).
     ///
     /// @returns The `daily` frequency.
-    #[wasm_bindgen(js_name = daily)]
-    pub fn daily() -> Self {
-        Self::from_inner(PeriodKind::Daily)
-    }
-
+    daily => Daily,
     /// ISO-week periods (52 per year).
     ///
     /// @returns The `weekly` frequency.
-    #[wasm_bindgen(js_name = weekly)]
-    pub fn weekly() -> Self {
-        Self::from_inner(PeriodKind::Weekly)
-    }
-
+    weekly => Weekly,
     /// Calendar-month periods (12 per year).
     ///
     /// @returns The `monthly` frequency.
-    #[wasm_bindgen(js_name = monthly)]
-    pub fn monthly() -> Self {
-        Self::from_inner(PeriodKind::Monthly)
-    }
-
+    monthly => Monthly,
     /// Calendar-quarter periods (4 per year).
     ///
     /// @returns The `quarterly` frequency.
-    #[wasm_bindgen(js_name = quarterly)]
-    pub fn quarterly() -> Self {
-        Self::from_inner(PeriodKind::Quarterly)
-    }
-
+    quarterly => Quarterly,
     /// Half-year periods (2 per year).
     ///
     /// @returns The `semi_annual` frequency.
-    #[wasm_bindgen(js_name = semiAnnual)]
-    pub fn semi_annual() -> Self {
-        Self::from_inner(PeriodKind::SemiAnnual)
-    }
-
+    semi_annual as semiAnnual => SemiAnnual,
     /// Full-year periods (1 per year).
     ///
     /// @returns The `annual` frequency.
-    #[wasm_bindgen(js_name = annual)]
-    pub fn annual() -> Self {
-        Self::from_inner(PeriodKind::Annual)
-    }
+    annual => Annual,
+});
 
+#[wasm_bindgen(js_class = PeriodKind)]
+impl JsPeriodKind {
     /// Parse a frequency name (Rust `PeriodKind::from_str`).
     ///
     /// # Arguments

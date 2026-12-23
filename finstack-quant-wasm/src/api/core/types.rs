@@ -340,6 +340,101 @@ impl JsCreditRating {
     }
 }
 
+enum_factories!(JsCreditRating, CreditRating, CreditRating {
+    /// S&P/Fitch `AAA`, Moody's `Aaa`.
+    ///
+    /// @returns The `AAA` rating.
+    aaa => AAA,
+    /// S&P/Fitch `AA+`, Moody's `Aa1`.
+    ///
+    /// @returns The `AA+` rating.
+    aa_plus as aaPlus => AAPlus,
+    /// S&P/Fitch `AA`, Moody's `Aa2`.
+    ///
+    /// @returns The `AA` rating.
+    aa => AA,
+    /// S&P/Fitch `AA-`, Moody's `Aa3`.
+    ///
+    /// @returns The `AA-` rating.
+    aa_minus as aaMinus => AAMinus,
+    /// S&P/Fitch `A+`, Moody's `A1`.
+    ///
+    /// @returns The `A+` rating.
+    a_plus as aPlus => APlus,
+    /// S&P/Fitch `A`, Moody's `A2`.
+    ///
+    /// @returns The `A` rating.
+    a => A,
+    /// S&P/Fitch `A-`, Moody's `A3`.
+    ///
+    /// @returns The `A-` rating.
+    a_minus as aMinus => AMinus,
+    /// S&P/Fitch `BBB+`, Moody's `Baa1`.
+    ///
+    /// @returns The `BBB+` rating.
+    bbb_plus as bbbPlus => BBBPlus,
+    /// S&P/Fitch `BBB`, Moody's `Baa2`.
+    ///
+    /// @returns The `BBB` rating.
+    bbb => BBB,
+    /// S&P/Fitch `BBB-`, Moody's `Baa3`.
+    ///
+    /// @returns The `BBB-` rating.
+    bbb_minus as bbbMinus => BBBMinus,
+    /// S&P/Fitch `BB+`, Moody's `Ba1`.
+    ///
+    /// @returns The `BB+` rating.
+    bb_plus as bbPlus => BBPlus,
+    /// S&P/Fitch `BB`, Moody's `Ba2`.
+    ///
+    /// @returns The `BB` rating.
+    bb => BB,
+    /// S&P/Fitch `BB-`, Moody's `Ba3`.
+    ///
+    /// @returns The `BB-` rating.
+    bb_minus as bbMinus => BBMinus,
+    /// S&P/Fitch `B+`, Moody's `B1`.
+    ///
+    /// @returns The `B+` rating.
+    b_plus as bPlus => BPlus,
+    /// S&P/Fitch `B`, Moody's `B2`.
+    ///
+    /// @returns The `B` rating.
+    b => B,
+    /// S&P/Fitch `B-`, Moody's `B3`.
+    ///
+    /// @returns The `B-` rating.
+    b_minus as bMinus => BMinus,
+    /// S&P/Fitch `CCC+`, Moody's `Caa1`.
+    ///
+    /// @returns The `CCC+` rating.
+    ccc_plus as cccPlus => CCCPlus,
+    /// S&P/Fitch `CCC`, Moody's `Caa2`.
+    ///
+    /// @returns The `CCC` rating.
+    ccc => CCC,
+    /// S&P/Fitch `CCC-`, Moody's `Caa3`.
+    ///
+    /// @returns The `CCC-` rating.
+    ccc_minus as cccMinus => CCCMinus,
+    /// S&P/Fitch `CC`, Moody's `Ca`.
+    ///
+    /// @returns The `CC` rating.
+    cc => CC,
+    /// S&P/Fitch `C`, Moody's `C`.
+    ///
+    /// @returns The `C` rating.
+    c => C,
+    /// Default (`D`): the obligor has failed to pay.
+    ///
+    /// @returns The `D` rating.
+    d => D,
+    /// Not rated (`NR`): no agency rating is assigned.
+    ///
+    /// @returns The `NR` rating.
+    nr => NR,
+});
+
 #[wasm_bindgen(js_class = CreditRating)]
 impl JsCreditRating {
     /// Parse a rating (Rust `CreditRating::from_name`).
@@ -361,190 +456,6 @@ impl JsCreditRating {
         CreditRating::from_name(&js_string(&name, "name")?)
             .map(Self::from_inner)
             .map_err(to_js_err)
-    }
-
-    /// S&P/Fitch `AAA`, Moody's `Aaa`.
-    ///
-    /// @returns The `AAA` rating.
-    #[wasm_bindgen(js_name = aaa)]
-    pub fn aaa() -> Self {
-        Self::from_inner(CreditRating::AAA)
-    }
-
-    /// S&P/Fitch `AA+`, Moody's `Aa1`.
-    ///
-    /// @returns The `AA+` rating.
-    #[wasm_bindgen(js_name = aaPlus)]
-    pub fn aa_plus() -> Self {
-        Self::from_inner(CreditRating::AAPlus)
-    }
-
-    /// S&P/Fitch `AA`, Moody's `Aa2`.
-    ///
-    /// @returns The `AA` rating.
-    #[wasm_bindgen(js_name = aa)]
-    pub fn aa() -> Self {
-        Self::from_inner(CreditRating::AA)
-    }
-
-    /// S&P/Fitch `AA-`, Moody's `Aa3`.
-    ///
-    /// @returns The `AA-` rating.
-    #[wasm_bindgen(js_name = aaMinus)]
-    pub fn aa_minus() -> Self {
-        Self::from_inner(CreditRating::AAMinus)
-    }
-
-    /// S&P/Fitch `A+`, Moody's `A1`.
-    ///
-    /// @returns The `A+` rating.
-    #[wasm_bindgen(js_name = aPlus)]
-    pub fn a_plus() -> Self {
-        Self::from_inner(CreditRating::APlus)
-    }
-
-    /// S&P/Fitch `A`, Moody's `A2`.
-    ///
-    /// @returns The `A` rating.
-    #[wasm_bindgen(js_name = a)]
-    pub fn a() -> Self {
-        Self::from_inner(CreditRating::A)
-    }
-
-    /// S&P/Fitch `A-`, Moody's `A3`.
-    ///
-    /// @returns The `A-` rating.
-    #[wasm_bindgen(js_name = aMinus)]
-    pub fn a_minus() -> Self {
-        Self::from_inner(CreditRating::AMinus)
-    }
-
-    /// S&P/Fitch `BBB+`, Moody's `Baa1`.
-    ///
-    /// @returns The `BBB+` rating.
-    #[wasm_bindgen(js_name = bbbPlus)]
-    pub fn bbb_plus() -> Self {
-        Self::from_inner(CreditRating::BBBPlus)
-    }
-
-    /// S&P/Fitch `BBB`, Moody's `Baa2`.
-    ///
-    /// @returns The `BBB` rating.
-    #[wasm_bindgen(js_name = bbb)]
-    pub fn bbb() -> Self {
-        Self::from_inner(CreditRating::BBB)
-    }
-
-    /// S&P/Fitch `BBB-`, Moody's `Baa3`.
-    ///
-    /// @returns The `BBB-` rating.
-    #[wasm_bindgen(js_name = bbbMinus)]
-    pub fn bbb_minus() -> Self {
-        Self::from_inner(CreditRating::BBBMinus)
-    }
-
-    /// S&P/Fitch `BB+`, Moody's `Ba1`.
-    ///
-    /// @returns The `BB+` rating.
-    #[wasm_bindgen(js_name = bbPlus)]
-    pub fn bb_plus() -> Self {
-        Self::from_inner(CreditRating::BBPlus)
-    }
-
-    /// S&P/Fitch `BB`, Moody's `Ba2`.
-    ///
-    /// @returns The `BB` rating.
-    #[wasm_bindgen(js_name = bb)]
-    pub fn bb() -> Self {
-        Self::from_inner(CreditRating::BB)
-    }
-
-    /// S&P/Fitch `BB-`, Moody's `Ba3`.
-    ///
-    /// @returns The `BB-` rating.
-    #[wasm_bindgen(js_name = bbMinus)]
-    pub fn bb_minus() -> Self {
-        Self::from_inner(CreditRating::BBMinus)
-    }
-
-    /// S&P/Fitch `B+`, Moody's `B1`.
-    ///
-    /// @returns The `B+` rating.
-    #[wasm_bindgen(js_name = bPlus)]
-    pub fn b_plus() -> Self {
-        Self::from_inner(CreditRating::BPlus)
-    }
-
-    /// S&P/Fitch `B`, Moody's `B2`.
-    ///
-    /// @returns The `B` rating.
-    #[wasm_bindgen(js_name = b)]
-    pub fn b() -> Self {
-        Self::from_inner(CreditRating::B)
-    }
-
-    /// S&P/Fitch `B-`, Moody's `B3`.
-    ///
-    /// @returns The `B-` rating.
-    #[wasm_bindgen(js_name = bMinus)]
-    pub fn b_minus() -> Self {
-        Self::from_inner(CreditRating::BMinus)
-    }
-
-    /// S&P/Fitch `CCC+`, Moody's `Caa1`.
-    ///
-    /// @returns The `CCC+` rating.
-    #[wasm_bindgen(js_name = cccPlus)]
-    pub fn ccc_plus() -> Self {
-        Self::from_inner(CreditRating::CCCPlus)
-    }
-
-    /// S&P/Fitch `CCC`, Moody's `Caa2`.
-    ///
-    /// @returns The `CCC` rating.
-    #[wasm_bindgen(js_name = ccc)]
-    pub fn ccc() -> Self {
-        Self::from_inner(CreditRating::CCC)
-    }
-
-    /// S&P/Fitch `CCC-`, Moody's `Caa3`.
-    ///
-    /// @returns The `CCC-` rating.
-    #[wasm_bindgen(js_name = cccMinus)]
-    pub fn ccc_minus() -> Self {
-        Self::from_inner(CreditRating::CCCMinus)
-    }
-
-    /// S&P/Fitch `CC`, Moody's `Ca`.
-    ///
-    /// @returns The `CC` rating.
-    #[wasm_bindgen(js_name = cc)]
-    pub fn cc() -> Self {
-        Self::from_inner(CreditRating::CC)
-    }
-
-    /// S&P/Fitch `C`, Moody's `C`.
-    ///
-    /// @returns The `C` rating.
-    #[wasm_bindgen(js_name = c)]
-    pub fn c() -> Self {
-        Self::from_inner(CreditRating::C)
-    }
-
-    /// Default (`D`): the obligor has failed to pay.
-    ///
-    /// @returns The `D` rating.
-    #[wasm_bindgen(js_name = d)]
-    pub fn d() -> Self {
-        Self::from_inner(CreditRating::D)
-    }
-
-    /// Not rated (`NR`): no agency rating is assigned.
-    ///
-    /// @returns The `NR` rating.
-    #[wasm_bindgen(js_name = nr)]
-    pub fn nr() -> Self {
-        Self::from_inner(CreditRating::NR)
     }
 
     /// Whether the rating is investment grade (`BBB-` or better).

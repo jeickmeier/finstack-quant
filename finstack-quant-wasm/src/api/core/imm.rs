@@ -241,46 +241,27 @@ pub struct JsSifmaSettlementClass {
     pub(crate) inner: SifmaSettlementClass,
 }
 
-impl JsSifmaSettlementClass {
-    const fn from_inner(inner: SifmaSettlementClass) -> Self {
-        Self { inner }
-    }
-}
-
-#[wasm_bindgen(js_class = SifmaSettlementClass)]
-impl JsSifmaSettlementClass {
+enum_factories!(JsSifmaSettlementClass, SifmaSettlementClass, SifmaSettlementClass {
     /// Class A: conventional 30-year pools (FNMA/FHLMC UMBS).
     ///
     /// @returns Settlement class A (the Rust default).
-    #[wasm_bindgen(js_name = a)]
-    pub fn a() -> Self {
-        Self::from_inner(SifmaSettlementClass::A)
-    }
-
+    a => A,
     /// Class B: fixed-rate 15-year agency pools.
     ///
     /// @returns Settlement class B.
-    #[wasm_bindgen(js_name = b)]
-    pub fn b() -> Self {
-        Self::from_inner(SifmaSettlementClass::B)
-    }
-
+    b => B,
     /// Class C: GNMA single-family 30-year pools.
     ///
     /// @returns Settlement class C.
-    #[wasm_bindgen(js_name = c)]
-    pub fn c() -> Self {
-        Self::from_inner(SifmaSettlementClass::C)
-    }
-
+    c => C,
     /// Class D: balloons, ARMs, multifamily and other non-standard products.
     ///
     /// @returns Settlement class D.
-    #[wasm_bindgen(js_name = d)]
-    pub fn d() -> Self {
-        Self::from_inner(SifmaSettlementClass::D)
-    }
+    d => D,
+});
 
+#[wasm_bindgen(js_class = SifmaSettlementClass)]
+impl JsSifmaSettlementClass {
     /// Lower-case class letter (`"a"` through `"d"`), the JSON wire label.
     ///
     /// @returns The class label.
@@ -371,40 +352,27 @@ impl JsTenorUnit {
     }
 }
 
-#[wasm_bindgen(js_class = TenorUnit)]
-impl JsTenorUnit {
+enum_factories!(JsTenorUnit, TenorUnit, TenorUnit {
     /// Calendar days (`D`).
     ///
     /// @returns The days unit.
-    #[wasm_bindgen(js_name = days)]
-    pub fn days() -> Self {
-        Self::from_inner(TenorUnit::Days)
-    }
-
+    days => Days,
     /// Calendar weeks (`W`).
     ///
     /// @returns The weeks unit.
-    #[wasm_bindgen(js_name = weeks)]
-    pub fn weeks() -> Self {
-        Self::from_inner(TenorUnit::Weeks)
-    }
-
+    weeks => Weeks,
     /// Calendar months (`M`).
     ///
     /// @returns The months unit.
-    #[wasm_bindgen(js_name = months)]
-    pub fn months() -> Self {
-        Self::from_inner(TenorUnit::Months)
-    }
-
+    months => Months,
     /// Calendar years (`Y`).
     ///
     /// @returns The years unit.
-    #[wasm_bindgen(js_name = years)]
-    pub fn years() -> Self {
-        Self::from_inner(TenorUnit::Years)
-    }
+    years => Years,
+});
 
+#[wasm_bindgen(js_class = TenorUnit)]
+impl JsTenorUnit {
     /// Parse a one-letter unit code (Rust `TenorUnit::from_str`).
     ///
     /// # Arguments
