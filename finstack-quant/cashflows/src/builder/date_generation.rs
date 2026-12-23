@@ -268,22 +268,27 @@ pub fn icma_coupon_period(
         && let Ok(period_months) = i32::try_from(months_u32)
         && period_months > 0
     {
-        // Step from the anchor to the grid date this period shares with its stub side.
+        // The grid date this period shares with its stub side is a whole number of
+        // coupons from the anchor.
         let front = matches!(stub, StubKind::ShortFront | StubKind::LongFront);
         let (direction, shared, steps) = if front {
             (-1, accrual_end, MAX_ICMA_GRID_STEPS)
         } else {
             (1, accrual_start, MAX_ICMA_GRID_STEPS + 1)
         };
-        for k in (0..steps).map(|step| step * direction) {
-            let date = step_nominal_grid(anchor, period_months, k, end_of_month)?;
-            if date == shared {
-                let other = step_nominal_grid(anchor, period_months, k + direction, end_of_month)?;
-                return Ok(if front { (other, date) } else { (date, other) });
-            }
-            if (date < shared) == front {
-                break;
-            }
+        let months = (shared.year() - anchor.year()) * 12 + i32::from(u8::from(shared.month()))
+            - i32::from(u8::from(anchor.month()));
+        let k = months / period_months;
+        if months % period_months == 0
+            && (0..steps).contains(&(k * direction))
+            && step_nominal_grid(anchor, period_months, k, end_of_month)? == shared
+        {
+            let other = step_nominal_grid(anchor, period_months, k + direction, end_of_month)?;
+            return Ok(if front {
+                (other, shared)
+            } else {
+                (shared, other)
+            });
         }
     }
 

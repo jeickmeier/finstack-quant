@@ -18,7 +18,7 @@ use finstack_quant_core::dates::{Date, DateExt, DayCount, HolidayCalendar};
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
-use finstack_quant_core::{Error, FxHashMap, InputError, Result};
+use finstack_quant_core::{Error, InputError, Result};
 use std::sync::Arc;
 
 use super::index_conventions::RatePublication;
@@ -234,9 +234,10 @@ impl OvernightObservationSchedule {
         calendar: &dyn HolidayCalendar,
     ) -> Result<Self> {
         let blocks = ObservationBlocks::new(accrual_start, accrual_end, method, calendar)?;
-        let mut observations = (0..blocks.len())
-            .map(|index| blocks.slice(index))
-            .collect::<Result<Vec<_>>>()?;
+        let mut observations = Vec::with_capacity(blocks.len());
+        for index in 0..blocks.len() {
+            observations.push(blocks.slice(index)?);
+        }
         if observations.is_empty() && accrual_start < accrual_end {
             return Err(empty_observation_window(accrual_start, accrual_end));
         }
@@ -929,22 +930,31 @@ pub(crate) fn project_multisegment_overnight(
         .observations
         .accumulator(input.day_count_basis, input.constraints)?;
     // Resolve every observation first, so missing market data is reported before a rate error.
-    let mut raw_fixings = FxHashMap::default();
+    let observations = input.observations.observations();
+    let series_id = fixing_series_id(index_rates.index_id);
+    let mut raw_rates: Vec<f64> = Vec::with_capacity(observations.len());
+    let mut last_date = None;
     let mut full_weight = 0_u32;
-    for slice in input.observations.observations() {
+    projected_fixings.reserve(observations.len());
+    for slice in observations {
         full_weight += slice.weight_days;
         // Lockout repeats the last observation.
-        if raw_fixings.contains_key(&slice.observation_date) {
+        if let Some(rate) = raw_rates.last().copied()
+            && last_date == Some(slice.observation_date)
+        {
+            raw_rates.push(rate);
             continue;
         }
         let rate = index_rates.rate(slice, input.day_count_basis)?;
-        raw_fixings.insert(slice.observation_date, rate);
+        raw_rates.push(rate);
+        last_date = Some(slice.observation_date);
         projected_fixings.push(ProjectedFixing {
-            series_id: fixing_series_id(index_rates.index_id),
+            series_id: series_id.clone(),
             date: slice.observation_date,
             value: Some(rate),
         });
     }
+    let mut raw_rates = raw_rates.into_iter();
     if full_weight == 0 {
         let (accrual_start, accrual_end) = input.observations.accrual_period();
         return Err(empty_observation_window(accrual_start, accrual_end));
@@ -956,15 +966,13 @@ pub(crate) fn project_multisegment_overnight(
     for (seg_end, seg_yf) in segments {
         let replay = input
             .observations
-            .advance(&mut accumulator, seg_end, |slice| {
-                raw_fixings
-                    .get(&slice.observation_date)
-                    .copied()
-                    .ok_or_else(|| {
-                        Error::Validation(
-                            "compiled overnight observation is missing its raw fixing".into(),
-                        )
-                    })
+            // Replay asks for each observation once, in order.
+            .advance(&mut accumulator, seg_end, |_| {
+                raw_rates.next().ok_or_else(|| {
+                    Error::Validation(
+                        "compiled overnight observation is missing its raw fixing".into(),
+                    )
+                })
             })?;
         let elapsed =
             input.parent_fraction * (f64::from(replay.weight_days) / f64::from(full_weight));

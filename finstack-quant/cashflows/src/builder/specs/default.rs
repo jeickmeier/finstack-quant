@@ -2,7 +2,8 @@
 
 use super::vectors::{check_unit_vector, vector_at};
 use crate::builder::credit_rates::{check_speed, check_unit_interval};
-use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
+use finstack_quant_core::math::stats::exact::{rational, rational_to_f64, sum};
+use num_bigint::BigInt;
 use num_rational::BigRational;
 
 /// Default curve shape.
@@ -196,35 +197,31 @@ impl DefaultModelSpec {
                 cumulative_default_rate,
                 annual_weights,
             } => {
-                let before = seasoning_months - 1;
-                let total = timing_weight_total(annual_weights)?;
-                let weight = annual_weights
-                    .get((before / 12) as usize)
-                    .copied()
-                    .unwrap_or(0.0);
-                let demand = rational(*cumulative_default_rate)? * rational(weight)?
-                    / (rational(12.0)? * &total);
-                let capacity = match surviving_balance_fraction {
-                    Some(available) => rational(available)?,
-                    None => {
-                        rational(1.0)?
-                            - timing_target(
-                                *cumulative_default_rate,
-                                annual_weights,
-                                &total,
-                                before,
-                            )?
+                let TimingBalances {
+                    elapsed,
+                    month,
+                    original,
+                } = TimingBalances::new(
+                    *cumulative_default_rate,
+                    annual_weights,
+                    seasoning_months - 1,
+                )?;
+                let (demand, capacity) = match surviving_balance_fraction {
+                    Some(available) => {
+                        let available = rational(available)?;
+                        (month * available.denom(), original * available.numer())
                     }
+                    None => (month, original - elapsed),
                 };
                 if demand > capacity {
                     return Err(finstack_quant_core::Error::Validation(
                         "timing default demand exceeds surviving balance".into(),
                     ));
                 }
-                if demand == BigRational::default() {
+                if demand == BigInt::default() {
                     return Ok(0.0);
                 }
-                return timing_result(&(demand / capacity));
+                return timing_result(demand, capacity);
             }
             DefaultModelSpec::CumulativeLoss {
                 cumulative_net_loss_pct,
@@ -298,13 +295,9 @@ impl DefaultModelSpec {
             DefaultModelSpec::Timing {
                 cumulative_default_rate,
                 annual_weights,
-            } => timing_result(&timing_target(
-                *cumulative_default_rate,
-                annual_weights,
-                &timing_weight_total(annual_weights)?,
-                seasoning_months,
-            )?)
-            .map(Some),
+            } => TimingBalances::new(*cumulative_default_rate, annual_weights, seasoning_months)
+                .and_then(|balances| timing_result(balances.elapsed, balances.original))
+                .map(Some),
             _ => Ok(None),
         }
     }
@@ -596,32 +589,42 @@ fn validate_timing_weights(weights: &[f64]) -> finstack_quant_core::Result<()> {
     Ok(())
 }
 
-fn timing_result(exact: &BigRational) -> finstack_quant_core::Result<f64> {
-    rational_to_f64(exact).map_err(|_| finstack_quant_core::Error::Validation(
+/// Round `numerator / denominator` once.
+fn timing_result(numerator: BigInt, denominator: BigInt) -> finstack_quant_core::Result<f64> {
+    rational_to_f64(&BigRational::new_raw(numerator, denominator)).map_err(|_| finstack_quant_core::Error::Validation(
         "the requested nonzero default timing result cannot be represented as a finite binary64 value".into(),
     ))
 }
 
-fn timing_weight_total(weights: &[f64]) -> finstack_quant_core::Result<BigRational> {
-    weights.iter().map(|&weight| rational(weight)).sum()
+/// Balances of a timing curve as exact integers in one common unit.
+///
+/// Reducing a fraction at every step costs far more than the sums themselves.
+struct TimingBalances {
+    /// Original balance that has defaulted through `months`.
+    elapsed: BigInt,
+    /// Original balance that defaults in the month after `months`.
+    month: BigInt,
+    /// Original balance.
+    original: BigInt,
 }
 
-/// Exact share of the original balance defaulted through `month`.
-fn timing_target(
-    lifetime_rate: f64,
-    weights: &[f64],
-    total: &BigRational,
-    month: u32,
-) -> finstack_quant_core::Result<BigRational> {
-    let mut elapsed_weight = BigRational::default();
-    for (year, &weight) in weights.iter().enumerate() {
-        let elapsed = month.saturating_sub(12 * year as u32).min(12);
-        if elapsed == 0 {
-            break;
-        }
-        elapsed_weight += rational(weight)? * rational(f64::from(elapsed))?;
+impl TimingBalances {
+    fn new(lifetime_rate: f64, weights: &[f64], months: u32) -> finstack_quant_core::Result<Self> {
+        let year = ((months / 12) as usize).min(weights.len());
+        let lifetime = rational(lifetime_rate)?;
+        let current = weights.get(year).copied().unwrap_or(0.0);
+        let parts = [sum(&weights[..year])?, rational(current)?, sum(weights)?];
+        // Every denominator is a power of two, so the largest one is common to all.
+        let scale = parts[0].denom().max(parts[1].denom()).max(parts[2].denom());
+        let [before, current, total] = parts
+            .each_ref()
+            .map(|part| part.numer() * (scale / part.denom()));
+        Ok(Self {
+            elapsed: lifetime.numer() * (before * 12 + &current * (months % 12)),
+            month: lifetime.numer() * current,
+            original: total * 12 * lifetime.denom(),
+        })
     }
-    Ok(rational(lifetime_rate)? * elapsed_weight / (rational(12.0)? * total))
 }
 
 #[cfg(test)]

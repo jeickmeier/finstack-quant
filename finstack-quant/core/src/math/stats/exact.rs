@@ -74,7 +74,19 @@ fn scaled_fraction(num: BigInt, den: BigInt, exp: i32) -> BigRational {
         }
         BigRational::new(scaled, den)
     } else {
-        BigRational::new(num, den << ((-exp) as usize))
+        // Cancel the powers of two by shifting. The search for a common divisor is slow.
+        let shared = num
+            .trailing_zeros()
+            .unwrap_or(u64::MAX)
+            .min(u64::from(exp.unsigned_abs()));
+        let (num, two) = (
+            num >> shared,
+            BigInt::from(1) << (u64::from(exp.unsigned_abs()) - shared),
+        );
+        if den.is_one() {
+            return BigRational::new_raw(num, two);
+        }
+        BigRational::new(num, den * two)
     }
 }
 
@@ -435,11 +447,13 @@ pub struct ExactPair {
 /// Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
 /// when `value` is `NaN` or infinite.
 pub fn rational(value: f64) -> crate::Result<BigRational> {
-    BigRational::from_float(value).ok_or_else(|| {
-        crate::Error::from(crate::InputError::NonFiniteValue {
+    if !value.is_finite() {
+        return Err(crate::InputError::NonFiniteValue {
             kind: crate::NonFiniteKind::classify(value),
-        })
-    })
+        }
+        .into());
+    }
+    Ok(dyadic_sum(&[value]))
 }
 
 // Magnitudes of finite binary64 products need at most 106 significant

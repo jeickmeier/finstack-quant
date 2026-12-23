@@ -5,7 +5,9 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::stats::exact::rational_to_f64;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
+use num_bigint::BigInt;
 use num_rational::BigRational;
+use rust_decimal::Decimal;
 
 /// ACT/365F mean time to the supplied principal repayments, in years.
 /// Returns `None` when no eligible positive weight remains.
@@ -27,8 +29,9 @@ pub fn repayment_life(
     currency: Currency,
     include_as_of: bool,
 ) -> Result<Option<f64>> {
-    let mut total = BigRational::default();
-    let mut weighted_days = BigRational::default();
+    // Whole units of the finest decimal place, so that every sum is exact.
+    let mut total = BigInt::default();
+    let mut weighted_days = BigInt::default();
     for (date, amount) in principal {
         if amount.currency() != currency {
             return Err(Error::CurrencyMismatch {
@@ -45,14 +48,15 @@ pub fn repayment_life(
         if date < as_of || (!include_as_of && date == as_of) || amount.is_zero() {
             continue;
         }
-        let weight = BigRational::new(amount.mantissa().into(), 10_i128.pow(amount.scale()).into());
-        weighted_days += &weight * BigRational::from_integer((date - as_of).whole_days().into());
+        let weight =
+            BigInt::from(amount.mantissa()) * 10_i128.pow(Decimal::MAX_SCALE - amount.scale());
+        weighted_days += &weight * (date - as_of).whole_days();
         total += weight;
     }
-    if total == BigRational::default() {
+    if total == BigInt::default() {
         return Ok(None);
     }
-    rational_to_f64(&(weighted_days / (total * BigRational::from_integer(365.into())))).map(Some)
+    rational_to_f64(&BigRational::new_raw(weighted_days, total * 365)).map(Some)
 }
 
 #[cfg(test)]
