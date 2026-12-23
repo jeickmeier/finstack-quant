@@ -15,6 +15,11 @@
 > prepared valuation. An option without a solved grid still reprices: one at zero
 > volatility, one with an observed exercise, or one priced by a caller's own
 > pricer.
+>
+> **Amended 2026-12-22 (owner: keep separate grids for speed, charm and color).**
+> In item 6, speed, charm and color difference deltas and gammas that each come
+> from their own grid, one for each bumped spot or date. They need not share one
+> grid.
 
 ## Accepted decision for checked equity Black–Scholes and Heston PDE pricing
 
@@ -184,9 +189,12 @@ dividends lower the solved spot by a fixed amount, so the slope with respect to
 the quoted spot is the same.
 
 Section 6 asks for record 08 reprices on one retained grid. The owner approved
-reading delta and gamma from the grid instead, in the amendment above. One
-difference still awaits the owner's approval: speed, charm and color solve one
-grid for each spot or date.
+both differences, in the amendments above. For the second, speed, charm and
+color of the one-dimensional model were compared with the same differences of
+closed-form delta and gamma: a call struck at 100, spots from 90 to 110, 20% and
+40% volatility, and 90 days, one year and five years. The worst error, as a share
+of the Greek's largest value over those spots, is 0.15% for speed, 0.61% for
+charm and 0.38% for color. Heston was not part of that comparison.
 
 The original observations below refer to the 2026-11-05 audit baseline.
 
