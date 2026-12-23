@@ -1,6 +1,7 @@
 //! Prepayment model specifications for credit instruments.
 
 use super::vectors::{check_unit_vector, vector_at};
+use crate::builder::credit_rates::{check_speed, check_unit_interval};
 
 /// Prepayment curve shape.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -136,32 +137,11 @@ impl PrepaymentModelSpec {
             | Self::CmbsLockout {
                 post_lockout_cpr: cpr,
                 ..
-            } => {
-                if !(0.0..=1.0).contains(cpr) {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "annual must be a decimal in [0,1]; got {cpr}"
-                    )));
-                }
-            }
-            Self::Psa { speed_multiplier } => {
-                if !speed_multiplier.is_finite() || *speed_multiplier < 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "PSA speed_multiplier ({speed_multiplier}) must be finite and non-negative"
-                    )));
-                }
-            }
-            Self::Abs { speed } => {
-                if !(0.0..=1.0).contains(speed) {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "abs speed must be a decimal in [0,1]; got {speed}"
-                    )));
-                }
-            }
-            Self::Vector { monthly_cpr } => {
-                check_unit_vector(monthly_cpr, "monthly_cpr")?;
-            }
+            } => check_unit_interval("annual", *cpr),
+            Self::Psa { speed_multiplier } => check_speed("PSA", *speed_multiplier),
+            Self::Abs { speed } => check_unit_interval("abs speed", *speed),
+            Self::Vector { monthly_cpr } => check_unit_vector(monthly_cpr, "monthly_cpr"),
         }
-        Ok(())
     }
 
     /// Constant CPR (no curve).

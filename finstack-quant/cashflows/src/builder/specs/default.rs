@@ -1,7 +1,8 @@
 //! Default model specifications for credit instruments.
 
 use super::vectors::{check_unit_vector, vector_at};
-use finstack_quant_core::math::stats::exact::rational_to_f64;
+use crate::builder::credit_rates::{check_speed, check_unit_interval};
+use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
 use num_rational::BigRational;
 
 /// Default curve shape.
@@ -159,14 +160,11 @@ impl DefaultModelSpec {
         seasoning_months: u32,
         surviving_balance_fraction: Option<f64>,
     ) -> finstack_quant_core::Result<f64> {
-        // Timing validates weights while accumulating them, before checking the month.
-        if !matches!(self, Self::Timing { .. }) {
-            self.validate()?;
-            if seasoning_months == 0 {
-                return Err(finstack_quant_core::Error::Validation(
-                    "seasoning_months must be >= 1".to_string(),
-                ));
-            }
+        self.validate()?;
+        if seasoning_months == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "seasoning_months must be >= 1".to_string(),
+            ));
         }
         let cdr = match self {
             DefaultModelSpec::Constant { cdr } => *cdr,
@@ -198,12 +196,35 @@ impl DefaultModelSpec {
                 cumulative_default_rate,
                 annual_weights,
             } => {
-                return eval_timing_mdr(
-                    *cumulative_default_rate,
-                    annual_weights,
-                    seasoning_months,
-                    surviving_balance_fraction,
-                );
+                let before = seasoning_months - 1;
+                let total = timing_weight_total(annual_weights)?;
+                let weight = annual_weights
+                    .get((before / 12) as usize)
+                    .copied()
+                    .unwrap_or(0.0);
+                let demand = rational(*cumulative_default_rate)? * rational(weight)?
+                    / (rational(12.0)? * &total);
+                let capacity = match surviving_balance_fraction {
+                    Some(available) => rational(available)?,
+                    None => {
+                        rational(1.0)?
+                            - timing_target(
+                                *cumulative_default_rate,
+                                annual_weights,
+                                &total,
+                                before,
+                            )?
+                    }
+                };
+                if demand > capacity {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "timing default demand exceeds surviving balance".into(),
+                    ));
+                }
+                if demand == BigRational::default() {
+                    return Ok(0.0);
+                }
+                return timing_result(&(demand / capacity));
             }
             DefaultModelSpec::CumulativeLoss {
                 cumulative_net_loss_pct,
@@ -261,10 +282,7 @@ impl DefaultModelSpec {
         &self,
         seasoning_months: u32,
     ) -> finstack_quant_core::Result<Option<f64>> {
-        // Timing validates weights while accumulating them, as in mdr_impl.
-        if !matches!(self, Self::Timing { .. }) {
-            self.validate()?;
-        }
+        self.validate()?;
         match self {
             DefaultModelSpec::CumulativeLoss {
                 cumulative_net_loss_pct,
@@ -280,8 +298,13 @@ impl DefaultModelSpec {
             DefaultModelSpec::Timing {
                 cumulative_default_rate,
                 annual_weights,
-            } => eval_timing_cdf(*cumulative_default_rate, annual_weights, seasoning_months)
-                .map(Some),
+            } => timing_result(&timing_target(
+                *cumulative_default_rate,
+                annual_weights,
+                &timing_weight_total(annual_weights)?,
+                seasoning_months,
+            )?)
+            .map(Some),
             _ => Ok(None),
         }
     }
@@ -338,11 +361,7 @@ impl DefaultModelSpec {
                 validate_sda(*speed_multiplier)?;
             }
             DefaultModelSpec::Constant { cdr } => {
-                if !(0.0..=1.0).contains(cdr) {
-                    return Err(invalid(format!(
-                        "annual must be a decimal in [0,1]; got {cdr}"
-                    )));
-                }
+                check_unit_interval("annual", *cdr)?;
             }
         }
         Ok(())
@@ -496,24 +515,7 @@ impl DefaultModelSpec {
     }
 }
 
-#[inline]
 fn validate_non_decreasing_losses(values: &[f64]) -> finstack_quant_core::Result<()> {
-    if let Some(&first) = values.first() {
-        let last = values[values.len() - 1];
-        let mut ok = first >= 0.0 && last < f64::INFINITY;
-        for (&prev, &curr) in values.iter().zip(&values[1..]) {
-            ok &= curr >= prev;
-        }
-        if !ok {
-            return find_non_decreasing_loss_error(values);
-        }
-    }
-    Ok(())
-}
-
-#[cold]
-#[inline(never)]
-fn find_non_decreasing_loss_error(values: &[f64]) -> finstack_quant_core::Result<()> {
     let mut previous = 0.0_f64;
     for (index, loss) in values.iter().enumerate() {
         if !loss.is_finite() || *loss < previous {
@@ -526,13 +528,8 @@ fn find_non_decreasing_loss_error(values: &[f64]) -> finstack_quant_core::Result
     Ok(())
 }
 
-#[inline]
 fn validate_sda(speed_multiplier: f64) -> finstack_quant_core::Result<()> {
-    if !speed_multiplier.is_finite() || speed_multiplier < 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "SDA speed_multiplier ({speed_multiplier}) must be finite and non-negative"
-        )));
-    }
+    check_speed("SDA", speed_multiplier)?;
     let peak_cdr = crate::builder::credit_rates::SDA_PEAK_CDR * speed_multiplier;
     if peak_cdr > 1.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -543,7 +540,6 @@ fn validate_sda(speed_multiplier: f64) -> finstack_quant_core::Result<()> {
     Ok(())
 }
 
-#[inline]
 fn validate_timing_weights(weights: &[f64]) -> finstack_quant_core::Result<()> {
     if weights.len() > (u32::MAX / 12) as usize {
         return Err(finstack_quant_core::Error::Validation(
@@ -567,448 +563,32 @@ fn validate_timing_weights(weights: &[f64]) -> finstack_quant_core::Result<()> {
     Ok(())
 }
 
-/// Exact mantissa-exponent decomposition of a finite strictly positive `f64`:
-/// `value = mantissa * 2^exp` with `mantissa` odd and `1 <= mantissa < 2^53`.
-#[inline]
-fn decompose_pos_f64(value: f64) -> (u64, i32) {
-    let bits = value.to_bits();
-    let biased = ((bits >> 52) & 0x7ff) as i32;
-    let frac = bits & ((1_u64 << 52) - 1);
-    let (mant, exp) = if biased == 0 {
-        (frac, -1074)
-    } else {
-        ((1_u64 << 52) | frac, biased - 1075)
-    };
-    let tz = mant.trailing_zeros();
-    (mant >> tz, exp + tz as i32)
-}
-
-#[derive(Clone, Copy)]
-struct ScaledTimingU128 {
-    total: u128,
-    full_sum: u128,
-    cur_weight: u128,
-}
-
-#[derive(Clone, Copy)]
-enum TimingMode {
-    Cdf { rem_months: u32 },
-    MdrSelf { rem_months: u32 },
-    MdrSurviving(f64),
-}
-
-/// Validate all timing weights and accumulate `(total, full_sum, cur_weight)`
-/// at a common binary exponent `base_exp` in a single pass. Returns `Ok(None)`
-/// if the exact sum exceeds `u128` (after still validating all weights).
-fn validate_and_accumulate_timing(
-    weights: &[f64],
-    full_years: usize,
-) -> finstack_quant_core::Result<Option<ScaledTimingU128>> {
-    if weights.len() > (u32::MAX / 12) as usize {
-        return Err(finstack_quant_core::Error::Validation(
-            "timing horizon exceeds supported months".into(),
-        ));
-    }
-    let mut has_positive = false;
-    let mut overflowed = false;
-    let mut base_exp = 0_i32;
-    let mut total = 0_u128;
-    let mut full_sum = 0_u128;
-    let mut cur_weight = 0_u128;
-
-    for (year, &w) in weights.iter().enumerate() {
-        if !w.is_finite() || w < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "annual timing weights must be finite and nonnegative".into(),
-            ));
-        }
-        if w == 0.0 {
-            continue;
-        }
-        if !overflowed {
-            let (m, e) = decompose_pos_f64(w);
-            let m128 = u128::from(m);
-            if !has_positive {
-                base_exp = e;
-                total = m128;
-                if year < full_years {
-                    full_sum = m128;
-                } else if year == full_years {
-                    cur_weight = m128;
-                }
-            } else if e >= base_exp {
-                let shift = (e - base_exp) as u32;
-                if shift > m128.leading_zeros() {
-                    overflowed = true;
-                } else {
-                    let scaled = m128 << shift;
-                    if let Some(next) = total.checked_add(scaled) {
-                        total = next;
-                        if year < full_years {
-                            full_sum += scaled;
-                        } else if year == full_years {
-                            cur_weight = scaled;
-                        }
-                    } else {
-                        overflowed = true;
-                    }
-                }
-            } else {
-                let shift = (base_exp - e) as u32;
-                if shift > total.leading_zeros() {
-                    overflowed = true;
-                } else {
-                    total <<= shift;
-                    full_sum <<= shift;
-                    cur_weight <<= shift;
-                    base_exp = e;
-                    if let Some(next) = total.checked_add(m128) {
-                        total = next;
-                        if year < full_years {
-                            full_sum += m128;
-                        } else if year == full_years {
-                            cur_weight = m128;
-                        }
-                    } else {
-                        overflowed = true;
-                    }
-                }
-            }
-        }
-        has_positive = true;
-    }
-
-    if !has_positive {
-        return Err(finstack_quant_core::Error::Validation(
-            "annual timing weights need a positive total".into(),
-        ));
-    }
-    Ok((!overflowed).then_some(ScaledTimingU128 {
-        total,
-        full_sum,
-        cur_weight,
-    }))
-}
-
-#[inline]
-fn ratio_pow2_gt_one(num: u128, den: u128, exp2: i32) -> bool {
-    if exp2 == 0 {
-        num > den
-    } else if exp2 > 0 {
-        let k = exp2 as u32;
-        k > num.leading_zeros() || (num << k) > den
-    } else {
-        let k = (-exp2) as u32;
-        k <= den.leading_zeros() && num > (den << k)
-    }
-}
-
-/// Convert positive rational `(num / den) * 2^exp2` to the nearest IEEE-754
-/// binary64 (ties to even), bit-identical to `rational_to_f64`.
-fn ratio_pow2_to_f64(mut num: u128, mut den: u128, exp2: i32) -> finstack_quant_core::Result<f64> {
-    let orig_num = num;
-    let orig_den = den;
-    let n_bits = 128 - num.leading_zeros() as i32;
-    let d_bits = 128 - den.leading_zeros() as i32;
-    let diff = n_bits - d_bits;
-    if diff >= 0 {
-        den <<= diff as u32;
-    } else {
-        num <<= (-diff) as u32;
-    }
-    let e = exp2 + diff;
-    let (mut rem, true_exp) = if num >= den {
-        (num - den, e)
-    } else {
-        (num - (den - num), e - 1)
-    };
-    if !(-1022..=1023).contains(&true_exp) {
-        return bigint_ratio_pow2_to_f64(orig_num, orig_den, exp2);
-    }
-    let mut frac: u64 = 0;
-    for i in 0..52_u32 {
-        if rem == 0 {
-            frac <<= 52 - i;
-            break;
-        }
-        frac <<= 1;
-        let d = den - rem;
-        if rem >= d {
-            rem -= d;
-            frac |= 1;
-        } else {
-            rem <<= 1;
-        }
-    }
-    let sig = (1_u64 << 52) | frac;
-    let d = den - rem;
-    let round_up = match rem.cmp(&d) {
-        std::cmp::Ordering::Greater => true,
-        std::cmp::Ordering::Equal => (sig & 1) != 0,
-        std::cmp::Ordering::Less => false,
-    };
-    let mut rounded_sig = sig + u64::from(round_up);
-    let mut final_exp = true_exp;
-    if rounded_sig == (1_u64 << 53) {
-        rounded_sig >>= 1;
-        final_exp += 1;
-    }
-    if final_exp > 1023 {
-        return Err(finstack_quant_core::Error::Validation(
-            "the requested nonzero default timing result cannot be represented as a finite binary64 value"
-                .into(),
-        ));
-    }
-    let biased = (final_exp + 1023) as u64;
-    Ok(f64::from_bits(
-        (biased << 52) | (rounded_sig & ((1_u64 << 52) - 1)),
-    ))
-}
-
-fn eval_timing_cdf(
-    lifetime: f64,
-    weights: &[f64],
-    seasoning_months: u32,
-) -> finstack_quant_core::Result<f64> {
-    if !(0.0..=1.0).contains(&lifetime) {
-        return Err(finstack_quant_core::Error::Validation(
-            "timing lifetime default rate must be in [0, 1]".into(),
-        ));
-    }
-    let full_years = (seasoning_months / 12) as usize;
-    let rem_months = seasoning_months % 12;
-    let scaled = validate_and_accumulate_timing(weights, full_years)?;
-    if seasoning_months == 0 || lifetime == 0.0 {
-        return Ok(0.0);
-    }
-    if full_years >= weights.len() {
-        return Ok(lifetime);
-    }
-    if let Some(acc) = scaled {
-        let (m_l, e_l) = decompose_pos_f64(lifetime);
-        if let Some(full12) = acc.full_sum.checked_mul(12)
-            && let Some(rem_w) = acc.cur_weight.checked_mul(u128::from(rem_months))
-            && let Some(elapsed) = full12.checked_add(rem_w)
-        {
-            if elapsed == 0 {
-                return Ok(0.0);
-            }
-            if let Some(num) = u128::from(m_l).checked_mul(elapsed)
-                && let Some(den) = acc.total.checked_mul(12)
-            {
-                return ratio_pow2_to_f64(num, den, e_l);
-            }
-        }
-    }
-    timing_bigint_fallback(
-        lifetime,
-        weights,
-        full_years,
-        TimingMode::Cdf { rem_months },
-    )
-}
-
-fn eval_timing_mdr(
-    lifetime: f64,
-    weights: &[f64],
-    seasoning_months: u32,
-    surviving_balance_fraction: Option<f64>,
-) -> finstack_quant_core::Result<f64> {
-    if !(0.0..=1.0).contains(&lifetime) {
-        return Err(finstack_quant_core::Error::Validation(
-            "timing lifetime default rate must be in [0, 1]".into(),
-        ));
-    }
-    let elapsed_month = seasoning_months.saturating_sub(1);
-    let full_years = (elapsed_month / 12) as usize;
-    let rem_months = elapsed_month % 12;
-    let scaled = validate_and_accumulate_timing(weights, full_years)?;
-    if seasoning_months == 0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "seasoning_months must be >= 1".to_string(),
-        ));
-    }
-    let weight = weights.get(full_years).copied().unwrap_or(0.0);
-    if lifetime == 0.0 || weight == 0.0 {
-        return Ok(0.0);
-    }
-    match surviving_balance_fraction {
-        Some(available) => {
-            if available == 0.0 {
-                return Err(finstack_quant_core::Error::Validation(
-                    "timing default demand exceeds surviving balance".into(),
-                ));
-            }
-            if let Some(acc) = scaled {
-                let (m_l, e_l) = decompose_pos_f64(lifetime);
-                let (m_s, e_s) = decompose_pos_f64(available);
-                if let Some(num) = u128::from(m_l).checked_mul(acc.cur_weight)
-                    && let Some(total12) = acc.total.checked_mul(12)
-                    && let Some(den) = total12.checked_mul(u128::from(m_s))
-                {
-                    let exp2 = e_l - e_s;
-                    if ratio_pow2_gt_one(num, den, exp2) {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "timing default demand exceeds surviving balance".into(),
-                        ));
-                    }
-                    return ratio_pow2_to_f64(num, den, exp2);
-                }
-            }
-            timing_bigint_fallback(
-                lifetime,
-                weights,
-                full_years,
-                TimingMode::MdrSurviving(available),
-            )
-        }
-        None => {
-            if let Some(acc) = scaled {
-                let (m_l, e_l) = decompose_pos_f64(lifetime);
-                let shift_l = (-e_l) as u32;
-                if let Some(full12) = acc.full_sum.checked_mul(12)
-                    && let Some(rem_w) = acc.cur_weight.checked_mul(u128::from(rem_months))
-                    && let Some(prev_elapsed) = full12.checked_add(rem_w)
-                    && let Some(total12) = acc.total.checked_mul(12)
-                    && shift_l <= total12.leading_zeros()
-                    && let Some(prev_used) = u128::from(m_l).checked_mul(prev_elapsed)
-                    && let Some(dem) = u128::from(m_l).checked_mul(acc.cur_weight)
-                {
-                    let total_scaled = total12 << shift_l;
-                    let Some(cap) = total_scaled.checked_sub(prev_used) else {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "timing default demand exceeds surviving balance".into(),
-                        ));
-                    };
-                    if dem > cap {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "timing default demand exceeds surviving balance".into(),
-                        ));
-                    }
-                    return ratio_pow2_to_f64(dem, cap, 0);
-                }
-            }
-            timing_bigint_fallback(
-                lifetime,
-                weights,
-                full_years,
-                TimingMode::MdrSelf { rem_months },
-            )
-        }
-    }
-}
-
 fn timing_result(exact: &BigRational) -> finstack_quant_core::Result<f64> {
     rational_to_f64(exact).map_err(|_| finstack_quant_core::Error::Validation(
         "the requested nonzero default timing result cannot be represented as a finite binary64 value".into(),
     ))
 }
 
-#[cold]
-#[inline(never)]
-fn bigint_ratio_pow2_to_f64(num: u128, den: u128, exp2: i32) -> finstack_quant_core::Result<f64> {
-    let mut n = BigRational::from_integer(num.into()).into_raw().0;
-    let mut d = BigRational::from_integer(den.into()).into_raw().0;
-    if exp2 > 0 {
-        n <<= exp2 as usize;
-    } else if exp2 < 0 {
-        d <<= (-exp2) as usize;
-    }
-    timing_result(&BigRational::new_raw(n, d))
+fn timing_weight_total(weights: &[f64]) -> finstack_quant_core::Result<BigRational> {
+    weights.iter().map(|&weight| rational(weight)).sum()
 }
 
-#[cold]
-#[inline(never)]
-fn timing_bigint_fallback(
-    lifetime: f64,
+/// Exact share of the original balance defaulted through `month`.
+fn timing_target(
+    lifetime_rate: f64,
     weights: &[f64],
-    full_years: usize,
-    mode: TimingMode,
-) -> finstack_quant_core::Result<f64> {
-    let mut min_exp = i32::MAX;
-    for &w in weights {
-        if w > 0.0 {
-            let (_, e) = decompose_pos_f64(w);
-            min_exp = min_exp.min(e);
+    total: &BigRational,
+    month: u32,
+) -> finstack_quant_core::Result<BigRational> {
+    let mut elapsed_weight = BigRational::default();
+    for (year, &weight) in weights.iter().enumerate() {
+        let elapsed = month.saturating_sub(12 * year as u32).min(12);
+        if elapsed == 0 {
+            break;
         }
+        elapsed_weight += rational(weight)? * rational(f64::from(elapsed))?;
     }
-    let mut total = BigRational::from_integer(0_u8.into()).into_raw().0;
-    let mut full_sum = BigRational::from_integer(0_u8.into()).into_raw().0;
-    let mut cur_weight = BigRational::from_integer(0_u8.into()).into_raw().0;
-    for (year, &w) in weights.iter().enumerate() {
-        if w == 0.0 {
-            continue;
-        }
-        let (m, e) = decompose_pos_f64(w);
-        let shift = (e - min_exp) as usize;
-        let mut scaled = BigRational::from_integer(m.into()).into_raw().0;
-        if shift > 0 {
-            scaled <<= shift;
-        }
-        if year < full_years {
-            full_sum += &scaled;
-        } else if year == full_years {
-            cur_weight = scaled.clone();
-        }
-        total += scaled;
-    }
-    let (m_l, e_l) = decompose_pos_f64(lifetime);
-    let m_l_big = BigRational::from_integer(m_l.into()).into_raw().0;
-    match mode {
-        TimingMode::Cdf { rem_months } => {
-            let elapsed = full_sum * 12_u32 + &cur_weight * rem_months;
-            if elapsed == BigRational::from_integer(0_u8.into()).into_raw().0 {
-                return Ok(0.0);
-            }
-            let num = m_l_big * elapsed;
-            let mut den = total * 12_u32;
-            let shift_l = (-e_l) as usize;
-            if shift_l > 0 {
-                den <<= shift_l;
-            }
-            timing_result(&BigRational::new_raw(num, den))
-        }
-        TimingMode::MdrSelf { rem_months } => {
-            let prev_elapsed = full_sum * 12_u32 + &cur_weight * rem_months;
-            let mut total_scaled = total * 12_u32;
-            let shift_l = (-e_l) as usize;
-            if shift_l > 0 {
-                total_scaled <<= shift_l;
-            }
-            let prev_used = &m_l_big * prev_elapsed;
-            if prev_used >= total_scaled {
-                return Err(finstack_quant_core::Error::Validation(
-                    "timing default demand exceeds surviving balance".into(),
-                ));
-            }
-            let cap = total_scaled - prev_used;
-            let dem = m_l_big * cur_weight;
-            if dem > cap {
-                return Err(finstack_quant_core::Error::Validation(
-                    "timing default demand exceeds surviving balance".into(),
-                ));
-            }
-            timing_result(&BigRational::new_raw(dem, cap))
-        }
-        TimingMode::MdrSurviving(available) => {
-            let (m_s, e_s) = decompose_pos_f64(available);
-            let m_s_big = BigRational::from_integer(m_s.into()).into_raw().0;
-            let mut num = m_l_big * cur_weight;
-            let mut den = total * 12_u32 * m_s_big;
-            let exp2 = e_l - e_s;
-            if exp2 > 0 {
-                num <<= exp2 as usize;
-            } else if exp2 < 0 {
-                den <<= (-exp2) as usize;
-            }
-            if num > den {
-                return Err(finstack_quant_core::Error::Validation(
-                    "timing default demand exceeds surviving balance".into(),
-                ));
-            }
-            timing_result(&BigRational::new_raw(num, den))
-        }
-    }
+    Ok(rational(lifetime_rate)? * elapsed_weight / (rational(12.0)? * total))
 }
 
 #[cfg(test)]
