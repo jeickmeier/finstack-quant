@@ -206,6 +206,17 @@
 - Bumped values do not change. Bumps made through `MarketContext` always kept
   the id, so Python and WASM results are the same.
 
+### One path for bumping and restoring a curve
+
+- `MarketContext::bump`, `apply_curve_bump_in_place` and `revert_scratch_bump`
+  give the same results through one shared bump and one shared restore. A curve
+  bump takes up to 17 ns longer, and a repeated bump to the same curve about
+  75 ns longer, because the curve is always copied before it is changed.
+- A bump aimed at the wrong kind of curve now names both kinds the same way:
+  "expected HazardCurve, found DiscountCurve", where it said "found Discount".
+- A volatility bucket bump with both an invalid percentage and an unsupported
+  surface now reports the percentage first.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each

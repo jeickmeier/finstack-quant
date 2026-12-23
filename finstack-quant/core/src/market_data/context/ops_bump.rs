@@ -4,10 +4,9 @@
 //! for risk and scenario analysis across curves, surfaces, market scalars, and FX.
 
 use crate::Result;
-use crate::market_data::bumps::{BumpSpec, Bumpable, MarketBump};
+use crate::market_data::bumps::{BumpSpec, Bumpable, MarketBump, MarketDataTarget};
 use crate::market_data::fixings::FIXING_PREFIX;
 use crate::market_data::surfaces::VolSurface;
-use crate::market_data::term_structures::PriceCurveKind;
 use crate::types::CurveId;
 use std::sync::Arc;
 
@@ -120,15 +119,27 @@ impl MarketContext {
         operation: &str,
         bump: impl FnOnce(&VolSurface) -> Result<VolSurface>,
     ) -> Result<ContextScratchBump> {
-        if let Some(err) = self.unsupported_vol_surface_bump_error(vol_surface_id, operation) {
+        let id = CurveId::from(vol_surface_id);
+        let previous = self.bump_surface(&id, operation, bump)?;
+        Ok(self.allocate_scratch_token(ScratchBumpState::Surface { id, previous }))
+    }
+
+    /// Replace one volatility surface with its bumped version and return the original.
+    ///
+    /// An error leaves the context unchanged.
+    fn bump_surface(
+        &mut self,
+        id: &CurveId,
+        operation: &str,
+        bump: impl FnOnce(&VolSurface) -> Result<VolSurface>,
+    ) -> Result<Arc<VolSurface>> {
+        if let Some(err) = self.unsupported_vol_surface_bump_error(id.as_str(), operation) {
             return Err(err);
         }
-        let key = CurveId::from(vol_surface_id);
-        let previous = self.get_surface(vol_surface_id)?;
-        let bumped = bump(&previous)?;
-        super::market_context::opt_map_mut(&mut self.surfaces)
-            .insert(key.clone(), Arc::new(bumped));
-        Ok(self.allocate_scratch_token(ScratchBumpState::Surface { id: key, previous }))
+        let previous = self.get_surface(id.as_str())?;
+        let bumped = Arc::new(bump(&previous)?);
+        super::market_context::opt_map_mut(&mut self.surfaces).insert(id.clone(), bumped);
+        Ok(previous)
     }
 
     /// Apply a curve bump in place and return a token that restores the
@@ -143,86 +154,18 @@ impl MarketContext {
         curve_id: &CurveId,
         spec: BumpSpec,
     ) -> Result<ContextScratchBump> {
-        if self.is_overnight_alias(curve_id) {
-            return Err(crate::Error::Validation(format!(
-                "shock the source discount curve of linked overnight projection {curve_id}"
-            )));
+        // Snapshot the credit-index map only when this curve feeds one, so the
+        // common rates bump never clones it.
+        let previous_credit_indices = self
+            .curve_affects_credit_indices(curve_id)
+            .then(|| self.credit_indices.clone());
+        let (previous, was_overlay_insert) = self.bump_curve(curve_id, spec, None)?;
+        if previous_credit_indices.is_some()
+            && let Err(err) = self.rebind_all_credit_indices()
+        {
+            self.restore_curve(curve_id, previous, was_overlay_insert);
+            return Err(err);
         }
-        let cid = curve_id.as_str();
-        // Snapshot the credit-index map only when this curve actually feeds one;
-        // the common rates DV01/CS01 bucket-bump case touches no credit indices
-        // and should not clone the (possibly large) map per bucket.
-        let affects_credit = self.curve_affects_credit_indices(curve_id);
-        let previous_credit_indices = if affects_credit {
-            Some(self.credit_indices.clone())
-        } else {
-            None
-        };
-
-        let (previous, was_overlay_insert) = if let Some(pos) = self.curve_overlay_pos(cid) {
-            let overlay = self.curve_overlay_mut();
-            let previous = overlay[pos].1.clone();
-            if let Err(err) = overlay[pos].1.apply_bump_preserving_id(spec) {
-                overlay[pos].1 = previous;
-                return Err(err);
-            }
-            if affects_credit && let Err(err) = self.rebind_all_credit_indices() {
-                self.curve_overlay_mut()[pos].1 = previous;
-                return Err(err);
-            }
-            (previous, false)
-        } else {
-            let curves_shared = self
-                .curves
-                .as_ref()
-                .is_some_and(|arc| Arc::strong_count(arc) > 1);
-            if curves_shared
-                && self.curve_overlay_len() < super::market_context::CURVE_OVERLAY_CAPACITY
-            {
-                let previous = self
-                    .curves
-                    .as_deref()
-                    .and_then(|m| m.get(cid))
-                    .cloned()
-                    .ok_or_else(|| crate::InputError::NotFound {
-                        id: curve_id.to_string(),
-                    })?;
-                let mut bumped = previous.clone();
-                bumped.apply_bump_preserving_id(spec)?;
-                self.curve_overlay_mut().push((curve_id.clone(), bumped));
-                if affects_credit && let Err(err) = self.rebind_all_credit_indices() {
-                    let overlay = self.curve_overlay_mut();
-                    overlay.pop();
-                    if overlay.is_empty() {
-                        self.curve_overlay = None;
-                    }
-                    return Err(err);
-                }
-                (previous, true)
-            } else {
-                // Unique ownership fast path (or overlay overflow): single lookup in `curves`.
-                let map = self.materialize_curves_mut();
-                let storage = map
-                    .get_mut(cid)
-                    .ok_or_else(|| crate::InputError::NotFound {
-                        id: curve_id.to_string(),
-                    })?;
-                let previous = storage.clone();
-                if let Err(err) = storage.apply_bump_preserving_id(spec) {
-                    *storage = previous;
-                    return Err(err);
-                }
-                if affects_credit && let Err(err) = self.rebind_all_credit_indices() {
-                    if let Some(slot) = self.materialize_curves_mut().get_mut(cid) {
-                        *slot = previous;
-                    }
-                    return Err(err);
-                }
-                (previous, false)
-            }
-        };
-
-        self.refresh_overnight_projection(curve_id);
         Ok(self.allocate_scratch_token(ScratchBumpState::Curve {
             id: curve_id.clone(),
             previous,
@@ -258,25 +201,7 @@ impl MarketContext {
                 was_overlay_insert,
                 previous_credit_indices,
             } => {
-                if let Some(pos) = self.curve_overlay_pos(id.as_str()) {
-                    let overlay = self.curve_overlay_mut();
-                    if was_overlay_insert {
-                        overlay.swap_remove(pos);
-                        if overlay.is_empty() {
-                            self.curve_overlay = None;
-                        }
-                    } else {
-                        overlay[pos].1 = previous;
-                    }
-                } else {
-                    let map = self.materialize_curves_mut();
-                    if let Some(slot) = map.get_mut(id.as_str()) {
-                        *slot = previous;
-                    } else {
-                        map.insert(id.clone(), previous);
-                    }
-                }
-                self.refresh_overnight_projection(&id);
+                self.restore_curve(&id, previous, was_overlay_insert);
                 // Only restore the credit-index map if it was actually rebound
                 // during the bump (see `apply_curve_bump_in_place`).
                 if let Some(previous_credit_indices) = previous_credit_indices {
@@ -320,66 +245,40 @@ impl MarketContext {
             match bump {
                 MarketBump::DiscountCurve { id, spec } => {
                     needs_credit_rebind |=
-                        ctx.apply_typed_curve_bump(id, spec, "DiscountCurve", |storage| {
-                            matches!(storage, CurveStorage::Discount(_))
-                        })?;
+                        ctx.bump_typed_curve(&MarketDataTarget::DiscountCurve(id), spec)?;
                 }
                 MarketBump::ForwardCurve { id, spec } => {
                     needs_credit_rebind |=
-                        ctx.apply_typed_curve_bump(id, spec, "ForwardCurve", |storage| {
-                            matches!(storage, CurveStorage::Forward(_))
-                        })?;
+                        ctx.bump_typed_curve(&MarketDataTarget::ForwardCurve(id), spec)?;
                 }
                 MarketBump::ParametricCurve { id, spec } => {
                     needs_credit_rebind |=
-                        ctx.apply_typed_curve_bump(id, spec, "ParametricCurve", |storage| {
-                            matches!(storage, CurveStorage::Parametric(_))
-                        })?;
+                        ctx.bump_typed_curve(&MarketDataTarget::ParametricCurve(id), spec)?;
                 }
                 MarketBump::HazardCurve { id, spec } => {
                     needs_credit_rebind |=
-                        ctx.apply_typed_curve_bump(id, spec, "HazardCurve", |storage| {
-                            matches!(storage, CurveStorage::Hazard(_))
-                        })?;
+                        ctx.bump_typed_curve(&MarketDataTarget::HazardCurve(id), spec)?;
                 }
                 MarketBump::InflationCurve { id, spec } => {
                     needs_credit_rebind |=
-                        ctx.apply_typed_curve_bump(id, spec, "InflationCurve", |storage| {
-                            matches!(storage, CurveStorage::Inflation(_))
-                        })?;
+                        ctx.bump_typed_curve(&MarketDataTarget::InflationCurve(id), spec)?;
                 }
                 MarketBump::PriceCurve { id, spec } => {
-                    needs_credit_rebind |= ctx.apply_typed_curve_bump(
-                        id,
-                        spec,
-                        "PriceCurve",
-                        |storage| matches!(storage, CurveStorage::Price(c) if c.kind() == PriceCurveKind::Price),
-                    )?;
+                    needs_credit_rebind |=
+                        ctx.bump_typed_curve(&MarketDataTarget::PriceCurve(id), spec)?;
                 }
                 MarketBump::VolIndexCurve { id, spec } => {
-                    needs_credit_rebind |= ctx.apply_typed_curve_bump(
-                        id,
-                        spec,
-                        "VolIndexCurve",
-                        |storage| matches!(storage, CurveStorage::Price(c) if c.kind() == PriceCurveKind::VolIndex),
-                    )?;
+                    needs_credit_rebind |=
+                        ctx.bump_typed_curve(&MarketDataTarget::VolIndexCurve(id), spec)?;
                 }
                 MarketBump::BaseCorrelation { id, spec } => {
                     needs_credit_rebind |=
-                        ctx.apply_typed_curve_bump(id, spec, "BaseCorrelation", |storage| {
-                            matches!(storage, CurveStorage::BaseCorrelation(_))
-                        })?;
+                        ctx.bump_typed_curve(&MarketDataTarget::BaseCorrelation(id), spec)?;
                 }
                 MarketBump::VolSurface { id, spec } => {
-                    if let Some(err) = ctx
-                        .unsupported_vol_surface_bump_error(id.as_str(), "volatility surface bump")
-                    {
-                        return Err(err);
-                    }
-                    let original = ctx.get_surface(id.as_str())?;
-                    let bumped = original.apply_bump(spec)?;
-                    super::market_context::opt_map_mut(&mut ctx.surfaces)
-                        .insert(id, Arc::new(bumped));
+                    ctx.bump_surface(&id, "volatility surface bump", |surface| {
+                        surface.apply_bump(spec)
+                    })?;
                 }
                 MarketBump::PriceScalar { id, spec } => {
                     ctx.apply_typed_scalar_bump(id, spec, true)?;
@@ -415,12 +314,6 @@ impl MarketContext {
                     secondary_values,
                     pct,
                 } => {
-                    if let Some(err) = ctx.unsupported_vol_surface_bump_error(
-                        vol_surface_id.as_str(),
-                        "volatility bucket bump",
-                    ) {
-                        return Err(err);
-                    }
                     if !pct.is_finite() {
                         return Err(crate::Error::Validation(format!(
                             "volatility bucket bump percentage must be finite, got {pct}"
@@ -432,16 +325,14 @@ impl MarketContext {
                             "volatility bucket bump percentage must be at least -100%, got {pct}"
                         )));
                     }
-                    // `None` filters mean "all buckets"; route through the same
-                    // multiplicative `apply_bucket_bump` kernel as parallel scaling.
-                    let surface = ctx.get_surface(vol_surface_id.as_str())?;
-                    let bumped = surface.apply_bucket_bump(
-                        expiries.as_deref(),
-                        secondary_values.as_deref(),
-                        BumpSpec::multiplier(factor),
-                    )?;
-                    super::market_context::opt_map_mut(&mut ctx.surfaces)
-                        .insert(vol_surface_id, Arc::new(bumped));
+                    // `None` filters mean "all buckets".
+                    ctx.bump_surface(&vol_surface_id, "volatility bucket bump", |surface| {
+                        surface.apply_bucket_bump(
+                            expiries.as_deref(),
+                            secondary_values.as_deref(),
+                            BumpSpec::multiplier(factor),
+                        )
+                    })?;
                 }
                 MarketBump::BaseCorrBucketPts {
                     surface_id,
@@ -472,27 +363,71 @@ impl MarketContext {
         Ok(ctx)
     }
 
-    fn curve_type_mismatch_error(
-        cid: &str,
-        expected: &'static str,
-        existing: &CurveStorage,
-    ) -> crate::Error {
-        let actual = match existing {
-            CurveStorage::Price(curve) if curve.kind() == PriceCurveKind::VolIndex => {
-                "VolIndexCurve"
+    /// Bump one stored curve and refresh the overnight curve linked to it.
+    ///
+    /// `expected` rejects a stored curve of another kind; its id is not read.
+    /// Returns the original curve and whether the bump added a `curve_overlay`
+    /// entry; [`Self::restore_curve`] takes both. Dependent credit indices are
+    /// left to the caller. An error leaves the context unchanged.
+    fn bump_curve(
+        &mut self,
+        id: &CurveId,
+        spec: BumpSpec,
+        expected: Option<&MarketDataTarget>,
+    ) -> Result<(CurveStorage, bool)> {
+        if self.is_overnight_alias(id) {
+            return Err(crate::Error::Validation(format!(
+                "shock the source discount curve of linked overnight projection {id}"
+            )));
+        }
+        let previous = self
+            .get_curve_opt(id.as_str())
+            .ok_or_else(|| crate::InputError::NotFound { id: id.to_string() })?
+            .clone();
+        if let Some(expected) = expected {
+            let actual = previous.target();
+            if std::mem::discriminant(&actual) != std::mem::discriminant(expected) {
+                return Err(crate::Error::Validation(format!(
+                    "MarketBump target '{id}' expected {}, found {}",
+                    expected.kind_name(),
+                    actual.kind_name()
+                )));
             }
-            CurveStorage::Price(_) => "PriceCurve",
-            other => other.curve_type(),
-        };
-        crate::Error::Validation(format!(
-            "MarketBump target '{cid}' expected {expected}, found {actual}"
-        ))
+        }
+        let mut bumped = previous.clone();
+        bumped.apply_bump_preserving_id(spec)?;
+        let was_overlay_insert = self.replace_existing_curve(id.clone(), bumped);
+        self.refresh_overnight_projection(id);
+        Ok((previous, was_overlay_insert))
     }
 
-    pub(super) fn replace_existing_curve(&mut self, id: CurveId, storage: CurveStorage) {
+    /// Undo one [`Self::bump_curve`].
+    fn restore_curve(&mut self, id: &CurveId, previous: CurveStorage, was_overlay_insert: bool) {
+        match self.curve_overlay_pos(id.as_str()) {
+            Some(pos) if was_overlay_insert => {
+                let overlay = self.curve_overlay_mut();
+                overlay.swap_remove(pos);
+                if overlay.is_empty() {
+                    self.curve_overlay = None;
+                }
+            }
+            Some(pos) => self.curve_overlay_mut()[pos].1 = previous,
+            None => {
+                self.materialize_curves_mut().insert(id.clone(), previous);
+            }
+        }
+        self.refresh_overnight_projection(id);
+    }
+
+    /// Replace the stored curve `id` and return whether that added a
+    /// `curve_overlay` entry.
+    ///
+    /// A few replacements go to the overlay so that a `curves` map shared with
+    /// another context is not copied.
+    pub(super) fn replace_existing_curve(&mut self, id: CurveId, storage: CurveStorage) -> bool {
         if let Some(pos) = self.curve_overlay_pos(id.as_str()) {
             self.curve_overlay_mut()[pos].1 = storage;
-            return;
+            return false;
         }
         let curves_shared = self
             .curves
@@ -501,74 +436,18 @@ impl MarketContext {
         if curves_shared && self.curve_overlay_len() < super::market_context::CURVE_OVERLAY_CAPACITY
         {
             self.curve_overlay_mut().push((id, storage));
-        } else {
-            self.materialize_curves_mut().insert(id, storage);
+            return true;
         }
+        #[cfg(test)]
+        super::context_bump_work::record_curves_make_mut(self, id.as_str());
+        self.materialize_curves_mut().insert(id, storage);
+        false
     }
 
-    fn apply_typed_curve_bump(
-        &mut self,
-        curve_id: CurveId,
-        bump_spec: BumpSpec,
-        expected: &'static str,
-        matches_storage: fn(&CurveStorage) -> bool,
-    ) -> Result<bool> {
-        if self.is_overnight_alias(&curve_id) {
-            return Err(crate::Error::Validation(format!(
-                "shock the source discount curve of linked overnight projection {curve_id}"
-            )));
-        }
-        let cid = curve_id.as_str();
-        if let Some(overlay) = self.curve_overlay.as_deref()
-            && let Some(pos) = overlay.iter().position(|(key, _)| key.as_str() == cid)
-        {
-            let existing = &overlay[pos].1;
-            if !matches_storage(existing) {
-                return Err(Self::curve_type_mismatch_error(cid, expected, existing));
-            }
-            self.curve_overlay_mut()[pos]
-                .1
-                .apply_bump_preserving_id(bump_spec)?;
-            self.refresh_overnight_projection(&curve_id);
-            return Ok(self.curve_affects_credit_indices(&curve_id));
-        }
-
-        let existing = self
-            .curves
-            .as_deref()
-            .and_then(|m| m.get(cid))
-            .ok_or_else(|| crate::InputError::NotFound {
-                id: cid.to_string(),
-            })?;
-        if !matches_storage(existing) {
-            return Err(Self::curve_type_mismatch_error(cid, expected, existing));
-        }
-
-        // Keep the backing curve map shared for small bump batches (<= 4 curves).
-        let curves_shared = self
-            .curves
-            .as_ref()
-            .is_some_and(|arc| Arc::strong_count(arc) > 1);
-        if curves_shared && self.curve_overlay_len() < super::market_context::CURVE_OVERLAY_CAPACITY
-        {
-            let mut bumped = existing.clone();
-            bumped.apply_bump_preserving_id(bump_spec)?;
-            self.curve_overlay_mut().push((curve_id.clone(), bumped));
-            self.refresh_overnight_projection(&curve_id);
-            return Ok(self.curve_affects_credit_indices(&curve_id));
-        }
-
-        #[cfg(test)]
-        super::context_bump_work::record_generic_curves_make_mut(self, cid);
-
-        let storage = self.materialize_curves_mut().get_mut(cid).ok_or_else(|| {
-            crate::InputError::NotFound {
-                id: cid.to_string(),
-            }
-        })?;
-        storage.apply_bump_preserving_id(bump_spec)?;
-        self.refresh_overnight_projection(&curve_id);
-        Ok(self.curve_affects_credit_indices(&curve_id))
+    /// Bump the curve named by `target` and return whether credit indices use it.
+    fn bump_typed_curve(&mut self, target: &MarketDataTarget, spec: BumpSpec) -> Result<bool> {
+        self.bump_curve(target.id(), spec, Some(target))?;
+        Ok(self.curve_affects_credit_indices(target.id()))
     }
 
     fn apply_typed_scalar_bump(

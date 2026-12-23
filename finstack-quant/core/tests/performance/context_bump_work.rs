@@ -71,9 +71,9 @@ thread_local! {
     static CURVE_EVENTS: RefCell<Option<Vec<CurveMapEvent>>> = const { RefCell::new(None) };
 }
 
-// Called immediately before the actual generic curves-map Arc::make_mut. No Arc
+// Called immediately before a curve replacement's curves-map Arc::make_mut. No Arc
 // is cloned to observe it; unselected tests record nothing and allocate no events.
-pub(super) fn record_generic_curves_make_mut(context: &MarketContext, target_id: &str) {
+pub(super) fn record_curves_make_mut(context: &MarketContext, target_id: &str) {
     CURVE_EVENTS.with(|slot| {
         if let Some(events) = slot.borrow_mut().as_mut() {
             events.push(CurveMapEvent {
@@ -651,14 +651,14 @@ fn panel() -> Value {
         "schema": "finstack_quant.ccm_context_bump_work/1",
         "expected_pattern": EXPECTED_PATTERN.name(),
         "selected_public_bump_operations": 13,
-        "counter_scope": "actual generic apply_curve_bump curves Arc::make_mut calls only; inactive outside one scoped bump per case",
+        "counter_scope": "actual curves Arc::make_mut calls from curve replacement; inactive outside one scoped bump per case",
         "diagnostic_source_sha256": sha256(include_bytes!("context_bump_work.rs")),
         "hook_source_sha256": sha256(include_bytes!("../../src/market_data/context/ops_bump.rs")),
         "fixture_sources": ["core/benches/context_bump.rs", "core/tests/performance/context_bump.rs"],
         "frozen_expectations": {"c0": c0, "candidate": candidate},
         "records": records,
         "allocations": null, "copied_bytes": null,
-        "limitations": "Map length is a fixture dimension, not a count of cloned entries, bytes or allocations. Per-child-curve sharing is not owning-map sharing. Typed base-correlation mutation is outside this generic hook. Numerical/Decimal records remain in the separate public panel.",
+        "limitations": "Map length is a fixture dimension, not a count of cloned entries, bytes or allocations. Per-child-curve sharing is not owning-map sharing. Typed base-correlation replacement is counted. Numerical/Decimal records remain in the separate public panel.",
     })
 }
 
