@@ -135,7 +135,7 @@ impl JsFittedModel {
     }
 }
 
-/// Fit a model spec to a table, one cohort at a time.
+/// Fit a model spec to a table.
 ///
 /// The spec and the whole table are checked before any cohort is fitted.
 /// Under the `"independent"` and `"pooled"` cohort modes the cohorts are then

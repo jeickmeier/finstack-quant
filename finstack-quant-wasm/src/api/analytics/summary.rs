@@ -10,7 +10,7 @@ use wasm_bindgen::prelude::*;
 /// This checks identities, units, required policy inputs, field-specific result
 /// availability and sample provenance; it does not recalculate the underlying data.
 /// @param table - Native TableEnvelope object preserving numeric NaN/infinity, or canonical JSON text using the established nan/inf/-inf numeric-result sentinels. Inappropriate nulls and inconsistent metadata are rejected. An unknown field is rejected in JSON text and ignored on a native object.
-/// @throws A `FinstackError` of kind `validation` when `table` does not have the shape of a table, or has an invalid analytics summary shape, column order, required input, sample provenance or result domain. A `TypeError` (kind `invalid_type`) when `table` is neither an object nor a string.
+/// @throws `TypeError` (kind `invalid_type`) if `table` is neither an object nor a string; `FinstackError` (kind `validation`) if it does not have the shape of a table, or has an invalid analytics summary shape, column order, required input, sample provenance or result domain.
 /// @example
 /// ```typescript
 /// import init, { analytics } from "finstack-quant-wasm";

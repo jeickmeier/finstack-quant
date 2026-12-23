@@ -29,6 +29,8 @@ What comes from core, so that it is not written twice:
   market curves use. The spec, a constraint's grid and a published curve
   check their own axes, because they name the value at fault and allow
   fewer than two points.
+- **The Huber weight** (`math::scaled::huber_weight`): the weight of one
+  residual at a threshold.
 - **Tables** (`table`): the envelope a fit reads and the row tables a
   published curve returns.
 - **Persisted contracts** (`contract`): the marker, the strict loader and
@@ -45,7 +47,8 @@ What stays here, because core and the `features` crate have no equivalent:
   a pivot below the threshold, or an elimination that ends early, means
   for a cohort.
 - The weighted median and the scale from it, the Kish effective sample
-  size, the Huber reweighting, and the constrained program. The median is
+  size, the loop that reweights and solves again under the Huber loss, and
+  the constrained program. The median is
   found by selection, with the standard library's `select_nth_unstable_by`
   for the split. Core's median is unweighted and interpolates; `features` computes an unweighted median
   absolute deviation with the exact factor `1.482602...`, where the scale
