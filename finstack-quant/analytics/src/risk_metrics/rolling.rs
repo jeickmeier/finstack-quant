@@ -473,6 +473,35 @@ where
     })
 }
 
+/// Frequency-annualized sample SD of one history of at least two observations.
+///
+/// Uses the moments, error bound and exact fallback of a rolling window.
+pub(super) fn sample_volatility(values: &[f64], ann_factor: f64) -> Result<f64> {
+    let state = RollingMoments::fit(values)?;
+    window_volatility(values, state.as_ref(), ann_factor, |state| {
+        state.scale * (state.m2 / (values.len() - 1) as f64).sqrt() * ann_factor.sqrt()
+    })
+}
+
+#[inline(always)]
+fn window_volatility(
+    values: &[f64],
+    state: Option<&RollingMoments>,
+    ann_factor: f64,
+    project: impl FnOnce(&RollingMoments) -> f64,
+) -> Result<f64> {
+    match state {
+        Some(state) if state.scale == 0.0 => Ok(0.0),
+        Some(state) if state.scale.is_normal() => super::return_based::project_volatility(
+            values,
+            ann_factor,
+            project(state),
+            state.sd_error(),
+        ),
+        _ => super::return_based::exact_volatility(values, ann_factor),
+    }
+}
+
 /// Frequency-annualized sample SD of each complete trailing window.
 pub(crate) fn rolling_volatility(
     returns: &[f64],
@@ -482,30 +511,21 @@ pub(crate) fn rolling_volatility(
 ) -> Result<DatedSeries> {
     validate_request(returns, dates, window)?;
     finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
-    let sqrt_ann = ann_factor.sqrt();
     let sqrt_inv_denom = if window > 1 {
         (1.0 / (window - 1) as f64).sqrt()
     } else {
         1.0
     };
-    let mul = sqrt_inv_denom * sqrt_ann;
+    let multiplier = sqrt_inv_denom * ann_factor.sqrt();
     moment_series(
         returns,
         dates,
         window,
         RollingMetric::Volatility,
         |values, state, _| {
-            let Some(state) = state else {
-                return super::return_based::exact_volatility(values, ann_factor);
-            };
-            if state.scale == 0.0 {
-                return Ok(0.0);
-            }
-            let value = state.scaled_sd_with(mul);
-            if !state.scale.is_normal() {
-                return super::return_based::exact_volatility(values, ann_factor);
-            }
-            super::return_based::project_volatility(values, ann_factor, value, state.sd_error())
+            window_volatility(values, state, ann_factor, |state| {
+                state.scaled_sd_with(multiplier)
+            })
         },
     )
 }
@@ -600,7 +620,6 @@ pub(crate) fn rolling_sharpe_prevalidated(
                     );
                 }
             }
-            // Never go through scalar Sharpe's normal-range shortcut here.
             super::return_based::checked_sharpe(values, cash, ann_factor)
         },
     )
