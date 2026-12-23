@@ -221,7 +221,10 @@ marked `skip_typescript` so it is not declared.
   `?`) and convert with `utils::input`; `tests/wasm/boundary_signatures.rs` enforces
   this. Structured inputs go through `json_text`/`from_js_json`, never
   `serde_wasm_bindgen::from_value`, whose struct visitor ignores
-  `deny_unknown_fields` and turns `NaN` into `null`. `from_js_json` parses a
+  `deny_unknown_fields` and turns `NaN` into `null`. The one exception is a
+  table, whose columns may hold non-finite numbers the JSON walker refuses: it
+  goes through `input::js_table`, which reads a native object with
+  `serde_wasm_bindgen` and JSON text with `from_js_json`. `from_js_json` parses a
   JavaScript string as JSON text, so a type whose wire form can be a bare
   string — a unit enum variant (`"parallel"`), a day count — goes
   through `wire::js_wire` instead, which accepts the label, the object form and
@@ -263,6 +266,8 @@ marked `skip_typescript` so it is not declared.
    per input, `unchecked_*_type` on each `JsValue`, a camelCase `js_name` on each
    snake_case parameter, `to_js_value` for structured returns, and `to_js_err`
    for failures.
+   Use `wasm_getters!` (`macros.rs`) for read-only getters and `enum_factories!`
+   for one static factory per enum value.
 3. Add it to the matching `../../exports/*.js` namespace.
 4. Run `mise run gen-write`: it regenerates `../../index.d.ts` and
    `../../facade-surface.json`.

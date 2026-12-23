@@ -45,14 +45,6 @@ fn result_vec_f64_to_js(result: finstack_quant_core::Result<Vec<f64>>) -> Result
     Ok(vec_f64_to_js(&result.map_err(to_js_err)?))
 }
 
-fn dates_to_js_array(dates: &[finstack_quant_core::dates::Date]) -> Array {
-    let date_array = Array::new_with_length(dates.len() as u32);
-    for (i, &d) in dates.iter().enumerate() {
-        date_array.set(i as u32, JsValue::from(&date_to_iso(d)));
-    }
-    date_array
-}
-
 /// Build a plain JS object `{ dates: string[], <numeric_field>: Float64Array, ... }`
 /// from a series of (key, JsValue) pairs.
 fn obj_from_pairs(pairs: &[(&str, JsValue)]) -> Result<JsValue, JsValue> {
@@ -69,14 +61,14 @@ fn obj_from_pairs(pairs: &[(&str, JsValue)]) -> Result<JsValue, JsValue> {
 fn dated_series_to_js(series: &DatedSeries) -> Result<JsValue, JsValue> {
     obj_from_pairs(&[
         ("values", vec_f64_to_js(&series.values)),
-        ("dates", dates_to_js_array(&series.dates).into()),
+        ("dates", dates_to_iso(&series.dates).into()),
         ("value_column", JsValue::from(series.value_column.as_str())),
     ])
 }
 
 fn rolling_greeks_to_js(rg: &RollingGreeks) -> Result<JsValue, JsValue> {
     obj_from_pairs(&[
-        ("dates", dates_to_js_array(&rg.dates).into()),
+        ("dates", dates_to_iso(&rg.dates).into()),
         ("alphas", vec_f64_to_js(&rg.alphas)),
         ("betas", vec_f64_to_js(&rg.betas)),
     ])

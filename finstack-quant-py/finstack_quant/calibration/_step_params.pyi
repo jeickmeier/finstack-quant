@@ -127,7 +127,6 @@ class _ForwardCurveParamsFields(TypedDict):
     base_date: date | str
     index_tenor: NotRequired[Tenor | dict[str, object] | None]
     discount_curve_id: str
-    method: NotRequired[str | dict[str, object]]
     interpolation: NotRequired[str]
     extrapolation: NotRequired[str]
     conventions: NotRequired[dict[str, object]]
@@ -160,7 +159,6 @@ class ForwardCurveParams:
             `base_date` specifies base date for the curve.
             `index_tenor` specifies contractual index tenor metadata attached to the calibrated forward curve.
             `discount_curve_id` specifies identifier for the discount curve to use.
-            `method` specifies calibration method to use. Forward curves require [`CalibrationMethod::GlobalSolve`], which is the default (finite-difference Jacobian). Sequential bootstrap is rejected because contractual off-grid reset intervals couple adjacent rates through projection discount factors.
             `interpolation` specifies interpolation style for the constructed forward curve's projection factors. Defaults to log-linear factor interpolation (`log_linear`). All five [`InterpStyle`] variants (`linear`, `log_linear`, `cubic_hermite`, `piecewise_quadratic_forward`, `monotone_convex`) are supported on the underlying positive projection-factor evaluator.
             `extrapolation` specifies policy controlling queries beyond the final calibrated pillar time.
             `conventions` specifies step-level conventions for pricing and curve time axis.
@@ -365,7 +363,7 @@ class _InflationCurveParamsFields(TypedDict):
     source_base_date: date | str
     source_base_cpi: float
     day_count: DayCount | str
-    calendar_id: str | None
+    calendar_id: NotRequired[str | None]
     notional: NotRequired[float]
     method: NotRequired[str | dict[str, object]]
     interpolation: str
@@ -738,12 +736,7 @@ class _BaseCorrelationParamsFields(TypedDict):
     discount_curve_id: str
     currency: Currency | str
     notional: NotRequired[float]
-    frequency: NotRequired[Tenor | dict[str, object] | None]
-    day_count: NotRequired[DayCount | str | None]
-    business_day_convention: NotRequired[str | None]
-    calendar_id: NotRequired[str | None]
-    detachment_points: NotRequired[Sequence[float]]
-    date_regime: NotRequired[str]
+    date_regime: str
 
 class BaseCorrelationParams:
     """Immutable parameters for base correlation calibration.
@@ -783,11 +776,6 @@ class BaseCorrelationParams:
             `discount_curve_id` specifies discount curve identifier for pricing.
             `currency` specifies currency used for synthetic tranche pricing.
             `notional` is the positive original pool amount in the pool currency, defaulting to one. Each tranche receives this amount times its exact fractional width.
-            `frequency` specifies payment frequency for synthetic tranches (e.g., quarterly).
-            `day_count` specifies day count convention for synthetic tranche premium accrual.
-            `business_day_convention` specifies business day convention for synthetic tranche schedule adjustments.
-            `calendar_id` specifies optional calendar identifier for schedule generation and date adjustments.
-            `detachment_points` lists expected original-pool fractions in `(0, 1)`. The fraction `0.01` selects the `1.0` percent knot. A full-pool cap cannot identify correlation. For a non-empty list, each fraction must match exactly one quote and each quote must identify a distinct knot.
             `date_regime` specifies contractual date regime of the synthetic tranches: `standard` CDS roll dates (20th of Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention frequency and stub. Required; there is no default regime.
 
         Raises

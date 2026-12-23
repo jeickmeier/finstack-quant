@@ -192,23 +192,13 @@ fn undefined_quote_set_is_caught_with_suggestion() {
 }
 
 #[test]
-fn dry_run_returns_pretty_json() {
-    let env = empty_envelope("smoke");
-    let json = serde_json::to_string(&env).expect("serialize");
-    let report_json = dry_run(&json)
-        .expect("dry run")
-        .to_json_pretty()
-        .expect("serialize report");
-    let parsed: serde_json::Value = serde_json::from_str(&report_json).expect("report JSON");
-    assert!(parsed.get("errors").is_some());
-    assert!(parsed.get("dependency_graph").is_some());
-    let report = dry_run(&json).expect("dry_run");
+fn dry_run_reports_no_errors_for_an_empty_plan() {
+    let json = serde_json::to_string(&empty_envelope("smoke")).expect("serialize");
+    let report = dry_run(&json).expect("dry run");
     assert!(report.errors.is_empty());
-    assert_eq!(
-        report.to_json_pretty().expect("pretty report"),
-        report_json,
-        "report serialization must be deterministic"
-    );
+    let value = serde_json::to_value(&report).expect("serialize report");
+    assert!(value.get("errors").is_some());
+    assert!(value.get("dependency_graph").is_some());
 }
 
 #[test]
@@ -381,12 +371,10 @@ fn dry_run_reports_invalid_quote_payload() {
         }));
 
     let json = serde_json::to_string(&env).expect("serialize");
-    let report_json = dry_run(&json)
-        .expect("dry run")
-        .to_json_pretty()
-        .expect("serialize report");
-    assert!(report_json.contains("\"kind\": \"quote_data_invalid\""));
-    assert!(report_json.contains("\"quote_id\": \"CDS-ACME-5Y\""));
+    let report =
+        serde_json::to_string(&dry_run(&json).expect("dry run")).expect("serialize report");
+    assert!(report.contains(r#""kind":"quote_data_invalid""#));
+    assert!(report.contains(r#""quote_id":"CDS-ACME-5Y""#));
 }
 
 #[test]
@@ -687,7 +675,7 @@ fn validated_envelope_round_trips() {
     let json = serde_json::to_string(&empty_envelope("canonical")).expect("serialize envelope");
     let parsed = parse_envelope(&json).expect("strict parse");
     validate_calibration(&parsed).expect("validate");
-    let canonical = parsed.to_json_pretty().expect("serialize envelope");
+    let canonical = serde_json::to_string(&parsed).expect("serialize envelope");
     let reparsed: CalibrationEnvelope =
         serde_json::from_str(&canonical).expect("canonical JSON should parse");
     assert_eq!(reparsed.schema, CalibrationSchema::CURRENT);

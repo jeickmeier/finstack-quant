@@ -13,66 +13,55 @@ fn usize_to_i64(value: usize, field: &str) -> Result<i64> {
         .map_err(|_| Error::Validation(format!("{field} ({value}) exceeds i64 range")))
 }
 
+/// One period statistic: an integer count or a decimal value.
+enum Statistic {
+    Count(usize),
+    Value(f64),
+}
+
 impl PeriodStats {
+    /// All fifteen statistics in export order.
+    fn statistics(&self) -> [(&'static str, Statistic); 15] {
+        use Statistic::{Count, Value};
+        [
+            ("n_obs", Count(self.n_obs)),
+            ("wins", Count(self.wins)),
+            ("losses", Count(self.losses)),
+            ("best", Value(self.best)),
+            ("worst", Value(self.worst)),
+            ("consecutive_wins", Count(self.consecutive_wins)),
+            ("consecutive_losses", Count(self.consecutive_losses)),
+            ("win_rate", Value(self.win_rate)),
+            ("avg_return", Value(self.avg_return)),
+            ("avg_win", Value(self.avg_win)),
+            ("avg_loss", Value(self.avg_loss)),
+            ("payoff_ratio", Value(self.payoff_ratio)),
+            ("profit_factor", Value(self.profit_factor)),
+            ("cpc_index", Value(self.cpc_index)),
+            ("kelly_risk_fraction", Value(self.kelly_risk_fraction)),
+        ]
+    }
+
     /// Export all fifteen period return statistics as a single-row [`TableEnvelope`].
     ///
     /// # Errors
     ///
     /// Returns a validation error if an integer count exceeds `i64::MAX`.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        TableEnvelope::new(
-            vec![
-                TableColumn::new(
-                    "n_obs",
-                    TableColumnData::Int64(vec![usize_to_i64(self.n_obs, "n_obs")?]),
-                ),
-                TableColumn::new(
-                    "wins",
-                    TableColumnData::Int64(vec![usize_to_i64(self.wins, "wins")?]),
-                ),
-                TableColumn::new(
-                    "losses",
-                    TableColumnData::Int64(vec![usize_to_i64(self.losses, "losses")?]),
-                ),
-                TableColumn::new("best", TableColumnData::Float64(vec![self.best])),
-                TableColumn::new("worst", TableColumnData::Float64(vec![self.worst])),
-                TableColumn::new(
-                    "consecutive_wins",
-                    TableColumnData::Int64(vec![usize_to_i64(
-                        self.consecutive_wins,
-                        "consecutive_wins",
-                    )?]),
-                ),
-                TableColumn::new(
-                    "consecutive_losses",
-                    TableColumnData::Int64(vec![usize_to_i64(
-                        self.consecutive_losses,
-                        "consecutive_losses",
-                    )?]),
-                ),
-                TableColumn::new("win_rate", TableColumnData::Float64(vec![self.win_rate])),
-                TableColumn::new(
-                    "avg_return",
-                    TableColumnData::Float64(vec![self.avg_return]),
-                ),
-                TableColumn::new("avg_win", TableColumnData::Float64(vec![self.avg_win])),
-                TableColumn::new("avg_loss", TableColumnData::Float64(vec![self.avg_loss])),
-                TableColumn::new(
-                    "payoff_ratio",
-                    TableColumnData::Float64(vec![self.payoff_ratio]),
-                ),
-                TableColumn::new(
-                    "profit_factor",
-                    TableColumnData::Float64(vec![self.profit_factor]),
-                ),
-                TableColumn::new("cpc_index", TableColumnData::Float64(vec![self.cpc_index])),
-                TableColumn::new(
-                    "kelly_risk_fraction",
-                    TableColumnData::Float64(vec![self.kelly_risk_fraction]),
-                ),
-            ],
-            Default::default(),
-        )
+        let columns = self
+            .statistics()
+            .into_iter()
+            .map(|(name, statistic)| {
+                let data = match statistic {
+                    Statistic::Count(count) => {
+                        TableColumnData::Int64(vec![usize_to_i64(count, name)?])
+                    }
+                    Statistic::Value(value) => TableColumnData::Float64(vec![value]),
+                };
+                Ok(TableColumn::new(name, data))
+            })
+            .collect::<Result<_>>()?;
+        TableEnvelope::new(columns, Default::default())
     }
 
     /// Export all fifteen period return statistics as a two-column `(metric, period_stats)` series table.
@@ -84,33 +73,21 @@ impl PeriodStats {
     ///
     /// Returns a validation error if the table columns cannot be constructed.
     pub fn to_series_table(&self) -> Result<TableEnvelope> {
-        let fields: [(&str, f64); 15] = [
-            ("n_obs", self.n_obs as f64),
-            ("wins", self.wins as f64),
-            ("losses", self.losses as f64),
-            ("best", self.best),
-            ("worst", self.worst),
-            ("consecutive_wins", self.consecutive_wins as f64),
-            ("consecutive_losses", self.consecutive_losses as f64),
-            ("win_rate", self.win_rate),
-            ("avg_return", self.avg_return),
-            ("avg_win", self.avg_win),
-            ("avg_loss", self.avg_loss),
-            ("payoff_ratio", self.payoff_ratio),
-            ("profit_factor", self.profit_factor),
-            ("cpc_index", self.cpc_index),
-            ("kelly_risk_fraction", self.kelly_risk_fraction),
-        ];
+        let (names, values) = self
+            .statistics()
+            .into_iter()
+            .map(|(name, statistic)| {
+                let value = match statistic {
+                    Statistic::Count(count) => count as f64,
+                    Statistic::Value(value) => value,
+                };
+                (name.to_owned(), value)
+            })
+            .unzip();
         TableEnvelope::new(
             vec![
-                TableColumn::new(
-                    "metric",
-                    TableColumnData::String(fields.iter().map(|(k, _)| (*k).to_owned()).collect()),
-                ),
-                TableColumn::new(
-                    "period_stats",
-                    TableColumnData::Float64(fields.iter().map(|(_, v)| *v).collect()),
-                ),
+                TableColumn::new("metric", TableColumnData::String(names)),
+                TableColumn::new("period_stats", TableColumnData::Float64(values)),
             ],
             Default::default(),
         )

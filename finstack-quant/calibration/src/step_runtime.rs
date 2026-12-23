@@ -29,7 +29,6 @@ use crate::validation::attach_validation_result;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, DayCountContext};
-use finstack_quant_core::explain::TraceEntry;
 use finstack_quant_core::market_data::context::{
     CapFloorHullWhiteModel, CapFloorHullWhiteVolatility, CurveStorage, MarketContext,
 };
@@ -361,41 +360,17 @@ fn execute_params(
         StepParams::BaseCorrelation(p) => {
             let (curve, index_update, report) =
                 BaseCorrelationTarget::solve(p, quotes, context, global_config)?;
-            let report = attach_validation_result(
-                report,
-                curve.validate(&global_config.validation),
-                global_config,
-            );
-            let output = StepOutput::Curve(curve.into());
-            let credit_index_update = Some((p.index_id.clone(), index_update));
             Ok(StepOutcome {
-                output,
-                credit_index_update,
-                report,
+                credit_index_update: Some((p.index_id.clone(), index_update)),
+                ..validated_curve_outcome(curve, report, global_config)
             })
         }
         StepParams::VolSurface(p) => {
             let (surface, report) = vol::solve(p, quotes, context, global_config)?;
-            let mut new_report = report;
-            if global_config.explain.enabled {
-                new_report
-                    .explanation
-                    .get_or_insert_with(|| {
-                        finstack_quant_core::explain::ExplanationTrace::new("vol_surface")
-                    })
-                    .push(
-                        TraceEntry::ComputationStep {
-                            name: "surface_built".to_string(),
-                            description: "Vol surface constructed".to_string(),
-                            metadata: None,
-                        },
-                        global_config.explain.max_entries,
-                    );
-            }
             Ok(StepOutcome {
                 output: StepOutput::Surface(surface.into()),
                 credit_index_update: None,
-                report: new_report,
+                report,
             })
         }
         StepParams::SwaptionVol(p) => {
@@ -615,16 +590,7 @@ fn execute_params(
         }
         StepParams::XccyBasis(p) => {
             let (curve, report) = XccyBasisTarget::solve(p, quotes, context, global_config)?;
-            let report = attach_validation_result(
-                report,
-                curve.validate(&global_config.validation),
-                global_config,
-            );
-            Ok(StepOutcome {
-                output: StepOutput::Curve(curve.into()),
-                credit_index_update: None,
-                report,
-            })
+            Ok(validated_curve_outcome(curve, report, global_config))
         }
         StepParams::Parametric(p) => {
             let (curve, report) = ParametricCurveTarget::solve(p, quotes, context, global_config)?;

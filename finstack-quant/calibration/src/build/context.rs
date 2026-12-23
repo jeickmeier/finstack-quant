@@ -1,88 +1,83 @@
-//! Build context for quote-to-instrument construction.
-
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::{Error, FxHashMap, InputError, Result};
+//! Typed inputs shared by every instrument that one calibration step builds.
 
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
 
-/// Context for building instruments from market quotes.
-///
-/// Provides the necessary environment (valuation date, notional, curve mappings) to construct
-/// a concrete instrument instance that matches the quote. The context is used by all builders
-/// to resolve dates, configure instruments, and map curve identifiers.
-///
-/// # Invariants
-///
-/// - `as_of` is the valuation date for all instruments built with this context
-/// - `notional` is used consistently across all instruments unless overridden
-/// - `curve_ids` maps role names (e.g., "discount", "forward", "credit") to curve identifiers
-///
-/// # Curve Role Conventions
-///
-/// Each builder requires or optionally uses specific curve roles from `curve_ids`:
-///
-/// | Builder | Required roles | Optional (fallback) |
-/// |---------|---------------|---------------------|
-/// | **Rates** | `"discount"`, `"forward"` | *(none -- errors if missing)* |
-/// | **CDS** | `"discount"`, `"credit"` | *(none -- errors if missing)* |
-/// | **XCCY** | `"domestic_discount"`, `"foreign_discount"` | *(none -- forward curves are the convention index ids)* |
-/// | **CDS Tranche** | `"discount"`, `"credit"` | *(none -- errors if missing)* |
+/// Inputs for deposits, FRAs, rate futures and swaps.
 #[derive(Debug, Clone)]
-pub(crate) struct BuildCtx {
-    /// The valuation date for which the instrument is being built.
-    ///
-    /// This date is used to calculate spot dates, fixing dates, and all other
-    /// date-dependent parameters in the constructed instrument.
-    as_of: Date,
-    /// The notional amount to use for the instrument.
-    ///
-    /// Calibration typically uses a standard notional (e.g., 1M or 10k) but this allows override.
-    /// The notional is applied consistently across all instruments built with this context.
-    notional: f64,
-    /// Mapping of curve roles to curve IDs.
-    ///
-    /// Common roles include:
-    /// - `"discount"`: Discount curve for present value calculations
-    /// - `"forward"`: Forward curve for floating rate projections
-    /// - `"credit"`: Credit curve for CDS instruments
-    ///
-    /// Missing-role behavior is builder-specific:
-    /// - rates, CDS, and CDS tranche builders error when required roles are absent
-    /// - XCCY can derive curve IDs from conventions or currencies when roles are absent
-    ///
-    /// Do not assume that a missing role always falls back to a currency-based ID.
-    /// Consult the builder-specific docs when the distinction matters.
-    curve_ids: FxHashMap<String, String>,
-    /// Optional CDS valuation convention for instruments built from CDS quotes.
-    cds_valuation_convention: Option<CdsValuationConvention>,
-    /// Optional override for the OIS floating-leg compounding mode used when
-    /// building swap instruments from `RateQuote::Swap` quotes whose index is
-    /// classified as `OvernightRfr`.
-    ///
-    /// When `None`, `build_swap` uses the
-    /// per-index registry default (e.g. `CompoundedInArrears { lookback_days: 0 }`
-    /// for SOFR, the cleared OIS plain in-arrears convention). Set this from a
-    /// calibration step to
-    /// match a different vendor convention (e.g. Bloomberg SWPM SOFR uses
-    /// `CompoundedWithRateCutoff { cutoff_days: 1 }`).
-    ois_compounding_override: Option<FloatingLegCompounding>,
+pub(crate) struct RatesBuildCtx {
+    /// Valuation date from which spot and tenor pillars are resolved.
+    pub(crate) as_of: Date,
+    /// Notional of every instrument, in its own currency.
+    pub(crate) notional: f64,
+    /// Discount curve of every instrument.
+    pub(crate) discount_curve_id: CurveId,
+    /// Projection curve of every floating rate.
+    pub(crate) forward_curve_id: CurveId,
+    /// Compounding of overnight swap legs in place of the index convention, for
+    /// a step that follows another vendor's rule (Bloomberg SWPM uses
+    /// `CompoundedWithRateCutoff { cutoff_days: 1 }` for SOFR).
+    pub(crate) ois_compounding_override: Option<FloatingLegCompounding>,
 }
 
-impl BuildCtx {
-    /// Create a new build context.
-    pub(crate) fn new(as_of: Date, notional: f64, curve_ids: FxHashMap<String, String>) -> Self {
+impl RatesBuildCtx {
+    pub(crate) fn new(
+        as_of: Date,
+        notional: f64,
+        discount_curve_id: impl Into<CurveId>,
+        forward_curve_id: impl Into<CurveId>,
+    ) -> Self {
         Self {
             as_of,
             notional,
-            curve_ids,
-            cds_valuation_convention: None,
+            discount_curve_id: discount_curve_id.into(),
+            forward_curve_id: forward_curve_id.into(),
             ois_compounding_override: None,
         }
     }
 
-    /// Return a copy with a CDS valuation convention applied to CDS quote builds.
-    #[must_use]
+    pub(crate) fn with_ois_compounding_override(
+        mut self,
+        compounding: Option<FloatingLegCompounding>,
+    ) -> Self {
+        self.ois_compounding_override = compounding;
+        self
+    }
+}
+
+/// Inputs for CDS and CDS tranches.
+#[derive(Debug, Clone)]
+pub(crate) struct CreditBuildCtx {
+    /// Trade date of every contract.
+    pub(crate) as_of: Date,
+    /// CDS notional, or the index pool notional of a tranche.
+    pub(crate) notional: f64,
+    /// Discount curve of every contract.
+    pub(crate) discount_curve_id: CurveId,
+    /// Hazard curve of a CDS, or credit index of a tranche.
+    pub(crate) credit_curve_id: CurveId,
+    /// Valuation convention of the CDS quotes; the instrument default if absent.
+    pub(crate) cds_valuation_convention: Option<CdsValuationConvention>,
+}
+
+impl CreditBuildCtx {
+    pub(crate) fn new(
+        as_of: Date,
+        notional: f64,
+        discount_curve_id: impl Into<CurveId>,
+        credit_curve_id: impl Into<CurveId>,
+    ) -> Self {
+        Self {
+            as_of,
+            notional,
+            discount_curve_id: discount_curve_id.into(),
+            credit_curve_id: credit_curve_id.into(),
+            cds_valuation_convention: None,
+        }
+    }
+
     pub(crate) fn with_cds_valuation_convention(
         mut self,
         convention: Option<CdsValuationConvention>,
@@ -90,48 +85,33 @@ impl BuildCtx {
         self.cds_valuation_convention = convention;
         self
     }
+}
 
-    /// Optional CDS valuation convention for CDS quote-built instruments.
-    pub(crate) fn cds_valuation_convention(&self) -> Option<CdsValuationConvention> {
-        self.cds_valuation_convention
-    }
+/// Inputs for cross-currency basis swaps. Each leg projects on its own index curve.
+#[derive(Debug, Clone)]
+pub(crate) struct XccyBuildCtx {
+    /// Valuation date from which spot is resolved.
+    pub(crate) as_of: Date,
+    /// Notional of the quote-currency leg.
+    pub(crate) notional: f64,
+    /// Discount curve of the quote-currency leg.
+    pub(crate) domestic_discount_curve_id: CurveId,
+    /// Discount curve of the base-currency leg.
+    pub(crate) foreign_discount_curve_id: CurveId,
+}
 
-    /// Return a copy with an OIS compounding override for swap quote builds.
-    ///
-    /// When set, `build_swap` uses this
-    /// compounding mode for `OvernightRfr`-classified indices instead of
-    /// the per-index registry default. Pass-through (`None`) preserves
-    /// existing behavior.
-    #[must_use]
-    pub(crate) fn with_ois_compounding_override(
-        mut self,
-        override_compounding: Option<FloatingLegCompounding>,
+impl XccyBuildCtx {
+    pub(crate) fn new(
+        as_of: Date,
+        notional: f64,
+        domestic_discount_curve_id: impl Into<CurveId>,
+        foreign_discount_curve_id: impl Into<CurveId>,
     ) -> Self {
-        self.ois_compounding_override = override_compounding;
-        self
-    }
-
-    /// Optional OIS compounding override for swap-quote instrument construction.
-    pub(crate) fn ois_compounding_override(&self) -> Option<&FloatingLegCompounding> {
-        self.ois_compounding_override.as_ref()
-    }
-
-    /// Valuation date for instruments built with this context.
-    pub(crate) fn as_of(&self) -> Date {
-        self.as_of
-    }
-
-    /// Default notional applied during instrument construction.
-    pub(crate) fn notional(&self) -> f64 {
-        self.notional
-    }
-
-    /// Get a required curve ID by role name.
-    pub(crate) fn require_curve_id(&self, role: &str) -> Result<&str> {
-        self.curve_ids.get(role).map(String::as_str).ok_or_else(|| {
-            Error::Input(InputError::NotFound {
-                id: format!("curve role '{}'", role),
-            })
-        })
+        Self {
+            as_of,
+            notional,
+            domestic_discount_curve_id: domestic_discount_curve_id.into(),
+            foreign_discount_curve_id: foreign_discount_curve_id.into(),
+        }
     }
 }

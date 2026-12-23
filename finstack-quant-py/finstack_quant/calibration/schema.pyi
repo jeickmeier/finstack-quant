@@ -66,8 +66,8 @@ def get(selector: str, profile: str = "canonical") -> str:
     --------
     >>> import json
     >>> from finstack_quant.calibration import schema
-    >>> json.loads(schema.get("market_quote.schema.json"))["title"]
-    'Market Quote'
+    >>> json.loads(schema.get("rate_quote.schema.json"))["title"]
+    'Rate Quote'
     """
     ...
 

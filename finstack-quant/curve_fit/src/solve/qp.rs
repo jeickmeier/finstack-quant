@@ -125,6 +125,18 @@ pub(crate) struct Row {
 pub(crate) struct Constrained {
     /// Coefficients in original units.
     pub(crate) coefficients: Vec<f64>,
+    /// The rows at those coefficients.
+    pub(crate) rows: RowValues,
+    /// Iterations the library took; `None` when the unconstrained
+    /// minimizer satisfied every row and the library was not called. Zero
+    /// when the library's starting point already solved the program, as it
+    /// does for a program of equalities alone.
+    pub(crate) iterations: Option<usize>,
+}
+
+/// The rows of a program at a constrained minimizer.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct RowValues {
     /// `coefficients' theta - bound` of each row, on the fitting scale. No
     /// inequality is below minus the tolerance and no equality is farther
     /// from zero than the tolerance.
@@ -135,11 +147,6 @@ pub(crate) struct Constrained {
     /// repeats those that were. Not unique when rows that bind depend on
     /// one another.
     pub(crate) multipliers: Vec<f64>,
-    /// Iterations the library took; `None` when the unconstrained
-    /// minimizer satisfied every row and the library was not called. Zero
-    /// when the library's starting point already solved the program, as it
-    /// does for a program of equalities alone.
-    pub(crate) iterations: Option<usize>,
 }
 
 /// What [`constrain`] found.
@@ -147,22 +154,29 @@ pub(crate) struct Constrained {
 pub(crate) enum Program {
     /// The minimizer under the rows.
     Solved(Constrained),
+    /// No point satisfies the rows.
+    Refused(Refusal),
+    /// The library gave no minimizer that the rows can be shown to hold
+    /// at, and no certificate that none exists.
+    Failed(SolveFailure),
+}
+
+/// Why no point satisfies the rows of a program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refusal {
     /// An equality that repeats the equalities chosen and is not met where
     /// they are: the first such row in the order given.
     Inconsistent {
         /// Position of the row.
         row: usize,
     },
-    /// No point satisfies the rows. The row is the first inequality with no
+    /// The rows are infeasible. The row is the first inequality with no
     /// coefficients that its bound leaves unsatisfied, or else the row the
     /// library's certificate leans on.
     Infeasible {
         /// Position of the row.
         row: usize,
     },
-    /// The library gave no minimizer that the rows can be shown to hold
-    /// at, and no certificate that none exists.
-    Failed(SolveFailure),
 }
 
 /// Minimize the objective of `solution` under `rows`.
@@ -197,8 +211,10 @@ fn constrain_within(
     if (0..rows.len()).all(|row| satisfied(&rows[row], start[row], tolerance)) {
         return Ok(Program::Solved(Constrained {
             coefficients: solution.coefficients.clone(),
-            slacks: start,
-            multipliers: vec![0.0; rows.len()],
+            rows: RowValues {
+                slacks: start,
+                multipliers: vec![0.0; rows.len()],
+            },
             iterations: None,
         }));
     }
@@ -207,7 +223,7 @@ fn constrain_within(
     if let Some(row) = (0..rows.len())
         .find(|row| empty(&rows[*row]) && !satisfied(&rows[*row], start[*row], tolerance))
     {
-        return Ok(Program::Infeasible { row });
+        return Ok(Program::Refused(Refusal::Infeasible { row }));
     }
     let width = solution.coefficients.len();
     let normals: Vec<Vec<f64>> = rows
@@ -215,70 +231,11 @@ fn constrain_within(
         .map(|row| solution.whiten(&row.coefficients))
         .collect::<Result<_>>()?;
 
-    // The equalities the library is handed. Each one chosen is the one with
-    // the largest share of its normal left once the normals of those
-    // already chosen are projected out, the first in the order given on a
-    // tie, until no share is above [`DEPENDENT`]. `moved` is the shortest
-    // whitened step that satisfies the chosen ones.
-    let equal: Vec<usize> = (0..rows.len()).filter(|row| rows[*row].equality).collect();
-    let own: Vec<f64> = equal
-        .iter()
-        .map(|row| dot(&normals[*row], &normals[*row]))
-        .collect();
-    let mut rests: Vec<Vec<f64>> = equal.iter().map(|row| normals[*row].clone()).collect();
-    let mut chosen = vec![false; equal.len()];
-    let mut order = Vec::new();
-    let mut basis: Vec<Vec<f64>> = Vec::new();
-    let mut moved = vec![0.0; width];
-    loop {
-        let mut next = None;
-        let mut largest = DEPENDENT;
-        for position in (0..equal.len()).filter(|position| !chosen[*position]) {
-            let share = dot(&rests[position], &rests[position]) / own[position];
-            // A row with no coefficients has no share, and is never chosen.
-            if share > largest {
-                largest = share;
-                next = Some(position);
-            }
-        }
-        let Some(position) = next else {
-            break;
-        };
-        // What is left was taken out once as each row was chosen; taking it
-        // out again makes it orthogonal to them to rounding.
-        let rest = remainder(&basis, &rests[position]);
-        let length = dot(&rest, &rest);
-        if length <= DEPENDENT * own[position] {
-            rests[position] = rest;
-            continue;
-        }
-        let row = equal[position];
-        let current = start[row] + dot(&normals[row], &moved);
-        for (value, direction) in moved.iter_mut().zip(&rest) {
-            *value -= current / length * direction;
-        }
-        let norm = length.sqrt();
-        let unit: Vec<f64> = rest.iter().map(|value| value / norm).collect();
-        chosen[position] = true;
-        for other in (0..equal.len()).filter(|other| !chosen[*other]) {
-            let part = dot(&unit, &rests[other]);
-            for (value, entry) in rests[other].iter_mut().zip(&unit) {
-                *value -= part * entry;
-            }
-        }
-        basis.push(unit);
-        order.push(row);
-    }
-    // An equality that was not chosen depends on those that were, and has
-    // to agree with them.
-    if let Some(position) = (0..equal.len()).find(|position| {
-        !chosen[*position]
-            && (start[equal[*position]] + dot(&normals[equal[*position]], &moved)).abs() > tolerance
-    }) {
-        return Ok(Program::Inconsistent {
-            row: equal[position],
-        });
-    }
+    // The equalities the library is handed come first.
+    let (mut order, moved) = match choose_equalities(rows, &normals, &start, width, tolerance) {
+        Ok(chosen) => chosen,
+        Err(refusal) => return Ok(Program::Refused(refusal)),
+    };
     let equalities = order.len();
     order.extend((0..rows.len()).filter(|row| !rows[*row].equality && !empty(&rows[*row])));
 
@@ -376,16 +333,97 @@ fn constrain_within(
             }
             Ok(Program::Solved(Constrained {
                 coefficients,
-                slacks,
-                multipliers,
+                rows: RowValues {
+                    slacks,
+                    multipliers,
+                },
                 iterations: Some(found.iterations as usize),
             }))
         }
-        SolverStatus::PrimalInfeasible => Ok(Program::Infeasible {
+        SolverStatus::PrimalInfeasible => Ok(Program::Refused(Refusal::Infeasible {
             row: named(&order, equalities, &found.z),
-        }),
+        })),
         _ => Ok(Program::Failed(SolveFailure::Stopped)),
     }
+}
+
+/// The equalities of a program the library is handed, in the order they are
+/// chosen, and the shortest whitened step that satisfies them.
+///
+/// Each one chosen is the one with the largest share of its normal left once
+/// the normals of those already chosen are projected out, the first in the
+/// order given on a tie, until no share is above [`DEPENDENT`]. An equality
+/// that is not chosen has to agree with those that are within `tolerance`;
+/// the first that does not is the refusal. `normals` holds the whitened
+/// normal of every row, each `width` long, and `start` every row's slack at
+/// the unconstrained minimizer.
+fn choose_equalities(
+    rows: &[Row],
+    normals: &[Vec<f64>],
+    start: &[f64],
+    width: usize,
+    tolerance: f64,
+) -> std::result::Result<(Vec<usize>, Vec<f64>), Refusal> {
+    let equal: Vec<usize> = (0..rows.len()).filter(|row| rows[*row].equality).collect();
+    let own: Vec<f64> = equal
+        .iter()
+        .map(|row| dot(&normals[*row], &normals[*row]))
+        .collect();
+    let mut rests: Vec<Vec<f64>> = equal.iter().map(|row| normals[*row].clone()).collect();
+    let mut chosen = vec![false; equal.len()];
+    let mut order = Vec::new();
+    let mut basis: Vec<Vec<f64>> = Vec::new();
+    let mut moved = vec![0.0; width];
+    loop {
+        let mut next = None;
+        let mut largest = DEPENDENT;
+        for position in (0..equal.len()).filter(|position| !chosen[*position]) {
+            let share = dot(&rests[position], &rests[position]) / own[position];
+            // A row with no coefficients has no share, and is never chosen.
+            if share > largest {
+                largest = share;
+                next = Some(position);
+            }
+        }
+        let Some(position) = next else {
+            break;
+        };
+        // What is left was taken out once as each row was chosen; taking it
+        // out again makes it orthogonal to them to rounding.
+        let rest = remainder(&basis, &rests[position]);
+        let length = dot(&rest, &rest);
+        if length <= DEPENDENT * own[position] {
+            rests[position] = rest;
+            continue;
+        }
+        let row = equal[position];
+        let current = start[row] + dot(&normals[row], &moved);
+        for (value, direction) in moved.iter_mut().zip(&rest) {
+            *value -= current / length * direction;
+        }
+        let norm = length.sqrt();
+        let unit: Vec<f64> = rest.iter().map(|value| value / norm).collect();
+        chosen[position] = true;
+        for other in (0..equal.len()).filter(|other| !chosen[*other]) {
+            let part = dot(&unit, &rests[other]);
+            for (value, entry) in rests[other].iter_mut().zip(&unit) {
+                *value -= part * entry;
+            }
+        }
+        basis.push(unit);
+        order.push(row);
+    }
+    // An equality that was not chosen depends on those that were, and has
+    // to agree with them.
+    if let Some(position) = (0..equal.len()).find(|position| {
+        !chosen[*position]
+            && (start[equal[*position]] + dot(&normals[equal[*position]], &moved)).abs() > tolerance
+    }) {
+        return Err(Refusal::Inconsistent {
+            row: equal[position],
+        });
+    }
+    Ok((order, moved))
 }
 
 /// The row an infeasible program names, from the weights the library's
@@ -429,7 +467,8 @@ fn slack(row: &Row, coefficients: &[f64]) -> f64 {
     dot(&row.coefficients, coefficients) - row.bound
 }
 
-fn dot(left: &[f64], right: &[f64]) -> f64 {
+/// The dot product, summed from the first entry on.
+pub(crate) fn dot(left: &[f64], right: &[f64]) -> f64 {
     left.iter().zip(right).map(|(a, b)| a * b).sum()
 }
 
@@ -711,29 +750,31 @@ mod tests {
             for (problem, (_, order)) in group.iter().zip(ORDERS) {
                 let fit = solved(constrain(&problem.solution, &problem.rows, TOLERANCE).unwrap());
                 close(&fit.coefficients, &grid.point, 1e-9);
-                assert_eq!(fit.slacks.len(), grid.slacks.len());
-                assert_eq!(fit.multipliers.len(), grid.slacks.len());
+                assert_eq!(fit.rows.slacks.len(), grid.slacks.len());
+                assert_eq!(fit.rows.multipliers.len(), grid.slacks.len());
                 let mut dual_gradient = vec![0.0; fit.coefficients.len()];
-                for (j, slack) in fit.slacks.iter().enumerate() {
+                for (j, slack) in fit.rows.slacks.iter().enumerate() {
                     let i = order(j, grid.slacks.len());
                     assert!((slack - grid.slacks[i]).abs() <= TOLERANCE);
                     if grid.kind == "capped" {
                         let dual = grid.dual.as_ref().expect("full rank cap");
-                        assert!((fit.multipliers[j] - dual[i]).abs() < 1e-9);
+                        assert!((fit.rows.multipliers[j] - dual[i]).abs() < 1e-9);
                     } else {
-                        assert!(fit.multipliers[j].is_finite() && fit.multipliers[j] >= 0.);
+                        assert!(
+                            fit.rows.multipliers[j].is_finite() && fit.rows.multipliers[j] >= 0.
+                        );
                         if grid.slacks[i] > TOLERANCE {
                             assert!(
-                                fit.multipliers[j].abs() <= TOLERANCE,
+                                fit.rows.multipliers[j].abs() <= TOLERANCE,
                                 "positive slack {} must have zero multiplier, got {}",
                                 grid.slacks[i],
-                                fit.multipliers[j]
+                                fit.rows.multipliers[j]
                             );
                         }
                     }
                     for (acc, &coeff) in dual_gradient.iter_mut().zip(&problem.rows[j].coefficients)
                     {
-                        *acc += fit.multipliers[j] * coeff;
+                        *acc += fit.rows.multipliers[j] * coeff;
                     }
                 }
                 let expected_dual_gradient = match grid.kind.as_str() {
@@ -776,7 +817,7 @@ mod tests {
         ];
         assert!(distance(&expected, &constrained.coefficients) <= 1e-5);
         close(
-            &constrained.slacks,
+            &constrained.rows.slacks,
             &[
                 349.8487493139479,
                 237.940298155589,
@@ -787,13 +828,19 @@ mod tests {
             0.005,
         );
         close(
-            &constrained.multipliers,
+            &constrained.rows.multipliers,
             &[0.0, 0.0, 1552.5249107511431, 0.0, 3295.768154589646],
             0.04,
         );
-        assert!(constrained.slacks.iter().all(|value| *value >= -TOLERANCE));
+        assert!(
+            constrained
+                .rows
+                .slacks
+                .iter()
+                .all(|value| *value >= -TOLERANCE)
+        );
         for i in [2, 4] {
-            assert!(constrained.slacks[i].abs() <= 2.5915958502884804e-09);
+            assert!(constrained.rows.slacks[i].abs() <= 2.5915958502884804e-09);
         }
         // Three orders of magnitude below what the arithmetic resolves, the
         // verdict hangs on the sign of a rounding error: a held row is left
@@ -804,9 +851,9 @@ mod tests {
         match constrain(&case.solution, &case.rows, 1e-12).expect("a verdict") {
             Program::Failed(failure) => assert_eq!(failure, SolveFailure::RowOutsideTolerance),
             Program::Solved(constrained) => {
-                assert!(constrained.slacks.iter().all(|slack| *slack >= -1e-12));
+                assert!(constrained.rows.slacks.iter().all(|slack| *slack >= -1e-12));
             }
-            other => panic!("{other:?}"),
+            other @ Program::Refused(_) => panic!("{other:?}"),
         }
     }
 
@@ -823,7 +870,13 @@ mod tests {
             let constrained = solved(constrain(&case.solution, &case.rows, TOLERANCE).unwrap());
             assert_eq!(constrained.coefficients, start, "{}", case.name);
             assert_eq!(constrained.iterations, None);
-            assert!(constrained.multipliers.iter().all(|value| *value == 0.0));
+            assert!(
+                constrained
+                    .rows
+                    .multipliers
+                    .iter()
+                    .all(|value| *value == 0.0)
+            );
         }
     }
 
@@ -850,8 +903,10 @@ mod tests {
                         called += usize::from(plain.iterations.is_some());
                         Program::Solved(Constrained {
                             coefficients: times(&plain.coefficients, unit),
-                            slacks: times(&plain.slacks, unit),
-                            multipliers: times(&plain.multipliers, weight * unit),
+                            rows: RowValues {
+                                slacks: times(&plain.rows.slacks, unit),
+                                multipliers: times(&plain.rows.multipliers, weight * unit),
+                            },
                             iterations: plain.iterations,
                         })
                     }
@@ -875,10 +930,10 @@ mod tests {
             match (reference.solution, program) {
                 (Some((x, s, u)), Program::Solved(fit)) => {
                     close(&fit.coefficients, &x, 1e-9);
-                    close(&fit.slacks, &s, TOLERANCE);
-                    close(&fit.multipliers, &u, 1e-9);
+                    close(&fit.rows.slacks, &s, TOLERANCE);
+                    close(&fit.rows.multipliers, &u, 1e-9);
                 }
-                (None, Program::Infeasible { .. }) => {}
+                (None, Program::Refused(Refusal::Infeasible { .. })) => {}
                 (_, actual) => panic!("{}: {actual:?}", problem.name),
             }
         }
@@ -889,16 +944,16 @@ mod tests {
         let cases = spline_cases();
         for kind in cases.chunks(ORDERS.len()) {
             let forward = solved(constrain(&kind[0].solution, &kind[0].rows, TOLERANCE).unwrap());
-            let count = forward.slacks.len();
+            let count = forward.rows.slacks.len();
             for (case, (_, order)) in kind.iter().zip(ORDERS).skip(1) {
                 let other = solved(constrain(&case.solution, &case.rows, TOLERANCE).unwrap());
                 let mut restored = vec![0.0; count];
-                for (position, slack) in other.slacks.iter().enumerate() {
+                for (position, slack) in other.rows.slacks.iter().enumerate() {
                     restored[order(position, count)] = *slack;
                 }
                 // Measured: 1.1e-15 at most.
                 let gap = distance(&forward.coefficients, &other.coefficients)
-                    .max(distance(&forward.slacks, &restored));
+                    .max(distance(&forward.rows.slacks, &restored));
                 assert!(gap <= 1e-12, "{}: {gap:e}", case.name);
             }
         }
@@ -925,8 +980,8 @@ mod tests {
         {
             for tolerance in [1e-6, 1e-8, 1e-9, 1e-10, 1e-11] {
                 let fit = solved(constrain(&case.solution, &case.rows, tolerance).unwrap());
-                assert_eq!(fit.slacks.len(), grid.slacks.len());
-                for (i, slack) in fit.slacks.iter().enumerate() {
+                assert_eq!(fit.rows.slacks.len(), grid.slacks.len());
+                for (i, slack) in fit.rows.slacks.iter().enumerate() {
                     assert_eq!(
                         slack.abs() <= tolerance,
                         indices.contains(&i),
@@ -976,11 +1031,14 @@ mod tests {
         let without = solved(constrain(&plain.solution, &plain.rows, TOLERANCE).unwrap());
         assert_eq!(with.coefficients, without.coefficients);
         assert!(
-            with.slacks[..4]
+            with.rows.slacks[..4]
                 .iter()
                 .all(|slack| slack.abs() <= TOLERANCE)
         );
-        assert_eq!((with.multipliers[1], with.multipliers[3]), (0.0, 0.0));
+        assert_eq!(
+            (with.rows.multipliers[1], with.rows.multipliers[3]),
+            (0.0, 0.0)
+        );
         close(
             &with.coefficients,
             &[
@@ -992,12 +1050,12 @@ mod tests {
             1e-11,
         );
         close(
-            &without.multipliers,
+            &without.rows.multipliers,
             &[-12.466885386973606, -26.161189695046573, 36.13897165599958],
             1e-10,
         );
         close(
-            &with.multipliers,
+            &with.rows.multipliers,
             &[
                 -12.466885386973606,
                 0.0,
@@ -1021,9 +1079,9 @@ mod tests {
             equal_to(&[0.0, 0.0], 1.0),
         ];
         let program = constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).unwrap();
-        assert_eq!(program, Program::Inconsistent { row: 3 });
+        assert_eq!(program, Program::Refused(Refusal::Inconsistent { row: 3 }));
         let program = constrain(&plane(rows.clone()).solution, &rows[4..], TOLERANCE).unwrap();
-        assert_eq!(program, Program::Inconsistent { row: 1 });
+        assert_eq!(program, Program::Refused(Refusal::Inconsistent { row: 1 }));
     }
 
     #[test]
@@ -1036,7 +1094,7 @@ mod tests {
         let behind = vec![at_least(&[1.0, 1.0], 3.0), equal_to(&[1.0, 1.0], 1.0)];
         for (rows, row) in [(&opposite, 0), (&behind, 0)] {
             let program = constrain(&plane(rows.clone()).solution, rows, TOLERANCE).unwrap();
-            assert_eq!(program, Program::Infeasible { row });
+            assert_eq!(program, Program::Refused(Refusal::Infeasible { row }));
         }
     }
 
@@ -1054,10 +1112,10 @@ mod tests {
             ];
             let with = solved(constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).unwrap());
             assert_eq!(with.coefficients, without.coefficients, "bound {bound:e}");
-            assert_eq!(with.slacks[1], expected_slack);
+            assert_eq!(with.rows.slacks[1], expected_slack);
             close(&with.coefficients, &[0.4, 1.2], 1e-11);
-            assert_eq!(with.multipliers[1], 0.0);
-            assert_eq!(with.multipliers[2], without.multipliers[1]);
+            assert_eq!(with.rows.multipliers[1], 0.0);
+            assert_eq!(with.rows.multipliers[2], without.rows.multipliers[1]);
         }
         // Outside the tolerance by any margin, it is the row reported, ahead
         // of an equality that contradicts another.
@@ -1070,7 +1128,11 @@ mod tests {
                 at_least(&[0.0, 0.0], 1.0),
             ];
             let program = constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).unwrap();
-            assert_eq!(program, Program::Infeasible { row: 3 }, "bound {bound:e}");
+            assert_eq!(
+                program,
+                Program::Refused(Refusal::Infeasible { row: 3 }),
+                "bound {bound:e}"
+            );
         }
     }
 
@@ -1100,20 +1162,20 @@ mod tests {
         let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-7], 1.0)];
         let program =
             constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).expect("a verdict");
-        assert_eq!(program, Program::Inconsistent { row: 1 });
+        assert_eq!(program, Program::Refused(Refusal::Inconsistent { row: 1 }));
         // An inequality beside them changes nothing.
         let mut rows = vec![at_least(&[0.0, 1.0], -5.0)];
         rows.extend([equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-7], 1.0)]);
         let program =
             constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).expect("a verdict");
-        assert_eq!(program, Program::Inconsistent { row: 2 });
+        assert_eq!(program, Program::Refused(Refusal::Inconsistent { row: 2 }));
         // When it agrees it is held with the first, and is not handed to
         // the library.
         let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-7], 1e-10)];
         let constrained =
             solved(constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).expect("solved"));
-        assert_eq!(constrained.multipliers[1], 0.0);
-        assert!(largest(&constrained.slacks) <= TOLERANCE);
+        assert_eq!(constrained.rows.multipliers[1], 0.0);
+        assert!(largest(&constrained.rows.slacks) <= TOLERANCE);
         // Independent by one part in ten thousand, they are solved.
         let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-4], 1.0)];
         let constrained =
@@ -1130,9 +1192,9 @@ mod tests {
         let plane = plane(rows);
         let constrained = solved(constrain(&plane.solution, &plane.rows, TOLERANCE).unwrap());
         assert!(distance(&constrained.coefficients, &[0.4, 1.2]) < 1e-11);
-        assert!(constrained.multipliers[0].abs() < 1e-10);
-        assert!((constrained.multipliers[1] - 4.0).abs() < 1e-9);
-        assert!((constrained.slacks[0] - 0.2).abs() < 1e-11);
+        assert!(constrained.rows.multipliers[0].abs() < 1e-10);
+        assert!((constrained.rows.multipliers[1] - 4.0).abs() < 1e-9);
+        assert!((constrained.rows.slacks[0] - 0.2).abs() < 1e-11);
         assert!(constrained.iterations > Some(0));
     }
 

@@ -51,31 +51,33 @@ fn calibration_step_kinds_match_checked_in_schema() {
 
 #[test]
 fn published_quote_examples_pass_domain_validation() {
-    use finstack_quant_calibration::{quotes::MarketQuote, schema};
-    for (file, class) in [
-        ("rate_quote", "rates"),
-        ("cds_quote", "cds"),
-        ("cds_tranche_quote", "cds_tranche"),
-        ("inflation_quote", "inflation"),
-        ("vol_quote", "vol"),
-        ("xccy_quote", "xccy"),
+    use finstack_quant_calibration::{api::market_datum::MarketDatum, schema};
+    for kind in [
+        "rate_quote",
+        "cds_quote",
+        "cds_tranche_quote",
+        "inflation_quote",
+        "vol_quote",
+        "xccy_quote",
     ] {
-        let path = format!("schemas/market/1/{file}.schema.json");
+        let path = format!("schemas/market/1/{kind}.schema.json");
         let artifact = schema::artifacts()
             .iter()
             .find(|artifact| artifact.relative_path == path)
             .expect("published quote family");
         let schema = artifact.generate().expect("quote schema");
         let examples = schema["examples"].as_array().expect("quote examples");
-        assert!(!examples.is_empty(), "{file}");
+        assert!(!examples.is_empty(), "{kind}");
         for example in examples {
             let mut tagged = example.clone();
-            tagged["class"] = Value::String(class.to_string());
-            let quote: MarketQuote = serde_json::from_value(tagged).expect("typed quote example");
-            quote
+            tagged["kind"] = Value::String(kind.to_string());
+            let datum: MarketDatum = serde_json::from_value(tagged).expect("typed quote example");
+            datum
+                .as_quote()
+                .expect("quote datum")
                 .validate()
-                .unwrap_or_else(|error| panic!("{file}: {error}"));
-            if class == "cds_tranche" {
+                .unwrap_or_else(|error| panic!("{kind}: {error}"));
+            if kind == "cds_tranche_quote" {
                 assert_eq!(
                     example["upfront_fraction"], 0.0425,
                     "4.25% is a decimal fraction"

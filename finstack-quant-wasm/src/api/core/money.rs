@@ -4,7 +4,7 @@ use crate::api::core::config::js_opt_finstack_config;
 use crate::api::core::currency::JsCurrency;
 use crate::utils::input::{js_f64, js_opt_bool, js_opt_string, js_opt_uint, js_string, js_uint};
 use crate::utils::to_js_err;
-use crate::utils::wire::js_decimal;
+use crate::utils::wire::{js_decimal, js_parse};
 use finstack_quant_core::config::RoundingMode;
 use finstack_quant_core::money::{FormatOpts, Money as RustMoney};
 use wasm_bindgen::prelude::*;
@@ -32,6 +32,29 @@ pub struct JsMoney {
     pub(crate) inner: RustMoney,
 }
 
+wasm_getters!(JsMoney, Money |s| {
+    /// Numeric amount in major units as `f64`.
+    ///
+    /// The Rust core stores money as `Decimal`; this getter exposes the finite
+    /// JavaScript number view for interop.
+    ///
+    /// @returns Amount in major units (e.g. dollars, not cents).
+    amount -> f64 = s.inner.amount();
+    /// Lossless amount as a decimal string (e.g. `"1234.56"`).
+    ///
+    /// Renders the internal Rust `Decimal` directly, so no `f64` round-trip
+    /// occurs. Parse with a JavaScript decimal library for exact arithmetic.
+    ///
+    /// @returns The exact decimal amount as a string.
+    amount_decimal as amountDecimal -> String = s.inner.amount_decimal().to_string();
+    /// Currency of this amount.
+    ///
+    /// @returns The `Currency` this amount is tagged with.
+    currency -> JsCurrency = JsCurrency {
+        inner: s.inner.currency(),
+    };
+});
+
 #[wasm_bindgen(js_class = Money)]
 impl JsMoney {
     /// Creates a new money value, optionally scaling to the ingest scale in `config`.
@@ -41,12 +64,6 @@ impl JsMoney {
     /// currency-minor-unit rounding occurs; when `config` supplies a
     /// currency ingest scale (and rounding mode), `Money::new_with_config`
     /// applies it on construction without consuming `config`.
-    ///
-    /// # Arguments
-    ///
-    /// * `amount` - Numeric amount in major units (must be finite).
-    /// * `currency` - ISO-4217 `Currency` object that tags the amount and controls arithmetic compatibility.
-    /// * `config` - Optional `FinstackConfig` handle supplying currency ingest scale and rounding mode.
     ///
     /// @param amount - Numeric amount in major units (must be finite).
     /// @param currency - ISO-4217 Currency object that tags the amount and controls arithmetic compatibility.
@@ -77,38 +94,6 @@ impl JsMoney {
         }
         .map_err(to_js_err)?;
         Ok(JsMoney { inner })
-    }
-
-    /// Numeric amount in major units as `f64`.
-    ///
-    /// The Rust core stores money as `Decimal`; this getter exposes the finite
-    /// JavaScript number view for interop.
-    ///
-    /// @returns Amount in major units (e.g. dollars, not cents).
-    #[wasm_bindgen(getter, js_name = amount)]
-    pub fn amount(&self) -> f64 {
-        self.inner.amount()
-    }
-
-    /// Lossless amount as a decimal string (e.g. `"1234.56"`).
-    ///
-    /// Renders the internal Rust `Decimal` directly, so no `f64` round-trip
-    /// occurs. Parse with a JavaScript decimal library for exact arithmetic.
-    ///
-    /// @returns The exact decimal amount as a string.
-    #[wasm_bindgen(getter, js_name = amountDecimal)]
-    pub fn amount_decimal(&self) -> String {
-        self.inner.amount_decimal().to_string()
-    }
-
-    /// Currency of this amount.
-    ///
-    /// @returns The `Currency` this amount is tagged with.
-    #[wasm_bindgen(getter, js_name = currency)]
-    pub fn currency(&self) -> JsCurrency {
-        JsCurrency {
-            inner: self.inner.currency(),
-        }
     }
 
     /// Convert with an already-resolved exact FX rate (Rust `Money::convert_at_rate`).
@@ -302,10 +287,6 @@ impl JsMoney {
     ///
     /// Refuses mixed currencies and division by zero.
     ///
-    /// # Arguments
-    ///
-    /// * `other` - Non-zero `Money` denominator in the same currency.
-    ///
     /// @param other - Non-zero `Money` denominator in the same currency.
     /// @returns Dimensionless floating-point ratio `this / other`.
     /// @throws `FinstackError` (kind `validation`) if currencies differ, `other` is zero, or division overflows.
@@ -317,10 +298,6 @@ impl JsMoney {
     /// Compare two same-currency monetary amounts (Rust `Money::checked_cmp`).
     ///
     /// Refuses mixed currencies rather than inventing an order across FX pairs.
-    ///
-    /// # Arguments
-    ///
-    /// * `other` - `Money` value in the same currency to compare against.
     ///
     /// @param other - `Money` value in the same currency to compare against.
     /// @returns `-1` when `this < other`, `0` when equal, or `1` when `this > other`.
@@ -342,11 +319,6 @@ impl JsMoney {
     /// The scale is the ISO 4217 minor-unit exponent of the currency: two for
     /// USD and EUR, zero for JPY. Use `roundToScale` for another scale. The
     /// mode has no default.
-    ///
-    /// # Arguments
-    ///
-    /// * `mode` - Canonical lowercase rounding mode: `"bankers"`,
-    ///   `"midpoint_away_from_zero"`, `"toward_zero"`, `"floor"` or `"ceil"`.
     ///
     /// @param mode - Canonical lowercase rounding mode: `"bankers"`, `"midpoint_away_from_zero"`, `"toward_zero"`, `"floor"` or `"ceil"`.
     /// @returns The rounded amount in the same currency.
@@ -370,9 +342,7 @@ impl JsMoney {
         &self,
         #[wasm_bindgen(unchecked_param_type = "string")] mode: JsValue,
     ) -> Result<JsMoney, JsValue> {
-        let mode = js_string(&mode, "mode")?
-            .parse::<RoundingMode>()
-            .map_err(to_js_err)?;
+        let mode = js_parse::<RoundingMode>(&mode, "mode")?;
         Ok(JsMoney {
             inner: self.inner.round(mode),
         })
@@ -382,12 +352,6 @@ impl JsMoney {
     ///
     /// Neither argument has a default; `round` uses the currency's minor units. An explicit round may produce zero
     /// (`1e-28` at scale 2 is `0`); a rounded zero carries no sign.
-    ///
-    /// # Arguments
-    ///
-    /// * `scale` - Decimal places in major currency units, an integer in `0..=28`.
-    /// * `mode` - Canonical lowercase rounding mode: `"bankers"`,
-    ///   `"midpoint_away_from_zero"`, `"toward_zero"`, `"floor"` or `"ceil"`.
     ///
     /// @param scale - Decimal places in major currency units, an integer in `0..=28`.
     /// @param mode - Canonical lowercase rounding mode: `"bankers"`, `"midpoint_away_from_zero"`, `"toward_zero"`, `"floor"` or `"ceil"`.
@@ -414,9 +378,7 @@ impl JsMoney {
         #[wasm_bindgen(unchecked_param_type = "string")] mode: JsValue,
     ) -> Result<JsMoney, JsValue> {
         let scale: u32 = js_uint(&scale, "scale")?;
-        let mode = js_string(&mode, "mode")?
-            .parse::<RoundingMode>()
-            .map_err(to_js_err)?;
+        let mode = js_parse::<RoundingMode>(&mode, "mode")?;
         self.inner
             .round_to_scale(scale, mode)
             .map(|inner| JsMoney { inner })
@@ -433,15 +395,6 @@ impl JsMoney {
     /// `"ceil"`; case-sensitive); `null`/`undefined` selects the declared
     /// presentation default, bankers (nearest-even). Formatting never mutates
     /// the stored amount, and a displayed zero carries no sign.
-    ///
-    /// # Arguments
-    ///
-    /// * `decimals` - JavaScript number of fractional digits, an integer in
-    ///   `0..=28`; null or undefined selects ISO minor units.
-    /// * `show_currency` - Whether to prepend the ISO code; omitted means true.
-    /// * `group` - Optional single-character thousands separator; omitted means no grouping.
-    /// * `rounding` - Canonical lowercase rounding mode; omitted selects the
-    ///   presentation default (bankers).
     ///
     /// @returns Formatted amount such as `"USD 1,234.57"`.
     /// @throws If `decimals` is not a non-negative integer or exceeds 28, if `group` is not a single character, or if `rounding` is not a recognised mode name.
@@ -504,13 +457,6 @@ impl JsMoney {
     /// being silently rounded, and the text never passes through `f64`. The
     /// currency is a tag only — no FX conversion is performed.
     ///
-    /// # Arguments
-    ///
-    /// * `amount` - Exact fixed-point or scientific decimal text in major currency units.
-    /// * `currency` - ISO-4217 `Currency` object that tags the amount, as for
-    ///   the `Money` constructor (build one with `new Currency(code)`).
-    /// * `config` - Optional `FinstackConfig` handle supplying currency ingest scale and rounding mode.
-    ///
     /// @returns The constructed `Money`.
     /// @throws `TypeError` (kind `invalid_type`) if `amount` is not a string or `config` is neither `null`/`undefined` nor a `FinstackConfig` instance; `FinstackError` (kind `validation`) if `amount` is malformed, non-finite, needs more precision than `Decimal` can hold, underflows its supported scale, or if `config` ingest rounding is misconfigured.
     /// @param amount - Exact fixed-point or scientific decimal text in major currency units.
@@ -548,10 +494,6 @@ impl JsMoney {
     }
 
     /// An exact zero amount in a currency (Rust `Money::zero`).
-    ///
-    /// # Arguments
-    ///
-    /// * `currency` - ISO-4217 `Currency` object that tags the amount.
     ///
     /// @returns `Money` with amount `0` in `currency`.
     /// @param currency - ISO-4217 `Currency` object that tags the amount.

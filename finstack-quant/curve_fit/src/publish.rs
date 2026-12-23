@@ -26,8 +26,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::constraint::Comparison;
-use crate::design::{CohortDesign, TermState};
+use crate::design::CohortDesign;
 use crate::diagnostics::{CohortSummary, ConstraintOutcome, Outcome};
+use crate::solve::dot;
 use crate::spec::{ModelSpec, Term, Transform, Unseen};
 use crate::terms::{NaturalCubic, SplineState};
 
@@ -602,47 +603,39 @@ pub(crate) fn tabulate(
     coefficients: &[f64],
 ) -> Result<Tabulated> {
     let transform = spec.response.transform;
-    let mut curve = CohortCurve {
-        x_min: f64::NAN,
-        x_max: f64::NAN,
-        nodes: Vec::new(),
-        effects: Vec::new(),
-    };
-    let mut fitted_spline = None;
-    for ((state, offset), term) in design.terms().zip(&spec.terms) {
-        match state {
-            TermState::Spline(spline) => {
-                let basis = spline.basis();
-                let values = &coefficients[offset..offset + basis.width()];
-                (curve.x_min, curve.x_max) = spline.range();
-                let mut row = vec![0.0; basis.width()];
-                for x in node_positions(basis.knots(), curve.x_min, curve.x_max) {
-                    // Not clamped: a knot beyond the range is an
-                    // interpolation node and carries the spline's own value.
-                    basis.row(x, &mut row);
-                    curve.nodes.push(CurvePoint {
-                        x,
-                        value: transform.inverse(dot(&row, values)),
-                    });
-                }
-                fitted_spline = Some((spline, values));
+    let spline = design.spline();
+    let basis = spline.basis();
+    let values = &coefficients[design.spline_columns()];
+    let (x_min, x_max) = spline.range();
+    let mut fitted_row = vec![0.0; values.len()];
+    let nodes = node_positions(basis.knots(), x_min, x_max)
+        .into_iter()
+        .map(|x| {
+            // Not clamped: a knot beyond the range is an interpolation node
+            // and carries the spline's own value.
+            basis.row(x, &mut fitted_row);
+            CurvePoint {
+                x,
+                value: transform.inverse(dot(&fitted_row, values)),
             }
-            TermState::Categorical(levels) => {
-                let free = &coefficients[offset..offset + levels.width()];
-                for (level, value) in levels.levels().iter().zip(levels.expand(free)) {
-                    curve.effects.push(Effect {
-                        term: term.name().to_string(),
-                        level: level.clone(),
-                        value,
-                    });
-                }
-            }
+        })
+        .collect();
+    let mut effects = Vec::new();
+    for (term, levels) in design.categoricals() {
+        let free = &coefficients[design.columns(term)];
+        for (level, value) in levels.levels().iter().zip(levels.expand(free)) {
+            effects.push(Effect {
+                term: spec.terms[term].name().to_string(),
+                level: level.clone(),
+                value,
+            });
         }
     }
-    let Some((spline, values)) = fitted_spline else {
-        return Err(invalid(
-            "a fitted cohort has no spline term to tabulate".to_string(),
-        ));
+    let curve = CohortCurve {
+        x_min,
+        x_max,
+        nodes,
+        effects,
     };
 
     // The check grid: every node interval in equal steps, end points
@@ -650,7 +643,6 @@ pub(crate) fn tabulate(
     // fitted value is the cohort's own spline. Both clamp to the range.
     let interpolant = Interpolant::new(&curve, transform, "fitted")?;
     let mut served_row = vec![0.0; curve.nodes.len()];
-    let mut fitted_row = vec![0.0; values.len()];
     let mut min_value = f64::INFINITY;
     let mut tabulation_error = 0.0_f64;
     for pair in curve.nodes.windows(2) {
@@ -685,10 +677,6 @@ fn node_positions(knots: &[f64], x_min: f64, x_max: f64) -> Vec<f64> {
     }
     nodes.sort_by(f64::total_cmp);
     nodes
-}
-
-fn dot(left: &[f64], right: &[f64]) -> f64 {
-    left.iter().zip(right).map(|(a, b)| a * b).sum()
 }
 
 fn invalid(message: String) -> Error {

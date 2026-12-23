@@ -25,6 +25,18 @@ pub struct JsCurrency {
     pub(crate) inner: RustCurrency,
 }
 
+wasm_getters!(JsCurrency, Currency |s| {
+    /// ISO-4217 numeric code metadata; not an identity (distinct currencies may
+    /// share it).
+    ///
+    /// @returns Numeric code (e.g. `840` for USD, `978` for EUR).
+    numeric -> u16 = s.inner.numeric();
+    /// Number of decimal places (minor units) for this currency.
+    ///
+    /// @returns Decimal-place count (e.g. `2` for USD, `0` for JPY).
+    decimals -> u8 = s.inner.decimals();
+});
+
 #[wasm_bindgen(js_class = Currency)]
 impl JsCurrency {
     /// Parse a case-insensitive ISO-4217 alphabetic currency code.
@@ -55,10 +67,6 @@ impl JsCurrency {
     /// (Rust `Currency::try_from`). Numeric codes are metadata that distinct
     /// currencies may share; a shared code is ambiguous.
     ///
-    /// # Arguments
-    ///
-    /// * `code` - ISO-4217 numeric code, such as `840` for USD or `978` for EUR.
-    ///
     /// @returns The matching `Currency`.
     /// @throws `TypeError` (kind `invalid_type`) if `code` is not an integer in
     /// `0..=65535`; `FinstackError` (kind `validation`) if no supported
@@ -72,23 +80,6 @@ impl JsCurrency {
         RustCurrency::try_from(code)
             .map(|inner| JsCurrency { inner })
             .map_err(to_js_err)
-    }
-
-    /// ISO-4217 numeric code metadata; not an identity (distinct currencies may
-    /// share it).
-    ///
-    /// @returns Numeric code (e.g. `840` for USD, `978` for EUR).
-    #[wasm_bindgen(getter, js_name = numeric)]
-    pub fn numeric(&self) -> u16 {
-        self.inner.numeric()
-    }
-
-    /// Number of decimal places (minor units) for this currency.
-    ///
-    /// @returns Decimal-place count (e.g. `2` for USD, `0` for JPY).
-    #[wasm_bindgen(getter, js_name = decimals)]
-    pub fn decimals(&self) -> u8 {
-        self.inner.decimals()
     }
 
     /// Uppercase ISO-4217 alphabetic code.

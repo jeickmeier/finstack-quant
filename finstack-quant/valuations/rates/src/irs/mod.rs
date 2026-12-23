@@ -99,7 +99,5 @@ pub(crate) mod metrics;
 pub(crate) mod pricer;
 mod types;
 
-pub use types::{
-    ConventionSwapParams, InterestRateSwap, InterestRateSwapBuilder, IrsLegConventions,
-};
+pub use types::{ConventionSwapParams, InterestRateSwap, InterestRateSwapBuilder};
 pub(crate) use types::{resolve_fixed_leg, resolve_float_leg};

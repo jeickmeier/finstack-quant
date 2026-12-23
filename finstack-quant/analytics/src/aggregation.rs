@@ -6,9 +6,7 @@ use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::wire::NonFiniteFields;
 use serde::{Deserialize, Serialize};
 
-#[cfg(test)]
 use super::returns::comp_total;
-use super::returns::comp_total_prevalidated;
 
 fn invalid(message: impl Into<String>) -> finstack_quant_core::Error {
     finstack_quant_core::Error::Validation(message.into())
@@ -440,7 +438,7 @@ pub(crate) fn group_period_buckets(
             if pid != current_pid {
                 result.push(PeriodicReturn {
                     date: dates[i - 1],
-                    value: comp_total_prevalidated(&returns[start..i])?,
+                    value: comp_total(&returns[start..i])?,
                 });
                 start = i;
                 current_pid = pid;
@@ -448,7 +446,7 @@ pub(crate) fn group_period_buckets(
         }
         result.push(PeriodicReturn {
             date: dates[len - 1],
-            value: comp_total_prevalidated(&returns[start..])?,
+            value: comp_total(&returns[start..])?,
         });
         return Ok(result);
     }
@@ -470,7 +468,7 @@ pub(crate) fn group_period_buckets(
         if dates[i] >= bucket_end {
             result.push(PeriodicReturn {
                 date: dates[i - 1],
-                value: comp_total_prevalidated(&returns[start..i])?,
+                value: comp_total(&returns[start..i])?,
             });
             start = i;
             bucket_end = PeriodId::from_date(dates[i], frequency, None)?.bounds()?.1;
@@ -478,95 +476,67 @@ pub(crate) fn group_period_buckets(
     }
     result.push(PeriodicReturn {
         date: dates[len - 1],
-        value: comp_total_prevalidated(&returns[start..])?,
+        value: comp_total(&returns[start..])?,
     });
     Ok(result)
 }
 
-/// Fast path returning only bucketed returns from already-validated dates & returns.
-pub(crate) fn group_period_bucket_values_prevalidated(
-    dates: &[Date],
-    returns: &[f64],
-    frequency: PeriodKind,
-    fiscal_config: Option<FiscalConfig>,
-) -> finstack_quant_core::Result<Vec<f64>> {
-    if fiscal_config.is_some() || frequency == PeriodKind::Daily {
-        let grouped = group_period_buckets(dates, returns, frequency, fiscal_config)?;
-        return Ok(grouped.into_iter().map(|p| p.value).collect());
-    }
-    if dates.is_empty() {
-        return Ok(Vec::new());
-    }
-    let len = dates.len();
-    let mut bucket_end = PeriodId::from_date(dates[0], frequency, None)?.bounds()?.1;
-    let mut values = Vec::with_capacity((len / 16).max(8));
-    let mut start = 0;
-    let r0 = returns[0];
-    if r0 <= -1.0 {
-        return Ok(vec![-1.0]);
-    }
-    let mut d = r0;
-    let mut fast_ok = r0.abs() <= 0.5 && (r0 == 0.0 || r0.is_normal());
-
-    for i in 1..len {
-        let date = dates[i];
-        let r = returns[i];
-        if date >= bucket_end {
-            let bucket_val = if fast_ok {
-                d
-            } else {
-                comp_total_prevalidated(&returns[start..i])?
-            };
-            values.push(bucket_val);
-            start = i;
-            bucket_end = PeriodId::from_date(date, frequency, None)?.bounds()?.1;
-            if r <= -1.0 {
-                values.push(-1.0);
-                return Ok(values);
-            }
-            d = r;
-            fast_ok = r.abs() <= 0.5 && (r == 0.0 || r.is_normal());
-            continue;
-        }
-        if r <= -1.0 {
-            values.push(-1.0);
-            return Ok(values);
-        }
-        if fast_ok {
-            if r.abs() > 0.5 {
-                fast_ok = false;
-            } else {
-                let new_d = (d + r) + d * r;
-                let scale = d.abs() + r.abs();
-                if !new_d.is_finite()
-                    || new_d <= -0.5
-                    || (scale > 0.0 && new_d.abs() <= 1e-13 * scale && new_d != 0.0)
-                    || (new_d != 0.0 && !new_d.is_normal())
-                {
-                    fast_ok = false;
-                } else {
-                    d = new_d;
-                }
-            }
-        }
-    }
-    let last_val = if fast_ok {
-        d
-    } else {
-        comp_total_prevalidated(&returns[start..])?
-    };
-    values.push(last_val);
-    Ok(values)
+/// One sum of bucket returns, in return units and relative to a known scale.
+///
+/// The direct total is absent when it exceeds binary64 range; the scaled total
+/// is always representable.
+struct ReturnTotal {
+    direct: Option<f64>,
+    scaled: f64,
+    scale: f64,
 }
 
-fn checked_positive_exp(log_value: f64, label: &str) -> finstack_quant_core::Result<f64> {
-    let value = exp(log_value);
-    if !value.is_finite() || value == 0.0 {
-        Err(finstack_quant_core::Error::Internal(format!(
-            "{label} is not representable"
-        )))
-    } else {
+impl ReturnTotal {
+    fn of(values: impl Iterator<Item = f64>, largest: f64) -> finstack_quant_core::Result<Self> {
+        let scale = largest.max(f64::MIN_POSITIVE);
+        let mut direct = Some(NeumaierAccumulator::new());
+        let mut scaled = NeumaierAccumulator::new();
+        for value in values {
+            if direct.as_mut().is_some_and(|sum| sum.add(value).is_err()) {
+                direct = None;
+            }
+            scaled.add(value / scale)?;
+        }
+        Ok(Self {
+            direct: direct
+                .and_then(|sum| sum.get_total().ok())
+                .filter(|total| total.is_finite()),
+            scaled: scaled.get_total()?,
+            scale,
+        })
+    }
+
+    fn is_zero(&self) -> bool {
+        self.direct.unwrap_or(self.scaled) == 0.0
+    }
+
+    /// Average over `count` buckets, rejecting a nonzero total that underflows.
+    fn mean(&self, count: usize, label: &str) -> finstack_quant_core::Result<f64> {
+        let mean = match self.direct {
+            Some(total) => total / count as f64,
+            None => self.scale * (self.scaled / count as f64),
+        };
+        if mean == 0.0 && !self.is_zero() {
+            return Err(unrepresentable(label));
+        }
+        Ok(mean)
+    }
+}
+
+fn unrepresentable(label: &str) -> finstack_quant_core::Error {
+    finstack_quant_core::Error::Internal(format!("{label} is not representable"))
+}
+
+fn checked_ratio(value: f64, label: &str) -> finstack_quant_core::Result<f64> {
+    if value.is_finite() && value != 0.0 {
         Ok(value)
+    } else {
+        Err(unrepresentable(label))
     }
 }
 
@@ -580,255 +550,71 @@ pub(crate) fn period_stats_slice(returns: &[f64]) -> finstack_quant_core::Result
             "period statistics require finite bucket returns at least -1",
         ));
     }
+    let mut stats = PeriodStats::empty();
     if returns.is_empty() {
-        return Ok(PeriodStats::empty());
+        return Ok(stats);
     }
-    let mut stats = PeriodStats::empty();
-    stats.n_obs = returns.len();
-    stats.best = f64::NEG_INFINITY;
-    stats.worst = f64::INFINITY;
-    let mut raw_total = NeumaierAccumulator::new();
-    let mut raw_gains = NeumaierAccumulator::new();
-    let mut raw_losses = NeumaierAccumulator::new();
-    let mut raw_total_ok = true;
-    let mut raw_gains_ok = true;
-    let mut raw_losses_ok = true;
-    let mut win_streak = 0;
-    let mut loss_streak = 0;
-    for &value in returns {
-        if value > stats.best {
-            stats.best = value;
-        }
-        if value < stats.worst {
-            stats.worst = value;
-        }
-        raw_total_ok &= raw_total.add(value).is_ok();
-        if value > 0.0 {
-            stats.wins += 1;
-            win_streak += 1;
-            loss_streak = 0;
-            stats.consecutive_wins = stats.consecutive_wins.max(win_streak);
-            raw_gains_ok &= raw_gains.add(value).is_ok();
-        } else if value < 0.0 {
-            stats.losses += 1;
-            loss_streak += 1;
-            win_streak = 0;
-            stats.consecutive_losses = stats.consecutive_losses.max(loss_streak);
-            raw_losses_ok &= raw_losses.add(-value).is_ok();
-        } else {
-            win_streak = 0;
-            loss_streak = 0;
-        }
-    }
-    if raw_total_ok
-        && raw_gains_ok
-        && raw_losses_ok
-        && let Ok(net) = raw_total.get_total()
-        && net.is_finite()
-        && let Ok(gain_sum) = raw_gains.get_total()
-        && gain_sum.is_finite()
-        && let Ok(loss_sum) = raw_losses.get_total()
-        && loss_sum.is_finite()
-    {
-        let n_f = stats.n_obs as f64;
-        stats.avg_return = net / n_f;
-        stats.win_rate = stats.wins as f64 / n_f;
-        let avg_ok = !(stats.avg_return == 0.0 && net != 0.0);
-        let win_ok = if stats.wins > 0 {
-            stats.avg_win = gain_sum / stats.wins as f64;
-            stats.avg_win != 0.0 && stats.avg_win.is_finite()
-        } else {
-            true
-        };
-        let loss_ok = if stats.losses > 0 {
-            stats.avg_loss = -loss_sum / stats.losses as f64;
-            stats.avg_loss != 0.0 && stats.avg_loss.is_finite()
-        } else {
-            true
-        };
-        if avg_ok && win_ok && loss_ok {
-            stats.bound_means(returns);
-            if stats.wins > 0 && stats.losses > 0 {
-                let pf = gain_sum / loss_sum;
-                let pr = stats.avg_win / -stats.avg_loss;
-                let cpc = pf * (pf * (stats.losses as f64 / n_f));
-                let p = stats.wins as f64 / (stats.wins + stats.losses) as f64;
-                let kelly = p * (net / gain_sum);
-                if pf.is_finite()
-                    && pf > 0.0
-                    && pr.is_finite()
-                    && pr > 0.0
-                    && cpc.is_finite()
-                    && cpc > 0.0
-                    && kelly.is_finite()
-                    && !(kelly == 0.0 && net != 0.0)
-                {
-                    stats.profit_factor = pf;
-                    stats.payoff_ratio = pr;
-                    stats.cpc_index = cpc;
-                    stats.kelly_risk_fraction = kelly;
-                    stats.validate()?;
-                    return Ok(stats);
-                }
-            } else {
-                if stats.wins > 0 {
-                    stats.profit_factor = f64::INFINITY;
-                } else if stats.losses > 0 {
-                    stats.profit_factor = 0.0;
-                }
-                stats.validate()?;
-                return Ok(stats);
-            }
-        }
-    }
-    period_stats_scaled(returns)
-}
-
-#[cold]
-fn period_stats_scaled(returns: &[f64]) -> finstack_quant_core::Result<PeriodStats> {
-    let scale = returns.iter().copied().map(f64::abs).fold(0.0, f64::max);
-    let mut stats = PeriodStats::empty();
     stats.n_obs = returns.len();
     stats.best = returns.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     stats.worst = returns.iter().copied().fold(f64::INFINITY, f64::min);
-    let mut total_sum = NeumaierAccumulator::new();
-    let mut gains = NeumaierAccumulator::new();
-    let mut losses = NeumaierAccumulator::new();
-    let mut raw_total = NeumaierAccumulator::new();
-    let mut raw_gains = NeumaierAccumulator::new();
-    let mut raw_losses = NeumaierAccumulator::new();
-    let gain_scale = stats.best.max(0.0);
-    let loss_scale = (-stats.worst).max(0.0);
-    let mut raw_total_ok = true;
-    let mut raw_gains_ok = true;
-    let mut raw_losses_ok = true;
-    let mut win_streak = 0;
-    let mut loss_streak = 0;
+    let (mut win_streak, mut loss_streak) = (0, 0);
     for &value in returns {
-        raw_total_ok &= raw_total.add(value).is_ok();
-        if scale > 0.0 {
-            total_sum.add(value / scale)?;
-        }
-        if value > 0.0 {
-            stats.wins += 1;
-            win_streak += 1;
-            loss_streak = 0;
-            stats.consecutive_wins = stats.consecutive_wins.max(win_streak);
-            gains.add(value / gain_scale)?;
-            raw_gains_ok &= raw_gains.add(value).is_ok();
-        } else if value < 0.0 {
-            stats.losses += 1;
-            loss_streak += 1;
-            win_streak = 0;
-            stats.consecutive_losses = stats.consecutive_losses.max(loss_streak);
-            losses.add(-value / loss_scale)?;
-            raw_losses_ok &= raw_losses.add(-value).is_ok();
-        } else {
-            win_streak = 0;
-            loss_streak = 0;
-        }
+        win_streak = if value > 0.0 { win_streak + 1 } else { 0 };
+        loss_streak = if value < 0.0 { loss_streak + 1 } else { 0 };
+        stats.wins += usize::from(value > 0.0);
+        stats.losses += usize::from(value < 0.0);
+        stats.consecutive_wins = stats.consecutive_wins.max(win_streak);
+        stats.consecutive_losses = stats.consecutive_losses.max(loss_streak);
     }
-    let net = if raw_total_ok {
-        raw_total.get_total().ok().filter(|v| v.is_finite())
-    } else {
-        None
-    };
-    let scaled_total = total_sum.get_total()?;
-    stats.avg_return = if let Some(net) = net {
-        net / stats.n_obs as f64
-    } else {
-        scale * (scaled_total / stats.n_obs as f64)
-    };
-    if stats.avg_return == 0.0
-        && (net.is_some_and(|v| v != 0.0) || (net.is_none() && scaled_total != 0.0))
-    {
-        return Err(finstack_quant_core::Error::Internal(
-            "mean bucket return underflowed".into(),
-        ));
-    }
+    let values = returns.iter().copied();
+    let net = ReturnTotal::of(values.clone(), stats.best.abs().max(stats.worst.abs()))?;
+    let gains = ReturnTotal::of(values.clone().filter(|value| *value > 0.0), stats.best)?;
+    let losses = ReturnTotal::of(
+        values.filter(|value| *value < 0.0).map(|value| -value),
+        -stats.worst,
+    )?;
     stats.win_rate = stats.wins as f64 / stats.n_obs as f64;
-    let raw_gain_sum = if raw_gains_ok {
-        raw_gains.get_total().ok().filter(|v| v.is_finite())
-    } else {
-        None
-    };
-    let scaled_gains = gains.get_total()?;
+    stats.avg_return = net.mean(stats.n_obs, "mean bucket return")?;
     if stats.wins > 0 {
-        stats.avg_win = if let Some(gain_sum) = raw_gain_sum {
-            gain_sum / stats.wins as f64
-        } else {
-            gain_scale * (scaled_gains / stats.wins as f64)
-        };
+        stats.avg_win = gains.mean(stats.wins, "conditional mean")?;
     }
-    let raw_loss_sum = if raw_losses_ok {
-        raw_losses.get_total().ok().filter(|v| v.is_finite())
-    } else {
-        None
-    };
-    let scaled_losses = losses.get_total()?;
     if stats.losses > 0 {
-        stats.avg_loss = if let Some(loss_sum) = raw_loss_sum {
-            -loss_sum / stats.losses as f64
-        } else {
-            -loss_scale * (scaled_losses / stats.losses as f64)
-        };
-    }
-    if (stats.wins > 0 && stats.avg_win == 0.0) || (stats.losses > 0 && stats.avg_loss == 0.0) {
-        return Err(finstack_quant_core::Error::Internal(
-            "conditional mean is not representable".into(),
-        ));
+        stats.avg_loss = -losses.mean(stats.losses, "conditional mean")?;
     }
     stats.bound_means(returns);
     if stats.wins > 0 && stats.losses > 0 {
-        let direct_pf = match (raw_gain_sum, raw_loss_sum) {
-            (Some(g), Some(l)) => g / l,
-            _ => f64::NAN,
+        // Direct division preserves adjacent ratios. Scale only when a gross sum
+        // or an intermediate quotient exceeds binary64 range.
+        let direct = match (gains.direct, losses.direct) {
+            (Some(gain), Some(loss)) => gain / loss,
+            _ => (gains.scale / losses.scale) * (gains.scaled / losses.scaled),
         };
-        stats.profit_factor = if direct_pf.is_finite() && direct_pf > 0.0 {
-            direct_pf
-        } else {
-            // Scale only when raw gross sums or intermediate quotients exceed
-            // binary64 range; ordinary direct division preserves adjacent ratios.
-            let direct = (gain_scale / loss_scale) * (scaled_gains / scaled_losses);
-            if direct.is_finite() && direct > 0.0 {
-                direct
-            } else {
-                checked_positive_exp(
-                    log(gain_scale) - log(loss_scale) + log(scaled_gains) - log(scaled_losses),
-                    "profit factor",
-                )?
-            }
-        };
-        stats.payoff_ratio = stats.avg_win / -stats.avg_loss;
-        if !stats.payoff_ratio.is_finite() || stats.payoff_ratio == 0.0 {
-            return Err(finstack_quant_core::Error::Internal(
-                "payoff ratio is not representable".into(),
-            ));
-        }
+        stats.profit_factor = checked_ratio(direct, "profit factor").or_else(|_| {
+            checked_ratio(
+                exp(log(gains.scale) - log(losses.scale) + log(gains.scaled) - log(losses.scaled)),
+                "profit factor",
+            )
+        })?;
+        stats.payoff_ratio = checked_ratio(stats.avg_win / -stats.avg_loss, "payoff ratio")?;
         // The inner factor L/N is at most one, so this order cannot overflow
         // an intermediate when the requested final CPC is representable.
-        stats.cpc_index = stats.profit_factor
-            * (stats.profit_factor * (stats.losses as f64 / stats.n_obs as f64));
-        if !stats.cpc_index.is_finite() || stats.cpc_index == 0.0 {
-            return Err(finstack_quant_core::Error::Internal(
-                "CPC index is not representable".into(),
-            ));
-        }
+        stats.cpc_index = checked_ratio(
+            stats.profit_factor
+                * (stats.profit_factor * (stats.losses as f64 / stats.n_obs as f64)),
+            "CPC index",
+        )?;
         let p = stats.wins as f64 / (stats.wins + stats.losses) as f64;
         // K = p * (G-D)/G. A compensated direct net retains a tiny signed
         // Kelly estimate when gains and losses nearly cancel.
-        stats.kelly_risk_fraction = match (net, raw_gain_sum) {
-            (Some(net), Some(gain_sum)) => p * (net / gain_sum),
-            _ => p * ((scaled_total / scaled_gains) * (scale / gain_scale)),
+        let kelly = match (net.direct, gains.direct) {
+            (Some(net), Some(gain)) => p * (net / gain),
+            _ => p * ((net.scaled / gains.scaled) * (net.scale / gains.scale)),
         };
-        if !stats.kelly_risk_fraction.is_finite()
-            || (stats.kelly_risk_fraction == 0.0
-                && (net.is_some_and(|v| v != 0.0) || (net.is_none() && scaled_total != 0.0)))
-        {
-            return Err(finstack_quant_core::Error::Internal(
-                "Kelly risk fraction is not representable".into(),
-            ));
-        }
+        stats.kelly_risk_fraction = if net.is_zero() {
+            kelly
+        } else {
+            checked_ratio(kelly, "Kelly risk fraction")?
+        };
     } else if stats.wins > 0 {
         stats.profit_factor = f64::INFINITY;
     } else if stats.losses > 0 {
@@ -837,6 +623,7 @@ fn period_stats_scaled(returns: &[f64]) -> finstack_quant_core::Result<PeriodSta
     stats.validate()?;
     Ok(stats)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

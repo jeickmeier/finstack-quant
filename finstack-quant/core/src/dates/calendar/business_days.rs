@@ -163,8 +163,9 @@ pub trait HolidayCalendar: Send + Sync {
     /// calendar.
     ///
     /// Built-in calendars normally close on Saturdays and Sundays, with
-    /// documented exchange sessions listed as exceptions. Holiday labels
-    /// follow [`Self::is_holiday`].
+    /// documented exchange sessions listed as exceptions. The `weekday-me`
+    /// convention also opens weekend month-ends. Holiday labels follow
+    /// [`Self::is_holiday`].
     ///
     /// # Errors
     ///

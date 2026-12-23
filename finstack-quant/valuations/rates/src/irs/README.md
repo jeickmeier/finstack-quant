@@ -17,7 +17,6 @@ Import path: `finstack_quant_valuations::instruments::rates::irs`
 | `PayReceive` | `Pay` (pay fixed) or `Receive` (receive fixed). |
 | `FixedLegSpec`, `FloatLegSpec` | Leg schedules, day counts, calendars, spreads, reset/payment lags. |
 | `FloatingLegCompounding` | Term (`Simple`) vs compounded-in-arrears / observation-shift / rate-cutoff RFR coupons. |
-| `IrsLegConventions` | Per-index conventions resolved from the `ConventionRegistry`. |
 | `ConventionSwapParams` | Argument struct for `InterestRateSwap::from_conventions`. |
 
 ## Module layout
@@ -25,7 +24,7 @@ Import path: `finstack_quant_valuations::instruments::rates::irs`
 ```
 irs/
 ├── mod.rs         # re-exports + module-level pricing and convention rustdoc
-├── types.rs       # InterestRateSwap, builder, IrsLegConventions, ConventionSwapParams, validate
+├── types.rs       # InterestRateSwap, builder, ConventionSwapParams, validate
 ├── pricer.rs      # leg PVs and NPV (compute_pv, compute_pv_raw)
 ├── cashflow.rs    # fixed and floating leg schedule generation
 ├── compounding.rs # FloatingLegCompounding + daily RFR compounding with lookback/shift
@@ -157,8 +156,7 @@ swap.validate()?;
 `InterestRateSwap::example()` returns exactly this swap. To resolve
 conventions from a rate index instead of spelling out both legs, use
 `InterestRateSwap::from_conventions(ConventionSwapParams { .. })`, which reads
-`IrsLegConventions::from_rate_index(index_id)` out of the global
-`ConventionRegistry`.
+the index's record out of the global `ConventionRegistry`.
 
 `validate()` checks currency and schedule consistency, rejects `Simple`
 compounding on a registered overnight-RFR index, and warns (does not fail)

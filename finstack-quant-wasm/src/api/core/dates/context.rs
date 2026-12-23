@@ -29,6 +29,26 @@ pub struct JsDayCountContext {
     pub(crate) inner: DayCountContextState,
 }
 
+wasm_getters!(JsDayCountContext, DayCountContext |s| {
+    /// Holiday-calendar identifier, or `undefined`.
+    calendar_id as calendarId -> Option<String> = s.inner.get_calendar_id().map(str::to_owned);
+    /// Coupon frequency, or `undefined`.
+    frequency -> Option<JsTenor> = s.inner.get_frequency().map(|inner| JsTenor { inner });
+    /// Custom business-day denominator, or `undefined`.
+    bus_basis as busBasis -> Option<u16> = s.inner.get_bus_basis();
+    /// Reference coupon period as `[startEpochDays, endEpochDays]`, or `undefined`.
+    coupon_period as couponPeriod returns "readonly [number, number] | undefined"
+        -> Option<js_sys::Array> = s.inner.get_coupon_period().map(|(start, end)| {
+        js_sys::Array::of2(
+            &JsValue::from(finstack_quant_core::dates::days_since_epoch(start)),
+            &JsValue::from(finstack_quant_core::dates::days_since_epoch(end)),
+        )
+    });
+    /// Whether the later accrual endpoint is the termination date, or `undefined` if unspecified.
+    end_is_termination_date as endIsTerminationDate -> Option<bool> =
+        s.inner.get_end_is_termination_date();
+});
+
 #[wasm_bindgen(js_class = DayCountContext)]
 impl JsDayCountContext {
     /// Create a day-count context (Rust `DayCountContextState::new`, the
@@ -37,24 +57,6 @@ impl JsDayCountContext {
     /// Every argument is optional; `new DayCountContext()` is the empty
     /// context `DayCount.yearFraction` / `signedYearFraction` use when none is
     /// passed.
-    ///
-    /// # Arguments
-    ///
-    /// * `calendar_id` - Registered holiday-calendar identifier (for example
-    ///   `"nyse"`) used by Bus/252; resolved when the context is used.
-    /// * `frequency` - Coupon frequency as tenor text (for example `"6M"`; use
-    ///   `tenor.toString()` for a `Tenor`), required by Act/Act ICMA.
-    /// * `bus_basis` - Business-day denominator for Bus/252 (an integer in
-    ///   `1..=65535`, normally `252`).
-    /// * `coupon_period` - `[startEpochDays, endEpochDays]` (days since
-    ///   1970-01-01): the unadjusted regular reference period for Act/Act ICMA,
-    ///   or the full enclosing contractual coupon for Act/365L; the start must
-    ///   precede the end. ICMA endpoints must share the contractual nominal
-    ///   month grid, rather than adjusted payment dates.
-    /// * `end_is_termination_date` - Whether the chronologically later accrual
-    ///   endpoint is the contractual termination date (30E/360 ISDA
-    ///   February-end handling); omitted or `null` means unspecified, which
-    ///   30E/360 ISDA rejects.
     ///
     /// @returns A new `DayCountContext`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument or a
@@ -117,45 +119,6 @@ impl JsDayCountContext {
         )
         .map(|inner| JsDayCountContext { inner })
         .map_err(to_js_err)
-    }
-
-    /// Holiday-calendar identifier, or `undefined`.
-    #[wasm_bindgen(getter, js_name = calendarId)]
-    pub fn calendar_id(&self) -> Option<String> {
-        self.inner.get_calendar_id().map(str::to_owned)
-    }
-
-    /// Coupon frequency, or `undefined`.
-    #[wasm_bindgen(getter, js_name = frequency)]
-    pub fn frequency(&self) -> Option<JsTenor> {
-        self.inner.get_frequency().map(|inner| JsTenor { inner })
-    }
-
-    /// Custom business-day denominator, or `undefined`.
-    #[wasm_bindgen(getter, js_name = busBasis)]
-    pub fn bus_basis(&self) -> Option<u16> {
-        self.inner.get_bus_basis()
-    }
-
-    /// Reference coupon period as `[startEpochDays, endEpochDays]`, or `undefined`.
-    #[wasm_bindgen(
-        getter,
-        js_name = couponPeriod,
-        unchecked_return_type = "readonly [number, number] | undefined"
-    )]
-    pub fn coupon_period(&self) -> Option<js_sys::Array> {
-        self.inner.get_coupon_period().map(|(start, end)| {
-            js_sys::Array::of2(
-                &JsValue::from(finstack_quant_core::dates::days_since_epoch(start)),
-                &JsValue::from(finstack_quant_core::dates::days_since_epoch(end)),
-            )
-        })
-    }
-
-    /// Whether the later accrual endpoint is the termination date, or `undefined` if unspecified.
-    #[wasm_bindgen(getter, js_name = endIsTerminationDate)]
-    pub fn end_is_termination_date(&self) -> Option<bool> {
-        self.inner.get_end_is_termination_date()
     }
 }
 
@@ -295,22 +258,30 @@ pub struct JsVolatilityClock {
     pub(crate) inner: VolatilityClock,
 }
 
+wasm_getters!(JsVolatilityClock, VolatilityClock |s| {
+    /// Reference date as epoch days (days since 1970-01-01).
+    reference_date as referenceDate -> i32 =
+        finstack_quant_core::dates::days_since_epoch(s.inner.get_reference_date());
+    /// Day-count convention used to map expiry dates to times.
+    day_count as dayCount -> JsDayCount = JsDayCount {
+        inner: s.inner.get_day_count(),
+    };
+    /// Day-count context associated with the clock.
+    context -> JsDayCountContext = JsDayCountContext {
+        inner: s.inner.get_context().clone(),
+    };
+});
+
 #[wasm_bindgen(js_class = VolatilityClock)]
 impl JsVolatilityClock {
     /// Construct a validated volatility clock from a reference date, day-count
     /// convention, and optional day-count context (Rust `VolatilityClock::new`).
     ///
-    /// # Arguments
-    ///
-    /// * `reference_epoch_days` - Valuation reference date as days since 1970-01-01.
-    /// * `day_count` - Day-count convention as a `DayCount` handle or canonical snake_case name.
-    /// * `context` - Optional `DayCountContext` handle or plain object supplying metadata for context-dependent conventions (`bus_252`, `act_act_isma`, `act_365l`); omitted or `null` uses the empty default context.
-    ///
     /// @returns A validated `VolatilityClock` handle.
     /// @throws `TypeError` (kind `invalid_type`) if an input has the wrong JavaScript type; `FinstackError` (kind `validation` or `not_found`) if the date is invalid, the convention name is unknown, or the convention requires context metadata that was not supplied.
     /// @param referenceEpochDays - Valuation reference date as days since 1970-01-01.
     /// @param dayCount - Day-count convention as a `DayCount` handle or canonical snake_case name.
-    /// @param context - Optional `DayCountContext` handle or plain object; omitted or `null` uses the empty default context.
+    /// @param context - Optional `DayCountContext` handle or plain object supplying metadata for context-dependent conventions (`bus_252`, `act_act_isma`, `act_365l`); omitted or `null` uses the empty default context.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "referenceEpochDays", unchecked_param_type = "number")]
@@ -330,34 +301,8 @@ impl JsVolatilityClock {
             .map_err(to_js_err)
     }
 
-    /// Reference date as epoch days (days since 1970-01-01).
-    #[wasm_bindgen(getter, js_name = referenceDate)]
-    pub fn reference_date(&self) -> i32 {
-        finstack_quant_core::dates::days_since_epoch(self.inner.get_reference_date())
-    }
-
-    /// Day-count convention used to map expiry dates to times.
-    #[wasm_bindgen(getter, js_name = dayCount)]
-    pub fn day_count(&self) -> JsDayCount {
-        JsDayCount {
-            inner: self.inner.get_day_count(),
-        }
-    }
-
-    /// Day-count context associated with the clock.
-    #[wasm_bindgen(getter, js_name = context)]
-    pub fn context(&self) -> JsDayCountContext {
-        JsDayCountContext {
-            inner: self.inner.get_context().clone(),
-        }
-    }
-
     /// Compute the non-negative year fraction from the clock's reference date to
     /// an option expiry date (Rust `VolatilityClock::expiry_time`).
-    ///
-    /// # Arguments
-    ///
-    /// * `expiry_epoch_days` - Option expiry date as days since 1970-01-01; must be strictly after `referenceDate`.
     ///
     /// @returns Positive year fraction in years under the clock's day count and context.
     /// @throws `TypeError` (kind `invalid_type`) if `expiryEpochDays` is not an integer epoch-day number; `FinstackError` (kind `validation` or `not_found`) if the date is out of range or not strictly after `referenceDate`.

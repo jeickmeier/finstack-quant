@@ -1166,7 +1166,7 @@
       "description": "Numerical controls of a fit. None has a default.",
       "properties": {
         "feasibility_tolerance": {
-          "description": "How far a constraint row may be from satisfied, on the fitting\nscale: an inequality holds when its slack is no less than minus this\ntolerance, an equality when its slack is within it of zero, and a\nrow binds when its slack is within it of zero. Finite and positive.\nRequired even when the spec has no constraints.\n\nIt is an absolute amount in the response's fitting units, not a\nfraction of anything, and it cannot sit below the rounding of the\nfitted values themselves: a fit whose solve cannot bring every row\nwithin it fails with a computation error. That is reached when the\ncoefficients are large and the problem is close to the pivot\nthreshold; `1e-9` against coefficients near `4e5` is a dozen units\nin the last place.",
+          "description": "How far a constraint row may be from satisfied, on the fitting\nscale: an inequality holds when its slack is no less than minus this\ntolerance, an equality when its slack is within it of zero, and a\nrow binds when its slack is within it of zero. Finite and positive.\nRequired even when the spec has no constraints.\n\nIt is an absolute amount in the response's fitting units, not a\nfraction of anything, and it cannot sit below the rounding of the\nfitted values themselves: a solve that cannot bring every row within\nit ends its cohorts with the outcome `solve_failed`. That is reached\nwhen the coefficients are large and the problem is close to the pivot\nthreshold; `1e-9` against coefficients near `4e5` is a dozen units\nin the last place.",
           "format": "double",
           "type": "number"
         },

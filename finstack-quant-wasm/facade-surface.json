@@ -220,7 +220,6 @@
       "calibrationEnvelopeBumpQuotesBp",
       "calibrationEnvelopeContentHash",
       "calibrationEnvelopeWithoutQuote",
-      "calibrationPlanStepIds",
       "calibrationReportQuoteRows",
       "calibrationReportSolverMaxIterations",
       "calibrationReportSolverTolerance",
@@ -229,7 +228,6 @@
       "calibrationResultStepIds",
       "calibrationResultStepReport",
       "calibrationStep",
-      "calibrationValidationReportIsValid",
       "cdsQuoteParSpread",
       "cdsQuoteUpfront",
       "cdsTrancheQuote",
@@ -288,9 +286,6 @@
   "calibration.calibrationResultStepIds": {
     "kind": "function"
   },
-  "calibration.calibrationPlanStepIds": {
-    "kind": "function"
-  },
   "calibration.calibrationReportQuoteRows": {
     "kind": "function"
   },
@@ -298,9 +293,6 @@
     "kind": "function"
   },
   "calibration.calibrationReportSolverMaxIterations": {
-    "kind": "function"
-  },
-  "calibration.calibrationValidationReportIsValid": {
     "kind": "function"
   },
   "calibration.rateQuoteImpliedRate": {

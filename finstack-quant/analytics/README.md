@@ -67,7 +67,7 @@ provenance.
 | Grouping and lookbacks | [`aggregation.rs`](src/performance/aggregation.rs): explicit calendar/fiscal grouping, occupied-period statistics and dated lookback coverage. |
 | Correlation | [`correlation.rs`](src/correlation.rs): common-sample Pearson matrix with `CorrelationResult` sample provenance, no automatic repair. |
 | Multifactor regression | [`multi_factor.rs`](src/multi_factor.rs): raw `multi_factor_greeks` and a Total-return panel adapter. |
-| Constrained regression | [`regression.rs`](src/regression.rs): normalized full-rank SVD and single-equality `constrained_least_squares`. |
+| Constrained regression | [`regression/`](src/regression/mod.rs): normalized full-rank SVD and single-equality `constrained_least_squares`. |
 | Summary | [`scalar.rs`](src/performance/scalar.rs): fixed 23-metric `TableEnvelope`, explicit cash/MAR/Omega/confidence and per-row sample metadata. |
 
 The crate root re-exports `Performance`, its panel/result types,
@@ -141,9 +141,8 @@ boundary. This crate holds no `Money` and performs no FX conversion.
 ## Position in the stack
 
 `finstack-quant-core` is the only workspace dependency. `nalgebra` provides
-normalized SVD for multifactor and constrained regression. The factor crate
-uses raw beta for credit calibration; the umbrella re-exports analytics, and
-Python/WASM expose its public surface.
+normalized SVD for multifactor and constrained regression. The umbrella
+re-exports analytics, and Python/WASM expose its public surface.
 
 ## Verification
 

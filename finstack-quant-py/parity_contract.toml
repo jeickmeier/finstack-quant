@@ -3392,7 +3392,7 @@ excluded = { to_factor_table = "arrow", to_group_table = "arrow" }
 renames = { content_hash = { js = "calibration.calibrationEnvelopeContentHash", reason = "WASM envelopes are plain objects; the Rust CalibrationEnvelope::content_hash method is a free function taking the envelope" }, without_quote = { js = "calibration.calibrationEnvelopeWithoutQuote", reason = "WASM envelopes are plain objects; the Rust CalibrationEnvelope::without_quote method is a facade function" }, bump_quotes_bp = { js = "calibration.calibrationEnvelopeBumpQuotesBp", reason = "WASM envelopes are plain objects; the Rust CalibrationEnvelope::bump_quotes_bp method is a facade function" } }
 
 [parity.members."finstack_quant.calibration.CalibrationPlan"]
-renames = { step_ids = { js = "calibration.calibrationPlanStepIds", reason = "Returns ordered identifiers from the Rust calibration plan" } }
+excluded = { step_ids = "literal" }
 
 [parity.members."finstack_quant.calibration.CalibrationReport"]
 renames = { solver_max_iterations = { js = "calibration.calibrationReportSolverMaxIterations", reason = "Reads the effective Rust solver iteration limit, including defaults for omitted report configuration" }, solver_tolerance = { js = "calibration.calibrationReportSolverTolerance", reason = "Reads the effective Rust solver tolerance, including defaults for omitted report configuration" } }
@@ -3405,8 +3405,7 @@ excluded = { iterations = "literal", report = "literal", success = "literal" }
 excluded = { params = "literal" }
 
 [parity.members."finstack_quant.calibration.CalibrationValidationReport"]
-excluded = { to_dependency_table = "arrow" }
-renames = { is_valid = { js = "calibration.calibrationValidationReportIsValid", reason = "Checks whether the Rust structural validation report contains errors" } }
+excluded = { is_valid = "literal", to_dependency_table = "arrow" }
 
 [parity.members."finstack_quant.calibration.CdsQuote"]
 renames = { par_spread = { js = "calibration.cdsQuoteParSpread", reason = "WASM quotes are plain objects; the constructor is a free function returning the CdsQuote object (Rust CdsQuote::par_spread)" }, upfront = { js = "calibration.cdsQuoteUpfront", reason = "WASM quotes are plain objects; the constructor is a free function returning the CdsQuote object (Rust CdsQuote::upfront)" } }

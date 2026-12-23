@@ -61,6 +61,7 @@
 
 - Every public Rust function, associated function, trait method, and constructor
   with one or more caller-supplied inputs must include a `# Arguments` section.
+  The `@param` tags of a `#[wasm_bindgen]` export take the place of that section.
 - Document every input by its exact Rust parameter name in a Markdown list. Each
   entry must explain the value's purpose and, where applicable, its units,
   conventions, accepted range or shape, defaults, lookup semantics, ownership,

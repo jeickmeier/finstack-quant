@@ -1,6 +1,6 @@
 //! Tests for the surrounding crate component and its documented behavior.
 //!
-use crate::build::BuildCtx;
+use crate::build::XccyBuildCtx;
 use crate::build::xccy::build_xccy_instrument;
 use crate::quotes::XccyQuote;
 use crate::quotes::{Pillar, QuoteId};
@@ -18,11 +18,8 @@ use finstack_quant_valuations_rates::xccy_swap::XccySwap;
 use std::sync::Arc;
 use time::macros::date;
 
-fn xccy_build_ctx(as_of: Date) -> BuildCtx {
-    let mut curve_ids = finstack_quant_core::FxHashMap::default();
-    curve_ids.insert("domestic_discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("foreign_discount".to_string(), "EUR-OIS".to_string());
-    BuildCtx::new(as_of, 10_000_000.0, curve_ids)
+fn xccy_build_ctx(as_of: Date) -> XccyBuildCtx {
+    XccyBuildCtx::new(as_of, 10_000_000.0, "USD-OIS", "EUR-OIS")
 }
 
 #[test]

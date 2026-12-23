@@ -8,10 +8,10 @@
 //! `CurveId`. Calendar identifiers remain `Option<&'static str>` for stable
 //! serde and lookups.
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{Date, DateExt};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
 use rust_decimal::Decimal;
 
 use finstack_quant_core::types::Attributes;
@@ -26,59 +26,6 @@ use finstack_quant_cashflows::builder::FloatingLegCompounding;
 
 use crate::{FixedLegSpec, FloatLegSpec};
 use finstack_quant_valuations_core::instruments::PayReceive;
-
-/// Leg-level conventions for building a vanilla fixed-vs-float IRS.
-///
-/// This is intentionally minimal: it captures the schedule/lag/calendar knobs
-/// that are commonly resolved from market conventions (e.g. calibration quote
-/// conventions) while keeping the instrument surface stable.
-#[derive(Debug, Clone)]
-pub struct IrsLegConventions {
-    /// Fixed leg payment frequency.
-    pub fixed_frequency: Tenor,
-    /// Float leg payment frequency.
-    pub float_frequency: Tenor,
-    /// Fixed leg accrual day-count.
-    pub fixed_day_count: DayCount,
-    /// Float leg accrual day-count.
-    pub float_day_count: DayCount,
-    /// Payment date business day convention.
-    pub business_day_convention: BusinessDayConvention,
-    /// Calendar id used for payment date adjustment on both legs.
-    pub payment_calendar_id: Option<finstack_quant_core::types::CalendarId>,
-    /// Calendar id used for fixing/reset date adjustment.
-    pub fixing_calendar_id: Option<finstack_quant_core::types::CalendarId>,
-    /// Stub handling.
-    pub stub: StubKind,
-    /// Reset lag in business days (start - reset_lag_days).
-    pub reset_lag_days: i32,
-    /// Payment delay in business days after period end.
-    pub payment_lag_days: i32,
-}
-
-impl IrsLegConventions {
-    /// Resolve conventions from a rate index in the global `ConventionRegistry`.
-    pub fn from_rate_index(index_id: &str) -> finstack_quant_core::Result<Self> {
-        let registry = ConventionRegistry::try_global().map_err(|_| {
-            finstack_quant_core::Error::Validation("ConventionRegistry not initialized.".into())
-        })?;
-        let idx = IndexId::new(index_id);
-        let conv = registry.require_rate_index(&idx)?;
-
-        Ok(Self {
-            fixed_frequency: conv.default_fixed_leg_frequency,
-            float_frequency: conv.default_payment_frequency,
-            fixed_day_count: conv.default_fixed_leg_day_count,
-            float_day_count: conv.day_count,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            payment_calendar_id: Some(conv.market_calendar_id.clone().into()),
-            fixing_calendar_id: Some(conv.fixing_calendar_id.clone().into()),
-            stub: StubKind::ShortFront,
-            reset_lag_days: conv.default_reset_lag_days,
-            payment_lag_days: conv.default_payment_lag_days,
-        })
-    }
-}
 
 /// Interest rate swap with fixed and floating legs.
 ///
@@ -251,9 +198,11 @@ impl InterestRateSwap {
     }
     /// Create an IRS from market conventions resolved via `ConventionRegistry`.
     ///
-    /// The registered index supplies each leg's day count, frequency, calendars
-    /// and lags. Its business-day convention adjusts both legs' accrual dates
-    /// after the contractual coupon grid is generated.
+    /// The registered index supplies each leg's day count, frequency, calendars,
+    /// lags, business-day convention and stub. The convention adjusts both legs'
+    /// accrual dates after the contractual coupon grid is generated. Coupons
+    /// roll at month end when the index's swap market does so, the start is the
+    /// last business day of its month and the maturity is a calendar month end.
     ///
     /// # Arguments
     ///
@@ -271,13 +220,15 @@ impl InterestRateSwap {
             discount_curve_id,
             forward_curve_id,
         } = params;
-        let conv = IrsLegConventions::from_rate_index(index_id.as_str())?;
         let registry = ConventionRegistry::try_global().map_err(|_| {
             finstack_quant_core::Error::Validation("ConventionRegistry not initialized.".into())
         })?;
-        let rate_conv = registry.require_rate_index(&index_id)?;
-
-        let compounding = overnight_conventions::compounding_from_conventions(rate_conv)?;
+        let conv = registry.require_rate_index(&index_id)?;
+        let compounding = overnight_conventions::compounding_from_conventions(conv)?;
+        let calendar_id: Option<CalendarId> = Some(conv.market_calendar_id.clone().into());
+        // The unadjusted maturity anchors the coupon grid, so it must be a
+        // calendar month end. The start may already be adjusted.
+        let end_of_month = end == end.end_of_month() && conv.rolls_at_month_end(start)?;
 
         let swap = Self::builder()
             .id(id)
@@ -288,34 +239,33 @@ impl InterestRateSwap {
             .fixed_leg(FixedLegSpec {
                 discount_curve_id: discount_curve_id.clone(),
                 rate: finstack_quant_core::decimal::f64_to_decimal(fixed_rate)?,
-                frequency: conv.fixed_frequency,
-                day_count: conv.fixed_day_count,
-                business_day_convention: conv.business_day_convention,
-                calendar_id: conv.payment_calendar_id.clone(),
-                stub: conv.stub,
+                frequency: conv.default_fixed_leg_frequency,
+                day_count: conv.default_fixed_leg_day_count,
+                business_day_convention: conv.market_business_day_convention,
+                calendar_id: calendar_id.clone(),
+                stub: conv.swap_stub,
                 start,
                 end,
-
-                payment_lag_days: conv.payment_lag_days,
-                end_of_month: false,
+                payment_lag_days: conv.default_payment_lag_days,
+                end_of_month,
             })
             .float_leg(FloatLegSpec {
                 discount_curve_id,
                 index_id,
                 forward_curve_id,
                 spread_bp: Decimal::ZERO,
-                frequency: conv.float_frequency,
-                day_count: conv.float_day_count,
-                business_day_convention: conv.business_day_convention,
-                calendar_id: conv.payment_calendar_id.clone(),
-                stub: conv.stub,
-                reset_lag_days: conv.reset_lag_days,
-                fixing_calendar_id: conv.fixing_calendar_id,
+                frequency: conv.default_payment_frequency,
+                day_count: conv.day_count,
+                business_day_convention: conv.market_business_day_convention,
+                calendar_id,
+                stub: conv.swap_stub,
+                reset_lag_days: conv.default_reset_lag_days,
+                fixing_calendar_id: Some(conv.fixing_calendar_id.clone().into()),
                 start,
                 end,
                 compounding,
-                payment_lag_days: conv.payment_lag_days,
-                end_of_month: false,
+                payment_lag_days: conv.default_payment_lag_days,
+                end_of_month,
             })
             .build()?;
 
@@ -860,6 +810,70 @@ mod tests {
         assert_eq!(swap.float_leg.calendar_id.as_deref(), Some("usny"));
         assert_eq!(swap.float_leg.fixing_calendar_id.as_deref(), Some("sofr"));
     }
+
+    /// February 28, 2025 is the last New York business day of its month, so the
+    /// SOFR swap market keeps the coupons of this swap at month end.
+    #[test]
+    fn from_conventions_rolls_a_month_end_swap_at_month_end() {
+        let params = ConventionSwapParams {
+            id: "USD-SOFR-MONTH-END".into(),
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            side: PayReceive::Pay,
+            fixed_rate: 0.04,
+            start_date: time::macros::date!(2025 - 02 - 28),
+            maturity: time::macros::date!(2030 - 02 - 28),
+            index_id: "USD-SOFR-OIS".into(),
+            discount_curve_id: "USD-OIS".into(),
+            forward_curve_id: "USD-OIS".into(),
+        };
+        let accrual_ends = |params| {
+            let swap = InterestRateSwap::from_conventions(params).expect("swap");
+            finstack_quant_cashflows::builder::build_periods(
+                swap.fixed_leg
+                    .schedule_params(swap.adjust_fixed_accrual_dates),
+            )
+            .expect("periods")
+            .iter()
+            .map(|period| period.accrual_end)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            accrual_ends(params.clone()),
+            [
+                time::macros::date!(2026 - 02 - 27),
+                time::macros::date!(2027 - 02 - 26),
+                time::macros::date!(2028 - 02 - 29),
+                time::macros::date!(2029 - 02 - 28),
+                time::macros::date!(2030 - 02 - 28),
+            ]
+        );
+        // Any other maturity anchors the grid on its own day, including a last
+        // business day that is not the last calendar day.
+        assert_eq!(
+            accrual_ends(ConventionSwapParams {
+                maturity: time::macros::date!(2027 - 02 - 16),
+                ..params.clone()
+            }),
+            [
+                time::macros::date!(2026 - 02 - 17),
+                time::macros::date!(2027 - 02 - 16),
+            ]
+        );
+        assert_eq!(
+            accrual_ends(ConventionSwapParams {
+                start_date: time::macros::date!(2026 - 01 - 30),
+                maturity: time::macros::date!(2027 - 01 - 29),
+                index_id: "USD-SOFR-3M".into(),
+                forward_curve_id: "USD-SOFR-3M".into(),
+                ..params
+            }),
+            [
+                time::macros::date!(2026 - 07 - 29),
+                time::macros::date!(2027 - 01 - 29),
+            ]
+        );
+    }
+
     #[test]
     fn single_curve_ois_does_not_require_a_forward_curve_dependency() {
         let swap = InterestRateSwap::from_conventions(ConventionSwapParams {

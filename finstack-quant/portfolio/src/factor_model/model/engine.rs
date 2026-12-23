@@ -6,6 +6,7 @@ use crate::error::{Error, Result};
 use crate::sensitivity::{DeltaBasedEngine, exact_factor_market_keys, portfolio_rows};
 pub(super) use crate::sensitivity::{bump_credit_spreads, shift_credit_curves};
 use crate::{Portfolio, dependencies::MarketFactorKey};
+use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -21,6 +22,7 @@ use finstack_quant_factor::{
 };
 use finstack_quant_valuations::instruments::Instrument;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 /// Portfolio-level factor-model orchestrator.
 ///
 /// A `FactorModel` owns the factor definitions, covariance matrix, and the
@@ -208,7 +210,7 @@ impl FactorModel {
         portfolio: &Portfolio,
         market: &MarketContext,
         as_of: Date,
-        credit_exposures: &mut CreditExposureMatrix<'_>,
+        credit_exposures: &mut CreditExposureMatrix,
     ) -> Result<(SensitivityMatrix, Vec<UnmodelledRisk>)> {
         let assignment_report = self.assign_factors(portfolio, market)?;
         // Under Warn, unmatched dependencies are dropped from every factor
@@ -249,7 +251,7 @@ impl FactorModel {
         as_of: Date,
         assignment_report: &FactorAssignmentReport,
         sensitivities: &mut SensitivityMatrix,
-        credit_exposures: &mut CreditExposureMatrix<'_>,
+        credit_exposures: &mut CreditExposureMatrix,
     ) -> Result<Vec<UnmodelledRisk>> {
         let mut dropped = Vec::new();
         for (position_idx, (position, assignment)) in portfolio
@@ -451,7 +453,7 @@ impl FactorModel {
         decomposition: &mut RiskDecomposition,
         portfolio: &Portfolio,
         as_of: Date,
-        credit_exposures: &mut CreditExposureMatrix<'_>,
+        credit_exposures: &mut CreditExposureMatrix,
     ) -> Result<()> {
         if !self.has_credit_hierarchy {
             return Ok(());
@@ -472,7 +474,7 @@ impl FactorModel {
         for (position_idx, position) in portfolio.positions.iter().enumerate() {
             let dependencies = factor_dependencies(
                 &position.instrument.market_dependencies()?,
-                credit_exposures.bump_contexts.base,
+                &credit_exposures.bump_contexts.base,
             )?;
             if !dependencies
                 .iter()
@@ -736,14 +738,14 @@ pub(super) struct CreditExposureKey {
 /// are derivative inputs, not ordinary `PortfolioValuation` results, so this
 /// financially distinct kernel intentionally does not enter the Money-valued
 /// portfolio executor.
-pub(super) struct CreditExposureMatrix<'a> {
+pub(super) struct CreditExposureMatrix {
     pub(super) base_currency: Currency,
-    pub(super) bump_contexts: CreditBumpContexts<'a>,
+    pub(super) bump_contexts: CreditBumpContexts,
     pub(super) exposures: HashMap<CreditExposureKey, f64>,
 }
 
-impl<'a> CreditExposureMatrix<'a> {
-    pub(super) fn new(base: &'a MarketContext, base_currency: Currency) -> Self {
+impl CreditExposureMatrix {
+    pub(super) fn new(base: &MarketContext, base_currency: Currency) -> Self {
         Self {
             base_currency,
             bump_contexts: CreditBumpContexts::new(base),
@@ -798,15 +800,17 @@ impl<'a> CreditExposureMatrix<'a> {
     }
 }
 
-pub(super) struct CreditBumpContexts<'a> {
-    pub(super) base: &'a MarketContext,
+pub(super) struct CreditBumpContexts {
+    provider: CachedRecalibrationProvider,
+    base: Arc<MarketContext>,
     pub(super) contexts: HashMap<CreditBumpKey, (MarketContext, MarketContext)>,
 }
 
-impl<'a> CreditBumpContexts<'a> {
-    pub(super) fn new(base: &'a MarketContext) -> Self {
+impl CreditBumpContexts {
+    pub(super) fn new(base: &MarketContext) -> Self {
         Self {
-            base,
+            provider: CachedRecalibrationProvider::default(),
+            base: Arc::new(base.clone()),
             contexts: HashMap::new(),
         }
     }
@@ -821,17 +825,13 @@ impl<'a> CreditBumpContexts<'a> {
             bump_bits: bump_size.to_bits(),
         };
         if !self.contexts.contains_key(&key) {
-            let up_curve =
-                bump_credit_spreads(self.base, curve_id, bump_size).map_err(credit_spread_error)?;
-            let down_curve = bump_credit_spreads(self.base, curve_id, -bump_size)
-                .map_err(credit_spread_error)?;
-            self.contexts.insert(
-                key.clone(),
-                (
-                    self.base.clone().insert(up_curve)?,
-                    self.base.clone().insert(down_curve)?,
-                ),
-            );
+            let bumped = |bp| -> Result<MarketContext> {
+                let curve = bump_credit_spreads(&self.provider, &self.base, curve_id, bp)
+                    .map_err(credit_spread_error)?;
+                Ok(self.base.as_ref().clone().insert(curve)?)
+            };
+            let markets = (bumped(bump_size)?, bumped(-bump_size)?);
+            self.contexts.insert(key.clone(), markets);
         }
         self.contexts
             .get(&key)

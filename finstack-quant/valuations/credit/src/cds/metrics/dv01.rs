@@ -52,16 +52,10 @@ fn discount_bumped_market(
         DiscountShock::ParallelBp(bp) => QuoteBump::ParallelBp(bp),
         DiscountShock::Quote(bump) => bump,
     };
-    let recipe = base_discount.rate_calibration().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "rate quote replay requires calibration for {discount_id}"
-        ))
-    })?;
     let bumped = context
         .recalibration_provider_ref("dv01")?
         .rebuild_discount_curve(&DiscountCurveRecalibrationRequest {
-            curve: Arc::clone(&base_discount),
-            recipe: recipe.clone(),
+            curve: base_discount,
             market: Arc::clone(&context.curves),
             bump,
         })?;

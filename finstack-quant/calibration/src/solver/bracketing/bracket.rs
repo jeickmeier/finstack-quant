@@ -20,13 +20,11 @@ use finstack_quant_core::math::solver::{BrentSolver, opposite_signs};
 /// best points observed if formal convergence fails.
 #[derive(Debug, Clone)]
 pub(crate) struct BracketDiagnostics {
-    /// Whether the solver returned a candidate (via bracket, secant, or best-point).
-    pub bracket_found: bool,
     /// Whether the returned candidate came from a true sign-change bracket
     /// (i.e., two scan-grid points with opposite-sign objective values were found
-    /// and used to converge). When `false` but `bracket_found` is `true`, the
-    /// candidate was accepted via the no-bracket secant fallback or as a local
-    /// |f|-minimum — it should be treated as approximate (W-40).
+    /// and used to converge). A candidate returned while this is `false` came from
+    /// the no-bracket secant fallback or is a local |f|-minimum, not a certified
+    /// root (W-40).
     pub is_sign_change_bracket: bool,
     /// Best candidate point (minimum |f|) observed during the scan.
     pub best_point: Option<f64>,
@@ -48,7 +46,6 @@ impl BracketDiagnostics {
             .copied()
             .fold(f64::NEG_INFINITY, f64::max);
         Self {
-            bracket_found: false,
             is_sign_change_bracket: false,
             best_point: None,
             best_value: None,
@@ -83,8 +80,8 @@ impl BracketDiagnostics {
 /// may sit between two same-sign scan neighbours. For a simple root the
 /// objective straddles zero across `x`; for the W-40 defect case — a tangent
 /// `|f|`-minimum that satisfies the tolerance without crossing — both probes
-/// respond with the same sign and certification fails, leaving the candidate
-/// flagged approximate for the caller's opt-in gate.
+/// respond with the same sign and certification fails, and the caller rejects
+/// the candidate.
 ///
 /// The probe escalates δ by decades because real bootstrap objectives can be
 /// locally *flat* around a machine-precision root (curve construction and
@@ -250,7 +247,6 @@ pub(crate) fn bracket_solve_1d(
     // An exact root at the preferred initial point is conclusive; scanning
     // cannot improve its residual or distance from the requested guess.
     if v0 == 0.0 && tol > 0.0 {
-        diag.bracket_found = true;
         diag.is_sign_change_bracket = true;
         return Ok((Some(initial), diag));
     }
@@ -372,13 +368,12 @@ pub(crate) fn bracket_solve_1d(
     // Early hit: the initial guess or a scan-grid point already satisfies the
     // f-space tolerance. Return the best such point. It counts as a sign-change
     // root only when the grid evidences a zero crossing (`sign_change_observed`);
-    // otherwise it is a below-tolerance |f|-minimum and is flagged approximate
-    // via `is_sign_change_bracket = false` for the caller's opt-in gate.
+    // otherwise it is a below-tolerance |f|-minimum, and
+    // `is_sign_change_bracket = false` tells the caller to reject it.
     if let (Some(best_point), Some(best_value)) = (diag.best_point, diag.best_value)
         && best_value.is_finite()
         && best_value.abs() < tol
     {
-        diag.bracket_found = true;
         diag.is_sign_change_bracket = sign_change_observed
             || certify_root_by_local_sign_change(objective, best_point, best_value, &mut diag);
         return Ok((Some(best_point), diag));
@@ -445,7 +440,6 @@ pub(crate) fn bracket_solve_1d(
             let mut secant_crossed = false;
             for _ in 0..iters {
                 if fx.is_finite() && fx.abs() < tol {
-                    diag.bracket_found = true;
                     diag.is_sign_change_bracket = secant_crossed
                         || certify_root_by_local_sign_change(objective, x, fx, &mut diag);
                     return Ok((Some(x), diag));
@@ -538,7 +532,6 @@ pub(crate) fn bracket_solve_1d(
             .find(|&&(bits, _)| bits == root_bits)
             .map(|&(_, v)| v);
         if f_root.is_some_and(|v| v.is_finite() && v.abs() < tol) {
-            diag.bracket_found = true;
             return Ok((Some(root), diag));
         }
     }
@@ -554,7 +547,6 @@ pub(crate) fn bracket_solve_1d(
             diag.update(midpoint, value);
             recovery_budget -= 1;
             if value.is_finite() && value.abs() < tol {
-                diag.bracket_found = true;
                 return Ok((Some(midpoint), diag));
             }
             if value.is_finite() && value.abs() < OBJECTIVE_VALID_ABS_MAX {
@@ -574,7 +566,6 @@ pub(crate) fn bracket_solve_1d(
         && best_value.is_finite()
         && best_value.abs() < tol
     {
-        diag.bracket_found = true;
         return Ok((Some(best_point), diag));
     }
 
@@ -606,7 +597,6 @@ pub(crate) fn bracket_solve_1d(
         let fc = objective(candidate);
         diag.update(candidate, fc);
         if fc.is_finite() && fc.abs() < tol {
-            diag.bracket_found = true;
             return Ok((Some(candidate), diag));
         }
         if !fc.is_finite() || fc.abs() >= OBJECTIVE_VALID_ABS_MAX {

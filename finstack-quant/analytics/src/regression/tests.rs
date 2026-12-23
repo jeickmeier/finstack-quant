@@ -5,10 +5,10 @@ fn subnormal_identity_retains_exact_zero_intercept() {
     use nalgebra::DMatrix;
     let x = [1e-320, 2e-320, 3e-320, 4e-320];
     let design = DMatrix::from_fn(4, 2, |i, j| if j == 0 { 1.0 } else { x[i] });
-    let target = DMatrix::from_column_slice(4, 1, &x);
+    let target = x;
     let fit = super::normalized_svd_fit(design, &target).unwrap();
-    assert_eq!(fit.coefficients[(0, 0)], 0.0);
-    assert_eq!(fit.coefficients[(1, 0)], 1.0);
+    assert_eq!(fit.coefficients[0], 0.0);
+    assert_eq!(fit.coefficients[1], 1.0);
     let exposures: Vec<f64> = x.into_iter().flat_map(|value| [1.0, value]).collect();
     for weights in [[0.0; 4], [1.0; 4]] {
         let constrained = constrained_least_squares(&exposures, 2, &x, &weights).unwrap();
@@ -19,13 +19,7 @@ fn subnormal_identity_retains_exact_zero_intercept() {
 #[test]
 fn genuinely_unrepresentable_coefficient_is_not_silently_zero() {
     use nalgebra::DMatrix;
-    assert!(
-        super::normalized_svd_fit(
-            DMatrix::from_element(1, 1, 1e308),
-            &DMatrix::from_element(1, 1, 1e-320)
-        )
-        .is_err()
-    );
+    assert!(super::normalized_svd_fit(DMatrix::from_element(1, 1, 1e308), &[1e-320]).is_err());
 }
 
 #[test]
@@ -33,16 +27,16 @@ fn overdetermined_noisy_ols_retains_zero_loading_across_extreme_scales() {
     use nalgebra::DMatrix;
     let x = [1e-320, 2e-320, 3e-320, 4e-320];
     let design = DMatrix::from_fn(4, 2, |i, j| if j == 0 { 1.0 } else { x[i] });
-    let target = DMatrix::from_column_slice(4, 1, &[2e-320, 1e-320, 2e-320, 5e-320]);
+    let target = [2e-320, 1e-320, 2e-320, 5e-320];
     let fit = super::normalized_svd_fit(design, &target).unwrap();
-    assert_eq!(fit.coefficients[(0, 0)], 0.0);
-    assert!((fit.coefficients[(1, 0)] - 1.0).abs() < 1e-12);
+    assert_eq!(fit.coefficients[0], 0.0);
+    assert!((fit.coefficients[1] - 1.0).abs() < 1e-12);
 
     let large_design = DMatrix::from_row_slice(3, 2, &[1.0, 1e308, 1.0, -1e308, 1.0, 0.0]);
-    let ordinary_target = DMatrix::from_column_slice(3, 1, &[1.1, 1.1, 0.8]);
+    let ordinary_target = [1.1, 1.1, 0.8];
     let large_fit = super::normalized_svd_fit(large_design, &ordinary_target).unwrap();
-    assert!((large_fit.coefficients[(0, 0)] - 1.0).abs() < 1e-12);
-    assert_eq!(large_fit.coefficients[(1, 0)], 0.0);
+    assert!((large_fit.coefficients[0] - 1.0).abs() < 1e-12);
+    assert_eq!(large_fit.coefficients[1], 0.0);
 }
 
 #[test]
@@ -83,7 +77,7 @@ fn decoupled_and_cancelled_genuine_underflow_still_fail_closed() {
     use nalgebra::DMatrix;
     let err_decoupled = super::normalized_svd_fit(
         DMatrix::from_row_slice(2, 2, &[1.0, 0.0, 0.0, 1e308]),
-        &DMatrix::from_column_slice(2, 1, &[1.0, 1e-320]),
+        &[1.0, 1e-320],
     )
     .err()
     .expect("decoupled subnormal loading on 1e308 column must fail closed");
@@ -92,12 +86,10 @@ fn decoupled_and_cancelled_genuine_underflow_still_fail_closed() {
         "{err_decoupled}"
     );
 
-    let err_cancelled = super::normalized_svd_fit(
-        DMatrix::from_element(3, 1, 1e308),
-        &DMatrix::from_column_slice(3, 1, &[1.0, -1.0, 1e-320]),
-    )
-    .err()
-    .expect("residual surviving 1e308 cancellation must fail closed");
+    let err_cancelled =
+        super::normalized_svd_fit(DMatrix::from_element(3, 1, 1e308), &[1.0, -1.0, 1e-320])
+            .err()
+            .expect("residual surviving 1e308 cancellation must fail closed");
     assert!(
         err_cancelled.to_string().contains("underflowed"),
         "{err_cancelled}"
@@ -154,12 +146,12 @@ fn subnormal_design_and_response_recover_finite_coefficients() {
 fn roundoff_rank_gate_keeps_resolvable_near_collinearity() {
     use nalgebra::DMatrix;
     let design = DMatrix::from_row_slice(3, 2, &[1.0, 1.0, 0.0, 1e-12, 0.0, 0.0]);
-    let target = DMatrix::from_column_slice(3, 1, &[2.0, 1e-12, 0.0]);
+    let target = [2.0, 1e-12, 0.0];
     let fit = super::normalized_svd_fit(design, &target)
         .unwrap()
         .coefficients;
-    assert!((fit[(0, 0)] - 1.0).abs() < 1e-3, "{}", fit[(0, 0)]);
-    assert!((fit[(1, 0)] - 1.0).abs() < 1e-3);
+    assert!((fit[0] - 1.0).abs() < 1e-3, "{}", fit[0]);
+    assert!((fit[1] - 1.0).abs() < 1e-3);
 }
 
 #[test]
@@ -167,12 +159,10 @@ fn shared_solve_rejects_nonfinite_entries_and_underdetermined_models() {
     use nalgebra::DMatrix;
     let finite = DMatrix::from_element(1, 1, 1.0);
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(super::normalized_svd_fit(DMatrix::from_element(1, 1, bad), &finite).is_err());
-        assert!(
-            super::normalized_svd_fit(finite.clone(), &DMatrix::from_element(1, 1, bad)).is_err()
-        );
+        assert!(super::normalized_svd_fit(DMatrix::from_element(1, 1, bad), &[1.0]).is_err());
+        assert!(super::normalized_svd_fit(finite.clone(), &[bad]).is_err());
     }
-    assert!(super::normalized_svd_fit(DMatrix::from_element(1, 2, 1.0), &finite).is_err());
+    assert!(super::normalized_svd_fit(DMatrix::from_element(1, 2, 1.0), &[1.0]).is_err());
 }
 
 #[test]
@@ -424,10 +414,9 @@ fn shifted_solve_coordinates_resolve_exact_offset_intercept_fit() {
     let x = [1.0 - delta, 1.0, 1.0 + delta];
     let y = [-0.01, 0.0, 0.01];
     let design = DMatrix::from_fn(3, 2, |i, j| if j == 0 { 1.0 } else { x[i] });
-    let target = DMatrix::from_column_slice(3, 1, &y);
-    let fit = super::normalized_svd_fit(design, &target).unwrap();
-    assert!((fit.coefficients[(1, 0)] - 2621.44).abs() < 1e-10);
-    assert!((fit.coefficients[(0, 0)] + 2621.44).abs() < 1e-10);
+    let fit = super::normalized_svd_fit(design, &y).unwrap();
+    assert!((fit.coefficients[1] - 2621.44).abs() < 1e-10);
+    assert!((fit.coefficients[0] + 2621.44).abs() < 1e-10);
 
     let exposures: Vec<f64> = x.iter().flat_map(|&v| [1.0, v]).collect();
     let cls = constrained_least_squares(&exposures, 2, &y, &[0.2, 0.5, 0.3]).unwrap();
@@ -524,9 +513,8 @@ fn near_collinear_factors_return_the_least_squares_solution() {
             .flat_map(|(&a, &b)| [1.0, a, b])
             .collect();
         let design = DMatrix::from_row_slice(12, 3, &rows);
-        let target = DMatrix::from_column_slice(12, 1, &case.response);
-        let fit = super::normalized_svd_fit(design, &target).unwrap();
-        close(fit.coefficients.as_slice(), &case.ols, case.tolerance);
+        let fit = super::normalized_svd_fit(design, &case.response).unwrap();
+        close(&fit.coefficients, &case.ols, case.tolerance);
         let mut weights = [0.0; 12];
         weights[..3].copy_from_slice(&[0.25, 0.5, 0.25]);
         let fit = constrained_least_squares(&rows, 3, &case.response, &weights).unwrap();
