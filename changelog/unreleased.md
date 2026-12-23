@@ -71,6 +71,18 @@
   100 nominal 95% intervals missed the exact price; now 3 do. The one-year
   bond measured was close to correct before.
 
+### Exact node shocks apply a repeated pillar once
+
+- **Curve, commodity and volatility-index node shocks in `exact` mode** now
+  treat two tenors on one pillar, such as `12M` and `1Y`, the way
+  `interpolate` mode does and the field's documentation states. Equal sizes
+  are one shock. Before, they added up: +10 bp named twice moved the pillar
+  20 bp, and a commodity +10% named twice moved it 21%.
+- **Different sizes on one pillar are an error** (`ValueError` in Python) that
+  names both tenors. Before, they added up without a warning.
+- **Par-CDS shocks** accept a repeated tenor of equal size. Before, the
+  recalibration rejected it as a duplicate target.
+
 ### Prepay-default correlation removed
 
 - **Breaking:** a structured-credit correlation structure holds asset

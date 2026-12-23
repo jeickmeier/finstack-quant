@@ -1651,23 +1651,30 @@ fn par_cds_shocks_are_exact_in_quote_space() {
     check_credit(&zero_curve, USD_ANNIVERSARY);
     assert_eq!(zero, vec![60.0, 90.0, 120.0], "0bp leaves the quotes");
 
-    let (node_up, node_curve) = quotes_after(vec![OperationSpec::CurveNodeBp {
-        curve_kind: CurveKind::ParCDS,
-        curve_id: "USD-CDS".into(),
-        discount_curve_id: Some("USD-OIS".into()),
-        nodes: vec![("3Y".into(), 10.0)],
-        match_mode: TenorMatchMode::Exact,
-    }]);
-    assert_eq!(node_up, vec![60.0, 100.0, 120.0], "only the 3Y quote moves");
+    // 36M names the 3Y pillar again: one request, so the quote moves once.
+    for tenors in [vec!["3Y"], vec!["3Y", "36M"]] {
+        let (node_up, node_curve) = quotes_after(vec![OperationSpec::CurveNodeBp {
+            curve_kind: CurveKind::ParCDS,
+            curve_id: "USD-CDS".into(),
+            discount_curve_id: Some("USD-OIS".into()),
+            nodes: tenors.iter().map(|t| ((*t).into(), 10.0)).collect(),
+            match_mode: TenorMatchMode::Exact,
+        }]);
+        assert_eq!(
+            node_up,
+            vec![60.0, 100.0, 120.0],
+            "only the 3Y quote moves, once: {tenors:?}"
+        );
 
-    check_credit(
-        &node_curve,
-        &[
-            (date!(2026 - 01 - 01), 60., 0.0099342712),
-            (date!(2028 - 01 - 01), 100., 0.0202125617),
-            (date!(2030 - 01 - 01), 120., 0.0257435788),
-        ],
-    );
+        check_credit(
+            &node_curve,
+            &[
+                (date!(2026 - 01 - 01), 60., 0.0099342712),
+                (date!(2028 - 01 - 01), 100., 0.0202125617),
+                (date!(2030 - 01 - 01), 120., 0.0257435788),
+            ],
+        );
+    }
     let (round, curve) = quotes_after(vec![parallel(10.0), parallel(-10.0)]);
     check_credit(&curve, USD_ANNIVERSARY);
     assert_eq!(round, [60., 90., 120.]);

@@ -282,8 +282,9 @@ dynamics, period aggregation, eligibility and recovery stay product-owned.
 Pool prepayment uses explicit annual CPR shocks, checked monthly conversion
 and bounded SMM expectations. Refinance burnout uses a named baseline,
 and each regime transition advances with its applied month. Correlation
-structures preserve authored dependence. Scalar routes and factor coupling
-require explicit choices, and shocks revalidate the full resulting structure.
+structures preserve authored dependence. Prepayments and defaults share one
+factor. Scalar routes require an explicit choice, and shocks revalidate the
+full resulting structure.
 [Accepted prepayment and pool correlation contract](docs/decisions/financial/models-and-valuations-credit/08-prepayment-and-pool-correlation.md#accepted-decision-for-checked-prepayment-and-pool-correlation).
 
 Credit copulas preserve literal PD endpoints, explicit conditional factor

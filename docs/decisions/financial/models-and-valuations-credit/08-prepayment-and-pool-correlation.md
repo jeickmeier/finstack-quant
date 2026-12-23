@@ -14,7 +14,10 @@
 > correlations only: `prepay_default_correlation` (Flat), `prepay_default`
 > (Sectored) and the scalar −0.20 that a matrix returned are gone, and a
 > document that still has either field is rejected. No price changes, because no
-> pricer read them. A second prepayment factor needs a new decision.
+> pricer read them. A second prepayment factor needs a new decision. This covers
+> the pool simulation only: the general latent-factor models that
+> [record 09](09-copula-kernels.md) covers, `LatentTwoFactor` among them, stay as
+> they are, and no pool pricer uses them.
 
 ## Accepted decision for checked prepayment and pool correlation
 
