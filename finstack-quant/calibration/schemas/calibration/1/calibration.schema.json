@@ -818,26 +818,6 @@
               "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
               "description": "Base date for the calibration."
             },
-            "business_day_convention": {
-              "anyOf": [
-                {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/business_day_convention.schema.json"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Business day convention for synthetic tranche schedule adjustments."
-            },
-            "calendar_id": {
-              "default": null,
-              "description": "Optional calendar identifier for schedule generation and date adjustments.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
             "copula": {
               "$ref": "#/$defs/CopulaSpec",
               "description": "Fixed dependence law used to infer all detachment correlations."
@@ -854,41 +834,9 @@
               "$ref": "#/$defs/CdsDateRegime",
               "description": "Contractual date regime of the synthetic tranches (record\nCALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of\nMar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention\nfrequency and stub. Required; there is no default regime."
             },
-            "day_count": {
-              "anyOf": [
-                {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Day count convention for synthetic tranche premium accrual."
-            },
-            "detachment_points": {
-              "default": [],
-              "description": "Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.\n`0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,\nevery quote must match one point and every point must be quoted. Distinct\nfractions must also resolve to distinct percentage-point curve knots.",
-              "items": {
-                "$ref": "#/$defs/OpenUnitIntervalF64Wire"
-              },
-              "type": "array"
-            },
             "discount_curve_id": {
               "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
               "description": "Discount curve identifier for pricing."
-            },
-            "frequency": {
-              "anyOf": [
-                {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Payment frequency for synthetic tranches (e.g., quarterly)."
             },
             "index_id": {
               "description": "Credit index identifier (e.g., CDX, iTraxx).",
@@ -4042,13 +3990,6 @@
           "type": "string"
         }
       ]
-    },
-    "OpenUnitIntervalF64Wire": {
-      "description": "Finite JSON number in the open interval `(0, 1)`.",
-      "exclusiveMaximum": 1.0,
-      "exclusiveMinimum": 0.0,
-      "format": "double",
-      "type": "number"
     },
     "OvernightProjection": {
       "additionalProperties": false,

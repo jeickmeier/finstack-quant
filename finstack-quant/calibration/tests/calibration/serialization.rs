@@ -23,7 +23,6 @@ use finstack_quant_calibration::quotes::{Pillar, QuoteId};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::market_data::term_structures::Seniority;
 use finstack_quant_core::math::interp::ExtrapolationPolicy;
@@ -214,27 +213,22 @@ fn step_params_v2_roundtrip_for_all_variants() {
         discount_curve_id: "USD-OIS".into(),
         currency,
         notional: 1.0,
-        frequency: Some(Tenor::quarterly()),
-        day_count: Some(DayCount::Act360),
-        business_day_convention: Some(BusinessDayConvention::Following),
-        calendar_id: Some("usny".to_string()),
-        detachment_points: vec![0.03, 0.07, 0.1],
         date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
     });
     let _ = roundtrip_json(&base_corr);
 }
 
 #[test]
-fn market_quote_roundtrip_smoke() {
-    let rq = MarketQuote::Rates(RateQuote::Deposit {
+fn quote_roundtrip_smoke() {
+    let rq = RateQuote::Deposit {
         id: QuoteId::new(format!("DEP-{:?}", time::macros::date!(2025 - 02 - 01))),
         index: IndexId::new("USD-Deposit"),
         pillar: Pillar::Date(time::macros::date!(2025 - 02 - 01)),
         rate: 0.05,
-    });
+    };
     let _ = roundtrip_json(&rq);
 
-    let cq = MarketQuote::Cds(CdsQuote::CdsParSpread {
+    let cq = CdsQuote::CdsParSpread {
         id: QuoteId::new(format!("CDS-{:?}", time::macros::date!(2030 - 01 - 01))),
         entity: "ACME".to_string(),
         pillar: Pillar::Date(time::macros::date!(2030 - 01 - 01)),
@@ -244,10 +238,10 @@ fn market_quote_roundtrip_smoke() {
             currency: Currency::USD,
             doc_clause: CdsDocClause::IsdaNa,
         },
-    });
+    };
     let _ = roundtrip_json(&cq);
 
-    let vq = MarketQuote::Vol(VolQuote::SwaptionVol {
+    let vq = VolQuote::SwaptionVol {
         id: QuoteId::new("USD-SWPTN-VOL-1Yx5Y-0.04"),
         expiry: time::macros::date!(2026 - 01 - 02),
         maturity: time::macros::date!(2030 - 01 - 01),
@@ -255,7 +249,7 @@ fn market_quote_roundtrip_smoke() {
         vol: 0.01,
         quote_type: VolQuoteType::Normal,
         convention: SwaptionConventionId::new("USD"),
-    });
+    };
     let _ = roundtrip_json(&vq);
 }
 
@@ -413,11 +407,6 @@ fn base_correlation_params_reject_use_imm_dates() {
         discount_curve_id: "USD-OIS".into(),
         currency: Currency::USD,
         notional: 1.0,
-        frequency: None,
-        day_count: None,
-        business_day_convention: None,
-        calendar_id: None,
-        detachment_points: vec![0.03, 0.07],
         date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
     };
     let mut json = serde_json::to_value(&params).expect("serialize");

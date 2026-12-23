@@ -135,9 +135,7 @@ fn student_t_fixture_upfront_matches_default_pricer() {
     let instrument = crate::build::cds_tranche::build_cds_tranche_instrument(
         &quote,
         &build_context,
-        &crate::build::cds_tranche::CdsTrancheBuildOverrides::for_regime(
-            finstack_quant_valuations_credit::CdsDateRegime::Standard,
-        ),
+        finstack_quant_valuations_credit::CdsDateRegime::Standard,
     )
     .expect("shared tranche builder");
     let tranche = instrument;
@@ -150,9 +148,7 @@ fn student_t_fixture_upfront_matches_default_pricer() {
     let without_upfront = crate::build::cds_tranche::build_cds_tranche_instrument(
         &build_student_t_quote(0.),
         &build_context,
-        &crate::build::cds_tranche::CdsTrancheBuildOverrides::for_regime(
-            finstack_quant_valuations_credit::CdsDateRegime::Standard,
-        ),
+        finstack_quant_valuations_credit::CdsDateRegime::Standard,
     )
     .expect("running coupon only");
     let pricer =

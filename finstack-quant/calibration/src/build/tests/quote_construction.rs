@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use crate::build::cds::build_cds_instrument;
-use crate::build::cds_tranche::{CdsTrancheBuildOverrides, build_cds_tranche_instrument};
+use crate::build::cds_tranche::build_cds_tranche_instrument;
 use crate::build::prepared::build_rate_instrument;
 use crate::build::{CreditBuildCtx, RatesBuildCtx};
 use crate::quotes::CdsQuote;
@@ -239,10 +239,8 @@ fn test_all_quote_types_instrument_construction() {
             assert!(*detachment <= 1.0, "detachment should be capped at 100%");
         }
         if let MarketQuote::CdsTranche(tranche) = q {
-            let overrides = CdsTrancheBuildOverrides::for_regime(
-                finstack_quant_valuations_credit::CdsDateRegime::Standard,
-            );
-            build_cds_tranche_instrument(tranche, &credit_ctx, &overrides)
+            let date_regime = finstack_quant_valuations_credit::CdsDateRegime::Standard;
+            build_cds_tranche_instrument(tranche, &credit_ctx, date_regime)
                 .expect("cds tranche instrument build");
         }
     }

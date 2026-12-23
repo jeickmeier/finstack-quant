@@ -2,17 +2,12 @@
 
 use crate::api::schema::{CalibrationEnvelope, CalibrationResultEnvelope};
 use crate::api::validate::CalibrationValidationReport;
-use crate::quotes::MarketQuote;
 use finstack_quant_core::schema::{SchemaArtifact, SchemaKind, example, example_from_json};
 use serde_json::Value;
 use std::sync::OnceLock;
 
 fn calibration_examples() -> finstack_quant_core::Result<Vec<Value>> {
     example(&calibration_envelope_example())
-}
-
-fn market_quote_examples() -> finstack_quant_core::Result<Vec<Value>> {
-    example(&crate::quotes::MarketQuote::Rates(rate_quote_example()?))
 }
 
 fn calibration_envelope_example() -> crate::api::schema::CalibrationEnvelope {
@@ -231,17 +226,6 @@ fn build_artifacts() -> Vec<SchemaArtifact> {
         .with_kind(SchemaKind::Output)
         .with_summary("Dry-run findings for a calibration envelope; nothing is solved.")
         .with_examples(calibration_validation_report_examples),
-        finstack_quant_core::schema_artifact!(
-    MarketQuote,
-    "market",
-    "market_quote",
-    Component,
-    "Canonical tagged market quote.",
-    title = "Market Quote"
-)
-        .with_packager(finstack_quant_valuations_core::schema::package_valuations_schema)
-        .with_summary("One market observation, tagged by asset class.")
-        .with_examples(market_quote_examples),
         component::<crate::api::schema::StepParams>(
             "schemas/calibration/1/step_params.schema.json",
             "https://finstack_quant.dev/schemas/calibration/1/step_params.schema.json",

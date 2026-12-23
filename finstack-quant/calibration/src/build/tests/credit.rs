@@ -3,7 +3,7 @@
 
 use crate::build::CreditBuildCtx;
 use crate::build::cds::build_cds_instrument;
-use crate::build::cds_tranche::{CdsTrancheBuildOverrides, build_cds_tranche_instrument};
+use crate::build::cds_tranche::build_cds_tranche_instrument;
 use crate::quotes::CdsQuote;
 use crate::quotes::CdsTrancheQuote;
 use crate::quotes::Pillar;
@@ -222,9 +222,7 @@ fn clean_cds_anchors_follow_adjusted_step_in_and_tranches_keep_trade_date_rolls(
             let tranche = build_cds_tranche_instrument(
                 &tranche_quote,
                 &ctx,
-                &CdsTrancheBuildOverrides::for_regime(
-                    finstack_quant_valuations_credit::CdsDateRegime::Standard,
-                ),
+                finstack_quant_valuations_credit::CdsDateRegime::Standard,
             )
             .unwrap();
             assert_eq!(

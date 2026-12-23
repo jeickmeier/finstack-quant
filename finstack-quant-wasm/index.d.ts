@@ -2389,7 +2389,7 @@ export interface CalibrationNamespace {
    * @param envelope - Calibration envelope containing the quoted observation.
    * @param quoteId - Exact stable ID of the quote.
    * @returns Independent envelope with matching references removed.
-   * @throws `TypeError` for malformed arguments or `FinstackError` for an unknown or non-quote ID.
+   * @throws `TypeError` for malformed arguments, `CalibrationEnvelopeError` for an envelope that fails strict loading, or `FinstackError` for an unknown or non-quote ID.
    */
   readonly calibrationEnvelopeWithoutQuote: typeof wasm.calibrationEnvelopeWithoutQuote;
   /**
@@ -2398,7 +2398,7 @@ export interface CalibrationNamespace {
    * @param quoteSet - Exact quote-set name or null to select every quote once.
    * @param bp - Finite signed basis points. One basis point adds 0.0001 to decimal rates, lowers rate-futures prices by 0.01, or adds one to spreads quoted in basis points.
    * @returns Independent envelope with the selected quotes shifted.
-   * @throws `TypeError` for malformed arguments or `FinstackError` for nonfinite shocks, unknown sets or references, or quotes without a rate or spread bump basis.
+   * @throws `TypeError` for malformed arguments, `CalibrationEnvelopeError` for an envelope that fails strict loading, or `FinstackError` for nonfinite shocks, unknown sets or references, or quotes without a rate or spread bump basis.
    */
   readonly calibrationEnvelopeBumpQuotesBp: typeof wasm.calibrationEnvelopeBumpQuotesBp;
   /**
@@ -2448,13 +2448,6 @@ export interface CalibrationNamespace {
    */
   readonly calibrationResultStepIds: typeof wasm.calibrationResultStepIds;
   /**
-   * Read the identifiers of calibration steps in plan execution order.
-   * @param plan - Calibration plan containing ordered steps and quote-set references, as an object or JSON string.
-   * @returns Ordered step identifiers, independent of the generated market object identifiers.
-   * @throws `TypeError` for an unsupported input type or `FinstackError` if the plan is malformed or the identifiers cannot be serialized.
-   */
-  readonly calibrationPlanStepIds: typeof wasm.calibrationPlanStepIds;
-  /**
    * Per-quote fit rows of a calibration report.
    *
    * The same projection as Python `CalibrationReport.to_arrow()`. Without
@@ -2479,13 +2472,6 @@ export interface CalibrationNamespace {
    * @throws `TypeError` for an unsupported input type or `FinstackError` if the report or its solver settings are malformed.
    */
   readonly calibrationReportSolverMaxIterations: typeof wasm.calibrationReportSolverMaxIterations;
-  /**
-   * Check whether a calibration validation report contains no structural errors.
-   * @param report - Validation report returned by `dryRun`, as an object or JSON string.
-   * @returns True when the report contains no structural validation errors.
-   * @throws `TypeError` for an unsupported input type or `FinstackError` if the validation report is malformed.
-   */
-  readonly calibrationValidationReportIsValid: typeof wasm.calibrationValidationReportIsValid;
   /**
    * Read the decimal rate implied by a calibrated rate quote.
    * @param quote - Rate quote as an object or JSON string. Futures prices are quoted per 100 and the convexity adjustment is a decimal rate.

@@ -539,16 +539,11 @@
   "BarrierType": [],
   "BaseCorrelationParams": [
     "base_date",
-    "business_day_convention",
-    "calendar_id",
     "copula",
     "currency",
     "curve_id",
     "date_regime",
-    "day_count",
-    "detachment_points",
     "discount_curve_id",
-    "frequency",
     "index_id",
     "index_version",
     "maturity",
@@ -3318,7 +3313,6 @@
     "step_index",
     "step_kind",
     "suggestion",
-    "target",
     "tolerance",
     "worst_quote_id",
     "worst_quote_residual"
@@ -5922,7 +5916,6 @@
   "MarketFreshnessPolicy": ["as_of_timestamp", "max_age_seconds", "snapshot_timestamp"],
   "MarketHistory": ["base_date", "scenarios", "window_days"],
   "MarketMapping": [],
-  "MarketQuote": ["class", "convention", "id"],
   "MarketQuoteOverrides": [
     "cds_quote_bp",
     "implied_volatility",
@@ -6508,7 +6501,6 @@
     "residual_std_error",
     "residuals"
   ],
-  "OpenUnitIntervalF64Wire": [],
   "OperationSpec": ["kind"],
   "OptimizationStatus": [],
   "OptionCalculation": ["model", "solve"],

@@ -6,7 +6,7 @@ use crate::build::spot_date::resolve_spot_date;
 use crate::quotes::CdsTrancheQuote;
 use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_cashflows::builder::ScheduleParams;
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor, is_cds_date};
+use finstack_quant_core::dates::is_cds_date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
@@ -15,57 +15,14 @@ use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_credit::CdsDateRegime;
 use finstack_quant_valuations_credit::cds_tranche::{CdsTranche, CdsTrancheParams};
 
-/// Overrides for CDS tranche schedule conventions.
-///
-/// The typed quote owns index identity and series. Overrides are limited to
-/// schedule construction and default to the convention registry.
-#[derive(Debug, Clone)]
-pub(crate) struct CdsTrancheBuildOverrides {
-    /// Optional payment frequency override.
-    ///
-    /// If `None`, uses the payment frequency from the CDS convention.
-    pub(crate) frequency: Option<Tenor>,
-    /// Optional day count override.
-    ///
-    /// If `None`, uses the day count from the CDS convention.
-    pub(crate) day_count: Option<DayCount>,
-    /// Optional business day convention override.
-    ///
-    /// If `None`, uses the business day convention from the CDS convention.
-    pub(crate) business_day_convention: Option<BusinessDayConvention>,
-    /// Optional calendar identifier override.
-    ///
-    /// If `None`, uses the calendar ID from the CDS convention.
-    pub(crate) calendar_id: Option<String>,
-    /// Contractual date regime of the built tranche (record
-    /// CALIBRATION-FRAMEWORK-007, O7): `Standard` CDS roll dates or a
-    /// `Bespoke` schedule from the convention frequency and stub.
-    pub(crate) date_regime: CdsDateRegime,
-}
-
-impl CdsTrancheBuildOverrides {
-    /// Overrides that keep every convention-registry choice and select
-    /// `date_regime` explicitly.
-    ///
-    /// # Arguments
-    ///
-    /// * `date_regime` - Contractual date regime of the built tranche.
-    pub(crate) fn for_regime(date_regime: CdsDateRegime) -> Self {
-        Self {
-            frequency: None,
-            day_count: None,
-            business_day_convention: None,
-            calendar_id: None,
-            date_regime,
-        }
-    }
-}
-
 /// Build a CDS Tranche instrument from a [`CdsTrancheQuote`].
+///
+/// The convention registry supplies the schedule. `date_regime` selects standard
+/// CDS roll dates or a bespoke schedule from the convention frequency and stub.
 pub(crate) fn build_cds_tranche_instrument(
     quote: &CdsTrancheQuote,
     ctx: &CreditBuildCtx,
-    overrides: &CdsTrancheBuildOverrides,
+    date_regime: CdsDateRegime,
 ) -> Result<CdsTranche> {
     tracing::debug!(quote_id = %quote.id(), "building CDS tranche instrument");
     let (interval, width) = quote.validated_interval()?;
@@ -94,7 +51,7 @@ pub(crate) fn build_cds_tranche_instrument(
             quote.id
         )));
     }
-    let effective_date = match overrides.date_regime {
+    let effective_date = match date_regime {
         CdsDateRegime::Standard => {
             // Premium accrual follows the trade-date coupon period, even when
             // upfront cash settlement crosses the next quarterly roll. The
@@ -131,16 +88,10 @@ pub(crate) fn build_cds_tranche_instrument(
     tranche_params.index_version = quote.index_version;
 
     let schedule_params = ScheduleParams {
-        frequency: overrides.frequency.unwrap_or(conv.frequency),
-        day_count: overrides.day_count.unwrap_or(conv.day_count),
-        business_day_convention: overrides
-            .business_day_convention
-            .unwrap_or(conv.business_day_convention),
-        calendar_id: overrides
-            .calendar_id
-            .clone()
-            .unwrap_or_else(|| conv.calendar_id.clone())
-            .into(),
+        frequency: conv.frequency,
+        day_count: conv.day_count,
+        business_day_convention: conv.business_day_convention,
+        calendar_id: conv.calendar_id.clone().into(),
         stub: conv.stub,
         end_of_month: false,
         payment_lag_days: 0,
@@ -156,7 +107,7 @@ pub(crate) fn build_cds_tranche_instrument(
         InstrumentId::new(id.as_str()),
         &tranche_params,
         &schedule_params,
-        overrides.date_regime,
+        date_regime,
         ctx.discount_curve_id.clone(),
         ctx.credit_curve_id.clone(),
         side,
@@ -216,9 +167,9 @@ mod tests {
             convention: convention_key.clone(),
         };
 
-        let overrides = CdsTrancheBuildOverrides::for_regime(CdsDateRegime::Bespoke);
+        let date_regime = CdsDateRegime::Bespoke;
 
-        let instrument = build_cds_tranche_instrument(&quote, &ctx, &overrides)
+        let instrument = build_cds_tranche_instrument(&quote, &ctx, date_regime)
             .expect("non-IMM tranche build should succeed");
         let tranche = instrument;
 
@@ -268,12 +219,8 @@ mod tests {
                 doc_clause: CdsDocClause::IsdaNa,
             },
         };
-        let tranche = build_cds_tranche_instrument(
-            &quote,
-            &ctx,
-            &CdsTrancheBuildOverrides::for_regime(CdsDateRegime::Standard),
-        )
-        .expect("seasoned tranche");
+        let tranche = build_cds_tranche_instrument(&quote, &ctx, CdsDateRegime::Standard)
+            .expect("seasoned tranche");
         // Hand ledger in USD. Dec 20–29 earns ten full days and Dec 30–Jan 18
         // earns twenty days at 62.5% outstanding. The clean credit of 100,000
         // on original face of 4m and 12,500 earned premium settle together.
@@ -314,8 +261,8 @@ mod tests {
             convention: convention_key,
         };
 
-        let overrides = CdsTrancheBuildOverrides::for_regime(CdsDateRegime::Standard);
-        let instrument = build_cds_tranche_instrument(&quote, &ctx, &overrides)
+        let date_regime = CdsDateRegime::Standard;
+        let instrument = build_cds_tranche_instrument(&quote, &ctx, date_regime)
             .expect("tranche build should succeed");
         let tranche = instrument;
 
@@ -334,7 +281,7 @@ mod tests {
             detachment: 0.005,
             ..quote.clone()
         };
-        let small = build_cds_tranche_instrument(&first_loss, &ctx, &overrides)
+        let small = build_cds_tranche_instrument(&first_loss, &ctx, date_regime)
             .expect("half-percent first loss");
         assert_eq!((small.attach_pct, small.detach_pct), (0.0, 0.5));
         assert_eq!(small.notional, Money::from((500_000_i64, Currency::USD)));
@@ -344,7 +291,7 @@ mod tests {
             ..quote.clone()
         };
         let thin =
-            build_cds_tranche_instrument(&thin, &ctx, &overrides).expect("resolvable thin layer");
+            build_cds_tranche_instrument(&thin, &ctx, date_regime).expect("resolvable thin layer");
         assert_eq!(
             thin.notional,
             Money::from_decimal_str("0.05", Currency::USD).expect("amount")
@@ -354,7 +301,7 @@ mod tests {
             ..quote
         };
         assert!(collapsed.validate().is_err());
-        assert!(build_cds_tranche_instrument(&collapsed, &ctx, &overrides).is_err());
+        assert!(build_cds_tranche_instrument(&collapsed, &ctx, date_regime).is_err());
     }
 
     /// Regression test: verify that upfront_fraction > 1.0 is rejected (prevents old percentage-point notation)
@@ -387,8 +334,8 @@ mod tests {
             convention: convention_key,
         };
 
-        let overrides = CdsTrancheBuildOverrides::for_regime(CdsDateRegime::Standard);
-        let result = build_cds_tranche_instrument(&quote, &ctx, &overrides);
+        let date_regime = CdsDateRegime::Standard;
+        let result = build_cds_tranche_instrument(&quote, &ctx, date_regime);
 
         assert!(
             result.is_err(),
@@ -432,8 +379,8 @@ mod tests {
             convention: convention_key,
         };
 
-        let overrides = CdsTrancheBuildOverrides::for_regime(CdsDateRegime::Standard);
-        let instrument = build_cds_tranche_instrument(&quote, &ctx, &overrides)
+        let date_regime = CdsDateRegime::Standard;
+        let instrument = build_cds_tranche_instrument(&quote, &ctx, date_regime)
             .expect("tranche build should succeed");
         let tranche = instrument;
 
@@ -446,7 +393,7 @@ mod tests {
             ..quote
         };
         let clean =
-            build_cds_tranche_instrument(&clean_quote, &ctx, &overrides).expect("clean upfront");
+            build_cds_tranche_instrument(&clean_quote, &ctx, date_regime).expect("clean upfront");
         let (date, payment) = clean.upfront.expect("zero clean quote settles accrued");
         assert_eq!(date, clean_quote.settlement_date);
         // Dec 20 through Jan 2 inclusive, on four million original tranche notional.

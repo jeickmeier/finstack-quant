@@ -4798,3 +4798,14 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `calibrationEnvelopeBumpQuotesBp` load the envelope as `calibrate` does and throw
   `CalibrationEnvelopeError` for one that is malformed, oversized or carries a wrong schema marker.
 - **calibration:** volatility-surface step traces drop the constant `surface_built` entry.
+- **calibration (breaking wire):** base-correlation steps drop `detachment_points`, `frequency`,
+  `day_count`, `business_day_convention` and `calendar_id`. The quotes set the fitted knots and the
+  CDS convention registry sets the schedule.
+- **calibration (breaking):** `MarketQuote` is a Rust container with no JSON form, and
+  `market_quote.schema.json` is removed. Quotes travel as `MarketDatum` entries or as their own
+  quote types.
+- **calibration (breaking, WASM):** `calibrationPlanStepIds` and
+  `calibrationValidationReportIsValid` are removed; read `plan.steps` and `report.errors`.
+- **calibration (Python stubs):** `ForwardCurveParams` no longer lists a `method` field Rust
+  rejects, `InflationCurveParams.calendar_id` is optional and `BaseCorrelationParams.date_regime`
+  is required.

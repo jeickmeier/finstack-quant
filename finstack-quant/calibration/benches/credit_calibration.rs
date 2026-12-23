@@ -317,19 +317,8 @@ fn validate_base_correlation_output(
     }
     assert_eq!(quote_count, 16);
     assert_eq!(result.report.residuals.len(), quote_count);
-    let params = envelope
-        .plan
-        .steps
-        .iter()
-        .find_map(|step| match &step.params {
-            StepParams::BaseCorrelation(params) => Some(params),
-            _ => None,
-        })
-        .expect("base-correlation step");
-    assert_eq!(params.detachment_points.len(), 5);
     let market = MarketContext::try_from(result.final_market.clone())
         .expect("calibrated market should rebuild");
-    assert_eq!(params.detachment_points, [0.03, 0.07, 0.10, 0.15, 0.30]);
     check_smile(&market);
     record::capture("calibration_base_correlation_full_plan_5_knots", || {
         serde_json::json!({

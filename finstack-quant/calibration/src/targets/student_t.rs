@@ -32,7 +32,7 @@
 use crate::CalibrationReport;
 use crate::api::schema::StudentTParams;
 use crate::build::CreditBuildCtx;
-use crate::build::cds_tranche::{CdsTrancheBuildOverrides, build_cds_tranche_instrument};
+use crate::build::cds_tranche::build_cds_tranche_instrument;
 use crate::config::CalibrationConfig;
 use crate::quotes::MarketQuote;
 use crate::solver::bracketing::{ScanStrategy, bracket_solve_1d};
@@ -173,11 +173,8 @@ impl StudentTTarget {
             params.discount_curve_id.clone(),
             index_id,
         );
-        let tranche = build_cds_tranche_instrument(
-            &tranche_quote,
-            &build_context,
-            &CdsTrancheBuildOverrides::for_regime(params.date_regime),
-        )?;
+        let tranche =
+            build_cds_tranche_instrument(&tranche_quote, &build_context, params.date_regime)?;
 
         let calibrator = Self::new(params.clone(), context.clone(), global_config.clone())?;
         let (df, report) = calibrator.calibrate_df(&tranche, as_of, tranche_quote.fit_tolerance)?;
@@ -429,9 +426,7 @@ mod tests {
         build_cds_tranche_instrument(
             quote,
             &CreditBuildCtx::new(base_date, params().notional, "USD-OIS", "CDX.NA.IG"),
-            &CdsTrancheBuildOverrides::for_regime(
-                finstack_quant_valuations_credit::CdsDateRegime::Standard,
-            ),
+            finstack_quant_valuations_credit::CdsDateRegime::Standard,
         )
         .expect("quote-built tranche")
     }
