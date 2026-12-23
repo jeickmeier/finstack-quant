@@ -804,6 +804,28 @@ mod tests {
     }
 
     #[test]
+    fn tiny_perfect_fits_survive_coefficient_rounding() {
+        // Integer counts of one binary unit, so each response is exactly the
+        // loading times the factor. The second unit is large enough that every
+        // observation is a normal number.
+        for (unit, counts) in [
+            (f64::from_bits(1), [1000, -5999, -2000, 5000]),
+            (2.0_f64.powi(-1030), [5000, 5001, 5000, 5000]),
+        ] {
+            for loading in [1.0, 3.0] {
+                let factor = counts.map(|count| f64::from(count) * unit);
+                let returns = factor.map(|value| loading * value);
+                let fit = multi_factor_greeks(&returns, &[&factor], 1.0, ReturnKind::Excess)
+                    .expect("perfect fit in tiny units");
+                assert_eq!(fit.alpha, 0.0);
+                assert_eq!(fit.betas, [loading]);
+                assert_eq!(fit.r_squared, 1.0);
+                assert_eq!(fit.residual_vol, 0.0);
+            }
+        }
+    }
+
+    #[test]
     fn noisy_subnormal_observations_retain_zero_alpha_and_unit_beta() {
         let x = [1e-320, 2e-320, 3e-320, 4e-320];
         let y = [2e-320, 1e-320, 2e-320, 5e-320];

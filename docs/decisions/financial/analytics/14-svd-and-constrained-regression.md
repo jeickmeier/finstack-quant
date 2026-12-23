@@ -232,6 +232,10 @@ Check every successful path, including unchanged OLS and corrected output:
   differ by one part in `1e6`, `5e-12` at `1e10` and `2e-8` at `1e12`. R-squared
   comes from the rounded loadings, so it keeps their rounding: `4e-9` at `1e8`
   and `3e-6` at `1e12`.
+- Also refine a fit before testing it when `eps * max(abs(r))` is below the
+  normal binary64 range, which means responses under about `1e-292`. There, one
+  unit in a coefficient's last place leaves a residual that binary64 cannot
+  hold accurately, and a perfect fit could be rejected.
 - If a check fails, attempt adequately scaled same-estimator reconstruction;
   persistent failure errors the call. No partial vector, zero substitution,
   automatic estimator change or repair of an invalid result is returned.

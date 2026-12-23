@@ -145,6 +145,10 @@
   the worst drawdown error falls from 4e-15 to 2e-16 and the worst `volatility`
   error from 3.3e-16 to 2.5e-16. The worst Sharpe error rises from 8e-15 to
   1.2e-14, and its average falls by half.
+- **Factor regressions on extremely small returns** (below about 1e-292) no
+  longer reject a perfect fit. Of 600 generated perfect fits in units of about
+  1e-320, `multi_factor_greeks` used to reject 56. Ordinary returns give the same
+  results in the same time.
 - **Speed:** `excess_returns` converts each date's cash once instead of once per
   ticker, so four tickers take about a quarter of the time. Some fast paths are
   gone. For 2,520 returns `volatility` takes 20 µs (was 2), a Sharpe ratio with

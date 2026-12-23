@@ -747,7 +747,11 @@ impl Solver {
         let target = scaled(response);
         let active_weights = step.map(|step| step.weights);
         let (mut coefficients, underflowed) = model.coefficients(coordinates)?;
-        if underflowed {
+        // One unit in a coefficient's last place leaves a residual near
+        // `EPSILON` times the largest response. If that is below the normal
+        // range, a perfect fit can be rejected, so refine the unit away first.
+        let tiny = largest_magnitude(response) * f64::EPSILON < f64::MIN_POSITIVE;
+        if underflowed || tiny {
             coefficients = model.refine_rounded_coefficients(&target, coefficients, step)?;
         }
         let mut fitted = model.fitted(&coefficients)?;
@@ -788,6 +792,10 @@ fn scaled(values: &[f64]) -> Vec<Scaled> {
     values.iter().copied().map(Scaled::new).collect()
 }
 
+fn largest_magnitude(values: &[f64]) -> f64 {
+    values.iter().map(|v| v.abs()).fold(0.0, f64::max)
+}
+
 /// Coefficients and fitted values from the same normalized full-rank solve.
 pub(crate) struct LeastSquaresFit {
     /// Coefficients in the original design/response units.
@@ -810,7 +818,7 @@ pub(crate) fn normalized_svd_fit(
     let solver = Solver::new(design)?;
     let coordinates = solver.model().refined_coordinates(&scaled(response))?;
     let (coefficients, fitted) = solver.accept(response, &coordinates, None, None)?;
-    let largest = response.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    let largest = largest_magnitude(response);
     let response_scale = if largest <= 0.0 { 1.0 } else { largest };
     Ok(LeastSquaresFit {
         coefficients,
