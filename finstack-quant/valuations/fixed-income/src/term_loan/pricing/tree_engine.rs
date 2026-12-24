@@ -455,15 +455,13 @@ impl TermLoanValuator {
         let mut outstanding_events: Vec<(f64, f64)> = out_path
             .iter()
             .filter(|(d, _)| *d >= origin && *d <= loan.maturity)
-            .filter_map(|(d, amt)| {
+            .map(|(d, amt)| {
                 dc_curve
                     .year_fraction(origin, *d, DayCountContext::default())
-                    .ok()
                     .map(|t| (t, amt.amount()))
             })
-            .collect();
-        outstanding_events
-            .sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            .collect::<Result<Vec<_>>>()?;
+        outstanding_events.sort_by(|a, b| a.0.total_cmp(&b.0));
 
         let (outstanding_vec, recovery_outstanding_vec) =
             outstanding_on_time_grid(outstanding_before(origin), &outstanding_events, &time_steps);
