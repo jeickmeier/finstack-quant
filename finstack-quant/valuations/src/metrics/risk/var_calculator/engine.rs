@@ -1429,15 +1429,19 @@ pub(super) fn calculate_var_taylor(
                     as_of,
                     "Historical VaR",
                 )?;
-                let fixed_bond = FixedBondDiscountCache::try_prepare(
-                    instrument,
-                    base_market,
-                    as_of,
-                    dispatch,
-                    currency,
-                    reporting_currency,
-                    base_value,
-                );
+                let fixed_bond = if matches!(dispatch, PricingDispatch::InstrumentDefault) {
+                    None
+                } else {
+                    FixedBondDiscountCache::try_prepare(
+                        instrument,
+                        base_market,
+                        as_of,
+                        dispatch,
+                        currency,
+                        reporting_currency,
+                        base_value,
+                    )
+                };
                 (base_value, currency, reporting_currency, fixed_bond)
             };
 
