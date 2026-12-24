@@ -523,8 +523,7 @@ impl YieldPca {
         }
         let contrasts = centered_contrasts(&centered, n);
         // Require machine-precision convergence before deciding which axes
-        // are resolved. Early bidiagonal deflation can corrupt reconstruction
-        // when several singular values sit near roundoff in a low-rank panel.
+        // are resolved.
         let svd = BoundedSvd::compute(
             contrasts,
             SvdOptions {

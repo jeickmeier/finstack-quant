@@ -80,6 +80,19 @@ fn put() -> OptionMarketParams {
     }
 }
 
+// The host bindings turn this kind into the documented `ValueError`.
+#[test]
+fn an_exhausted_iteration_budget_is_a_validation_error() {
+    let pricer = LsmcPricer::new(LsmcSettings {
+        max_iterations: 1,
+        ..settings()
+    })
+    .unwrap();
+    let error = pricer.price_american(&put()).unwrap_err();
+    assert_eq!(error.kind(), finstack_quant_core::ErrorKind::Validation);
+    assert!(error.to_string().contains("did not converge"), "{error}");
+}
+
 #[test]
 fn reject_oversize_dimensions_and_invalid_controls_before_simulation() {
     for degree in [5, 10_000, usize::MAX] {

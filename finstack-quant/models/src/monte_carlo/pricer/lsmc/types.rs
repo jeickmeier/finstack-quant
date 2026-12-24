@@ -497,8 +497,9 @@ impl LsmcSettings {
         // One rule per decision and a copy for published diagnostics.
         let policy = 2 * interior as u64 * (size_of::<ExerciseBoundaryPoint>() as u64 + 2 * p * 8);
         // Two slots per selected (step, cash) plus response storage. Interior
-        // dates also retain eligible indices and spots. Only a dense fit needs
-        // design, thin U, bidiagonalization buffers, RHS, V and solve scratch.
+        // dates also retain eligible indices and spots. Only a dense fit needs a
+        // design and small square factors. Its allowance of `3p + 6` columns is
+        // an upper bound on the `p + 1` columns that the QR reduction works in.
         let mut train = training * 8 * (nodes + 3);
         if interior != 0 {
             train += training * 2 * 8;

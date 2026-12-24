@@ -368,6 +368,41 @@
 - `MarketBump` no longer reads or writes JSON; only a test did. Scenario files
   use `OperationSpec` and are the same.
 
+### Least-squares fits lost about half their digits on ordinary data
+
+- **Slopes, residuals and standard errors** from core's least-squares solver
+  could be wrong from the seventh digit on, without an error, when the
+  predictors were well conditioned. In 6,400 random fits with 2 to 8
+  predictors, 434 slope vectors missed the exact answer by more than 1e-13,
+  the worst by 2.1e-6. Now none does, and the worst is 4e-15. Standard errors
+  were off by up to 1.2e-5 of their value and now agree to 6e-15. Fits take the
+  same time.
+- **Cause:** nalgebra 0.35 rotates the last 2×2 block of its singular value
+  decomposition inaccurately. `BoundedSvd` now finishes the decomposition with
+  its own rotations. For rank-deficient matrices the old factors and singular
+  values were wrong by the size of the matrix.
+- **Who is affected:** the econ regressions, tests and forecasts that use this
+  solver, and the GMM, dynamic-panel, principal-component and yield-curve
+  models that use `BoundedSvd`. Leverage, projected residuals and the features
+  crate were already right. The econ reference tests hold unchanged. In the
+  schema examples, one event-study intercept is now exactly 0 instead of 4e-19,
+  and one error-correction residual differs in its twelfth digit.
+
+### Monte Carlo exercise regressions with dependent state variables
+
+- **Wrong continuation values:** the regression behind Bermudan swaptions and
+  bonds with stochastic rates and credit could return a wrong fit, with no
+  error, when some state variables were proportional or took only two values.
+  In 4,800 random designs of that kind, 32 fits were wrong, by up to 0.8% of
+  the response. A nine-row example missed its fitted values by 0.25 and is now
+  exact. No stored reference price changed.
+- **One solver:** these regressions, the standalone early-exercise and issuer
+  call regressions, `johansen`, the IVX test in `predictive` and the large
+  margin step in `logit` now use core's `BoundedSvd` instead of calling
+  nalgebra directly. For the last five the change is at rounding level.
+- **Iteration limit:** the shared regression stops with an error after 1,000
+  iterations. It had no limit before.
+
 ### Coefficient weights with an explicit intercept column (Rust)
 
 - `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each

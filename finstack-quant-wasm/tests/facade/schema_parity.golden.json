@@ -2038,7 +2038,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/event_study_fit.schema.json",
             "type_name": "EventStudyFit",
             "kind": "output",
-            "bytes": 5505
+            "bytes": 5491
           },
           {
             "path": "schemas/econ/1/event_study_spec.schema.json",
@@ -7111,7 +7111,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/event_study_fit.schema.json",
             "type_name": "EventStudyFit",
             "kind": "output",
-            "bytes": 5505
+            "bytes": 5491
           },
           {
             "domain": "econ",

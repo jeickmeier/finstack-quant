@@ -1,13 +1,19 @@
 //! Bounded thin SVD, numerical rank and condition-number estimation.
 
+use crate::math::elementary::hypot;
 use crate::math::stats::{frexp, ldexp};
 use crate::math::summation::neumaier_sum;
 use crate::{Error, InputError, Result};
 use nalgebra::DMatrix;
+use nalgebra::linalg::givens::GivensRotation;
 use serde::{Deserialize, Serialize};
 
 /// Conservative workspace element limit covering 64-bit native and 32-bit WASM targets.
 const MAX_SVD_ELEMENTS: usize = 16_000_000;
+
+/// Norm below which a column counts as zero beside entries near one. Its square is still
+/// a normal binary64 number.
+const NEGLIGIBLE_NORM: f64 = 1e-140;
 
 /// Rank threshold rule evaluated against the SVD singular spectrum.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,7 +65,8 @@ pub struct SvdOptions {
     pub compute_v_t: bool,
     /// Convergence tolerance passed to nalgebra's bounded SVD.
     pub eps: f64,
-    /// Maximum number of SVD iterations before failing with [`Error::Internal`].
+    /// Maximum number of SVD iterations, and of the orthogonalization sweeps that follow
+    /// them, before failing with [`Error::Internal`].
     pub max_iters: usize,
     /// Whether to scale the input matrix by a common power of two before factorizing.
     pub common_scale: bool,
@@ -141,6 +148,97 @@ pub enum SvdConditioning {
     },
 }
 
+fn not_converged() -> Error {
+    Error::Internal("bounded SVD did not converge".to_string())
+}
+
+/// Rotate the columns of `image`, and those of `right` with them, until every pair in
+/// `image` is orthogonal (one-sided Jacobi).
+fn orthogonalize_columns(
+    image: &mut DMatrix<f64>,
+    right: &mut DMatrix<f64>,
+    max_sweeps: usize,
+) -> Result<()> {
+    let tolerance = f64::EPSILON * (image.nrows() as f64).sqrt();
+    for _ in 0..max_sweeps {
+        let mut settled = true;
+        for i in 0..image.ncols() {
+            for j in i + 1..image.ncols() {
+                let (a, b) = (image.column(i), image.column(j));
+                let (norm_a, norm_b, overlap) = (a.norm(), b.norm(), a.dot(&b));
+                let scale = norm_a.max(NEGLIGIBLE_NORM) * norm_b.max(NEGLIGIBLE_NORM);
+                if overlap.abs() <= tolerance * scale {
+                    continue;
+                }
+                settled = false;
+                let zeta = (norm_b - norm_a) * (norm_b + norm_a) / (2.0 * overlap);
+                let tan = zeta.signum() / (zeta.abs() + hypot(zeta, 1.0));
+                let cos = 1.0 / hypot(tan, 1.0);
+                let rotation = GivensRotation::new_unchecked(cos, -cos * tan);
+                for matrix in [&mut *image, &mut *right] {
+                    rotation
+                        .rotate_rows(&mut matrix.fixed_columns_with_step_mut::<2>(i, j - i - 1));
+                }
+            }
+        }
+        if settled {
+            return Ok(());
+        }
+    }
+    Err(not_converged())
+}
+
+/// Thin factors of a matrix `left diag(singular_values) rightᵀ`, with the singular values
+/// in nonincreasing order.
+struct TallFactors {
+    left: Option<DMatrix<f64>>,
+    singular_values: Vec<f64>,
+    right: DMatrix<f64>,
+}
+
+/// Factorize a matrix with `nrows >= ncols` and entries near one. The left factor is
+/// computed only when `with_left` is set.
+///
+/// nalgebra 0.35 rotates its last 2×2 blocks inaccurately: `U diag(s) Vᵀ` can miss the
+/// matrix by 1e-8 when the columns are well conditioned, and by the size of the matrix
+/// when they are rank deficient (nalgebra issues 1612 and 1650). Its `V` is orthogonal
+/// all the same, so rotating the columns of `A V` completes the diagonalization.
+fn tall_factors(
+    matrix: &DMatrix<f64>,
+    with_left: bool,
+    options: SvdOptions,
+) -> Result<TallFactors> {
+    let mut right = matrix
+        .clone()
+        .try_svd(false, true, options.eps, options.max_iters)
+        .and_then(|svd| svd.v_t)
+        .ok_or_else(not_converged)?
+        .transpose();
+    let mut image = matrix * &right;
+    orthogonalize_columns(&mut image, &mut right, options.max_iters)?;
+    let norms: Vec<f64> = image.column_iter().map(|column| column.norm()).collect();
+    let mut order: Vec<usize> = (0..norms.len()).collect();
+    order.sort_by(|&i, &j| norms[j].total_cmp(&norms[i]));
+    let singular_values: Vec<f64> = order.iter().map(|&i| norms[i]).collect();
+    // The rotated `image` is `U diag(s)`.
+    let left = with_left.then(|| {
+        let mut left = image.select_columns(&order);
+        if singular_values.iter().any(|&s| s < NEGLIGIBLE_NORM) {
+            // A zero column has no direction of its own. QR completes the basis.
+            return left.qr().q();
+        }
+        for (mut column, &s) in left.column_iter_mut().zip(&singular_values) {
+            column /= s;
+        }
+        left
+    });
+    Ok(TallFactors {
+        left,
+        singular_values,
+        right: right.select_columns(&order),
+    })
+}
+
 /// Bounded thin singular value decomposition of a finite rectangular matrix.
 #[derive(Clone, Debug)]
 pub struct BoundedSvd {
@@ -165,7 +263,7 @@ impl BoundedSvd {
     /// - Returns [`Error::Validation`] or [`Error::Input`] if `matrix` has zero size,
     ///   exceeds workspace element bounds, or contains nonfinite entries.
     /// - Returns [`Error::Internal`] if the bounded SVD fails to converge, produces
-    ///   nonfinite/negative singular values, or drops requested singular vectors.
+    ///   nonfinite/negative singular values, or produces nonfinite singular vectors.
     pub fn compute(mut matrix: DMatrix<f64>, options: SvdOptions) -> Result<Self> {
         let (nrows, ncols) = matrix.shape();
         if nrows == 0 || ncols == 0 {
@@ -195,73 +293,55 @@ impl BoundedSvd {
             ));
         }
 
-        let exponent = if options.common_scale {
-            let max_abs = matrix.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-            if max_abs > 0.0 {
-                let (_, exp) = frexp(max_abs);
-                for v in matrix.iter_mut() {
-                    *v = ldexp(*v, -exp);
-                }
-                exp
+        // Work near unit scale so that products of columns stay in range.
+        let max_abs = matrix.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        let scale_exponent = if max_abs > 0.0 { frexp(max_abs).1 } else { 0 };
+        matrix.apply(|v| *v = ldexp(*v, -scale_exponent));
+
+        let (u, mut singular_values, v_t) = if options.compute_u || options.compute_v_t {
+            if nrows < ncols {
+                let factors = tall_factors(&matrix.transpose(), options.compute_v_t, options)?;
+                let v_t = factors.left.map(|left| left.transpose());
+                (Some(factors.right), factors.singular_values, v_t)
             } else {
-                0
+                let factors = tall_factors(&matrix, options.compute_u, options)?;
+                let v_t = factors.right.transpose();
+                (factors.left, factors.singular_values, Some(v_t))
             }
         } else {
+            let svd = matrix
+                .try_svd(false, false, options.eps, options.max_iters)
+                .ok_or_else(not_converged)?;
+            (None, svd.singular_values.as_slice().to_vec(), None)
+        };
+        let exponent = if options.common_scale {
+            scale_exponent
+        } else {
+            for s in &mut singular_values {
+                *s = ldexp(*s, scale_exponent);
+            }
             0
         };
 
-        let svd = matrix
-            .try_svd(
-                options.compute_u,
-                options.compute_v_t,
-                options.eps,
-                options.max_iters,
-            )
-            .ok_or_else(|| Error::Internal("bounded SVD did not converge".to_string()))?;
-
-        for &s in svd.singular_values.as_slice() {
-            if !s.is_finite() || s < 0.0 {
-                return Err(Error::Internal(
-                    "bounded SVD produced nonfinite or negative singular value".to_string(),
-                ));
-            }
+        if singular_values.iter().any(|s| !s.is_finite() || *s < 0.0) {
+            return Err(Error::Internal(
+                "bounded SVD produced nonfinite or negative singular value".to_string(),
+            ));
         }
-
-        let u = if options.compute_u {
-            let factor = svd
-                .u
-                .ok_or_else(|| Error::Internal("bounded SVD lost left singular vectors".into()))?;
-            if factor.iter().any(|v| !v.is_finite()) {
-                return Err(Error::Internal(
-                    "bounded SVD produced nonfinite left singular vectors".into(),
-                ));
-            }
-            Some(factor)
-        } else {
-            None
-        };
-
-        let v_t = if options.compute_v_t {
-            let factor = svd
-                .v_t
-                .ok_or_else(|| Error::Internal("bounded SVD lost right singular vectors".into()))?;
-            if factor.iter().any(|v| !v.is_finite()) {
-                return Err(Error::Internal(
-                    "bounded SVD produced nonfinite right singular vectors".into(),
-                ));
-            }
-            Some(factor)
-        } else {
-            None
-        };
+        let finite = |factor: &Option<DMatrix<f64>>| factor.iter().flatten().all(|v| v.is_finite());
+        if !finite(&u) || !finite(&v_t) {
+            return Err(Error::Internal(
+                "bounded SVD produced nonfinite singular vectors".into(),
+            ));
+        }
 
         Ok(Self {
             nrows,
             ncols,
             exponent,
-            singular_values: svd.singular_values.as_slice().to_vec(),
-            u,
-            v_t,
+            singular_values,
+            u: u.filter(|_| options.compute_u),
+            v_t: v_t.filter(|_| options.compute_v_t),
         })
     }
 
@@ -844,6 +924,65 @@ fn scale_by_exp_i64(val: f64, exp: i64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn factors_rebuild_the_matrix() {
+        // Singular values from their closed forms, evaluated outside this test: the norm of
+        // the entries for the two rank-one matrices, and 60-digit arithmetic for the others.
+        // nalgebra 0.35 alone misses these matrices by 3.0, 9.2, 9e-9 and 1e-6.
+        let cases = [
+            (
+                DMatrix::from_fn(19, 2, |_, j| if j == 0 { 1.0 } else { 2.0 }),
+                vec![9.746794344808963, 0.0],
+            ),
+            (
+                DMatrix::from_element(84, 4, 1.0),
+                vec![18.33030277982336, 0.0, 0.0, 0.0],
+            ),
+            (
+                DMatrix::from_row_slice(2, 2, &[2.27, -2.5e-6, 0.0, 9.008]),
+                vec![9.00800000000037, 2.2699999999999068],
+            ),
+            (
+                DMatrix::from_row_slice(2, 2, &[0.087, -8.34, 0.0, -1.07e-8]),
+                vec![8.340453764634152, 1.1161263239025139e-10],
+            ),
+        ];
+        for (matrix, expected) in cases {
+            let svd = BoundedSvd::compute(matrix.clone(), SvdOptions::thin()).unwrap();
+            for (actual, expected) in svd.singular_values().iter().zip(&expected) {
+                assert!((actual - expected).abs() < 2e-14, "{actual} {expected}");
+            }
+            for matrix in [matrix.transpose(), &matrix * 1.0e-200, matrix] {
+                let svd = BoundedSvd::compute(matrix.clone(), SvdOptions::thin()).unwrap();
+                let (u, v_t) = (svd.u().unwrap(), svd.v_t().unwrap());
+                let singular = DMatrix::from_diagonal(&svd.singular_values().to_vec().into());
+                let identity = DMatrix::identity(expected.len(), expected.len());
+                assert!((u * singular * v_t - &matrix).amax() < 1e-14 * matrix.amax());
+                assert!((u.tr_mul(u) - &identity).amax() < 1e-14);
+                assert!((v_t * v_t.transpose() - &identity).amax() < 1e-14);
+            }
+        }
+    }
+
+    #[test]
+    fn requested_factors_do_not_depend_on_the_other_side() {
+        let tall = DMatrix::from_row_slice(3, 2, &[2.0, 1.0, 0.0, 3.0, -1.0, 1.0]);
+        for matrix in [tall.transpose(), tall] {
+            let both = BoundedSvd::compute(matrix.clone(), SvdOptions::thin()).unwrap();
+            for (compute_u, compute_v_t) in [(true, false), (false, true)] {
+                let options = SvdOptions {
+                    compute_u,
+                    compute_v_t,
+                    ..SvdOptions::thin()
+                };
+                let one = BoundedSvd::compute(matrix.clone(), options).unwrap();
+                assert_eq!(one.u(), both.u().filter(|_| compute_u));
+                assert_eq!(one.v_t(), both.v_t().filter(|_| compute_v_t));
+                assert_eq!(one.singular_values(), both.singular_values());
+            }
+        }
+    }
 
     #[test]
     fn column_scaled_design_solves_extreme_scales_for_multiple_targets() {

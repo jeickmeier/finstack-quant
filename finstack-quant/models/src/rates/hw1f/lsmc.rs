@@ -2,7 +2,7 @@
 
 use super::FittedHullWhite;
 use crate::capture::{CapturedCashflow, PricingEvent};
-use crate::monte_carlo::pricer::lsq::{extract_upper_triangular_and_rhs, reduce_thin_qr_in_place};
+use crate::monte_carlo::pricer::lsq::solve_full_rank;
 use crate::rates::hw1f::config::Hw1fMcConfig;
 use crate::rates::hw1f::exercise::ExerciseBoundaryPayoff;
 use crate::rates::hw1f::mc::{
@@ -14,7 +14,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
-use nalgebra::{DMatrix, DVector};
 
 /// Generic HW1F LSMC pricer for callable rate exotics.
 pub struct Hw1fLsmcPricer {
@@ -110,38 +109,8 @@ impl Policy {
                 sum / (m as f64 * response_scale)
             };
             vec![mean]
-        } else if m <= width {
-            let ys = DVector::from_iterator(
-                m,
-                response.iter().map(|y| {
-                    if response_scale == 0.0 {
-                        0.0
-                    } else {
-                        y / response_scale
-                    }
-                }),
-            );
-            let design = DMatrix::from_fn(m, width, |i, j| rows[i][j] / scales[j]);
-            let svd = design
-                .try_svd(true, true, f64::EPSILON, iterations)
-                .ok_or_else(|| {
-                    Error::Validation("issuer continuation SVD failed to converge".into())
-                })?;
-            let singular = &svd.singular_values;
-            if !singular.iter().all(|s| s.is_finite())
-                || singular[0] <= 0.0
-                || singular[width - 1] / singular[0] <= tolerance
-            {
-                return Err(Error::Validation(
-                    "rank-deficient issuer continuation design".into(),
-                ));
-            }
-            svd.solve(&ys, 0.0)
-                .map_err(|e| Error::Validation(e.into()))?
-                .as_slice()
-                .to_vec()
         } else {
-            // Chan's thin in-place Householder QR on column-major [X | y], then width×width SVD.
+            // Column-major [X | y].
             scratch.resize(m * (width + 1), 0.0);
             let (cols_buf, rhs_buf) = scratch.split_at_mut(m * width);
             for (j, col) in cols_buf.chunks_exact_mut(m).enumerate() {
@@ -158,26 +127,7 @@ impl Policy {
                     *dst = y * inv_resp;
                 }
             }
-            reduce_thin_qr_in_place(scratch, m, width)?;
-            let (r_mat, qt_y) = extract_upper_triangular_and_rhs(scratch, m, width)?;
-            let svd = r_mat
-                .try_svd(true, true, f64::EPSILON, iterations)
-                .ok_or_else(|| {
-                    Error::Validation("issuer continuation SVD failed to converge".into())
-                })?;
-            let singular = &svd.singular_values;
-            if !singular.iter().all(|s| s.is_finite())
-                || singular[0] <= 0.0
-                || singular[width - 1] / singular[0] <= tolerance
-            {
-                return Err(Error::Validation(
-                    "rank-deficient issuer continuation design".into(),
-                ));
-            }
-            svd.solve(&qt_y, 0.0)
-                .map_err(|e| Error::Validation(e.into()))?
-                .as_slice()
-                .to_vec()
+            solve_full_rank(scratch, m, width, tolerance, iterations)?.0
         };
         if !coefficients.iter().all(|c| c.is_finite()) {
             return Err(Error::Validation(
@@ -653,6 +603,30 @@ mod tests {
         assert!(policy.exercise(&state, &basis_data).unwrap());
         let rows: Vec<&[f64]> = vec![&[1.0, 2.0], &[1.0, 2.0]];
         assert!(Policy::fit(&rows, &[10.0, 20.0], 2, false, 1e-12, 1000, &mut scratch).is_err());
+    }
+
+    // The responses are 3 - 2x + x² at each state x, so the scaled coefficients are exact.
+    #[test]
+    fn issuer_fit_recovers_a_quadratic_from_as_many_groups_as_columns() {
+        let rows: Vec<&[f64]> = vec![&[1.0, 2.0, 4.0], &[1.0, -1.0, 1.0], &[1.0, 4.0, 16.0]];
+        let policy = Policy::fit(
+            &rows,
+            &[3.0, 6.0, 11.0],
+            3,
+            false,
+            1e-12,
+            1000,
+            &mut Vec::new(),
+        )
+        .expect("square full-rank design");
+        for (actual, expected) in
+            policy
+                .coefficients
+                .iter()
+                .zip([3.0 / 11.0, -8.0 / 11.0, 16.0 / 11.0])
+        {
+            assert!((actual - expected).abs() < 1e-14, "{actual} vs {expected}");
+        }
     }
 
     // The production callable range accrual settles all its coupons on
