@@ -52,13 +52,13 @@ impl StructuredCredit {
                 // Pool WAC is the coupon side of the Richard-Roll incentive;
                 // market rate arrives via `tree_config.market_refi_rate`. A pool
                 // with no fixed-rate balance has no WAC; the model takes zero.
-                rmbs_prepay_spec(self.pool.wac().unwrap_or(0.0)),
-                rmbs_default_spec(),
+                rmbs_prepay_spec(self.pool.wac().unwrap_or(0.0))?,
+                rmbs_default_spec()?,
                 rmbs_correlation_structure()?,
             ),
             DealType::Clo | DealType::Cbo => (
-                clo_prepay_spec(),
-                clo_default_spec(),
+                clo_prepay_spec()?,
+                clo_default_spec()?,
                 clo_correlation_structure()?,
             ),
             DealType::Cmbs => (

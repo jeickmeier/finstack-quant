@@ -11,7 +11,7 @@ use super::waterfall::execute_waterfall_with_principal_breakdown;
 use super::waterfall::{
     execute_validated_waterfall_with_principal_breakdown, validate_pac_schedules,
 };
-use crate::structured_credit::assumptions::CMO_COLLATERAL_DEFAULTS;
+use crate::structured_credit::assumptions::embedded_registry;
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::Result;
@@ -265,7 +265,7 @@ pub(crate) fn build_reference_tranche_schedule(
 
 /// Create assumed collateral for CMO valuation.
 fn create_assumed_collateral(cmo: &AgencyCmo, as_of: Date) -> Result<AgencyMbsPassthrough> {
-    let defaults = CMO_COLLATERAL_DEFAULTS;
+    let defaults = embedded_registry()?.cmo_collateral_defaults();
     let total_face = cmo.waterfall.total_current_face()?;
     let original_face = Money::zero(total_face.currency()).checked_sum_exact(
         cmo.waterfall

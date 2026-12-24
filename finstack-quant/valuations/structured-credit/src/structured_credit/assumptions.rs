@@ -13,45 +13,16 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
+// These constants and helper functions back infallible `Default`, `serde(default)`,
+// and `pub fn DealFees::*_standard -> Self` entry points (this crate forbids
+// `unwrap`/`expect`/`panic`). They stay parity-checked against
+// `structured_credit_assumptions.v1.json` until B12 removes generic defaults
+// per ADR-01 Decision #3.
 pub(crate) const DEFAULT_REFI_RATE: f64 = 0.04;
 const DEFAULT_PREPAYMENT_CPR: f64 = 0.2;
 const DEFAULT_CDR: f64 = 0.02;
 const DEFAULT_RECOVERY_RATE: f64 = 0.6;
 const DEFAULT_RECOVERY_LAG_MONTHS: u32 = 12;
-
-pub(crate) const RMBS_STANDARD_CALIBRATION: RmbsCalibration = RmbsCalibration {
-    base_cdr: 0.02,
-    default_correlation: 0.05,
-    base_cpr: 0.06,
-    prepay_factor_loading: 0.4,
-    cpr_volatility: 0.2,
-    refi_sensitivity: 2.0,
-    burnout_rate: 0.1,
-};
-
-pub(crate) const CLO_STANDARD_CALIBRATION: CloCalibration = CloCalibration {
-    base_cdr: 0.02,
-    default_correlation: 0.2,
-    base_cpr: 0.2,
-    prepay_factor_loading: 0.25,
-    cpr_volatility: 0.15,
-};
-
-pub(crate) const CMBS_STANDARD_CALIBRATION: CmbsCalibration = CmbsCalibration {
-    base_cdr: 0.025,
-    default_correlation: 0.15,
-    base_cpr: 0.03,
-    prepay_factor_loading: 0.2,
-    cpr_volatility: 0.1,
-};
-
-pub(crate) const CMO_COLLATERAL_DEFAULTS: CmoCollateralDefaults = CmoCollateralDefaults {
-    wac: 0.045,
-    wam_months: 360,
-    servicing_fee_bp: 25.0,
-    guarantee_fee_bp: 25.0,
-    speed_multiplier: 1.0,
-};
 
 pub(crate) fn default_prepayment_spec() -> PrepaymentModelSpec {
     PrepaymentModelSpec::Constant {
@@ -174,7 +145,6 @@ impl StructuredCreditAssumptionRegistry {
         .expect("valid model")
     }
 
-    #[cfg(test)]
     pub(crate) fn cmo_collateral_defaults(&self) -> CmoCollateralDefaults {
         CmoCollateralDefaults {
             wac: self.cmo_collateral_defaults.wac,
@@ -189,7 +159,6 @@ impl StructuredCreditAssumptionRegistry {
         self.simulation.pool_balance_cleanup_threshold
     }
 
-    #[cfg(test)]
     pub(crate) fn rmbs_stochastic_calibration(&self, id: &str) -> Result<RmbsCalibration> {
         let record = self
             .stochastic_calibrations
@@ -208,7 +177,6 @@ impl StructuredCreditAssumptionRegistry {
         })
     }
 
-    #[cfg(test)]
     pub(crate) fn clo_stochastic_calibration(&self, id: &str) -> Result<CloCalibration> {
         let record = self
             .stochastic_calibrations
@@ -225,7 +193,6 @@ impl StructuredCreditAssumptionRegistry {
         })
     }
 
-    #[cfg(test)]
     pub(crate) fn cmbs_stochastic_calibration(&self, id: &str) -> Result<CmbsCalibration> {
         let record = self
             .stochastic_calibrations
@@ -252,8 +219,8 @@ impl StructuredCreditAssumptionRegistry {
             servicing_fee_bp: fees.servicing_fee_bp,
             master_servicer_fee_bp: fees.master_servicer_fee_bp,
             special_servicer_fee_bp: fees.special_servicer_fee_bp,
-            workout_fee_pct: None,
-            liquidation_fee_pct: None,
+            workout_fee_pct: fees.workout_fee_pct,
+            liquidation_fee_pct: fees.liquidation_fee_pct,
             incentive_fee: fees.incentive_fee,
         })
     }
@@ -491,6 +458,10 @@ struct FeeRecord {
     master_servicer_fee_bp: Option<f64>,
     special_servicer_fee_bp: Option<f64>,
     #[serde(default)]
+    workout_fee_pct: Option<f64>,
+    #[serde(default)]
+    liquidation_fee_pct: Option<f64>,
+    #[serde(default)]
     incentive_fee: Option<IncentiveFeeSpec>,
 }
 
@@ -676,6 +647,12 @@ fn validate_fee_record(record: &FeeRecord) -> Result<()> {
     if let Some(fee) = record.special_servicer_fee_bp {
         validate_nonnegative_finite(fee, "special servicer fee bp")?;
     }
+    if let Some(fee) = record.workout_fee_pct {
+        validate_nonnegative_finite(fee, "workout fee pct")?;
+    }
+    if let Some(fee) = record.liquidation_fee_pct {
+        validate_nonnegative_finite(fee, "liquidation fee pct")?;
+    }
     Ok(())
 }
 
@@ -808,29 +785,6 @@ mod tests {
         assert_eq!(
             super::default_recovery_spec(),
             registry.default_recovery_spec()
-        );
-        assert_eq!(
-            super::CMO_COLLATERAL_DEFAULTS,
-            registry.cmo_collateral_defaults()
-        );
-
-        assert_eq!(
-            super::RMBS_STANDARD_CALIBRATION,
-            registry
-                .rmbs_stochastic_calibration("rmbs_standard")
-                .expect("rmbs_standard calibration")
-        );
-        assert_eq!(
-            super::CLO_STANDARD_CALIBRATION,
-            registry
-                .clo_stochastic_calibration("clo_standard")
-                .expect("clo_standard calibration")
-        );
-        assert_eq!(
-            super::CMBS_STANDARD_CALIBRATION,
-            registry
-                .cmbs_stochastic_calibration("cmbs_standard")
-                .expect("cmbs_standard calibration")
         );
 
         let assert_fees_eq = |actual: super::DealFees, expected: super::DealFees| {

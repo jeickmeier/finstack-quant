@@ -715,7 +715,8 @@ impl AgencyCmo {
             Some(pool) => (pool.coupon, pool.current_face.amount()),
             None => {
                 // Mirror the assumed-collateral construction in the pricer.
-                let defaults = crate::structured_credit::assumptions::CMO_COLLATERAL_DEFAULTS;
+                let defaults = crate::structured_credit::assumptions::embedded_registry()?
+                    .cmo_collateral_defaults();
                 let wac = cmo.collateral_wac.unwrap_or(defaults.wac);
                 let pass_through = wac
                     - defaults.servicing_fee_bp / BASIS_POINTS_PER_UNIT
