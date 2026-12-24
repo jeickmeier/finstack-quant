@@ -38,6 +38,8 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::stats::mean_var;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::math::z_spread_discount_factor;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
@@ -195,6 +197,11 @@ pub fn tranche_oas(
     let target_pv = quote.clean_target(market_price_pct)?;
 
     let day_count = crate::structured_credit::metrics::METRIC_TIME_BASIS;
+    let settle_month = usize::try_from(as_of.months_until(quote.settlement)?).map_err(|_| {
+        finstack_quant_core::Error::Validation(
+            "OAS quote settlement cannot precede valuation date".into(),
+        )
+    })?;
     let maturity = deal
         .tranches
         .tranches
@@ -207,17 +214,6 @@ pub fn tranche_oas(
     } else {
         0
     } + 12;
-    // Base rate for the rate-dependent prepayment response. This is
-    // deliberately the FIRST ONE-MONTH FORWARD, not the spot zero rate: the
-    // simulated short-rate path is expressed in one-month-forward units, so
-    // anchoring the response at the same unit makes
-    // `exp(-beta * (r - base_rate)) == 1` at t = 0 (no prepayment shock on
-    // the valuation date). Using the spot zero (0 by construction at t = 0)
-    // would inject a spurious level shift equal to the first forward.
-    let base_rate = monthly_forwards(disc.as_ref(), 1)?
-        .first()
-        .copied()
-        .unwrap_or(0.0);
 
     let stochastic = config.stochastic_rates || config.stochastic_credit;
     // Cap path count: each path runs a full deterministic deal simulation.
@@ -234,174 +230,205 @@ pub fn tranche_oas(
     } else {
         1
     };
-    let rng = PhiloxRng::new(config.seed);
 
-    // Hull-White path: deterministic forwards plus mean-zero OU deviation x.
-    // Discounting uses the exact curve DF times exp(-∫x), reproducing the curve
-    // when volatility is zero.
-    let forwards = if config.stochastic_rates {
-        Some(monthly_forwards(disc.as_ref(), num_months)?)
-    } else {
-        None
-    };
-
-    // Correct `curve_df · exp(-∫x)` by `exp(-½ Var(∫x))`, ensuring
-    // `E[stochastic DF] = curve DF`. The correction is path-independent.
+    // Correct `curve_df · exp(-∫_{settle}^{t} x)` by `exp(-½ Var(∫_{settle}^{t} x))`,
+    // ensuring `E[stochastic DF] = curve DF`. The correction is path-independent
+    // and accounts for `Var(x_{settle_month})` when settling forward of `as_of`.
     let rate_convexity_adj = if config.stochastic_rates {
         Some(ou_integral_convexity_adjustments(
             config.hw1f_mean_reversion,
             config.hw1f_sigma,
+            settle_month,
             num_months,
         ))
     } else {
         None
     };
 
-    // Resolve and prepare the deal once; every scenario reuses the schedule,
-    // waterfall and (for instrument collateral) the bucketed instrument
-    // schedules.
-    let resolved = deal.resolved_for_pricing()?;
-    let prepared = prepare_deal_simulation(&resolved, as_of)?.ok_or_else(|| {
-        finstack_quant_core::Error::from(finstack_quant_core::InputError::NotFound {
-            id: format!("tranche:{tranche_id}"),
-        })
-    })?;
-    let instrument_schedules = if resolved.pool.instruments.is_some() {
-        Some(PreparedInstrumentSchedules::prepare(
-            &resolved, market, &prepared,
-        )?)
-    } else {
-        None
-    };
-    let asset_correlation = resolved.effective_asset_correlation()?;
-
-    // Cache `(t, curve zero rate, CF · base_df)` per scenario; a trial OAS adds
-    // only its own discount factor.
-    let mut scenarios: Vec<Vec<(f64, f64, f64)>> = Vec::with_capacity(num_paths);
-
-    for path in 0..num_paths {
-        // Mean-zero OU deviation for this scenario's prepayment rate path.
-        let deviation = if config.stochastic_rates {
-            let mut sub = rng.substream(2 * path as u64);
-            Some(simulate_ou_deviation(
-                config.hw1f_mean_reversion,
-                config.hw1f_sigma,
-                num_months,
-                &mut sub,
-            )?)
-        } else {
-            None
-        };
-        let rate_path = match (&forwards, &deviation) {
-            (Some(fwd), Some(dev)) => Some(absolute_rate_path(
-                fwd,
-                dev,
-                config.hw1f_mean_reversion,
-                config.hw1f_sigma,
-            )),
-            _ => None,
-        };
-        // The path's departure from the deterministic forward curve,
-        // applied to FLOATING coupon projection so a floater's coupons move
-        // with the same rates that drive its discount factors.
-        let rate_shift_path = match (&forwards, &rate_path) {
-            (Some(fwd), Some(path)) => Some(
-                path.iter()
-                    .zip(fwd.iter())
-                    .map(|(r, f)| r - f)
-                    .collect::<Vec<f64>>(),
-            ),
-            _ => None,
-        };
-        let credit_z = if config.stochastic_credit {
-            let mut sub = rng.substream(2 * path as u64 + 1);
-            Some(sub.next_std_normal()?)
-        } else {
-            None
-        };
-
-        let modulation = OasPathFlowSource::new(
-            as_of,
-            rate_path,
-            rate_shift_path,
-            credit_z,
-            config.prepay_beta,
-            base_rate,
-            config.credit_loading,
-        );
-        let results = match &instrument_schedules {
-            Some(schedules) => {
-                // Instrument collateral: the same scenario modulation drives
-                // the instrument path engine; revolver process draws take the
-                // path's own substream, disjoint from the rate/credit draws.
-                let mut source = InstrumentPathFlowSource::new(
-                    schedules,
-                    modulation,
-                    None,
-                    asset_correlation,
-                    rng.substream(2 * path as u64 + OAS_INSTRUMENT_STREAM_OFFSET),
-                    false,
-                );
-                simulate_prepared(&resolved, market, &prepared, &mut source, None)?.tranches
-            }
-            None => {
-                let mut source = modulation;
-                simulate_prepared(&resolved, market, &prepared, &mut source, None)?.tranches
-            }
-        };
-        let cashflows = &results
-            .get(tranche_id)
-            .ok_or_else(|| {
-                finstack_quant_core::Error::from(finstack_quant_core::InputError::NotFound {
-                    id: format!("tranche:{tranche_id}"),
-                })
-            })?
-            .cashflows;
-
+    let build_entries = |cashflows: &[(Date, finstack_quant_core::money::Money)],
+                         deviation: Option<&[f64]>|
+     -> Result<Vec<(f64, f64, f64)>> {
         let mut entries = Vec::with_capacity(cashflows.len());
         for (date, amount) in cashflows {
             if *date <= quote.settlement {
                 continue;
             }
             let t = day_count.year_fraction(quote.settlement, *date, DayCountContext::default())?;
-            // Exact curve DF times the convexity-adjusted OU factor.
-            let mut base_df = disc.df_between_dates(quote.settlement, *date)?;
-            let zero_rate = -base_df.ln() / t;
-            if let Some(dev) = &deviation {
-                let month = as_of.months_until(*date)? as usize;
-                base_df *= ou_discount_factor(dev, month);
+            // Deterministic curve DF over `[settlement, date]` feeds
+            // `z_spread_discount_factor`, keeping the zero-rate base exact.
+            let curve_df = disc.df_between_dates(quote.settlement, *date)?;
+            let mut stochastic_factor = 1.0;
+            if let Some(dev) = deviation {
+                let month = usize::try_from(as_of.months_until(*date)?).map_err(|_| {
+                    finstack_quant_core::Error::Validation(
+                        "OAS cashflow date cannot precede valuation date".into(),
+                    )
+                })?;
+                let rel_month = month.saturating_sub(settle_month);
+                let dev_start = settle_month.min(dev.len());
+                stochastic_factor *= ou_discount_factor(&dev[dev_start..], rel_month);
                 if let Some(adj) = &rate_convexity_adj {
-                    base_df *= adj
-                        .get(month)
+                    stochastic_factor *= adj
+                        .get(rel_month)
                         .copied()
                         .or_else(|| adj.last().copied())
                         .unwrap_or(1.0);
                 }
             }
-            entries.push((t, zero_rate, amount.amount() * base_df));
+            entries.push((t, curve_df, amount.amount() * stochastic_factor));
         }
-        scenarios.push(entries);
+        Ok(entries)
+    };
+
+    // Cache `(t, curve_df, CF · ou_df · convexity_adj)` per scenario; a trial
+    // OAS adds only its own spread discount factor via `z_spread_discount_factor`.
+    let mut scenarios: Vec<Vec<(f64, f64, f64)>> = Vec::with_capacity(num_paths);
+
+    if !stochastic {
+        scenarios.push(build_entries(&base_cashflows.cashflows, None)?);
+    } else {
+        let rng = PhiloxRng::new(config.seed);
+
+        // Hull-White path: deterministic forwards plus mean-zero OU deviation x.
+        // Compute `monthly_forwards` once and take its first one-month forward as
+        // the prepayment reference rate so `exp(-beta * (r - base_rate)) == 1`
+        // at t = 0 (no spurious level shift equal to the first forward).
+        let forwards = if config.stochastic_rates {
+            Some(monthly_forwards(disc.as_ref(), num_months)?)
+        } else {
+            None
+        };
+        let base_rate = forwards
+            .as_deref()
+            .and_then(<[f64]>::first)
+            .copied()
+            .unwrap_or(0.0);
+
+        // Resolve and prepare the deal once; every scenario reuses the schedule,
+        // waterfall and (for instrument collateral) the bucketed instrument
+        // schedules.
+        let resolved = deal.resolved_for_pricing()?;
+        let prepared = prepare_deal_simulation(&resolved, as_of)?.ok_or_else(|| {
+            finstack_quant_core::Error::from(finstack_quant_core::InputError::NotFound {
+                id: format!("tranche:{tranche_id}"),
+            })
+        })?;
+        let instrument_schedules = if resolved.pool.instruments.is_some() {
+            Some(PreparedInstrumentSchedules::prepare(
+                &resolved, market, &prepared,
+            )?)
+        } else {
+            None
+        };
+        let asset_correlation = resolved.effective_asset_correlation()?;
+
+        for path in 0..num_paths {
+            // Mean-zero OU deviation for this scenario's prepayment rate path.
+            let deviation = if config.stochastic_rates {
+                let mut sub = rng.substream(2 * path as u64);
+                Some(simulate_ou_deviation(
+                    config.hw1f_mean_reversion,
+                    config.hw1f_sigma,
+                    num_months,
+                    &mut sub,
+                )?)
+            } else {
+                None
+            };
+            let rate_path = match (&forwards, &deviation) {
+                (Some(fwd), Some(dev)) => Some(absolute_rate_path(
+                    fwd,
+                    dev,
+                    config.hw1f_mean_reversion,
+                    config.hw1f_sigma,
+                )),
+                _ => None,
+            };
+            // The path's departure from the deterministic forward curve,
+            // applied to FLOATING coupon projection so a floater's coupons move
+            // with the same rates that drive its discount factors.
+            let rate_shift_path = match (&forwards, &rate_path) {
+                (Some(fwd), Some(path)) => Some(
+                    path.iter()
+                        .zip(fwd.iter())
+                        .map(|(r, f)| r - f)
+                        .collect::<Vec<f64>>(),
+                ),
+                _ => None,
+            };
+            let credit_z = if config.stochastic_credit {
+                let mut sub = rng.substream(2 * path as u64 + 1);
+                Some(sub.next_std_normal()?)
+            } else {
+                None
+            };
+
+            let modulation = OasPathFlowSource::new(
+                as_of,
+                rate_path,
+                rate_shift_path,
+                credit_z,
+                config.prepay_beta,
+                base_rate,
+                config.credit_loading,
+            );
+            let results = match &instrument_schedules {
+                Some(schedules) => {
+                    // Instrument collateral: the same scenario modulation drives
+                    // the instrument path engine; revolver process draws take the
+                    // path's own substream, disjoint from the rate/credit draws.
+                    let mut source = InstrumentPathFlowSource::new(
+                        schedules,
+                        modulation,
+                        None,
+                        asset_correlation,
+                        rng.substream(2 * path as u64 + OAS_INSTRUMENT_STREAM_OFFSET),
+                        false,
+                    );
+                    simulate_prepared(&resolved, market, &prepared, &mut source, None)?.tranches
+                }
+                None => {
+                    let mut source = modulation;
+                    simulate_prepared(&resolved, market, &prepared, &mut source, None)?.tranches
+                }
+            };
+            let cashflows = &results
+                .get(tranche_id)
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::from(finstack_quant_core::InputError::NotFound {
+                        id: format!("tranche:{tranche_id}"),
+                    })
+                })?
+                .cashflows;
+
+            scenarios.push(build_entries(cashflows, deviation.as_deref())?);
+        }
     }
 
     let path_count = num_paths as f64;
     let path_pv = |entries: &[(f64, f64, f64)], oas: f64| -> Result<f64> {
-        let mut pv = 0.0;
-        for &(t, zero_rate, cf_base_df) in entries {
-            let shift = compounding.continuous_spread_shift(zero_rate, oas)?;
-            pv += cf_base_df * (-shift * t).exp();
+        let mut pv = NeumaierAccumulator::new();
+        for &(t, curve_df, cf_stoch) in entries {
+            pv.add(cf_stoch * z_spread_discount_factor(curve_df, t, oas, compounding)?)?;
         }
-        Ok(pv)
+        pv.get_total()
     };
     let objective = |oas: f64| -> Result<f64> {
-        let mut total = 0.0;
+        let mut total = NeumaierAccumulator::new();
         for entries in &scenarios {
-            total += path_pv(entries, oas)?;
+            total.add(path_pv(entries, oas)?)?;
         }
-        Ok(total / path_count - target_pv)
+        Ok((total.get_total()? / path_count) / target_pv - 1.0)
     };
 
     let solver = BrentSolver::new(config.tolerance, 100)?;
     let oas = solver.solve(objective, 0.0, -0.50, 2.0, 0.05, 20)?;
+    let residual = objective(oas)?;
+    if !residual.is_finite() || residual.abs() > 1e-6 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "structured-credit OAS residual {residual} exceeds acceptance tolerance"
+        )));
+    }
 
     // Per-scenario PVs at solved OAS for model price and Monte Carlo error.
     let path_pvs = scenarios
@@ -507,33 +534,46 @@ fn ou_discount_factor(deviation: &[f64], month: usize) -> f64 {
     acc.exp()
 }
 
-/// Per-month Hull-White convexity adjustments `exp(-½·Var(∫₀ᵗ x ds))` for the
-/// discretised integrated OU deviation used by [`ou_discount_factor`].
+/// Per-month Hull-White convexity adjustments `exp(-½·Var(∫_{s}^{t} x ds))`
+/// for the discretised integrated OU deviation starting at `settle_month`.
 ///
-/// `adj[m]` corresponds to a cashflow `m` months out (whose stochastic discount
-/// factor uses `W_m = Σ_{j<m} x_j`, the left-Riemann sum `Δt·W_m ≈ ∫x`). Because
-/// `Δt·W_m` is exactly Gaussian, multiplying `exp(-Δt·W_m)` by
-/// `exp(-½·Var(Δt·W_m))` makes its expectation exactly `1`, removing the
-/// Jensen/convexity bias so the model is martingale-consistent (the average
-/// stochastic discount factor reproduces the curve discount factor).
+/// `adj[k]` corresponds to a cashflow `k` months past `settle_month` (whose
+/// stochastic discount factor uses `W_{s,s+k} = Σ_{s≤j<s+k} x_j`, the
+/// left-Riemann sum `Δt·W ≈ ∫x`). Because `Δt·W` is exactly Gaussian,
+/// multiplying `exp(-Δt·W)` by `exp(-½·Var(Δt·W))` makes its expectation
+/// exactly `1`, removing the Jensen/convexity bias so the model is
+/// martingale-consistent (the average stochastic discount factor reproduces
+/// the forward curve discount factor from settlement).
 ///
-/// The variance recursion tracks `Var(x_m)`, `Cov(W_m, x_m)` and `Var(W_m)`
-/// along the exact OU step `x_{m+1} = a·x_m + b·z_m` (`a = e^{-κΔt}`, `b` the
-/// exact OU step volatility), so it is exact for the discretised process and
-/// needs no closed-form integral. Returns `num_months + 1` factors (`m = 0..=num_months`);
-/// every factor is `1.0` at zero volatility.
+/// The variance recursion first advances `Var(x_m)` from `0` to `settle_month`,
+/// then tracks `Var(x_m)`, `Cov(W_{s,m}, x_m)` and `Var(W_{s,m})` along the
+/// exact OU step `x_{m+1} = a·x_m + b·z_m` (`a = e^{-κΔt}`, `b` the exact OU
+/// step volatility), so it is exact for the discretised process and needs no
+/// closed-form integral. Returns `num_months.saturating_sub(settle_month) + 1`
+/// factors (`k = 0..=span`); every factor is `1.0` at zero volatility.
 ///
 /// # References
 /// - Brigo & Mercurio (2006), *Interest Rate Models — Theory and Practice*,
 ///   §3.3 (Hull-White bond reconstitution / convexity). `docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models`
-fn ou_integral_convexity_adjustments(kappa: f64, sigma: f64, num_months: usize) -> Vec<f64> {
+fn ou_integral_convexity_adjustments(
+    kappa: f64,
+    sigma: f64,
+    settle_month: usize,
+    num_months: usize,
+) -> Vec<f64> {
     let dt = 1.0 / 12.0;
     let a = (-kappa * dt).exp();
     let b = ou_transition_std_dev(kappa, sigma, dt);
 
-    let mut adj = Vec::with_capacity(num_months + 1);
-    let (mut var_x, mut cov_wx, mut var_w) = (0.0_f64, 0.0_f64, 0.0_f64);
-    for _ in 0..=num_months {
+    let mut var_x = 0.0_f64;
+    for _ in 0..settle_month {
+        var_x = a * a * var_x + b * b;
+    }
+
+    let span = num_months.saturating_sub(settle_month);
+    let mut adj = Vec::with_capacity(span + 1);
+    let (mut cov_wx, mut var_w) = (0.0_f64, 0.0_f64);
+    for _ in 0..=span {
         adj.push((-0.5 * dt * dt * var_w).exp());
         // Advance to the next month: W_{m+1} = W_m + x_m, x_{m+1} = a·x_m + b·z.
         let new_var_w = var_w + 2.0 * cov_wx + var_x;
@@ -621,7 +661,7 @@ mod tests {
     /// evaluated offline from the geometric loadings on each innovation.
     #[test]
     fn convexity_adjustment_matches_gaussian_martingale_correction() {
-        let adj = ou_integral_convexity_adjustments(0.05, 0.01, 120);
+        let adj = ou_integral_convexity_adjustments(0.05, 0.01, 0, 120);
         for (month, expected) in [
             (12, 0.999_985_872_532_496_5),
             (60, 0.998_307_511_769_400_1),
@@ -632,6 +672,45 @@ mod tests {
         // A constant 2% deviation for ten years discounts by exp(-0.20).
         let discount = ou_discount_factor(&[0.02; 120], 120);
         assert!((discount - 0.818_730_753_077_981_8).abs() < 1e-14);
+    }
+
+    /// Forward-settlement (`settle_month = 6`) convexity factors match an
+    /// independent discrete OU covariance-matrix MGF calculation.
+    #[test]
+    fn forward_settlement_convexity_matches_gaussian_mgf_and_martingale() {
+        let kappa = 0.05;
+        let sigma = 0.01;
+        let settle_month = 6;
+        let num_months = 126;
+        let adj = ou_integral_convexity_adjustments(kappa, sigma, settle_month, num_months);
+        for (rel_month, expected) in [
+            (0, 1.0),
+            (12, 0.999_962_575_458_762_1),
+            (60, 0.997_829_185_477_368_0),
+            (120, 0.987_048_270_789_452_0),
+        ] {
+            assert!(
+                (adj[rel_month] - expected).abs() < 1e-14,
+                "rel_month {rel_month}: got {}, expected {expected}",
+                adj[rel_month]
+            );
+        }
+        let rng = PhiloxRng::new(54_321);
+        let n_paths = 20_000;
+        for (rel_month, four_se) in [(12usize, 2.5e-4), (60, 1.9e-3), (120, 4.6e-3)] {
+            let mut sum = 0.0;
+            for p in 0..n_paths {
+                let mut sub = rng.substream(p as u64);
+                let dev = simulate_ou_deviation(kappa, sigma, num_months, &mut sub)
+                    .expect("OU deviations");
+                sum += ou_discount_factor(&dev[settle_month..], rel_month) * adj[rel_month];
+            }
+            let mean = sum / f64::from(n_paths);
+            assert!(
+                (mean - 1.0).abs() < four_se,
+                "rel_month {rel_month}: mean forward stochastic DF {mean} is not a martingale"
+            );
+        }
     }
 
     /// With the convexity correction, the Monte-Carlo mean of the stochastic
@@ -650,7 +729,7 @@ mod tests {
         let kappa = 0.05;
         let sigma = 0.01;
         let num_months = 120;
-        let adj = ou_integral_convexity_adjustments(kappa, sigma, num_months);
+        let adj = ou_integral_convexity_adjustments(kappa, sigma, 0, num_months);
         let rng = PhiloxRng::new(12_345);
         let n_paths = 20_000;
         for (month, four_standard_errors) in [(12usize, 1.51e-4), (60, 1.65e-3), (120, 4.32e-3)] {
@@ -672,7 +751,7 @@ mod tests {
     /// At zero volatility every adjustment is exactly the identity.
     #[test]
     fn zero_vol_convexity_adjustment_is_identity() {
-        let adj = ou_integral_convexity_adjustments(0.05, 0.0, 24);
+        let adj = ou_integral_convexity_adjustments(0.05, 0.0, 0, 24);
         assert!(adj.iter().all(|&a| (a - 1.0).abs() < 1e-15));
     }
 
@@ -680,7 +759,7 @@ mod tests {
     /// and strictly below 1 once volatility is positive and time has elapsed.
     #[test]
     fn convexity_adjustment_decreases_with_horizon() {
-        let adj = ou_integral_convexity_adjustments(0.05, 0.01, 60);
+        let adj = ou_integral_convexity_adjustments(0.05, 0.01, 0, 60);
         for w in adj.windows(2) {
             assert!(w[1] <= w[0] + 1e-15, "adjustment must be non-increasing");
         }
