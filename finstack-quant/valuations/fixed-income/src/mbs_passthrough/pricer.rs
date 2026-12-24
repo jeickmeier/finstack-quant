@@ -440,14 +440,14 @@ fn discount_schedule(
     curve: &DiscountCurve,
     as_of: Date,
 ) -> Result<f64> {
-    let mut pv = 0.0;
+    let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
     for cf in schedule.get_flows() {
         if cf.get_date() <= as_of {
             continue;
         }
-        pv += cf.get_amount().amount() * curve.df_between_dates(as_of, cf.get_date())?;
+        pv.add(cf.get_amount().amount() * curve.df_between_dates(as_of, cf.get_date())?)?;
     }
-    Ok(pv)
+    pv.get_total()
 }
 
 /// Price an agency MBS using discounting.

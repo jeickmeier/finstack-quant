@@ -661,9 +661,12 @@ impl MertonMcEngine {
 
         // Accumulators for statistics
         let mut total_defaults: usize = 0;
-        let mut total_default_time: f64 = 0.0;
-        let mut total_terminal_notional: f64 = 0.0;
-        let mut total_recovery_rate: f64 = 0.0;
+        let mut total_default_time =
+            finstack_quant_core::math::summation::NeumaierAccumulator::default();
+        let mut total_terminal_notional =
+            finstack_quant_core::math::summation::NeumaierAccumulator::default();
+        let mut total_recovery_rate =
+            finstack_quant_core::math::summation::NeumaierAccumulator::default();
         let mut total_pik_elections: usize = 0;
         let mut total_coupon_periods: usize = 0;
         let mut surviving_paths: usize = 0;
@@ -740,7 +743,8 @@ impl MertonMcEngine {
                 let mut v = config.merton.asset_value();
                 let mut n_current = notional;
                 let mut defaulted = false;
-                let mut path_pv = 0.0;
+                let mut path_pv =
+                    finstack_quant_core::math::summation::NeumaierAccumulator::default();
                 let mut path_pik_elections: usize = 0;
                 let mut path_coupon_periods: usize = 0;
                 let mut coupon_idx: usize = 0;
@@ -767,7 +771,7 @@ impl MertonMcEngine {
                         })
                     });
                 if let Some(tr) = &mut trace {
-                    tr.point(0.0, v, n_current, debt_barrier, path_pv);
+                    tr.point(0.0, v, n_current, debt_barrier, 0.0);
                 }
 
                 if matches!(barrier_type, MertonBarrierType::FirstPassage { .. })
@@ -820,12 +824,12 @@ impl MertonMcEngine {
                                     });
                                 let recovery_cashflow = recovery_rate * n_current;
                                 let df = Self::df_at_time(dfs_ref, t, discount_rate);
-                                path_pv += recovery_cashflow * df;
+                                path_pv.add(recovery_cashflow * df)?;
                                 defaulted = true;
                                 leg.defaulted_at = Some(t);
                                 leg.recovery_rate = recovery_rate;
                                 if let Some(tr) = &mut trace {
-                                    tr.point(t, v, n_current, debt_barrier, path_pv);
+                                    tr.point(t, v, n_current, debt_barrier, path_pv.get_total()?);
                                     tr.event(
                                         step + 1,
                                         t,
@@ -867,7 +871,7 @@ impl MertonMcEngine {
                                     });
                                 let recovery_cashflow = recovery_rate * n_current;
                                 let df = Self::df_at_time(dfs_ref, t, discount_rate);
-                                path_pv += recovery_cashflow * df;
+                                path_pv.add(recovery_cashflow * df)?;
                                 defaulted = true;
                                 leg.defaulted_at = Some(t);
                                 leg.recovery_rate = recovery_rate;
@@ -876,7 +880,7 @@ impl MertonMcEngine {
                                         .get(step + 1)
                                         .copied()
                                         .unwrap_or(debt_barrier);
-                                    tr.point(t, v, n_current, level, path_pv);
+                                    tr.point(t, v, n_current, level, path_pv.get_total()?);
                                     tr.event(
                                         step + 1,
                                         t,
@@ -905,7 +909,7 @@ impl MertonMcEngine {
 
                         match config.pik_schedule.mode_at_validated(coupon_t) {
                             PikMode::Cash => {
-                                path_pv += coupon_amount * df;
+                                path_pv.add(coupon_amount * df)?;
                                 if let Some(tr) = &mut trace {
                                     tr.event(
                                         step + 1,
@@ -927,7 +931,7 @@ impl MertonMcEngine {
                                 cash_fraction,
                                 pik_fraction,
                             } => {
-                                path_pv += coupon_amount * cash_fraction * df;
+                                path_pv.add(coupon_amount * cash_fraction * df)?;
                                 n_current += coupon_amount * pik_fraction;
                                 if let Some(tr) = &mut trace {
                                     tr.event(
@@ -986,7 +990,7 @@ impl MertonMcEngine {
                                     }
                                     path_pik_elections += 1;
                                 } else {
-                                    path_pv += amounts.cash * df;
+                                    path_pv.add(amounts.cash * df)?;
                                     if let Some(tr) = &mut trace {
                                         tr.event(
                                             step + 1,
@@ -1011,7 +1015,7 @@ impl MertonMcEngine {
                                 .get(step + 1)
                                 .copied()
                                 .unwrap_or(debt_barrier),
-                            path_pv,
+                            path_pv.get_total()?,
                         );
                     }
                 }
@@ -1019,7 +1023,7 @@ impl MertonMcEngine {
                 // 4. Terminal payment (if survived)
                 if !defaulted {
                     let df = Self::df_at_time(dfs_ref, maturity_years, discount_rate);
-                    path_pv += n_current * df;
+                    path_pv.add(n_current * df)?;
                     leg.survived = true;
                     leg.terminal_notional = n_current;
                     if let Some(tr) = &mut trace {
@@ -1032,13 +1036,14 @@ impl MertonMcEngine {
                         );
                     }
                 }
+                let final_pv = path_pv.get_total()?;
                 if let Some(tr) = trace {
-                    tr.finish(path_pv, leg.defaulted_at, n_current);
+                    tr.finish(final_pv, leg.defaulted_at, n_current);
                 }
 
                 leg.pik_elections = path_pik_elections;
                 leg.coupon_periods = path_coupon_periods;
-                leg.pv = path_pv;
+                leg.pv = final_pv;
                 legs.push(leg);
             }
             Ok(legs)
@@ -1084,12 +1089,12 @@ impl MertonMcEngine {
                 for leg in legs {
                     if let Some(t) = leg.defaulted_at {
                         total_defaults += 1;
-                        total_default_time += t;
-                        total_recovery_rate += leg.recovery_rate;
+                        total_default_time.add(t)?;
+                        total_recovery_rate.add(leg.recovery_rate)?;
                     }
                     if leg.survived {
                         surviving_paths += 1;
-                        total_terminal_notional += leg.terminal_notional;
+                        total_terminal_notional.add(leg.terminal_notional)?;
                     }
                     total_pik_elections += leg.pik_elections;
                     total_coupon_periods += leg.coupon_periods;
@@ -1149,17 +1154,17 @@ impl MertonMcEngine {
         // Path statistics
         let default_rate = total_defaults as f64 / actual_paths;
         let avg_default_time = if total_defaults > 0 {
-            total_default_time / total_defaults as f64
+            total_default_time.get_total()? / total_defaults as f64
         } else {
             0.0
         };
         let avg_terminal_notional = if surviving_paths > 0 {
-            total_terminal_notional / surviving_paths as f64
+            total_terminal_notional.get_total()? / surviving_paths as f64
         } else {
             notional
         };
         let avg_recovery_rate = if total_defaults > 0 {
-            total_recovery_rate / total_defaults as f64
+            total_recovery_rate.get_total()? / total_defaults as f64
         } else {
             0.0
         };
@@ -1316,10 +1321,9 @@ impl MertonMcEngine {
             }
         }
         payments.push((terms.maturity_years, df(terms.maturity_years), n));
-        let pv = payments
-            .iter()
-            .map(|&(_, df, amount)| amount * df)
-            .sum::<f64>();
+        let pv = finstack_quant_core::math::summation::neumaier_sum(
+            payments.iter().map(|&(_, df, amount)| amount * df),
+        )?;
         if !pv.is_finite() {
             return Err(finstack_quant_core::Error::Internal(
                 "Merton benchmark PV is non-finite".into(),
@@ -1349,12 +1353,11 @@ impl MertonMcEngine {
             return Ok(0.0);
         }
         let pv_at = |s: f64| -> Result<f64> {
-            reference
-                .payments
-                .iter()
-                .try_fold(0.0, |pv, &(t, df, amount)| {
-                    Ok(pv + amount * z_spread_discount_factor(df, t, s, terms.quote_compounding)?)
-                })
+            let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
+            for &(t, df, amount) in &reference.payments {
+                pv.add(amount * z_spread_discount_factor(df, t, s, terms.quote_compounding)?)?;
+            }
+            pv.get_total()
         };
         let objective = |s: f64| pv_at(s).map(|pv| pv - target_pv);
         let f_zero = objective(0.0)?;

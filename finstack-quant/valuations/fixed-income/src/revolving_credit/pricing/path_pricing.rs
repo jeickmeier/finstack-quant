@@ -152,7 +152,7 @@ impl RevolvingCreditPricer {
             )));
         }
 
-        let mut total_pv = 0.0;
+        let mut total_pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
         for (cf, survival_uncond) in path_schedule
             .schedule
             .get_flows()
@@ -164,7 +164,7 @@ impl RevolvingCreditPricer {
             }
             let df = df_asof_to(cf.get_date())?;
             let survival = *survival_uncond / sp_as_of;
-            total_pv += cf.get_amount().amount() * df * survival;
+            total_pv.add(cf.get_amount().amount() * df * survival)?;
         }
 
         // Default leg PV — trapezoidal integration on a monthly-or-finer grid.
@@ -256,11 +256,13 @@ impl RevolvingCreditPricer {
                     // Letters of credit drawn at default: funded at par,
                     // recovered at R, like the loan-equivalent draw.
                     let lc_draw = facility.lc_exposure_at_default(before_event_date);
-                    total_pv += df_avg
-                        * prob_default
-                        * (exposure_avg * facility.recovery_rate
-                            + (facility.leq * undrawn_avg + lc_draw)
-                                * (facility.recovery_rate - 1.0));
+                    total_pv.add(
+                        df_avg
+                            * prob_default
+                            * (exposure_avg * facility.recovery_rate
+                                + (facility.leq * undrawn_avg + lc_draw)
+                                    * (facility.recovery_rate - 1.0)),
+                    )?;
 
                     prev_sp = curr_sp;
                     prev_exposure = curr_exposure;
@@ -286,8 +288,9 @@ impl RevolvingCreditPricer {
             } else {
                 sp_as_of
             };
-            total_pv +=
-                upfront_fee.amount() * df_asof_to(facility.issue_date)? * (issue_sp / sp_as_of);
+            total_pv.add(
+                upfront_fee.amount() * df_asof_to(facility.issue_date)? * (issue_sp / sp_as_of),
+            )?;
         }
 
         let draw_option_cost = match path_schedule.path_data.as_ref() {
@@ -299,7 +302,7 @@ impl RevolvingCreditPricer {
 
         let currency = facility.commitment.currency();
         Ok((
-            Money::from_model_value(total_pv, currency)?,
+            Money::from_model_value(total_pv.get_total()?, currency)?,
             Money::from_model_value(draw_option_cost, currency)?,
         ))
     }

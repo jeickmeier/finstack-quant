@@ -660,7 +660,12 @@ impl TermLoan {
                 | super::spec::OidPolicy::SeparateAmount(amount),
             ) => {
                 self.validate_money(*amount, "DDTL OID amount", false)?;
-                if amount.amount() > ddtl.commitment.amount() {
+                finstack_quant_core::validation::validate_money_currency(
+                    *amount,
+                    ddtl.commitment.currency(),
+                    "DDTL OID amount currency must match ddtl.commitment",
+                )?;
+                if amount.amount_decimal() > ddtl.commitment.amount_decimal() {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "{context} DDTL OID amount cannot exceed ddtl.commitment"
                     )));

@@ -610,9 +610,6 @@ impl PreparedHazardBond {
             let max_t = (base_days + span as f64) / denom;
             if let Some((knots, lambdas)) = verify_plain_hazard(&hazard, max_t)? {
                 let mut seg = knots.partition_point(|&k| k <= base_days / denom);
-                let mut cur_surv = 1.0_f64;
-                let mut last_dh_bits = u64::MAX;
-                let mut last_exp = 1.0_f64;
                 for day in 0..span {
                     let t1 = (base_days + day as f64) / denom;
                     let t2 = (base_days + (day + 1) as f64) / denom;
@@ -620,29 +617,15 @@ impl PreparedHazardBond {
                         seg += 1;
                     }
                     let in_single = seg >= knots.len() || t2 <= knots[seg];
-                    if in_single {
+                    let dh = if in_single {
                         let lam = lambdas[seg.min(lambdas.len() - 1)];
-                        let dh = lam * (t2 - t1);
-                        cum_h.add(dh)?;
-                        daily_hazards.push(dh);
-                        let dh_bits = dh.to_bits();
-                        let exp_neg_dh = if dh_bits == last_dh_bits {
-                            last_exp
-                        } else {
-                            let v = (-dh).exp();
-                            last_dh_bits = dh_bits;
-                            last_exp = v;
-                            v
-                        };
-                        cur_surv *= exp_neg_dh;
-                        daily_surv.push(cur_surv);
+                        lam * (t2 - t1)
                     } else {
-                        let dh = hazard.integrated_hazard(t1, t2)?;
-                        cum_h.add(dh)?;
-                        daily_hazards.push(dh);
-                        cur_surv = (-cum_h.get_total()?).exp();
-                        daily_surv.push(cur_surv);
-                    }
+                        hazard.integrated_hazard(t1, t2)?
+                    };
+                    cum_h.add(dh)?;
+                    daily_hazards.push(dh);
+                    daily_surv.push((-cum_h.get_total()?).exp());
                 }
             } else {
                 for day in 0..span {
@@ -671,12 +654,12 @@ impl PreparedHazardBond {
             let mut survs = Vec::with_capacity(self.steps + 1);
             let mut intensities = Vec::with_capacity(self.steps);
             let daily_cum: Vec<f64> = {
-                let mut acc = 0.0;
+                let mut acc = finstack_quant_core::math::summation::NeumaierAccumulator::default();
                 let mut out = Vec::with_capacity(span + 1);
                 out.push(0.0);
                 for &dh in &daily_hazards {
-                    acc += dh;
-                    out.push(acc);
+                    acc.add(dh)?;
+                    out.push(acc.get_total()?);
                 }
                 out
             };

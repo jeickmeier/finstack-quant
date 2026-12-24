@@ -447,7 +447,7 @@ fn spread_value(
     compounding: Compounding,
     oas: f64,
 ) -> Result<f64> {
-    let mut value = 0.0;
+    let mut value = finstack_quant_core::math::summation::NeumaierAccumulator::default();
     for ((&coefficient, &time), &zero_rate) in
         coefficients.iter().zip(payment_times).zip(zero_rates)
     {
@@ -455,10 +455,10 @@ fn spread_value(
         // tail into NaN by evaluating an overflowing long-horizon factor.
         if coefficient != 0.0 {
             let shift = compounding.continuous_spread_shift(zero_rate, oas)?;
-            value += coefficient * (-shift * time).exp();
+            value.add(coefficient * (-shift * time).exp())?;
         }
     }
-    Ok(value)
+    value.get_total()
 }
 
 /// Calculate Monte Carlo OAS for an agency MBS.

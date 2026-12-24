@@ -613,12 +613,29 @@ fn revolver_mc_paths_counts_independent_estimators() {
     use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-    let facility = seed_test_facility(
+    let mut facility = seed_test_facility(
         InstrumentPricingOverrides::default()
             .with_mc_paths(16)
             .with_mc_antithetic(true),
     )
     .expect("facility");
+    // Constant spread + fixed rate + zero fees is affine in utilization, so
+    // exact antithetic pairs have zero true variance and sub-ULP roundoff
+    // trips Estimate::validate()'s point-interval rejection. Use a CIR spread
+    // so this path-labeling test has genuine cross-pair dispersion.
+    if let DrawRepaySpec::Stochastic(spec) = &mut facility.draw_repay_spec {
+        spec.mc_config = Some(McConfig {
+            credit_spread_process: CreditSpreadProcessSpec::Cir {
+                kappa: 0.5,
+                theta: 0.02,
+                sigma: 0.05,
+                initial: 0.02,
+            },
+            interest_rate_process: None,
+            correlation_matrix: None,
+            util_credit_corr: None,
+        });
+    }
     let (details, paths) = captured(&facility, &seed_test_market(), start);
     assert_eq!(paths.paths.len(), 32);
     assert_eq!(details.pv.num_paths, 16);

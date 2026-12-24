@@ -107,31 +107,37 @@ impl<'a> CashflowEngine<'a> {
                 )
                 .collect();
             dated.sort_by_key(|(date, is_contract, _)| (*date, *is_contract));
-            let mut balance = self.facility.drawn.amount();
+            let mut balance = self.facility.drawn.amount_decimal();
             for (_, is_contract, index) in dated {
                 if !is_contract {
-                    balance += phase1_postings[index].delta.amount();
+                    balance += phase1_postings[index].delta.amount_decimal();
                     continue;
                 }
                 let event = &mut phase1_contract_events[index];
                 if event.is_draw {
-                    let limit = self.facility.effective_limit_at(event.date).amount();
-                    let lc = self.facility.lc_outstanding_at(event.date).amount();
-                    let headroom = (limit - lc - balance).max(0.0);
-                    let capped = event.amount.amount().min(headroom);
-                    if capped < event.amount.amount() {
-                        event.amount = Money::new(capped, ccy)?;
+                    let limit = self
+                        .facility
+                        .effective_limit_at(event.date)
+                        .amount_decimal();
+                    let lc = self.facility.lc_outstanding_at(event.date).amount_decimal();
+                    let headroom = (limit - lc - balance).max(Decimal::ZERO);
+                    let capped = event.amount.amount_decimal().min(headroom);
+                    if capped < event.amount.amount_decimal() {
+                        event.amount = Money::from_decimal(capped, ccy);
                     }
                     balance += capped;
                 } else {
-                    let capped = event.amount.amount().min(balance.max(0.0));
-                    if capped < event.amount.amount() {
-                        event.amount = Money::new(capped, ccy)?;
+                    let capped = event
+                        .amount
+                        .amount_decimal()
+                        .min(balance.max(Decimal::ZERO));
+                    if capped < event.amount.amount_decimal() {
+                        event.amount = Money::from_decimal(capped, ccy);
                     }
                     balance -= capped;
                 }
             }
-            phase1_contract_events.retain(|event| event.amount.amount() > 0.0);
+            phase1_contract_events.retain(|event| event.amount.amount_decimal() > Decimal::ZERO);
         }
         let mut draw_repay_events =
             Vec::with_capacity(phase1_postings.len() + phase1_contract_events.len());
@@ -317,8 +323,8 @@ impl<'a> CashflowEngine<'a> {
                 let commitment = self.facility.commitment_at(sub_start);
                 let effective_limit = self.facility.effective_limit_at(sub_start);
                 let lc_outstanding = self.facility.lc_outstanding_at(sub_start);
-                if current_balance.amount() + lc_outstanding.amount()
-                    > effective_limit.amount() + 1e-9
+                if current_balance.amount_decimal() + lc_outstanding.amount_decimal()
+                    > effective_limit.amount_decimal()
                 {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "RevolvingCredit drawn balance {} plus letters of credit {} exceeds the \
