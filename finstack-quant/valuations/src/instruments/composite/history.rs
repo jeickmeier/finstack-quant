@@ -263,7 +263,19 @@ fn history_with_warmup(
         available_history.push(observation.clone());
         let market = observation.restore()?;
         let held_state_effective_date = state.state.effective_date;
-        let value = state.value(&market, observation.date)?;
+        let (value, exposures) = if metrics.is_empty() {
+            let value = state.value(&market, observation.date)?;
+            let exposures =
+                state.primitive_exposures(&market, observation.date, metrics, options.clone())?;
+            (value, exposures)
+        } else {
+            state.value_and_primitive_exposures(
+                &market,
+                observation.date,
+                metrics,
+                options.clone(),
+            )?
+        };
         let cashflows = match previous_date {
             Some(start) => composite_cashflows_between(&state, &market, start, observation.date)?,
             None => 0.0,
@@ -282,8 +294,6 @@ fn history_with_warmup(
         if previous_value.is_some() {
             return_index *= 1.0 + period_return;
         }
-        let exposures =
-            state.primitive_exposures(&market, observation.date, metrics, options.clone())?;
 
         let mut rebalance_trades = Vec::new();
         let mut next_state_effective_date = None;

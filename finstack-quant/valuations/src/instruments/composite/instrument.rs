@@ -601,14 +601,6 @@ impl CompositeInstrument {
         metrics: &[MetricId],
         options: PricingOptions,
     ) -> Result<CompositeExposureReport> {
-        if let Some(id) = metrics
-            .iter()
-            .find(|id| joint_metric(id) || **id == MetricId::ThetaPeriodDays)
-        {
-            return Err(Error::Validation(format!(
-                "metric '{id}' describes the whole composite and has no additive primitive exposure"
-            )));
-        }
         if metrics.is_empty()
             && options.registry.is_none()
             && options.config.is_none()
@@ -620,6 +612,25 @@ impl CompositeInstrument {
         {
             return self.primitive_exposures_fast(market, as_of);
         }
+        let (_, exposures) = self.value_and_primitive_exposures(market, as_of, metrics, options)?;
+        Ok(exposures)
+    }
+
+    pub(super) fn value_and_primitive_exposures(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        metrics: &[MetricId],
+        options: PricingOptions,
+    ) -> Result<(Money, CompositeExposureReport)> {
+        if let Some(id) = metrics
+            .iter()
+            .find(|id| joint_metric(id) || **id == MetricId::ThetaPeriodDays)
+        {
+            return Err(Error::Validation(format!(
+                "metric '{id}' describes the whole composite and has no additive primitive exposure"
+            )));
+        }
         let result = self.price_with_metrics(
             market,
             as_of,
@@ -630,7 +641,7 @@ impl CompositeInstrument {
             },
         )?;
         match result.details {
-            Some(ValuationDetails::Composite(details)) => Ok(details.exposures),
+            Some(ValuationDetails::Composite(details)) => Ok((result.value, details.exposures)),
             _ => Err(Error::Internal(
                 "composite valuation lost its exposures".into(),
             )),
