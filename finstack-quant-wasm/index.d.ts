@@ -9609,6 +9609,24 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly poolAssetFloatingRateLoan: typeof wasm.poolAssetFloatingRateLoan;
   /**
+   * Return a copy of a pool backed by instrument collateral (mirrors Rust `AssetPool::with_instruments`).
+   *
+   * Constructs `InstrumentCollateral::new(...)`, defaulting omitted or `null`
+   * `callExercise` and `putExercise` policies to the Rust defaults
+   * (`"contractual"` and `"never"`). Both shorthand strings (`"first_call"`,
+   * `"first_put"`, etc.) and structured policy objects/JSON strings are accepted.
+   * @param pool - `AssetPool` plain object or JSON string.
+   * @param bonds - Optional array of `Bond` plain objects (or JSON string); defaults to empty.
+   * @param termLoans - Optional array of `TermLoan` plain objects (or JSON string); defaults to empty.
+   * @param revolvers - Optional array of `RevolvingCredit` plain objects (or JSON string); defaults to empty.
+   * @param callExercise - Optional deal-level call exercise policy shorthand string (`"contractual"`, `"first_call"`, `"worst"`), `CallExercisePolicy` object, or JSON string; defaults to `"contractual"`.
+   * @param putExercise - Optional deal-level put exercise policy shorthand string (`"never"`, `"first_put"`), `PutExercisePolicy` object, or JSON string; defaults to `"never"`.
+   * @param overrides - Optional array of `InstrumentExerciseOverride` objects (or JSON string); defaults to empty.
+   * @returns A new `AssetPool` plain object with `instruments` populated.
+   * @throws Error - Throws with kind `validation` if `pool`, any instrument array, an exercise policy, or `overrides` fails parsing or validation.
+   */
+  readonly assetPoolWithInstruments: typeof wasm.assetPoolWithInstruments;
+  /**
    * Return a copy of a pool with its reserve account configured.
    * @param pool - `AssetPool` plain object or JSON string.
    * @param reserveAccount - Opening reserve balance as a `Money` plain object.
@@ -9619,6 +9637,18 @@ export interface ValuationsInstrumentsNamespace {
    * @throws Error - Throws with kind `validation` if an argument does not match its schema, and kind `invalid_type` if `reserveAccountRate` is not a number.
    */
   readonly assetPoolWithReserve: typeof wasm.assetPoolWithReserve;
+  /**
+   * Return a copy of a pool with account balances and performance tallies partially merged.
+   *
+   * Mirrors Rust `AssetPool::with_accounts`: every non-`null` field provided in
+   * `accounts` replaces the corresponding field on `pool`, while omitted or
+   * `null` fields preserve `pool`'s existing value.
+   * @param pool - `AssetPool` plain object or JSON string.
+   * @param accounts - `PoolAccounts` plain object or JSON string with any subset of `original_balance`, `cumulative_defaults`, `cumulative_recoveries`, `cumulative_prepayments`, `cumulative_scheduled_amortization`, `collection_account`, and `excess_spread_account`.
+   * @returns A new `AssetPool` plain object with the provided account fields updated.
+   * @throws Error - Throws with kind `validation` if `pool` or `accounts` does not match its schema.
+   */
+  readonly assetPoolWithAccounts: typeof wasm.assetPoolWithAccounts;
   /**
    * Current balance of the whole pool (mirrors Rust `AssetPool::total_balance`).
    *

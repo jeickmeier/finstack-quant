@@ -5898,6 +5898,8 @@
       "assetPoolWac",
       "assetPoolWeightedAvgMaturity",
       "assetPoolWeightedAvgSpreadBp",
+      "assetPoolWithAccounts",
+      "assetPoolWithInstruments",
       "assetPoolWithReserve",
       "bondBreakevenLadder",
       "bondBreakevenLadderTable",
@@ -10507,7 +10509,13 @@
   "valuations.instruments.poolAssetFloatingRateLoan": {
     "kind": "function"
   },
+  "valuations.instruments.assetPoolWithInstruments": {
+    "kind": "function"
+  },
   "valuations.instruments.assetPoolWithReserve": {
+    "kind": "function"
+  },
+  "valuations.instruments.assetPoolWithAccounts": {
     "kind": "function"
   },
   "valuations.instruments.assetPoolTotalBalance": {

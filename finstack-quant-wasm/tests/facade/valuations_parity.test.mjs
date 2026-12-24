@@ -905,10 +905,36 @@ test('instrument data-type constructors match Python', () => {
     'rep lines'
   );
   same(
-    plain({ ...data.pool, instruments: data.pool_with_instruments.instruments }),
+    plain(instruments.assetPoolWithInstruments(data.pool, data.pool_with_instruments.instruments.bonds)),
     data.pool_with_instruments,
     'instruments'
   );
+  const withShorthandPolicies = instruments.assetPoolWithInstruments(
+    data.pool,
+    data.pool_with_instruments.instruments.bonds,
+    null,
+    null,
+    'first_call',
+    'first_put'
+  );
+  same(withShorthandPolicies.instruments.call_exercise, { policy: 'first_call' }, 'call shorthand');
+  same(withShorthandPolicies.instruments.put_exercise, { policy: 'first_put' }, 'put shorthand');
+  const withDefaultPolicies = instruments.assetPoolWithInstruments(data.pool, []);
+  same(withDefaultPolicies.instruments.call_exercise, { policy: 'contractual' }, 'call default');
+  same(withDefaultPolicies.instruments.put_exercise, { policy: 'never' }, 'put default');
+  const withStructuredPolicy = instruments.assetPoolWithInstruments(
+    data.pool,
+    [],
+    null,
+    null,
+    '{"policy":"refinancing_incentive","threshold_bp":50}'
+  );
+  same(
+    withStructuredPolicy.instruments.call_exercise,
+    { policy: 'refinancing_incentive', threshold_bp: 50 },
+    'call structured json string'
+  );
+  assert.throws(() => instruments.assetPoolWithInstruments(data.pool, [], null, null, 'bogus'));
   same(
     plain({ ...data.pool, reinvestment_period: data.reinvestment_period }),
     data.pool_with_reinvestment_period,
@@ -920,17 +946,18 @@ test('instrument data-type constructors match Python', () => {
     data.pool_with_reserve,
     'reserve'
   );
-  same(
-    plain({
-      ...data.pool,
-      ...{
-        collection_account: usd(125_000),
-        original_balance: usd(3_000_000),
-      },
-    }),
-    data.pool_with_accounts,
-    'accounts'
-  );
+  const withAccounts = instruments.assetPoolWithAccounts(data.pool, {
+    collection_account: usd(125_000),
+    original_balance: usd(3_000_000),
+  });
+  same(plain(withAccounts), data.pool_with_accounts, 'accounts');
+  const partialMerged = instruments.assetPoolWithAccounts(withAccounts, {
+    collection_account: null,
+    excess_spread_account: usd(25_000),
+  });
+  same(partialMerged.collection_account, usd(125_000), 'accounts null preserves collection_account');
+  same(partialMerged.original_balance, usd(3_000_000), 'accounts omitted preserves original_balance');
+  same(partialMerged.excess_spread_account, usd(25_000), 'accounts updates excess_spread_account');
   same(
     plain([
       instruments.prepaymentPenaltyLockout('2026-01-15'),

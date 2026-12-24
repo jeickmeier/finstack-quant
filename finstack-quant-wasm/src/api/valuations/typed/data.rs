@@ -21,8 +21,9 @@ use finstack_quant_valuations::instruments::fixed_income::asset_backed_facility:
     AmortizationEvent, FacilityProjection,
 };
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
-    AssetPool, CoverageRules, CoverageTestSpec, LiquidationSpec, PenaltyStep, PoolAsset,
-    PrepaymentPenalty, Tranche, TrancheCashflows, TrancheStructure, Waterfall,
+    AssetPool, CoverageRules, CoverageTestSpec, InstrumentCollateral, LiquidationSpec,
+    PenaltyStep, PoolAccounts, PoolAsset, PrepaymentPenalty, Tranche, TrancheCashflows,
+    TrancheStructure, Waterfall,
 };
 use finstack_quant_valuations::instruments::fixed_income::{MertonMcConfig, PikMode, PikSchedule};
 use wasm_bindgen::prelude::*;
@@ -532,6 +533,121 @@ pub fn asset_pool_with_reserve(
                 .transpose()?,
         ),
     )
+}
+
+/// Read a pool policy from its canonical shorthand label or structured JSON value.
+fn parse_pool_option<T>(value: &JsValue, field: &str) -> Result<T, JsValue>
+where
+    T: std::str::FromStr<Err = finstack_quant_core::Error> + serde::de::DeserializeOwned,
+{
+    if let Some(text) = value.as_string() {
+        let trimmed = text.trim();
+        if trimmed.starts_with('{') {
+            return from_js_json(value, field);
+        }
+        return trimmed.parse().map_err(to_js_err);
+    }
+    from_js_json(value, field)
+}
+
+/// Return a copy of a pool backed by instrument collateral (mirrors Rust `AssetPool::with_instruments`).
+///
+/// Constructs `InstrumentCollateral::new(...)`, defaulting omitted or `null`
+/// `callExercise` and `putExercise` policies to the Rust defaults
+/// (`"contractual"` and `"never"`). Both shorthand strings (`"first_call"`,
+/// `"first_put"`, etc.) and structured policy objects/JSON strings are accepted.
+/// @param pool - `AssetPool` plain object or JSON string.
+/// @param bonds - Optional array of `Bond` plain objects (or JSON string); defaults to empty.
+/// @param termLoans - Optional array of `TermLoan` plain objects (or JSON string); defaults to empty.
+/// @param revolvers - Optional array of `RevolvingCredit` plain objects (or JSON string); defaults to empty.
+/// @param callExercise - Optional deal-level call exercise policy shorthand string (`"contractual"`, `"first_call"`, `"worst"`), `CallExercisePolicy` object, or JSON string; defaults to `"contractual"`.
+/// @param putExercise - Optional deal-level put exercise policy shorthand string (`"never"`, `"first_put"`), `PutExercisePolicy` object, or JSON string; defaults to `"never"`.
+/// @param overrides - Optional array of `InstrumentExerciseOverride` objects (or JSON string); defaults to empty.
+/// @returns A new `AssetPool` plain object with `instruments` populated.
+/// @throws Error - Throws with kind `validation` if `pool`, any instrument array, an exercise policy, or `overrides` fails parsing or validation.
+#[wasm_bindgen(js_name = assetPoolWithInstruments, unchecked_return_type = "generated.valuations.AssetPool")]
+pub fn asset_pool_with_instruments(
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.AssetPool | string")] pool: JsValue,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "NonNullable<generated.valuations.AssetPool['instruments']>['bonds'] | string | null"
+    )]
+    bonds: Option<JsValue>,
+    #[wasm_bindgen(
+        js_name = "termLoans",
+        unchecked_optional_param_type = "NonNullable<generated.valuations.AssetPool['instruments']>['term_loans'] | string | null"
+    )]
+    term_loans: Option<JsValue>,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "NonNullable<generated.valuations.AssetPool['instruments']>['revolvers'] | string | null"
+    )]
+    revolvers: Option<JsValue>,
+    #[wasm_bindgen(
+        js_name = "callExercise",
+        unchecked_optional_param_type = "NonNullable<generated.valuations.AssetPool['instruments']>['call_exercise'] | string | null"
+    )]
+    call_exercise: Option<JsValue>,
+    #[wasm_bindgen(
+        js_name = "putExercise",
+        unchecked_optional_param_type = "NonNullable<generated.valuations.AssetPool['instruments']>['put_exercise'] | string | null"
+    )]
+    put_exercise: Option<JsValue>,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "NonNullable<generated.valuations.AssetPool['instruments']>['overrides'] | string | null"
+    )]
+    overrides: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let pool: AssetPool = from_js_json(&pool, "pool")?;
+    let bonds = present(bonds.as_ref())
+        .map(|value| from_js_json(value, "bonds"))
+        .transpose()?
+        .unwrap_or_default();
+    let term_loans = present(term_loans.as_ref())
+        .map(|value| from_js_json(value, "termLoans"))
+        .transpose()?
+        .unwrap_or_default();
+    let revolvers = present(revolvers.as_ref())
+        .map(|value| from_js_json(value, "revolvers"))
+        .transpose()?
+        .unwrap_or_default();
+    let call_exercise = present(call_exercise.as_ref())
+        .map(|value| parse_pool_option(value, "callExercise"))
+        .transpose()?;
+    let put_exercise = present(put_exercise.as_ref())
+        .map(|value| parse_pool_option(value, "putExercise"))
+        .transpose()?;
+    let overrides = present(overrides.as_ref())
+        .map(|value| from_js_json(value, "overrides"))
+        .transpose()?
+        .unwrap_or_default();
+    let collateral = InstrumentCollateral::new(
+        bonds,
+        term_loans,
+        revolvers,
+        call_exercise,
+        put_exercise,
+        overrides,
+    );
+    to_js_value(&pool.with_instruments(collateral))
+}
+
+/// Return a copy of a pool with account balances and performance tallies partially merged.
+///
+/// Mirrors Rust `AssetPool::with_accounts`: every non-`null` field provided in
+/// `accounts` replaces the corresponding field on `pool`, while omitted or
+/// `null` fields preserve `pool`'s existing value.
+/// @param pool - `AssetPool` plain object or JSON string.
+/// @param accounts - `PoolAccounts` plain object or JSON string with any subset of `original_balance`, `cumulative_defaults`, `cumulative_recoveries`, `cumulative_prepayments`, `cumulative_scheduled_amortization`, `collection_account`, and `excess_spread_account`.
+/// @returns A new `AssetPool` plain object with the provided account fields updated.
+/// @throws Error - Throws with kind `validation` if `pool` or `accounts` does not match its schema.
+#[wasm_bindgen(js_name = assetPoolWithAccounts, unchecked_return_type = "generated.valuations.AssetPool")]
+pub fn asset_pool_with_accounts(
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.AssetPool | string")] pool: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.PoolAccounts | string")]
+    accounts: JsValue,
+) -> Result<JsValue, JsValue> {
+    let pool: AssetPool = from_js_json(&pool, "pool")?;
+    let accounts: PoolAccounts = from_js_json(&accounts, "accounts")?;
+    to_js_value(&pool.with_accounts(accounts))
 }
 
 /// Current balance of the whole pool (mirrors Rust `AssetPool::total_balance`).
