@@ -82,7 +82,7 @@ pub fn price_heston_mc<P>(
     build_payoff: impl FnOnce(
         &finstack_quant_core::math::time_grid::TimeGrid,
     ) -> finstack_quant_core::Result<P>,
-) -> finstack_quant_core::Result<(finstack_quant_core::money::Money, f64)>
+) -> finstack_quant_core::Result<finstack_quant_models::monte_carlo::results::MoneyEstimate>
 where
     P: finstack_quant_models::monte_carlo::traits::Payoff + Sync,
 {
@@ -129,12 +129,12 @@ where
         .estimate;
 
     super::monte_carlo::check_mc_precision(&result, req.model_config.mc_target_ci_half_width)?;
-    let stderr = result.stderr.ok_or_else(|| {
-        finstack_quant_core::Error::Internal(
+    if result.stderr.is_none() {
+        return Err(finstack_quant_core::Error::Internal(
             "fixed-budget Heston estimate missing standard error".into(),
-        )
-    })?;
-    Ok((result.mean, stderr))
+        ));
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

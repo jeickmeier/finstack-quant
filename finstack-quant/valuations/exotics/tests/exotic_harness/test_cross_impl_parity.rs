@@ -307,6 +307,20 @@ mod gbm_barrier {
             .measures
             .get(&MetricId::custom("mc_stderr"))
             .expect("Heston barrier MC publishes an mc_stderr measure");
+        for key in [
+            "mc_ci_95_low",
+            "mc_ci_95_high",
+            "mc_num_paths",
+            "mc_num_simulated_paths",
+        ] {
+            assert!(
+                heston_result
+                    .measures
+                    .get(&MetricId::custom(key))
+                    .is_some_and(|v| v.is_finite()),
+                "Heston barrier MC must publish finite {key}"
+            );
+        }
 
         // Both pricers are positive and finite (ITM call, active barrier).
         assert!(

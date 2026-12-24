@@ -9,11 +9,12 @@ use crate::exotics::barrier_option::types::BarrierOption;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::money::Money;
+use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::heston_market::{
     DEFAULT_HESTON_MC_PATHS, DEFAULT_HESTON_STEPS_PER_YEAR, HestonMcRequest, price_heston_mc,
 };
+use finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
 };
@@ -48,9 +49,9 @@ impl BarrierOptionHestonMcPricer {
         inst: &BarrierOption,
         market: &MarketContext,
         as_of: Date,
-    ) -> finstack_quant_core::Result<(Money, f64)> {
+    ) -> finstack_quant_core::Result<MoneyEstimate> {
         if let Some(value) = super::pricer::settled_barrier_value(inst, market, as_of)? {
-            return Ok((value, 0.0));
+            return Ok(MoneyEstimate::deterministic(value));
         }
         // Time to maturity
         let t = inst
@@ -147,15 +148,10 @@ impl Pricer for BarrierOptionHestonMcPricer {
     ) -> std::result::Result<ValuationResult, PricingError> {
         let barrier = expect_inst::<BarrierOption>(instrument, InstrumentType::BarrierOption)?;
 
-        let (pv, stderr) = self.price_internal(barrier, market, as_of)?;
+        let estimate = self.price_internal(barrier, market, as_of)?;
 
-        let mut result = ValuationResult::stamped(barrier.id(), as_of, pv);
-        if stderr > 0.0 {
-            result.measures.insert(
-                finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
-                stderr,
-            );
-        }
+        let mut result = ValuationResult::stamped(barrier.id(), as_of, estimate.mean);
+        attach_mc_diagnostics(&mut result, &estimate);
         Ok(result)
     }
 }
