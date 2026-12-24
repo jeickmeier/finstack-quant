@@ -156,6 +156,105 @@ fn normalize_model_amount(raw: f64) -> Result<f64> {
     }
 }
 
+#[inline]
+fn validated_df0(disc: &dyn Discounting, as_of: Date) -> Result<f64> {
+    let df_0 = disc.df(0.0)?;
+    if !df_0.is_finite() || df_0 <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Invalid discount factor at 'from' date ({as_of}): {df_0}"
+        )));
+    }
+    Ok(df_0)
+}
+
+#[inline]
+fn validated_rel_df(
+    disc: &dyn Discounting,
+    t: f64,
+    df_0: f64,
+    target_label: impl std::fmt::Display,
+) -> Result<f64> {
+    let df_to = disc.df(t)?;
+    if !df_to.is_finite() || df_to <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Invalid discount factor {target_label}: {df_to}"
+        )));
+    }
+    let rel = df_to / df_0;
+    if !rel.is_finite() || rel <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Invalid relative discount factor {target_label}: {rel}"
+        )));
+    }
+    Ok(rel)
+}
+
+#[derive(Clone, Copy)]
+struct ForwardIntervalDfs {
+    p1: f64,
+    p2: f64,
+    t1: f64,
+    t2: f64,
+    alpha: f64,
+}
+
+#[inline]
+fn simple_fwd_from_dfs(
+    fwd: &finstack_quant_core::market_data::term_structures::ForwardCurve,
+    iv: ForwardIntervalDfs,
+    want_ell: bool,
+) -> Result<(f64, Option<f64>)> {
+    if !want_ell && iv.p1.to_bits() == iv.p2.to_bits() {
+        return Ok((0.0, None));
+    }
+    if iv.t2 > iv.t1 && iv.p1 >= 1.0e-290 && iv.p2 >= 1.0e-290 {
+        let q = iv.p1 / iv.p2;
+        if iv.p1.to_bits() == iv.p2.to_bits() {
+            return Ok((0.0, Some(0.0)));
+        }
+        if (0.5..=2.0).contains(&q) {
+            let r = ((iv.p1 - iv.p2) / iv.p2) / iv.alpha;
+            let ell = if want_ell {
+                let v = elementary::log1p((iv.p1 - iv.p2) / iv.p2);
+                (v.is_finite() && v.abs() < 10.0).then_some(v)
+            } else {
+                None
+            };
+            return Ok((r, ell));
+        }
+        if want_ell {
+            let r = fwd.rate_between(iv.t1, iv.t2, iv.alpha)?;
+            let v = elementary::log(q);
+            return Ok((r, (v.is_finite() && v.abs() < 10.0).then_some(v)));
+        }
+    }
+    Ok((fwd.rate_between(iv.t1, iv.t2, iv.alpha)?, None))
+}
+
+const SCRATCH_STACK_CAP: usize = 256;
+
+enum Scratch<T: Copy> {
+    Stack([T; SCRATCH_STACK_CAP], usize),
+    Heap(Vec<T>),
+}
+
+impl<T: Copy> Scratch<T> {
+    fn new(len: usize, init: T) -> Self {
+        if len <= SCRATCH_STACK_CAP {
+            Self::Stack([init; SCRATCH_STACK_CAP], len)
+        } else {
+            Self::Heap(vec![init; len])
+        }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [T] {
+        match self {
+            Self::Stack(arr, len) => &mut arr[..*len],
+            Self::Heap(vec) => vec.as_mut_slice(),
+        }
+    }
+}
+
 impl IrsRateView {
     fn prepare(
         swap: &InterestRateSwap,
@@ -216,13 +315,7 @@ impl IrsRateView {
             && disc.source_base_date() == as_of
             && disc.day_count_context().calendar.is_none();
         let disc_df_0 = if disc_fast_clock {
-            let df_0 = disc_ref.df(0.0)?;
-            if !df_0.is_finite() || df_0 <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Invalid discount factor at 'from' date ({as_of}): {df_0}"
-                )));
-            }
-            df_0
+            validated_df0(disc_ref, as_of)?
         } else {
             1.0
         };
@@ -238,18 +331,12 @@ impl IrsRateView {
                     let t = disc_clock
                         .1
                         .year_fraction(as_of, date, DayCountContext::default())?;
-                    let df_to = disc_ref.df(t)?;
-                    if !df_to.is_finite() || df_to <= 0.0 {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "Invalid discount factor on 'to' date ({date}): {df_to}"
-                        )));
-                    }
-                    let rel = df_to / disc_df_0;
-                    if !rel.is_finite() || rel <= 0.0 {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "Invalid relative discount factor from {as_of} to {date}: {rel}"
-                        )));
-                    }
+                    let rel = validated_rel_df(
+                        disc_ref,
+                        t,
+                        disc_df_0,
+                        format_args!("on 'to' date ({date})"),
+                    )?;
                     unique_disc_times.push(t);
                     rel
                 } else {
@@ -437,23 +524,17 @@ impl IrsRateView {
                         };
                         let p2 = fwd.df(t2)?;
                         prev_fwd_end = Some((t2, p2));
-                        let (rate, base_ell) = if t2 > t1 && p1 >= 1.0e-290 && p2 >= 1.0e-290 {
-                            let q = p1 / p2;
-                            if p1.to_bits() == p2.to_bits() {
-                                (0.0, Some(0.0))
-                            } else if (0.5..=2.0).contains(&q) {
-                                let r = ((p1 - p2) / p2) / index_alpha;
-                                let ell = elementary::log1p((p1 - p2) / p2);
-                                (r, (ell.is_finite() && ell.abs() < 10.0).then_some(ell))
-                            } else {
-                                let r = fwd.rate_between(t1, t2, index_alpha)?;
-                                let ell = elementary::log(q);
-                                (r, (ell.is_finite() && ell.abs() < 10.0).then_some(ell))
-                            }
-                        } else {
-                            let r = fwd.rate_between(t1, t2, index_alpha)?;
-                            (r, None)
-                        };
+                        let (rate, base_ell) = simple_fwd_from_dfs(
+                            fwd,
+                            ForwardIntervalDfs {
+                                p1,
+                                p2,
+                                t1,
+                                t2,
+                                alpha: index_alpha,
+                            },
+                            true,
+                        )?;
                         let amount = normalize_model_amount(
                             swap.notional.amount() * (rate + spread_decimal) * yf,
                         )?;
@@ -644,26 +725,9 @@ impl IrsRateView {
             && disc.day_count() == self.disc_clock.1
             && disc.day_count_context().calendar.is_none()
         {
-            let df_0 = disc.df(0.0)?;
-            if !df_0.is_finite() || df_0 <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Invalid discount factor at 'from' date ({as_of}): {df_0}"
-                )));
-            }
+            let df_0 = validated_df0(disc, as_of)?;
             for (slot, &t) in out.iter_mut().zip(times.iter()) {
-                let df_to = disc.df(t)?;
-                if !df_to.is_finite() || df_to <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Invalid discount factor at t={t}: {df_to}"
-                    )));
-                }
-                let rel = df_to / df_0;
-                if !rel.is_finite() || rel <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Invalid relative discount factor at t={t}: {rel}"
-                    )));
-                }
-                *slot = rel;
+                *slot = validated_rel_df(disc, t, df_0, format_args!("at t={t}"))?;
             }
             return Ok(());
         }
@@ -701,16 +765,18 @@ impl IrsRateView {
             };
             let p2 = fwd.df(t2)?;
             *prev_end = Some((t2, p2));
-            if p1.to_bits() == p2.to_bits() {
-                return Ok(0.0);
-            }
-            if p1 >= 1e-290 && p2 >= 1e-290 {
-                let q = p1 / p2;
-                if (0.5..=2.0).contains(&q) {
-                    return Ok(((p1 - p2) / p2) / period.index_alpha);
-                }
-            }
-            return fwd.rate_between(t1, t2, period.index_alpha);
+            return simple_fwd_from_dfs(
+                fwd,
+                ForwardIntervalDfs {
+                    p1,
+                    p2,
+                    t1,
+                    t2,
+                    alpha: period.index_alpha,
+                },
+                false,
+            )
+            .map(|(rate, _)| rate);
         }
         *prev_end = None;
         fwd.rate_between_dates(period.index_start, period.index_end, period.index_alpha)
@@ -735,6 +801,32 @@ impl IrsRateView {
         Ok(amounts)
     }
 
+    fn sum_term_float_pv(
+        &self,
+        market: &MarketContext,
+        periods: &[CompiledTermFloatPeriod],
+        df_for: impl Fn(usize, &CompiledTermFloatPeriod) -> f64,
+    ) -> Result<f64> {
+        if periods.is_empty() {
+            return Ok(0.0);
+        }
+        let fwd = market.get_forward(self.forward_curve_id.as_str())?;
+        let mut float_acc = NeumaierAccumulator::new();
+        let mut prev_end = None;
+        for (i, period) in periods.iter().enumerate() {
+            let amount = if let Some(amt) = period.fixed_amount {
+                amt
+            } else {
+                let r = self.eval_period_rate_cached(fwd.as_ref(), period, &mut prev_end)?;
+                normalize_model_amount(
+                    self.notional_amount * (r + self.spread_decimal) * period.yf,
+                )?
+            };
+            float_acc.add(amount * df_for(i, period))?;
+        }
+        float_acc.get_total()
+    }
+
     fn reprice(
         &self,
         context: &MetricContext,
@@ -749,23 +841,14 @@ impl IrsRateView {
                 .is_none_or(|c| c == &self.forward_curve_id || c == &self.projection_source_id);
 
         let n_dates = self.unique_disc_dates.len();
-        let mut stack_dfs = [0.0_f64; 256];
-        let mut heap_dfs = if n_dates > 256 && discount_changed {
-            vec![0.0_f64; n_dates]
-        } else {
-            Vec::new()
-        };
 
         let (fixed_pv, float_pv) = match (discount_changed, float_changed) {
             // Only the discount curve changed: fixed flows & pre-projected float amounts
             // stay fixed; re-discount both with a single pass over unique dates.
             (true, false) => {
                 let disc = market.get_discounting(self.discount_curve_id.as_ref())?;
-                let dfs: &mut [f64] = if n_dates <= 256 {
-                    &mut stack_dfs[..n_dates]
-                } else {
-                    heap_dfs.as_mut_slice()
-                };
+                let mut dfs_buf = Scratch::new(n_dates, 0.0_f64);
+                let dfs = dfs_buf.as_mut_slice();
                 self.compute_unique_dfs(disc.as_ref(), as_of, dfs)?;
                 let fixed_pv = self.eval_fixed_from_dfs(dfs)?;
                 let mut float_acc = NeumaierAccumulator::new();
@@ -824,29 +907,7 @@ impl IrsRateView {
                     };
 
                 let float_pv = if let Some(periods) = &self.term_periods {
-                    if periods.is_empty() {
-                        0.0
-                    } else {
-                        let fwd = market.get_forward(self.forward_curve_id.as_str())?;
-                        let mut float_acc = NeumaierAccumulator::new();
-                        let mut prev_end = None;
-                        for (period, &df) in periods.iter().zip(float_dfs.iter()) {
-                            let amount = if let Some(amt) = period.fixed_amount {
-                                amt
-                            } else {
-                                let r = self.eval_period_rate_cached(
-                                    fwd.as_ref(),
-                                    period,
-                                    &mut prev_end,
-                                )?;
-                                normalize_model_amount(
-                                    self.notional_amount * (r + self.spread_decimal) * period.yf,
-                                )?
-                            };
-                            float_acc.add(amount * df)?;
-                        }
-                        float_acc.get_total()?
-                    }
+                    self.sum_term_float_pv(market, periods, |i, _| float_dfs[i])?
                 } else {
                     let swap = context.instrument_as::<InterestRateSwap>()?;
                     compute_float_leg_pv(swap, market, as_of)?
@@ -856,39 +917,14 @@ impl IrsRateView {
             // Both curves changed (parallel bump) or single-curve OIS.
             (true, true) => {
                 let disc = market.get_discounting(self.discount_curve_id.as_ref())?;
-                let dfs: &mut [f64] = if n_dates <= 256 {
-                    &mut stack_dfs[..n_dates]
-                } else {
-                    heap_dfs.as_mut_slice()
-                };
+                let mut dfs_buf = Scratch::new(n_dates, 0.0_f64);
+                let dfs = dfs_buf.as_mut_slice();
                 self.compute_unique_dfs(disc.as_ref(), as_of, dfs)?;
                 let fixed_pv = self.eval_fixed_from_dfs(dfs)?;
                 let float_pv = if !self.single_curve_coupled
                     && let Some(periods) = &self.term_periods
                 {
-                    if periods.is_empty() {
-                        0.0
-                    } else {
-                        let fwd = market.get_forward(self.forward_curve_id.as_str())?;
-                        let mut float_acc = NeumaierAccumulator::new();
-                        let mut prev_end = None;
-                        for period in periods.iter() {
-                            let amount = if let Some(amt) = period.fixed_amount {
-                                amt
-                            } else {
-                                let r = self.eval_period_rate_cached(
-                                    fwd.as_ref(),
-                                    period,
-                                    &mut prev_end,
-                                )?;
-                                normalize_model_amount(
-                                    self.notional_amount * (r + self.spread_decimal) * period.yf,
-                                )?
-                            };
-                            float_acc.add(amount * dfs[period.disc_idx])?;
-                        }
-                        float_acc.get_total()?
-                    }
+                    self.sum_term_float_pv(market, periods, |_, period| dfs[period.disc_idx])?
                 } else {
                     let swap = context.instrument_as::<InterestRateSwap>()?;
                     compute_float_leg_pv(swap, market, as_of)?
@@ -1035,23 +1071,9 @@ pub(crate) fn try_analytical_rate_dv01(
     let n_dates = disc_times.len();
 
     if !bucketed {
-        let mut stack_up = [0.0_f64; 256];
-        let mut stack_dn = [0.0_f64; 256];
-        let mut heap_up = if n_dates > 256 {
-            vec![0.0_f64; n_dates]
-        } else {
-            Vec::new()
-        };
-        let mut heap_dn = if n_dates > 256 {
-            vec![0.0_f64; n_dates]
-        } else {
-            Vec::new()
-        };
-        let (dfs_up, dfs_dn): (&mut [f64], &mut [f64]) = if n_dates <= 256 {
-            (&mut stack_up[..n_dates], &mut stack_dn[..n_dates])
-        } else {
-            (heap_up.as_mut_slice(), heap_dn.as_mut_slice())
-        };
+        let mut up_buf = Scratch::new(n_dates, 0.0_f64);
+        let mut dn_buf = Scratch::new(n_dates, 0.0_f64);
+        let (dfs_up, dfs_dn) = (up_buf.as_mut_slice(), dn_buf.as_mut_slice());
         for k in 0..n_dates {
             let t = disc_times[k];
             let base_df = view.unique_disc_dfs[k];
@@ -1103,17 +1125,8 @@ pub(crate) fn try_analytical_rate_dv01(
     let buckets = &defaults.dv01_buckets_years;
     validate_buckets_strictly_increasing(buckets)?;
 
-    let mut stack_net = [NeumaierAccumulator::new(); 256];
-    let mut heap_net = if n_dates > 256 {
-        vec![NeumaierAccumulator::new(); n_dates]
-    } else {
-        Vec::new()
-    };
-    let net_amounts: &mut [NeumaierAccumulator] = if n_dates <= 256 {
-        &mut stack_net[..n_dates]
-    } else {
-        heap_net.as_mut_slice()
-    };
+    let mut net_buf = Scratch::new(n_dates, NeumaierAccumulator::new());
+    let net_amounts = net_buf.as_mut_slice();
     for &(disc_idx, amt) in view.fixed_flows.iter() {
         net_amounts[disc_idx].add(fixed_sign * amt)?;
     }
