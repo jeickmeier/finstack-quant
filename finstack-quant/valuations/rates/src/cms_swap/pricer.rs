@@ -423,7 +423,7 @@ pub(super) fn cms_coupon_rate(
         }
     }
     let adj = if time_to_fixing > 0.0 {
-        crate::cms_option::pricer::convexity_adjustment_with_frequency(
+        crate::cms_option::pricer::convexity_adjustment(
             finstack_quant_models::volatility::get_surface_vol_clamped(
                 &vol_surface,
                 time_to_fixing.max(0.0),

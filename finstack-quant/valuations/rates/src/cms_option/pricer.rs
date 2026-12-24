@@ -174,7 +174,7 @@ impl CmsOptionPricer {
 
             // Convexity adjustment using Hagan (2003) formula with the ATM vol.
             let raw_convexity_adj = if time_to_fixing > 0.0 {
-                convexity_adjustment_with_frequency(
+                convexity_adjustment(
                     atm_vol,
                     time_to_fixing,
                     inst.cms_tenor.to_years_approx(),
@@ -314,7 +314,7 @@ impl Pricer for CmsOptionPricer {
 /// * `payments_per_year` - Fixed-leg payment frequency, such as `2.0` for
 ///   semiannual coupons, used by the annuity proxy.
 /// * `payment_delay` - Signed ACT/365F years from reference-swap start to coupon payment.
-pub fn convexity_adjustment_with_frequency(
+pub fn convexity_adjustment(
     volatility: f64,
     time_to_fixing: f64,
     swap_tenor: f64,
@@ -361,12 +361,9 @@ mod tests {
             (0.25, 0.0005862451372366815),
             (5.0, -0.00000983329413586762),
         ] {
-            let adjusted = convexity_adjustment_with_frequency(vol, t, 10.0, f, m, delay);
+            let adjusted = convexity_adjustment(vol, t, 10.0, f, m, delay);
             assert!((adjusted - expected).abs() < 1e-15);
-            assert_eq!(
-                convexity_adjustment_with_frequency(0.0, t, 10.0, f, m, delay),
-                0.0
-            );
+            assert_eq!(convexity_adjustment(0.0, t, 10.0, f, m, delay), 0.0);
         }
     }
 
