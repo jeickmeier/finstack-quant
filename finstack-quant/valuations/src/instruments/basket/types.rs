@@ -227,12 +227,19 @@ impl Basket {
         validation::require_with(!self.constituents.is_empty(), || {
             "basket must contain at least one constituent".to_string()
         })?;
-        validation::require_with(
-            self.constituents.iter().all(|constituent| {
-                constituent.weight.is_finite() && constituent.units.is_none_or(f64::is_finite)
-            }),
-            || "basket constituent weights and units must be finite".to_string(),
-        )?;
+        let mut seen_ids = std::collections::BTreeSet::new();
+        for constituent in &self.constituents {
+            validation::require_with(seen_ids.insert(constituent.id.as_str()), || {
+                format!("duplicate basket constituent id '{}'", constituent.id)
+            })?;
+            validation::require_with(
+                constituent.weight.is_finite() && constituent.units.is_none_or(f64::is_finite),
+                || "basket constituent weights and units must be finite".to_string(),
+            )?;
+            if let ConstituentReference::Instrument(instrument) = &constituent.reference {
+                instrument.validate_for_pricing()?;
+            }
+        }
         validation::require_with(
             self.expense_ratio.is_finite() && self.expense_ratio >= 0.0,
             || "basket expense_ratio must be finite and nonnegative".to_string(),
@@ -506,5 +513,33 @@ mod tests {
             .constituents
             .push(quoted_equity_constituent("THIRD", 20.0, 3.0));
         assert_current_definition(&basket, &market, 140.0);
+    }
+
+    #[test]
+    fn basket_validate_rejects_duplicate_constituent_ids() {
+        let mut basket = Basket::example().expect("example");
+        basket.constituents[1].id = basket.constituents[0].id.clone();
+
+        let err = basket
+            .validate()
+            .expect_err("duplicate constituent IDs must fail validation");
+        assert!(
+            matches!(err, finstack_quant_core::Error::Validation(ref msg) if msg.contains("duplicate basket constituent id")),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn basket_validate_rejects_invalid_embedded_instrument() {
+        let mut basket = Basket::example().expect("example");
+        basket.constituents = vec![quoted_equity_constituent("BAD-EQ", -10.0, 1.0)];
+
+        let err = basket
+            .validate()
+            .expect_err("invalid embedded instrument must fail basket validation");
+        assert!(
+            matches!(err, finstack_quant_core::Error::Validation(ref msg) if msg.contains("quoted_spot")),
+            "unexpected error: {err:?}"
+        );
     }
 }

@@ -546,8 +546,13 @@ fn test_fx_conversion_error_without_fx_provider() {
 
     // Assert
     assert!(
-        result.is_err(),
-        "Should fail when FX conversion needed but no FX provider available"
+        matches!(
+            result,
+            Err(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::NotFound { ref id }
+            )) if id == "fx_matrix"
+        ),
+        "expected NotFound(fx_matrix) when FX conversion needed without FX matrix, got {result:?}"
     );
 }
 

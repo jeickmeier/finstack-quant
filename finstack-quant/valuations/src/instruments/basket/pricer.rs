@@ -65,11 +65,7 @@ fn to_basket_currency(
         return Ok(money);
     }
 
-    let fx = context.fx().ok_or(finstack_quant_core::Error::Input(
-        finstack_quant_core::InputError::NotFound {
-            id: "fx".to_string(),
-        },
-    ))?;
+    let fx = context.fx_required()?;
 
     let rate = fx
         .rate(FxQuery::new(
