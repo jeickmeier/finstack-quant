@@ -1258,7 +1258,7 @@ pub(crate) fn compute_mc_fd_greeks(
     } else {
         (
             neumaier_sum(future_fixing_times.iter().enumerate().map(|(index, &t_i)| {
-                (spot * drift.cumulative(t_i).exp() * fixing_multipliers[index]).ln()
+                spot_ln + drift.cumulative(t_i) + fixing_multipliers[index].ln()
             }))?,
             neumaier_sum(
                 future_fixing_times
