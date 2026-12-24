@@ -235,8 +235,6 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         // 2. Forward pass: track survival probabilities
         let mut survival = vec![1.0]; // Start at root
         let mut exercise_probs = Vec::new();
-        let mut sorted_steps: Vec<usize> = self.exercise_steps.iter().copied().collect();
-        sorted_steps.sort();
 
         for step in 0..=n {
             let num_curr = self.tree().num_nodes(step);

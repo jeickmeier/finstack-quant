@@ -185,8 +185,7 @@ pub(crate) fn implied_vol(
 ///    before materializing a surface.
 ///
 /// Enforces the `MAX_IMPLIED_VOL` ceiling on both paths.
-#[doc(hidden)]
-pub fn resolve_sigma(
+pub(super) fn resolve_sigma(
     option: &CdsOption,
     curves: &MarketContext,
     as_of: finstack_quant_core::dates::Date,
