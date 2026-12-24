@@ -1,6 +1,7 @@
 //! Shared market-context and date helpers for TRS tests across `fixed-income`,
 //! `equity`, and the umbrella cross-family TRS suite.
 
+pub use crate::date::date as d;
 use finstack_quant_core::{
     dates::Date,
     market_data::{
@@ -11,7 +12,6 @@ use finstack_quant_core::{
     math::interp::InterpStyle,
 };
 pub use finstack_quant_test_utils::assert::approx_eq;
-pub use finstack_quant_valuations_test_support::date::date as d;
 
 /// Standard valuation date for tests.
 pub fn as_of_date() -> Date {

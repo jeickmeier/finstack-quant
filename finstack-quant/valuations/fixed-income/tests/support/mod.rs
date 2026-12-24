@@ -4,4 +4,4 @@
 
 pub mod revolver_draws;
 pub mod trs;
-pub mod trs_market;
+pub use finstack_quant_valuations_test_support::trs_market;

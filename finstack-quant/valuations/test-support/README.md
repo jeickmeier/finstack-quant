@@ -22,6 +22,7 @@ valuations into every `core` test build.
 | `parity` | `ParityConfig`, `compare_values`, `assert_parity!` |
 | `test_helpers` | standard dates; simple flat forward and hazard curves; `usd_swap_market`, `credit_market`; `usd`, `eur` |
 | `date`, `discount_forward_curves`, `volatility`, `commodity_curves` | one-line `date`, `flat_discount`, `flat_vol_surface`, `flat_price_curve` constructors |
+| `trs_market` | shared TRS market context, fixing series and date helpers |
 
 ## Example
 
