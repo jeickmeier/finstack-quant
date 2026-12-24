@@ -891,7 +891,7 @@ impl IrsRateView {
                 };
                 (fixed_pv, float_pv)
             }
-            (false, false) => (self.base_fixed_pv, context.base_value.amount()),
+            (false, false) => return Ok(context.base_value.amount()),
         };
 
         let raw = match self.side {
