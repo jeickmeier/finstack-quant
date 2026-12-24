@@ -171,8 +171,30 @@ fn m13_implied_vol_rejects_invalid_inputs() {
     for price in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(option.implied_vol(&curves, as_of, price).is_err());
     }
+    option.quantity = -10.0;
+    assert!(option.implied_vol(&curves, as_of, 10.0).is_err());
     option.quantity = 0.0;
     assert!(option.implied_vol(&curves, as_of, 10.0).is_err());
+}
+
+#[test]
+fn implied_vol_recovers_short_position_volatility() {
+    let as_of = date(2025, 1, 3);
+    let expiry = date(2026, 1, 3);
+    let curves = build_market_context(as_of, 100.0, 0.30, 0.05, 0.01);
+    let mut option = base_option(expiry);
+    option.quantity = -100.0;
+    option.instrument_pricing_overrides =
+        InstrumentPricingOverrides::default().with_implied_volatility(0.35);
+    let pv = option.value(&curves, as_of).expect("short option price");
+    assert!(
+        pv.amount() < 0.0,
+        "short option PV should be negative, got {pv}"
+    );
+    let iv = option
+        .implied_vol(&curves, as_of, pv.amount())
+        .expect("short option implied vol");
+    assert!((iv - 0.35).abs() < 1e-7, "short option IV: {iv}");
 }
 
 /// Tests that pricing fails with a clear error when div_yield_id is set but missing from
