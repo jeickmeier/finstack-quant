@@ -57,7 +57,7 @@ pub(super) fn spread_decimal(cds: &CreditDefaultSwap) -> Result<f64> {
 }
 
 #[inline]
-pub(super) fn calendar_for(
+pub(crate) fn calendar_for(
     cds: &CreditDefaultSwap,
 ) -> Result<Option<&'static dyn HolidayCalendar>> {
     cds.premium_leg

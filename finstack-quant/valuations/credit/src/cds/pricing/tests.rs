@@ -699,17 +699,22 @@ fn test_time_and_settlement_helpers_match_curve_and_calendar_conventions() {
     assert!(date_from_hazard_time(&credit, f64::NAN).is_err());
     assert!(date_from_hazard_time(&credit, f64::INFINITY).is_err());
 
-    // 3 business days at 252 bdays/year ≈ 4.35 calendar days → rounds to 4.
-    // base_date is 2025-01-01 (Wednesday), so +4 calendar days lands on
-    // Sunday 2025-01-05; the fallback must then roll forward to the next
-    // weekday — Monday 2025-01-06 — because a settlement date is by
-    // definition a business day.
-    let fallback_settlement = settlement_date(base_date, 3, None).expect("fallback");
+    let missing_cal_err = settlement_date(base_date, 3, None)
+        .expect_err("positive settlement_delay without calendar must fail");
     assert!(
-        !fallback_settlement.is_weekend(),
-        "fallback settlement must not land on a weekend, got {fallback_settlement:?}"
+        missing_cal_err.to_string().contains("calendar"),
+        "{missing_cal_err}"
     );
-    assert_eq!(fallback_settlement, date!(2025 - 01 - 06));
+    assert_eq!(
+        settlement_date(base_date, 0, None).expect("T+0 pass-through"),
+        base_date
+    );
+    let weekends_only = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")
+        .expect("weekends_only calendar");
+    // Wednesday 2025-01-01 + 3 weekdays = Monday 2025-01-06.
+    let explicit_weekday =
+        settlement_date(base_date, 3, Some(weekends_only)).expect("weekends_only settlement");
+    assert_eq!(explicit_weekday, date!(2025 - 01 - 06));
 
     let nyse = finstack_quant_core::dates::calendar_by_id_strict("nyse").expect("nyse calendar");
     let friday =

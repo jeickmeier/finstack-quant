@@ -310,7 +310,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1351015
+            "bytes": 1351126
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
@@ -3921,7 +3921,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1194560
+            "bytes": 1194671
           },
           {
             "path": "schemas/scenarios/1/horizon_breakeven.schema.json",
@@ -4899,7 +4899,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1085836
+            "bytes": 1085947
           },
           {
             "path": "schemas/common/1/instrument_pricing_overrides.schema.json",
@@ -5081,14 +5081,14 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1093711
+            "bytes": 1093822
           },
           {
             "path": "schemas/instruments/1/credit_derivatives/cds_index.schema.json",
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_index.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 46786
+            "bytes": 46897
           },
           {
             "path": "schemas/instruments/1/credit_derivatives/cds_option.schema.json",
@@ -5109,7 +5109,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/credit_default_swap.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 47339
+            "bytes": 47450
           },
           {
             "path": "schemas/instruments/1/equity/autocallable.schema.json",
@@ -5235,7 +5235,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1092673
+            "bytes": 1092784
           },
           {
             "path": "schemas/instruments/1/exotics/callable_range_accrual.schema.json",
@@ -5459,7 +5459,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1193537
+            "bytes": 1193648
           },
           {
             "path": "schemas/instruments/1/rates/basis_swap.schema.json",
@@ -5627,7 +5627,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1095319
+            "bytes": 1095430
           },
           {
             "path": "schemas/results/1/convertible_greeks.schema.json",
@@ -6127,7 +6127,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1351015
+            "bytes": 1351126
           },
           {
             "domain": "attribution",
@@ -9895,7 +9895,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1194560
+            "bytes": 1194671
           },
           {
             "domain": "scenarios",
@@ -11031,7 +11031,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
             "type_name": "InstrumentJson",
             "kind": "component",
-            "bytes": 1085836
+            "bytes": 1085947
           },
           {
             "domain": "valuations",
@@ -11239,7 +11239,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1093711
+            "bytes": 1093822
           },
           {
             "domain": "valuations",
@@ -11247,7 +11247,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_index.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 46786
+            "bytes": 46897
           },
           {
             "domain": "valuations",
@@ -11271,7 +11271,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/credit_default_swap.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 47339
+            "bytes": 47450
           },
           {
             "domain": "valuations",
@@ -11415,7 +11415,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
             "type_name": "SingleInstrumentEnvelope",
             "kind": "input",
-            "bytes": 1092673
+            "bytes": 1092784
           },
           {
             "domain": "valuations",
@@ -11671,7 +11671,7 @@
             "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
             "type_name": "InstrumentEnvelope",
             "kind": "input",
-            "bytes": 1193537
+            "bytes": 1193648
           },
           {
             "domain": "valuations",
@@ -11863,7 +11863,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
             "type_name": "CompositeRebalanceResult",
             "kind": "output",
-            "bytes": 1095319
+            "bytes": 1095430
           },
           {
             "domain": "valuations",

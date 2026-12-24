@@ -184,7 +184,7 @@ setters!(JsCreditDefaultSwapBuilder, "CreditDefaultSwapBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         premium_leg as premiumLeg: "generated.valuations.CreditDefaultSwap['premium_leg']" => from_js_json,
         /// Set the protection leg specification.
-        /// @param value - Credit curve, recovery fraction and contractual payment lag. Set `settlement_delay` to zero for payment at default or a positive number of business days for deferred payment.
+        /// @param value - Credit curve, recovery fraction and contractual payment lag. Set `settlement_delay` to zero for payment at default or a positive number of business days with an explicit `premium_leg.calendar_id` (such as `"weekends_only"`) for deferred payment.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         protection_leg as protectionLeg: "generated.valuations.CreditDefaultSwap['protection_leg']" => from_js_json,

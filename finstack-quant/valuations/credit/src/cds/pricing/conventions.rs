@@ -7,7 +7,6 @@ use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR;
 use time::Duration;
 
 /// Tolerance for recovery-rate consistency between the CDS instrument and the
@@ -115,16 +114,12 @@ pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Result<Date> 
 
 /// Resolve settlement date for a default occurring on `default_date`.
 ///
-/// With a holiday calendar the `settlement_delay` business days are applied
-/// exactly via [`DateExt::add_business_days`]. Without a calendar the delay
-/// is approximated as calendar days (`settlement_delay · 365 / 252`, the US
-/// business-day year); the raw calendar-day jump can land on a weekend, so
-/// the result is then rolled forward to the next weekday
-/// (`BusinessDayConvention::Following`, weekends only). A settlement date is
-/// by definition a business day — the previous implementation could return
-/// a Saturday or Sunday.
+/// Zero lag returns `default_date` unchanged (contemporaneous settlement).
+/// A positive `settlement_delay` requires an explicit holiday calendar (use
+/// `"weekends_only"` for weekday-only settlement) and advances strictly after
+/// `default_date` via [`DateExt::add_business_days`].
 #[inline]
-pub(super) fn settlement_date(
+pub(crate) fn settlement_date(
     default_date: Date,
     settlement_delay: u16,
     calendar: Option<&dyn HolidayCalendar>,
@@ -133,21 +128,14 @@ pub(super) fn settlement_date(
         return Ok(default_date);
     }
 
-    if let Some(cal) = calendar {
-        return default_date.add_business_days(settlement_delay as i32, cal);
-    }
-
-    // Fallback: approximate business days into calendar days, then roll the
-    // result forward off any weekend so settlement always lands on a weekday.
-    let delay_days = ((settlement_delay as f64)
-        * finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR
-        / TRADING_DAYS_PER_YEAR)
-        .round() as i64;
-    let mut settle = default_date + Duration::days(delay_days);
-    while settle.is_weekend() {
-        settle += Duration::days(1);
-    }
-    Ok(settle)
+    let cal = calendar.ok_or_else(|| {
+        Error::Validation(format!(
+            "CDS default settlement_delay={settlement_delay} requires an explicit settlement \
+             calendar on premium_leg.calendar_id (use \"weekends_only\" for a weekday-only \
+             calendar, or set settlement_delay=0 for payment at default)"
+        ))
+    })?;
+    default_date.add_business_days(settlement_delay as i32, cal)
 }
 
 /// Bloomberg DOCS 2057273 §3 protection-leg integration spec: "the

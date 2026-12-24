@@ -11,8 +11,8 @@
 
 use crate::cds::CreditDefaultSwap;
 use crate::cds::pricing::{
-    coupon_periods, date_from_hazard_time, haz_t, npv_full, par_legs, pv_premium_leg,
-    pv_protection_leg, risky_pv01,
+    calendar_for, coupon_periods, date_from_hazard_time, haz_t, npv_full, par_legs, pv_premium_leg,
+    pv_protection_leg, risky_pv01, settlement_date,
 };
 use crate::cds_index::{CdsIndex, IndexPricing};
 use crate::constants::credit;
@@ -22,7 +22,7 @@ use finstack_quant_cashflows::{
     CashflowProvider, ScheduleBuildOpts, schedule_from_classified_flows,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
-use finstack_quant_core::dates::{Date, DateExt};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::market_data::traits::Discounting;
@@ -595,6 +595,7 @@ fn project_cds_flows(
     let premium_sign = cds.side.sign();
     let protection_sign = -premium_sign;
     let loss_given_default = 1.0 - cds.protection_leg.recovery_rate;
+    let settlement_calendar = calendar_for(cds)?;
 
     premiums.retain(|flow| {
         crate::cds::cash_is_eligible(flow.get_date(), as_of, cds.include_valuation_date_cashflows)
@@ -634,8 +635,11 @@ fn project_cds_flows(
             if delta_default > 0.0 {
                 let default_date =
                     midpoint_default_date(survival, previous_premium_date, flow.get_date())?;
-                let settlement_date =
-                    settlement_date_with_delay(default_date, cds.protection_leg.settlement_delay)?;
+                let settlement_date = settlement_date(
+                    default_date,
+                    cds.protection_leg.settlement_delay,
+                    settlement_calendar,
+                )?;
                 projected_flows.push(
                     CashFlowParams::new(
                         settlement_date,
@@ -666,25 +670,6 @@ fn midpoint_default_date(survival: &HazardCurve, start_date: Date, end_date: Dat
     let t_start = haz_t(survival, start_date)?;
     let t_end = haz_t(survival, end_date)?;
     date_from_hazard_time(survival, 0.5 * (t_start + t_end))
-}
-
-/// Resolve the cash-settlement date for a default occurring on
-/// `default_date`, given a business-day settlement delay.
-///
-/// `settlement_delay` is a count of *business days* (T+N per ISDA). With
-/// no holiday calendar available on this projection path, the delay is
-/// applied via [`DateExt::add_weekdays`], which advances by whole
-/// weekdays — so the result is **always a weekday**. The previous
-/// implementation converted the business-day count to calendar days via
-/// a `365 / business_days_per_year` ratio and added that as a raw
-/// `Duration`, which could land the settlement on a Saturday or Sunday.
-/// `add_weekdays` is both weekend-safe and an exact (rather than
-/// ratio-approximated) weekday count.
-fn settlement_date_with_delay(default_date: Date, settlement_delay: u16) -> Result<Date> {
-    if settlement_delay == 0 {
-        return Ok(default_date);
-    }
-    default_date.add_weekdays(i32::from(settlement_delay))
 }
 
 #[cfg(test)]
@@ -1260,27 +1245,28 @@ mod tests {
         );
     }
 
-    /// Item 10: the settlement-delay fallback must never land on a weekend.
-    /// `settlement_date_with_delay` applies the business-day delay via
-    /// weekday arithmetic, so the result is always a weekday regardless of
-    /// where the default date falls.
     #[test]
-    fn settlement_delay_fallback_never_lands_on_weekend() {
+    fn settlement_delay_requires_explicit_calendar_when_positive() {
         use finstack_quant_core::dates::DateExt;
+        let weekends_only = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")
+            .expect("weekends_only calendar");
         // Cover every weekday/weekend default date across a fortnight so the
         // weekend-crossing cases are exercised.
         let start = date(2025, 1, 1); // Wednesday
         for offset in 0..14 {
             let default_date = start + time::Duration::days(offset);
             for delay in [1_u16, 2, 3, 5] {
-                let settle =
-                    settlement_date_with_delay(default_date, delay).expect("valid settlement date");
+                let err = settlement_date(default_date, delay, None)
+                    .expect_err("positive delay without calendar must fail");
+                assert!(err.to_string().contains("calendar"), "{err}");
+
+                let settle = settlement_date(default_date, delay, Some(weekends_only))
+                    .expect("valid settlement date");
                 assert!(
                     !settle.is_weekend(),
                     "settlement (default {default_date:?}, T+{delay}) must be a \
                      weekday, got {settle:?}"
                 );
-                // The settlement must be strictly after the default date.
                 assert!(
                     settle > default_date,
                     "T+{delay} settlement must follow the default date"
@@ -1290,7 +1276,7 @@ mod tests {
         // T+0 is a pass-through (same date, no business-day roll).
         let d = date(2025, 1, 4); // Saturday
         assert_eq!(
-            settlement_date_with_delay(d, 0).expect("valid settlement date"),
+            settlement_date(d, 0, None).expect("valid settlement date"),
             d,
             "T+0 settlement is a pass-through of the default date"
         );

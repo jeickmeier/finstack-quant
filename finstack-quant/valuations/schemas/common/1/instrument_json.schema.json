@@ -18112,7 +18112,7 @@
           "type": "number"
         },
         "settlement_delay": {
-          "description": "Business days from default to protection payment. Standard CDS pay\nat default (zero). Spot upfront and accrued cash settle independently.",
+          "description": "Business days from default to protection payment. Standard CDS pay\nat default (zero). A positive delay requires an explicit\n`premium_leg.calendar_id` (use `\"weekends_only\"` for weekdays only).\nSpot upfront and accrued cash settle independently.",
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0,

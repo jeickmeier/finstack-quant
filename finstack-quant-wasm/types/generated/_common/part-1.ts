@@ -1500,7 +1500,9 @@ export interface ProtectionLegSpec {
   recovery_rate: number;
   /**
    * Business days from default to protection payment. Standard CDS pay
-   * at default (zero). Spot upfront and accrued cash settle independently.
+   * at default (zero). A positive delay requires an explicit
+   * `premium_leg.calendar_id` (use `"weekends_only"` for weekdays only).
+   * Spot upfront and accrued cash settle independently.
    */
   settlement_delay: number;
 }

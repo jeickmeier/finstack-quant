@@ -7506,7 +7506,9 @@ class ProtectionLegSpecDict(TypedDict):
     settlement_delay: int
     """
     Business days from default to protection payment. Standard CDS pay
-    at default (zero). Spot upfront and accrued cash settle independently.
+    at default (zero). A positive delay requires an explicit
+    `premium_leg.calendar_id` (use `"weekends_only"` for weekdays only).
+    Spot upfront and accrued cash settle independently.
     """
 
 ProtectionStartConvention: TypeAlias = Literal["spot", "forward"]
