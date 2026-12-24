@@ -11,9 +11,10 @@ use crate::structured_credit::types::{
     ShiftingInterestSpec, ShiftingInterestStep, StepDownSpec, StepDownTrigger, Waterfall,
     WaterfallRules,
 };
+use finstack_quant_core::FxHashMap;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 
 /// Rewrite the interest recipients of available-funds-capped tranches to
 /// capped interest at `cap_rate`.
@@ -116,9 +117,9 @@ pub(crate) fn step_down_in_effect(
 ///
 /// * `waterfall` - Period waterfall edited in place.
 /// * `tranche_balances` - Live note balances used as pro-rata weights.
-pub(crate) fn apply_step_down<S: std::hash::BuildHasher>(
+pub(crate) fn apply_step_down(
     waterfall: &mut Waterfall,
-    tranche_balances: &HashMap<String, Money, S>,
+    tranche_balances: &FxHashMap<String, Money>,
 ) {
     for tier in &mut waterfall.tiers {
         if tier.payment_type != PaymentType::Principal {
@@ -210,13 +211,13 @@ fn tranche_id_of(recipient: &Recipient, scope: TrancheRecipientScope) -> Option<
 /// * `unscheduled_fraction` - Unscheduled share `u` of the period's principal.
 /// * `tranche_balances` - Live note balances splitting the junior remainder.
 /// * `metrics` - Deal-health metrics tested against the lockout triggers.
-pub(crate) fn apply_shifting_interest<S: std::hash::BuildHasher>(
+pub(crate) fn apply_shifting_interest(
     waterfall: &mut Waterfall,
     si: &ShiftingInterestSpec,
     months_from_closing: u32,
     senior_prorata_share: f64,
     unscheduled_fraction: f64,
-    tranche_balances: &HashMap<String, Money, S>,
+    tranche_balances: &FxHashMap<String, Money>,
     metrics: &StepDownMetrics,
 ) {
     let locked_out = si
@@ -242,20 +243,21 @@ pub(crate) fn apply_shifting_interest<S: std::hash::BuildHasher>(
             continue;
         }
         tier.allocation_mode = AllocationMode::ProRata;
-        // Total current balance of the non-senior principal recipients, used to
-        // split the remaining `(1 − senior_decimal)` pro-rata. Falls back to an
-        // equal split when balances are unavailable/zero.
-        let other_ids: Vec<String> = tier
+        // Total current balance of the unique non-senior principal recipients,
+        // used to split the remaining `(1 − senior_decimal)` pro-rata without
+        // double-counting duplicate tranche references. Falls back to an equal
+        // split when balances are unavailable/zero.
+        let other_ids: BTreeSet<&str> = tier
             .recipients
             .iter()
             .filter_map(|r| tranche_id_of(r, TrancheRecipientScope::PrincipalOnly))
             .filter(|id| *id != si.senior_id.as_str())
-            .map(str::to_string)
             .collect();
         let other_total: f64 = other_ids
             .iter()
-            .map(|id| tranche_balances.get(id).map_or(0.0, |m| m.amount()))
+            .map(|id| tranche_balances.get(*id).map_or(0.0, |m| m.amount()))
             .sum();
+        let other_count = other_ids.len();
         for recipient in &mut tier.recipients {
             let id =
                 tranche_id_of(recipient, TrancheRecipientScope::PrincipalOnly).map(str::to_string);
@@ -265,8 +267,8 @@ pub(crate) fn apply_shifting_interest<S: std::hash::BuildHasher>(
                 } else if other_total > 0.0 {
                     (1.0 - senior_decimal) * tranche_balances.get(&id).map_or(0.0, |m| m.amount())
                         / other_total
-                } else if !other_ids.is_empty() {
-                    (1.0 - senior_decimal) / other_ids.len() as f64
+                } else if other_count > 0 {
+                    (1.0 - senior_decimal) / other_count as f64
                 } else {
                     0.0
                 };
@@ -309,21 +311,26 @@ pub(crate) fn apply_shifting_interest<S: std::hash::BuildHasher>(
 /// * `current_pool` - Pool balance after this period's collections.
 /// * `original_pool` - Original (cut-off) pool balance.
 /// * `tranche_balances` - Live note balances.
-pub(crate) fn apply_target_oc<S: std::hash::BuildHasher>(
+pub(crate) fn apply_target_oc(
     waterfall: &mut Waterfall,
     spec: &super::super::types::TargetOcSpec,
     current_pool: f64,
     original_pool: f64,
-    tranche_balances: &HashMap<String, Money, S>,
+    tranche_balances: &FxHashMap<String, Money>,
 ) {
     let target_oc = spec.target(current_pool, original_pool);
-    let notes: f64 = waterfall
+    // Deduplicate tranche IDs so a class named in multiple principal tiers
+    // (e.g., regular + turbo) is counted once in aggregate notes.
+    let note_ids: BTreeSet<&str> = waterfall
         .tiers
         .iter()
         .filter(|tier| tier.payment_type == PaymentType::Principal)
         .flat_map(|tier| tier.recipients.iter())
         .filter_map(|recipient| tranche_id_of(recipient, TrancheRecipientScope::PrincipalOnly))
-        .map(|id| tranche_balances.get(id).map_or(0.0, |m| m.amount()))
+        .collect();
+    let notes: f64 = note_ids
+        .iter()
+        .map(|id| tranche_balances.get(*id).map_or(0.0, |m| m.amount()))
         .sum();
     let mut required = (notes - (current_pool - target_oc).max(0.0)).max(0.0);
     for tier in &mut waterfall.tiers {
@@ -368,9 +375,9 @@ pub(crate) fn apply_target_oc<S: std::hash::BuildHasher>(
 ///
 /// * `waterfall` - Period waterfall edited in place.
 /// * `carryover` - Net-WAC carryover balance per tranche id.
-pub(crate) fn apply_net_wac_carryover<S: std::hash::BuildHasher>(
+pub(crate) fn apply_net_wac_carryover(
     waterfall: &mut Waterfall,
-    carryover: &HashMap<String, Money, S>,
+    carryover: &FxHashMap<String, Money>,
 ) {
     for tier in &mut waterfall.tiers {
         for recipient in &mut tier.recipients {
@@ -417,9 +424,9 @@ pub(crate) fn apply_reserve_target(waterfall: &mut Waterfall, target: Money) {
 ///
 /// * `waterfall` - Period waterfall edited in place.
 /// * `tranche_balances` - Live note balances held flat this period.
-pub(crate) fn apply_accumulation_lockout<S: std::hash::BuildHasher>(
+pub(crate) fn apply_accumulation_lockout(
     waterfall: &mut Waterfall,
-    tranche_balances: &HashMap<String, Money, S>,
+    tranche_balances: &FxHashMap<String, Money>,
 ) {
     for tier in &mut waterfall.tiers {
         if tier.payment_type != PaymentType::Principal {
@@ -481,8 +488,8 @@ mod step_down_weight_tests {
         }
     }
 
-    fn balances(a: f64, b: f64) -> HashMap<String, Money> {
-        let mut m = HashMap::new();
+    fn balances(a: f64, b: f64) -> FxHashMap<String, Money> {
+        let mut m = FxHashMap::default();
         m.insert(
             "A".to_string(),
             Money::new(a, Currency::USD).expect("valid money fixture"),
@@ -578,5 +585,92 @@ mod step_down_weight_tests {
         let rules = stepped_down_rules(future);
         assert!(!step_down_in_effect(Some(&rules), now, &healthy_metrics()));
         assert!(!step_down_in_effect(None, now, &healthy_metrics()));
+    }
+
+    #[test]
+    fn target_oc_deduplicates_duplicate_tranche_principal_recipients() {
+        use crate::structured_credit::types::TargetOcSpec;
+
+        let mut wf = Waterfall::new(Currency::USD)
+            .add_tier(
+                WaterfallTier::new("principal_regular", 1, PaymentType::Principal)
+                    .allocation_mode(AllocationMode::Sequential)
+                    .add_recipient(Recipient::tranche_principal("A_reg", "A", None)),
+            )
+            .add_tier(
+                WaterfallTier::new("principal_turbo", 2, PaymentType::Principal)
+                    .allocation_mode(AllocationMode::Sequential)
+                    .add_recipient(Recipient::tranche_principal("A_turbo", "A", None))
+                    .add_recipient(Recipient::tranche_principal("B_turbo", "B", None)),
+            )
+            .validated()
+            .expect("valid waterfall");
+        let spec = TargetOcSpec {
+            fraction_of_current: 0.2,
+            floor_fraction_of_original: 0.0,
+        };
+        // Unique notes = 100 + 50 = 150; current_pool - target_oc = 100 - 20 = 80; required = 70.
+        apply_target_oc(&mut wf, &spec, 100.0, 100.0, &balances(100.0, 50.0));
+
+        let target_of = |tier_idx: usize, rec_id: &str| {
+            let rec = wf.tiers[tier_idx]
+                .recipients
+                .iter()
+                .find(|r| r.id == rec_id)
+                .expect("recipient");
+            match rec.calculation {
+                PaymentCalculation::TranchePrincipal {
+                    target_balance: Some(bal),
+                    ..
+                } => bal.amount(),
+                _ => panic!("expected TranchePrincipal with target_balance"),
+            }
+        };
+        assert!((target_of(0, "A_reg") - 30.0).abs() < 1e-9);
+        assert!((target_of(1, "A_turbo") - 100.0).abs() < 1e-9);
+        assert!((target_of(1, "B_turbo") - 50.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn shifting_interest_deduplicates_duplicate_junior_recipients() {
+        let mut wf = Waterfall::new(Currency::USD)
+            .add_tier(
+                WaterfallTier::new("principal", 1, PaymentType::Principal)
+                    .allocation_mode(AllocationMode::Sequential)
+                    .add_recipient(Recipient::tranche_principal("A_prin", "A", None))
+                    .add_recipient(Recipient::tranche_principal("B_prin_1", "B", None))
+                    .add_recipient(Recipient::tranche_principal("B_prin_2", "B", None))
+                    .add_recipient(Recipient::tranche_principal("C_prin", "C", None)),
+            )
+            .validated()
+            .expect("valid waterfall");
+        let mut bals = balances(100.0, 60.0);
+        bals.insert(
+            "C".to_string(),
+            Money::new(40.0, Currency::USD).expect("valid money fixture"),
+        );
+        let si = ShiftingInterestSpec {
+            senior_id: "A".to_string(),
+            schedule: vec![ShiftingInterestStep {
+                months_from_closing: 0,
+                senior_decimal: 0.5,
+            }],
+            mode: ShiftMode::SeniorShare,
+            triggers: Vec::new(),
+        };
+        // Unique junior total = 60 + 40 = 100; senior share = 0.5 -> junior share = 0.5.
+        apply_shifting_interest(&mut wf, &si, 0, 0.5, 1.0, &bals, &healthy_metrics());
+
+        let weight_of = |rec_id: &str| {
+            wf.tiers[0]
+                .recipients
+                .iter()
+                .find(|r| r.id == rec_id)
+                .and_then(|r| r.weight)
+                .expect("weight")
+        };
+        assert!((weight_of("A_prin") - 0.5).abs() < 1e-9);
+        assert!((weight_of("B_prin_1") - 0.3).abs() < 1e-9);
+        assert!((weight_of("C_prin") - 0.2).abs() < 1e-9);
     }
 }
