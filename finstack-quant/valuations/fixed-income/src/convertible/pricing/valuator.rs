@@ -463,10 +463,7 @@ impl ConvertibleBondValuator {
     /// at the specified date -- even if conversion value is below redemption value.
     /// This correctly models PERCS/DECS where holders bear downside equity risk.
     pub(super) fn conversion_is_mandatory(&self) -> bool {
-        matches!(
-            self.conversion_policy,
-            ConversionPolicy::MandatoryOn(_) | ConversionPolicy::MandatoryVariable { .. }
-        )
+        super::engine::is_mandatory_policy(&self.conversion_policy)
     }
 
     /// Check if conversion is allowed at a given time step.

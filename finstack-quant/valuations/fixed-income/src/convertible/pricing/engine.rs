@@ -507,13 +507,7 @@ fn resolved_value(
             bond.notional.currency(),
         )?));
     }
-    let mandatory_date = match bond.conversion.policy {
-        ConversionPolicy::MandatoryOn(date) => Some(date),
-        ConversionPolicy::MandatoryVariable {
-            conversion_date, ..
-        } => Some(conversion_date),
-        _ => None,
-    };
+    let mandatory_date = mandatory_conversion_date(&bond.conversion.policy);
     let ended = mandatory_date
         .filter(|date| *date < as_of)
         .or_else(|| (as_of > bond.maturity).then_some(bond.maturity));
@@ -574,14 +568,7 @@ pub(crate) fn recoverable_principal(
             claim.recovery_basis.amount()
         });
     }
-    let mandatory_date = match bond.conversion.policy {
-        ConversionPolicy::MandatoryOn(date) => Some(date),
-        ConversionPolicy::MandatoryVariable {
-            conversion_date, ..
-        } => Some(conversion_date),
-        _ => None,
-    };
-    if mandatory_date.is_some_and(|date| date < as_of) {
+    if mandatory_conversion_date(&bond.conversion.policy).is_some_and(|date| date < as_of) {
         return Ok(0.0);
     }
     let schedule = build_convertible_schedule(bond, market, as_of)?;
@@ -596,6 +583,20 @@ pub(crate) fn recoverable_principal(
     Ok(schedule.outstanding_at_dates(&[as_of])?[0]
         .amount()
         .max(0.0))
+}
+
+fn mandatory_conversion_date(policy: &ConversionPolicy) -> Option<Date> {
+    match policy {
+        ConversionPolicy::MandatoryOn(date) => Some(*date),
+        ConversionPolicy::MandatoryVariable {
+            conversion_date, ..
+        } => Some(*conversion_date),
+        _ => None,
+    }
+}
+
+pub(super) fn is_mandatory_policy(policy: &ConversionPolicy) -> bool {
+    mandatory_conversion_date(policy).is_some()
 }
 
 /// Internal pricing function that reuses pre-computed `PricingInputs`.
@@ -646,10 +647,7 @@ fn price_convertible_bond_with_inputs(
         let conversion_value =
             compute_conversion_value(bond, inputs.spot)? * principal / bond.notional.amount();
 
-        let is_mandatory = matches!(
-            bond.conversion.policy,
-            ConversionPolicy::MandatoryOn(_) | ConversionPolicy::MandatoryVariable { .. }
-        );
+        let is_mandatory = is_mandatory_policy(&bond.conversion.policy);
         let can_convert = match &bond.conversion.policy {
             ConversionPolicy::Voluntary => true,
             ConversionPolicy::MandatoryOn(date) => *date == bond.maturity,
