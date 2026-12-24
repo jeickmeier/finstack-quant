@@ -317,27 +317,21 @@ impl<'a> CashflowEngine<'a> {
         })
     }
 
-    pub(super) fn resolve_fixing_or_forward<T>(
+    pub(super) fn observed_fixing(
         &self,
         spec: &FloatingRateSpec,
         fixing_date: Date,
-        on_observed: impl FnOnce(f64) -> Result<T>,
-        on_unobserved: impl FnOnce() -> Result<T>,
-    ) -> Result<T> {
+    ) -> Result<Option<f64>> {
         let published_today = self
             .market
             .is_some_and(|market| market.get_fixing_published(spec.index_id.as_str(), self.as_of));
-        if let Some(fixing) = finstack_quant_cashflows::builder::observed_index_fixing(
+        finstack_quant_cashflows::builder::observed_index_fixing(
             fixing_date,
             self.fixing_series,
             spec.index_id.as_str(),
             self.as_of,
             published_today,
-        )? {
-            on_observed(fixing)
-        } else {
-            on_unobserved()
-        }
+        )
     }
 
     /// Create a new cashflow engine.

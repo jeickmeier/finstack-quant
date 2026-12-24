@@ -190,8 +190,9 @@ impl<'a> CashflowEngine<'a> {
                                 spec,
                                 sub_start,
                             )?;
-                            let base_rate =
-                                self.resolve_fixing_or_forward(spec, fixing_date, Ok, || {
+                            let base_rate = match self.observed_fixing(spec, fixing_date)? {
+                                Some(fixing) => fixing,
+                                None => {
                                     let simulated =
                                         path.short_rate_path[observation_index(reset_effective)?];
                                     match term_basis_curves.as_ref() {
@@ -202,13 +203,13 @@ impl<'a> CashflowEngine<'a> {
                                                 &self.payment_periods,
                                                 reset_effective,
                                             )?;
-                                            Ok(simulated
+                                            simulated
                                                 + super::super::schedule_projection::index_basis_at(
                                                     reset_effective,
                                                     self.as_of,
                                                     contractual_index,
                                                     disc.as_ref(),
-                                                )?)
+                                                )?
                                         }
                                         None => match deterministic_fwd.as_ref() {
                                             Some(fwd) => {
@@ -226,15 +227,16 @@ impl<'a> CashflowEngine<'a> {
                                                     )?;
                                                 // Replace the raw curve baseline while preserving
                                                 // any additive contractual-rate shock on the path.
-                                                Ok(simulated + contractual_index
+                                                simulated + contractual_index
                                                     - fwd.instantaneous_forward(
                                                         reset_time.max(0.0),
-                                                    )?)
+                                                    )?
                                             }
-                                            None => Ok(simulated),
+                                            None => simulated,
                                         },
                                     }
-                                })?;
+                                }
+                            };
                             finstack_quant_cashflows::builder::calculate_floating_rate(
                                 base_rate, &params,
                             )

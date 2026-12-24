@@ -255,7 +255,7 @@ impl DdtlSpec {
     }
 }
 
-finstack_quant_valuations_core::validate_on_deserialize!(DdtlSpec);
+finstack_quant_valuations_core::validate_on_deserialize!(DdtlSpec, DdtlSpec::validate);
 
 /// Payment-in-kind (PIK) toggle event.
 ///
@@ -406,7 +406,7 @@ impl LoanCall {
     }
 }
 
-finstack_quant_valuations_core::validate_on_deserialize!(LoanCall);
+finstack_quant_valuations_core::validate_on_deserialize!(LoanCall, LoanCall::validate);
 
 /// Complete call schedule for callable term loans.
 ///
@@ -466,4 +466,7 @@ impl LoanCallSchedule {
     }
 }
 
-finstack_quant_valuations_core::validate_on_deserialize!(LoanCallSchedule);
+finstack_quant_valuations_core::validate_on_deserialize!(
+    LoanCallSchedule,
+    LoanCallSchedule::validate
+);

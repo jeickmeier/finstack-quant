@@ -70,7 +70,7 @@ struct MertonSimEnv<'a> {
     first_passage: bool,
     bridge_active: bool,
     total_steps: usize,
-    grid: &'a BondModelSchedule,
+    grid: &'a finstack_quant_core::math::time_grid::TimeGrid,
     first_passage_barriers: &'a [f64],
     signs: &'a [f64],
     layout: Option<&'a MertonLayout>,

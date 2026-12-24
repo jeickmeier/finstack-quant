@@ -467,46 +467,32 @@ impl<'a> CashflowEngine<'a> {
                                 Some(&mut projected_fixings),
                             )?
                         } else {
-                            self.resolve_fixing_or_forward(
-                                spec,
-                                fixing_date,
-                                |fixing_rate| {
-                                    projected_fixings.push(
-                                        finstack_quant_cashflows::fixings::ProjectedFixing {
-                                            series_id: fixing_series_id(spec.index_id.as_str()),
-                                            date: fixing_date,
-                                            value: Some(fixing_rate),
-                                        },
-                                    );
-                                    Ok(finstack_quant_cashflows::builder::calculate_floating_rate(
-                                        fixing_rate,
-                                        &params,
-                                    ))
-                                },
-                                || {
+                            let index_rate = match self.observed_fixing(spec, fixing_date)? {
+                                Some(fixing_rate) => fixing_rate,
+                                None => {
                                     let fwd = fwd_curve.as_ref().ok_or_else(|| {
                                         finstack_quant_core::Error::Validation(
                                             "forward curve required for floating rate".into(),
                                         )
                                     })?;
-                                    let index_rate = self.term_index_rate(
+                                    self.term_index_rate(
                                         spec,
                                         fwd.as_ref(),
                                         &phase1_periods,
                                         reset_effective,
-                                    )?;
-                                    projected_fixings.push(
-                                        finstack_quant_cashflows::fixings::ProjectedFixing {
-                                            series_id: fixing_series_id(spec.index_id.as_str()),
-                                            date: fixing_date,
-                                            value: Some(index_rate),
-                                        },
-                                    );
-                                    Ok(finstack_quant_cashflows::builder::calculate_floating_rate(
-                                        index_rate, &params,
-                                    ))
+                                    )?
+                                }
+                            };
+                            projected_fixings.push(
+                                finstack_quant_cashflows::fixings::ProjectedFixing {
+                                    series_id: fixing_series_id(spec.index_id.as_str()),
+                                    date: fixing_date,
+                                    value: Some(index_rate),
                                 },
-                            )?
+                            );
+                            finstack_quant_cashflows::builder::calculate_floating_rate(
+                                index_rate, &params,
+                            )
                         };
 
                         let interest = current_balance.checked_mul_f64(coupon_rate * dt)?;

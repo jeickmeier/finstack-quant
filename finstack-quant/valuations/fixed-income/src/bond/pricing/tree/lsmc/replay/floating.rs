@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::TemplateInputs;
 
+type FloatingGroups = (BTreeMap<(Date, Date), FloatingBuild>, BTreeSet<usize>);
+
 impl ReplayTemplate {
     /// Floating coupons re-fixed on the sampled rate path, and the schedule
     /// indices they replace.
@@ -185,7 +187,7 @@ impl ReplayTemplate {
         inputs: &TemplateInputs<'_>,
         floating_spec: Option<&finstack_quant_cashflows::builder::FloatingCouponSpec>,
         include_as_of_option_cash: bool,
-    ) -> Result<(BTreeMap<(Date, Date), FloatingBuild>, BTreeSet<usize>)> {
+    ) -> Result<FloatingGroups> {
         let TemplateInputs {
             tree,
             bond,
@@ -381,7 +383,7 @@ impl ReplayTemplate {
     fn validate_overnight_release(
         bond: &crate::bond::Bond,
         spec: &finstack_quant_cashflows::builder::FloatingCouponSpec,
-        overnight: &OvernightCouponModel,
+        overnight: &OvernightCoupon,
         payment: Date,
         has_cash: bool,
     ) -> Result<()> {
