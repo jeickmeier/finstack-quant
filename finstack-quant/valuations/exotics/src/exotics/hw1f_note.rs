@@ -341,7 +341,6 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
     let boundaries = period_boundaries(spec.start_date, spec.payment_dates);
     let mut events = Vec::new();
     let mut event_times = Vec::new();
-    let tenor_years = spec.index_tenor.to_years_approx();
 
     for period in boundaries.windows(2) {
         let start = period[0];
@@ -362,12 +361,14 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
         let discount_factor = discount_curve.as_ref().df_between_dates(as_of, end)?;
 
         let proj_start = start.max(as_of);
-        let projected_index_rate = projected_index_forward(
-            forward_curve.as_ref(),
-            spec.day_count,
-            proj_start,
-            spec.index_tenor,
-        )?;
+        let index_end =
+            spec.index_tenor
+                .add_to_date(proj_start, None, BusinessDayConvention::Unadjusted)?;
+        let tenor_years =
+            spec.day_count
+                .year_fraction(proj_start, index_end, DayCountContext::default())?;
+        let projected_index_rate =
+            forward_curve.rate_between_dates(proj_start, index_end, tenor_years)?;
 
         if start > as_of {
             let fixing_time = model_time(as_of, start);
