@@ -3,6 +3,7 @@
 use super::RealEstateAsset;
 use finstack_quant_core::Error;
 use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 
 pub(crate) fn compute_pv(
@@ -104,15 +105,12 @@ pub(crate) fn pv_with_rf_bump_dcf(
 
     let pv_acq_cost = acquisition_cost_total(asset)?;
 
-    let pv_flows: f64 = flows
-        .iter()
-        .map(|(date, amount)| {
-            let t = year_fraction(asset, as_of, *date)?;
-            Ok(amount / (1.0 + effective_rate).powf(t))
-        })
-        .collect::<finstack_quant_core::Result<Vec<f64>>>()?
-        .into_iter()
-        .sum();
+    let mut pv_flows = NeumaierAccumulator::new();
+    for (date, amount) in &flows {
+        let t = year_fraction(asset, as_of, *date)?;
+        pv_flows.add(amount / (1.0 + effective_rate).powf(t))?;
+    }
+    let pv_flows = pv_flows.get_total()?;
 
     let pv_terminal = match terminal_at_horizon {
         Some((date, amount)) => {
@@ -213,7 +211,7 @@ pub fn unlevered_flows(
 ) -> finstack_quant_core::Result<Vec<(Date, f64)>> {
     let horizon = horizon_date(asset, as_of)?;
     let mut noi = future_noi_flows(asset, as_of)?;
-    let mut capex: Vec<(Date, f64)> = asset
+    let capex: Vec<(Date, f64)> = asset
         .capex_schedule
         .as_ref()
         .map(|schedule| {
@@ -224,7 +222,6 @@ pub fn unlevered_flows(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    capex.sort_by_key(|(date, _)| *date);
 
     noi.extend(capex.into_iter().map(|(date, amount)| (date, -amount)));
     noi.sort_by_key(|(date, _)| *date);
@@ -262,16 +259,16 @@ fn cost_total(
     costs: &[Money],
     label: &str,
 ) -> finstack_quant_core::Result<f64> {
-    let mut total = 0.0;
+    let mut total = NeumaierAccumulator::new();
     for money in costs {
         if money.currency() != asset.currency {
             return Err(Error::Validation(format!(
                 "{label} currency must match instrument currency"
             )));
         }
-        total += money.amount();
+        total.add(money.amount())?;
     }
-    Ok(total)
+    total.get_total()
 }
 
 /// Purchase price amount after checking its currency; `None` when unset.
@@ -321,7 +318,7 @@ pub fn sale_proceeds_at(
         }
         sale_price.amount()
     } else if let Some(cap_rate) = asset.terminal_cap_rate {
-        if cap_rate <= 0.0 {
+        if !cap_rate.is_finite() || cap_rate <= 0.0 {
             return Err(Error::Validation(
                 "terminal_cap_rate must be positive".into(),
             ));

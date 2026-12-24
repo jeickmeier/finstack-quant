@@ -185,7 +185,13 @@ impl TrsReturnModel for EquityReturnModel<'_> {
             period_end,
             finstack_quant_core::dates::DayCountContext::default(),
         )?;
-        let tax_rate = self.trs.dividend_tax_rate.clamp(0.0, 1.0);
+        let tax_rate = self.trs.dividend_tax_rate;
+        if !tax_rate.is_finite() || !(0.0..=1.0).contains(&tax_rate) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "EquityTRS '{}': dividend_tax_rate must be finite and in [0.0, 1.0], got {tax_rate}",
+                self.trs.id.as_str()
+            )));
+        }
 
         if uses_discrete_dividends {
             let (fwd_start, fwd_end) = if completed {
@@ -220,7 +226,16 @@ impl TrsReturnModel for EquityReturnModel<'_> {
                     self.trs.dividend_settlement,
                     TrsDividendSettlement::AtPeriodEnd
                 ) || *dividend_date > as_of;
-                if !in_period || !still_unpaid || !amount.is_finite() || *amount <= 0.0 {
+                if !in_period || !still_unpaid {
+                    continue;
+                }
+                if !amount.is_finite() || *amount < 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "EquityTRS '{}': discrete dividend on {dividend_date} must be finite and non-negative, got {amount}",
+                        self.trs.id.as_str()
+                    )));
+                }
+                if *amount == 0.0 {
                     continue;
                 }
                 let settlement_ratio = match self.trs.dividend_settlement {
