@@ -226,16 +226,67 @@ impl<'a> CashflowEngine<'a> {
         // sub-period timeline must also be sliced on resets that fall inside
         // an accrual period (reset frequency shorter than payment frequency).
         // Overnight facilities compound daily fixings over the whole window.
-        let slice_on_resets = match &self.facility.rate {
+        // Resolve floating-rate params and overnight convention once outside
+        // the period and sub-period loops.
+        let floating_setup = match &self.facility.rate {
             RateSpec::Floating(spec) => {
-                super::super::schedule_projection::resolved_overnight_compounding(spec)?.is_none()
+                let params = finstack_quant_cashflows::builder::FloatingRateParams::try_from(spec)?;
+                let overnight =
+                    super::super::schedule_projection::resolved_overnight_compounding(spec)?;
+                Some((params, overnight))
             }
-            RateSpec::Fixed { .. } => false,
+            RateSpec::Fixed { .. } => None,
         };
+        let slice_on_resets = floating_setup
+            .as_ref()
+            .is_some_and(|(_, overnight)| overnight.is_none());
+        let mut period_start_balance = self.facility.drawn;
+        let mut event_cursor = 0usize;
+        let mut cure_cursor = 0usize;
 
         for (i, period) in phase1_periods.iter().enumerate() {
             let period_start = period.accrual_start;
             let period_end = period.accrual_end;
+            // Advance the running balance through all events and auto-cures up
+            // to and including `period_start` in date order (events before cures
+            // on the same date, matching `replay_deterministic_trajectory`).
+            if i > 0 {
+                while event_cursor < draw_repay_events.len() || cure_cursor < auto_cures.len() {
+                    let next_event = draw_repay_events
+                        .get(event_cursor)
+                        .map(|e| e.date)
+                        .filter(|&d| d <= period_start);
+                    let next_cure = auto_cures
+                        .get(cure_cursor)
+                        .map(|&(d, _)| d)
+                        .filter(|&d| d <= period_start);
+                    let date = match (next_event, next_cure) {
+                        (Some(ed), Some(cd)) => ed.min(cd),
+                        (Some(ed), None) => ed,
+                        (None, Some(cd)) => cd,
+                        (None, None) => break,
+                    };
+                    let limit = self.facility.effective_limit_at(date);
+                    let lc = self.facility.lc_outstanding_at(date);
+                    while event_cursor < draw_repay_events.len()
+                        && draw_repay_events[event_cursor].date == date
+                    {
+                        period_start_balance =
+                            super::super::schedule_projection::apply_draw_repay_event(
+                                period_start_balance,
+                                &draw_repay_events[event_cursor],
+                                limit,
+                                lc,
+                            )?;
+                        event_cursor += 1;
+                    }
+                    while cure_cursor < auto_cures.len() && auto_cures[cure_cursor].0 == date {
+                        period_start_balance =
+                            period_start_balance.checked_sub(auto_cures[cure_cursor].1)?;
+                        cure_cursor += 1;
+                    }
+                }
+            }
             let accrual_context = self.period_day_count_context(period_start, period_end);
             let original = finstack_quant_core::cashflow::CashFlowAccrual::new(
                 period_start,
@@ -278,19 +329,8 @@ impl<'a> CashflowEngine<'a> {
             timeline.sort();
             timeline.dedup();
 
-            // Track balance through sub-periods. The replay routes every
-            // event through `apply_draw_repay_event` so limit validation
-            // (draw ≤ commitment, repay ≤ balance) also covers events dated
-            // exactly on a period boundary — the in-period loop below only
-            // sees strictly-interior events, so boundary-dated events would
-            // otherwise bypass validation and let the balance exceed the
-            // commitment (negative undrawn fees).
-            let mut current_balance = if i == 0 {
-                self.facility.drawn
-            } else {
-                self.facility
-                    .drawn_balance_at(&draw_repay_events, anchor, period_start)?
-            };
+            // Start this period from the running validated balance at `period_start`.
+            let mut current_balance = period_start_balance;
 
             // Accumulators for aggregated accruals
             let mut total_interest = Money::from((0_i64, ccy));
@@ -385,8 +425,13 @@ impl<'a> CashflowEngine<'a> {
                         rate
                     }
                     RateSpec::Floating(spec) => {
-                        let mut params =
-                            finstack_quant_cashflows::builder::FloatingRateParams::try_from(spec)?;
+                        let (base_params, overnight) =
+                            floating_setup.as_ref().ok_or_else(|| {
+                                finstack_quant_core::Error::Internal(
+                                    "floating rate setup missing".into(),
+                                )
+                            })?;
+                        let mut params = base_params.clone();
                         let margin_delta_bp = self.effective_margin_delta_bp_at(sub_start);
                         params.spread_bp += margin_delta_bp;
                         let reset_effective = sub_reset_effective_date.unwrap_or(period_start);
@@ -395,12 +440,8 @@ impl<'a> CashflowEngine<'a> {
                             reset_effective,
                             self.facility,
                         )?;
-                        let overnight =
-                            super::super::schedule_projection::resolved_overnight_compounding(
-                                spec,
-                            )?;
 
-                        let coupon_rate = if let Some(compounding) = overnight {
+                        let coupon_rate = if let Some(compounding) = *overnight {
                             let fwd = fwd_curve.as_ref().ok_or_else(|| {
                                 finstack_quant_core::Error::Validation(
                                     "forward curve required for floating rate".into(),

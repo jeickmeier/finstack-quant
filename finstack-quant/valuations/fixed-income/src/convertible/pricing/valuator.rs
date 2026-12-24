@@ -331,7 +331,6 @@ impl ConvertibleBondValuator {
         };
 
         // ---- M1: Per-step discount factors from full term structure ----
-        let rf_curve = market_context.get_discount(bond.discount_curve_id.as_str())?;
         let recovery = match (bond.recovery_rate, bond.credit_curve_id.as_ref()) {
             (Some(r), _) if !r.is_finite() || !(0.0..=1.0).contains(&r) => {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -354,6 +353,8 @@ impl ConvertibleBondValuator {
         let mut survival_factors = Vec::with_capacity(steps);
         let mut credit_step_dfs = Vec::with_capacity(steps);
         let mut recovery_by_step = Vec::with_capacity(steps);
+        let mut boundaries = Vec::new();
+        let mut bal_start_idx = 0usize;
         for dates in step_dates.windows(2) {
             let start = dates[0];
             let end = dates[1];
@@ -377,23 +378,31 @@ impl ConvertibleBondValuator {
             // Split default integration at actual principal events. In
             // particular, never average in an amortization or PIK event that
             // has not yet happened.
-            let mut boundaries = vec![start];
-            boundaries.extend(
-                balance_path
-                    .iter()
-                    .filter_map(|(date, _)| (*date > start && *date < end).then_some(*date)),
-            );
+            while bal_start_idx < balance_path.len() && balance_path[bal_start_idx].0 <= start {
+                bal_start_idx += 1;
+            }
+            boundaries.clear();
+            boundaries.push(start);
+            let mut scan = bal_start_idx;
+            while scan < balance_path.len() && balance_path[scan].0 < end {
+                boundaries.push(balance_path[scan].0);
+                scan += 1;
+            }
             boundaries.push(end);
             let mut recovery_pv = 0.0;
+            let mut principal_idx = bal_start_idx;
             for interval in boundaries.windows(2) {
                 let left = interval[0];
                 let right = interval[1];
-                let principal = balance_path
-                    .iter()
-                    .rev()
-                    .find(|(date, _)| *date <= left)
-                    .map_or(bond.notional.amount(), |(_, balance)| balance.amount())
-                    .max(0.0);
+                while principal_idx < balance_path.len() && balance_path[principal_idx].0 <= left {
+                    principal_idx += 1;
+                }
+                let principal = if principal_idx > 0 {
+                    balance_path[principal_idx - 1].1.amount()
+                } else {
+                    bond.notional.amount()
+                }
+                .max(0.0);
                 let weight = crate::rates_credit::continuous_frp_weight(
                     rf_curve.df_between_dates(left, right)?,
                     survival_between(left, right)?,

@@ -264,8 +264,17 @@ struct HeldBond {
 impl HeldBond {
     fn new(bond: &Bond, market: &MarketContext, as_of: Date, delivery: Date) -> Result<Self> {
         let per_100 = 100.0 / bond.notional.amount();
-        let (quote, flows) = QuoteDateContext::new_with_entitled_flows(bond, market, as_of)?;
+        let schedule = bond.full_cashflow_schedule(market, as_of)?;
+        let quote = QuoteDateContext::from_schedule(bond, &schedule, as_of)?;
         let settlement = quote.quote_date;
+        let accrued_at_delivery =
+            accrued_interest_amount(&schedule, delivery, &bond.accrual_config())?.amount();
+        let cached_bond = bond
+            .custom_cashflows
+            .is_none()
+            .then(|| bond.clone().with_custom_cashflows(schedule));
+        let flow_bond = cached_bond.as_ref().unwrap_or(bond);
+        let flows = flow_bond.pricing_dated_cashflows_at(market, as_of, settlement)?;
         let dirty = match settlement_dirty_from_quote_overrides(
             bond,
             market,
@@ -274,17 +283,22 @@ impl HeldBond {
             None,
         )? {
             Some(dirty) => dirty,
-            None => model_dirty_at_quote_date(
-                bond,
-                market,
-                as_of,
-                settlement,
-                bond.value(market, as_of)?.amount(),
-            )?,
+            None => {
+                // Option-bearing bonds reject custom_cashflows in tree/LSMC engines.
+                let value_bond = if bond.has_exercise_rights() {
+                    bond
+                } else {
+                    flow_bond
+                };
+                model_dirty_at_quote_date(
+                    bond,
+                    market,
+                    as_of,
+                    settlement,
+                    value_bond.value(market, as_of)?.amount(),
+                )?
+            }
         };
-        let schedule = bond.full_cashflow_schedule(market, as_of)?;
-        let accrued_at_delivery =
-            accrued_interest_amount(&schedule, delivery, &bond.accrual_config())?.amount();
         Ok(Self {
             settlement,
             clean: (dirty - quote.accrued_at_quote_date) * per_100,

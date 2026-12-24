@@ -552,10 +552,18 @@ impl PreparedHazardBond {
             }
         }
 
-        let dfs = if self.substeps_per_day == 1 {
-            daily_dfs
+        let (dfs, log_df_diffs) = if self.substeps_per_day == 1 {
+            let mut log_df_diffs = Vec::with_capacity(self.steps);
+            let mut prev_log = daily_dfs[0].ln();
+            for &df in &daily_dfs[1..] {
+                let next_log = df.ln();
+                log_df_diffs.push(next_log - prev_log);
+                prev_log = next_log;
+            }
+            (daily_dfs, log_df_diffs)
         } else {
             let mut out = Vec::with_capacity(self.steps + 1);
+            let mut log_dfs = Vec::with_capacity(self.steps + 1);
             let daily_logs: Vec<f64> = daily_dfs.iter().map(|v| v.ln()).collect();
             for step in 0..=self.steps {
                 let position = step as f64 / self.substeps_per_day as f64;
@@ -563,21 +571,17 @@ impl PreparedHazardBond {
                 let upper = position.ceil() as usize;
                 if lower == upper {
                     out.push(daily_dfs[lower]);
+                    log_dfs.push(daily_logs[lower]);
                 } else {
                     let w = position - lower as f64;
-                    out.push(((1.0 - w) * daily_logs[lower] + w * daily_logs[upper]).exp());
+                    let log_df = (1.0 - w) * daily_logs[lower] + w * daily_logs[upper];
+                    out.push(log_df.exp());
+                    log_dfs.push(log_df);
                 }
             }
-            out
+            let log_df_diffs = log_dfs.windows(2).map(|pair| pair[1] - pair[0]).collect();
+            (out, log_df_diffs)
         };
-
-        let mut log_df_diffs = Vec::with_capacity(self.steps);
-        let mut prev_log = dfs[0].ln();
-        for &df in &dfs[1..] {
-            let next_log = df.ln();
-            log_df_diffs.push(next_log - prev_log);
-            prev_log = next_log;
-        }
 
         Ok(Arc::new(PreparedDiscountGrid {
             disc,

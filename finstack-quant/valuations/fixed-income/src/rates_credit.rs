@@ -286,20 +286,52 @@ pub(crate) fn build_rates_credit_targets(
 
     let mut discount_factors = Vec::with_capacity(steps + 1);
     let mut survival_probabilities = Vec::with_capacity(steps + 1);
+    let mut cached_lower: Option<(Date, f64, f64)> = None;
+    let mut cached_upper: Option<(Date, f64, f64)> = None;
+    let mut cached_daily_hazard: Option<(Date, Date, f64)> = None;
     for &(lower_index, upper_index, weight) in &brackets {
         let lower_date = dates[lower_index];
-        let lower_df = discount.df_between_dates(origin, lower_date)?;
-        validate_positive_target("discount factor", lower_df)?;
-        let lower_hazard = hazard.integrated_hazard_between_dates(origin, lower_date)?;
+        let (lower_df, lower_hazard) = if let Some((d, df, h)) = cached_lower
+            && d == lower_date
+        {
+            (df, h)
+        } else if let Some((d, df, h)) = cached_upper
+            && d == lower_date
+        {
+            (df, h)
+        } else {
+            let df = discount.df_between_dates(origin, lower_date)?;
+            validate_positive_target("discount factor", df)?;
+            let h = hazard.integrated_hazard_between_dates(origin, lower_date)?;
+            (df, h)
+        };
+        cached_lower = Some((lower_date, lower_df, lower_hazard));
 
         if upper_index == lower_index {
             discount_factors.push(lower_df);
             survival_probabilities.push((-lower_hazard).exp());
         } else {
-            let upper_df = discount.df_between_dates(origin, dates[upper_index])?;
-            validate_positive_target("discount factor", upper_df)?;
-            let daily_hazard =
-                hazard.integrated_hazard_between_dates(lower_date, dates[upper_index])?;
+            let upper_date = dates[upper_index];
+            let upper_df = if let Some((d, df, _)) = cached_upper
+                && d == upper_date
+            {
+                df
+            } else {
+                let df = discount.df_between_dates(origin, upper_date)?;
+                validate_positive_target("discount factor", df)?;
+                df
+            };
+            let daily_hazard = if let Some((l, u, h)) = cached_daily_hazard
+                && l == lower_date
+                && u == upper_date
+            {
+                h
+            } else {
+                let h = hazard.integrated_hazard_between_dates(lower_date, upper_date)?;
+                cached_daily_hazard = Some((lower_date, upper_date, h));
+                h
+            };
+            cached_upper = Some((upper_date, upper_df, lower_hazard + daily_hazard));
             discount_factors.push(log_interpolate(lower_df, upper_df, weight));
             survival_probabilities.push((-(lower_hazard + weight * daily_hazard)).exp());
         }

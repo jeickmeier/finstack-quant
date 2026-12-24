@@ -445,9 +445,10 @@ pub(super) fn visit_three_factor_paths(
     let simulate_path = |z_path: &[f64],
                          sign: f64,
                          z_step: &mut [f64],
+                         state: &mut [f64],
                          mut selected: Option<Box<CapturedPath>>|
      -> Result<GeneratedPath> {
-        let mut state = initial_state.to_vec();
+        state.copy_from_slice(&initial_state);
         // The pricing schedule observes the contractual dates only.
         let mut utilization_path = Vec::with_capacity(num_payment_dates);
         let mut short_rate_path = Vec::with_capacity(num_payment_dates);
@@ -467,7 +468,7 @@ pub(super) fn visit_three_factor_paths(
         if let Some(path) = &mut selected {
             path.simulation_times = time_grid.times().to_vec();
             path.simulation_states = Vec::with_capacity(3 * path.simulation_times.len());
-            path.simulation_states.extend_from_slice(&state);
+            path.simulation_states.extend_from_slice(state);
         }
         let mut centered_rate = 0.0;
         let mut log_bank = 0.0;
@@ -488,7 +489,7 @@ pub(super) fn visit_three_factor_paths(
             // rate and credit-spread dynamics keep stepping.
             let u_frozen = state[0];
             let z_rate = if time_grid.time(i) >= facility_start {
-                disc.step_with_rate_shock(&process, t, dt, &mut state, &z_step[..3])?
+                disc.step_with_rate_shock(&process, t, dt, state, &z_step[..3])?
             } else {
                 // Before commitment only the dated interest-rate model is active.
                 z_step[1]
@@ -523,7 +524,7 @@ pub(super) fn visit_three_factor_paths(
                 credit_spread_path.push(state[2].max(0.0));
             }
             if let Some(path) = &mut selected {
-                path.simulation_states.extend_from_slice(&state);
+                path.simulation_states.extend_from_slice(state);
             }
         }
 
@@ -548,32 +549,49 @@ pub(super) fn visit_three_factor_paths(
     let paths_per_iteration = if use_antithetic { 2 } else { 1 };
     let num_iterations = num_paths;
 
-    let generate_iteration = |iter_idx: usize, sink: Option<&PathRecorder>| {
-        let mut rng = PhiloxRng::with_stream(seed, iter_idx as u64);
-        // Step-major, one factor block per step: the same draw order as
-        // filling one `num_factors` block per step.
-        let mut z_path = vec![0.0; num_steps * num_factors];
-        for block in z_path.chunks_mut(num_factors.max(1)) {
-            rng.fill_std_normals(block)?;
-        }
-        let mut z_step = vec![0.0; num_factors];
-        [1.0, -1.0][..paths_per_iteration]
-            .iter()
-            .enumerate()
-            .map(|(leg, &sign)| {
-                let id = iter_idx * paths_per_iteration + leg;
-                let selected = (capture_states && sink.is_some_and(|s| s.includes(id)))
-                    .then(|| Box::new(CapturedPath::new(id)));
-                simulate_path(&z_path, sign, &mut z_step, selected)
-            })
-            .collect::<Result<Vec<_>>>()
-    };
+    struct WorkerScratch {
+        z_path: Vec<f64>,
+        z_step: Vec<f64>,
+        state: Vec<f64>,
+    }
+
+    let generate_iteration =
+        |scratch: &mut WorkerScratch, iter_idx: usize, sink: Option<&PathRecorder>| {
+            let mut rng = PhiloxRng::with_stream(seed, iter_idx as u64);
+            // Step-major, one factor block per step: the same draw order as
+            // filling one `num_factors` block per step.
+            for block in scratch.z_path.chunks_mut(num_factors.max(1)) {
+                rng.fill_std_normals(block)?;
+            }
+            [1.0, -1.0][..paths_per_iteration]
+                .iter()
+                .enumerate()
+                .map(|(leg, &sign)| {
+                    let id = iter_idx * paths_per_iteration + leg;
+                    let selected = (capture_states && sink.is_some_and(|s| s.includes(id)))
+                        .then(|| Box::new(CapturedPath::new(id)));
+                    simulate_path(
+                        &scratch.z_path,
+                        sign,
+                        &mut scratch.z_step,
+                        &mut scratch.state,
+                        selected,
+                    )
+                })
+                .collect::<Result<Vec<_>>>()
+        };
 
     for start in (0..num_iterations).step_by(chunk_size) {
         let end = start.saturating_add(chunk_size).min(num_iterations);
-        let chunk = finstack_quant_core::parallel::try_map_ordered(start..end, |id| {
-            generate_iteration(id, recorder.as_deref())
-        })?;
+        let chunk = finstack_quant_core::parallel::try_map_ordered_init(
+            start..end,
+            || WorkerScratch {
+                z_path: vec![0.0; num_steps * num_factors],
+                z_step: vec![0.0; num_factors],
+                state: vec![0.0; initial_state.len()],
+            },
+            |scratch, id| generate_iteration(scratch, id, recorder.as_deref()),
+        )?;
         visit(
             chunk.into_iter().flatten().collect(),
             recorder.as_deref_mut(),

@@ -136,6 +136,7 @@ impl McOasConfig {
 }
 
 /// Path observations at the pool's contractual dates.
+#[cfg(test)]
 struct RatePath {
     /// Short rate at each projected accrual start (time zero for in-flight periods).
     rates: Vec<f64>,
@@ -143,6 +144,7 @@ struct RatePath {
     payment_discounts: Vec<f64>,
 }
 
+#[cfg(test)]
 fn simulate_rate_paths(
     model: &FittedHullWhite,
     steps: &McStepSchedule,
@@ -321,9 +323,10 @@ fn rate_adjusted_smm(base_smm: f64, current_rate: f64, base_rate: f64, sensitivi
 /// in-flight receivable), interest accrues on the pool day-count over the
 /// actual calendar month, and the PSA/CPR ramp reflects the true pool age.
 ///
-fn accumulate_zero_oas_cashflows(
+fn accumulate_zero_oas_cashflows_slices(
     mbs: &AgencyMbsPassthrough,
-    path: &RatePath,
+    rates: &[f64],
+    payment_discounts: &[f64],
     base_rate: f64,
     prepay_sensitivity: f64,
     steps: &McStepSchedule,
@@ -332,14 +335,14 @@ fn accumulate_zero_oas_cashflows(
     let mut balance = mbs.current_face.amount();
 
     let wam = mbs.wam_months as usize;
-    let num_steps = path.rates.len().min(wam).min(steps.len());
+    let num_steps = rates.len().min(wam).min(steps.len());
 
     for (month, coefficient) in coefficients.iter_mut().enumerate().take(num_steps) {
         if balance < 0.01 {
             break;
         }
 
-        let current_rate = path.rates[month];
+        let current_rate = rates[month];
         let base_smm = steps.base_smms[month];
 
         // Rate-adjusted SMM
@@ -362,10 +365,129 @@ fn accumulate_zero_oas_cashflows(
         // Total cashflow
         let total_cf = scheduled_principal + prepayment + interest;
 
-        *coefficient += total_cf * path.payment_discounts[month];
+        *coefficient += total_cf * payment_discounts[month];
 
         balance = step.ending_balance;
     }
+}
+
+#[cfg(test)]
+fn accumulate_zero_oas_cashflows(
+    mbs: &AgencyMbsPassthrough,
+    path: &RatePath,
+    base_rate: f64,
+    prepay_sensitivity: f64,
+    steps: &McStepSchedule,
+    coefficients: &mut [f64],
+) {
+    accumulate_zero_oas_cashflows_slices(
+        mbs,
+        &path.rates,
+        &path.payment_discounts,
+        base_rate,
+        prepay_sensitivity,
+        steps,
+        coefficients,
+    );
+}
+
+/// Mean monthly zero-OAS discounted cashflows, simulated and accumulated in
+/// bounded blocks without retaining per-path `RatePath` storage.
+///
+/// Fixed contiguous blocks bound scratch storage to at most 32 monthly
+/// vectors. Indexed collection and an ordered serial merge keep the arithmetic
+/// independent of Rayon scheduling and thread count; WASM uses the same blocks.
+fn mean_zero_oas_cashflows_fused(
+    mbs: &AgencyMbsPassthrough,
+    model: &FittedHullWhite,
+    base_rate: f64,
+    prepay_sensitivity: f64,
+    steps: &McStepSchedule,
+    config: &McOasConfig,
+) -> Result<Vec<f64>> {
+    const MAX_BLOCKS: usize = 32;
+    let num_paths = config.num_paths;
+    let mut times = vec![0.0];
+    times.extend_from_slice(&steps.reset_times);
+    times.extend_from_slice(&steps.payment_times);
+    times.sort_unstable_by(f64::total_cmp);
+    times.dedup();
+    let grid = TimeGrid::from_times(times)?;
+    let intervals = model.prepare_grid(&grid)?;
+    let indices = |times: &[f64]| {
+        times
+            .iter()
+            .map(|&t| grid.get_index(t))
+            .collect::<Result<Vec<_>>>()
+    };
+    let resets = indices(&steps.reset_times)?;
+    let payments = indices(&steps.payment_times)?;
+    let initial_rate = model.get_initial_rate()?;
+    let base_rng = PhiloxRng::new(config.seed);
+    let block_len = num_paths.div_ceil(MAX_BLOCKS).max(1);
+    let num_blocks = num_paths.div_ceil(block_len);
+
+    let blocks = finstack_quant_core::parallel::try_map_ordered(
+        0..num_blocks,
+        |block_idx| -> Result<Vec<f64>> {
+            let start = block_idx * block_len;
+            let end = (start + block_len).min(num_paths);
+            let mut rates = vec![initial_rate; intervals.len() + 1];
+            let mut discounts = vec![1.0; intervals.len() + 1];
+            let mut path_rates = vec![0.0; resets.len()];
+            let mut path_discounts = vec![0.0; payments.len()];
+            let mut coefficients = vec![0.0; steps.len()];
+            for path_id in start..end {
+                let mut rng = base_rng.substream(path_id as u64);
+                let mut x = 0.0;
+                let mut log_bank = 0.0;
+                for (i, step) in intervals.iter().enumerate() {
+                    let mut z = [0.0; 2];
+                    rng.fill_std_normals(&mut z)?;
+                    let (next, increment) = step.advance(x, z[0], z[1])?;
+                    x = next;
+                    log_bank += increment;
+                    rates[i + 1] = step.short_rate(x);
+                    discounts[i + 1] = (-log_bank).exp();
+                    if !rates[i + 1].is_finite()
+                        || !discounts[i + 1].is_finite()
+                        || discounts[i + 1] <= 0.0
+                    {
+                        return Err(Error::Internal(
+                            "MBS Hull–White path output out of range".into(),
+                        ));
+                    }
+                }
+                for (dst, &idx) in path_rates.iter_mut().zip(&resets) {
+                    *dst = rates[idx];
+                }
+                for (dst, &idx) in path_discounts.iter_mut().zip(&payments) {
+                    *dst = discounts[idx];
+                }
+                accumulate_zero_oas_cashflows_slices(
+                    mbs,
+                    &path_rates,
+                    &path_discounts,
+                    base_rate,
+                    prepay_sensitivity,
+                    steps,
+                    &mut coefficients,
+                );
+            }
+            Ok(coefficients)
+        },
+    )?;
+
+    let mut coefficients = vec![0.0; steps.len()];
+    for block in blocks {
+        for (coefficient, contribution) in coefficients.iter_mut().zip(block) {
+            *coefficient += contribution;
+        }
+    }
+    for coefficient in &mut coefficients {
+        *coefficient /= num_paths as f64;
+    }
+    Ok(coefficients)
 }
 
 /// Mean monthly zero-OAS discounted cashflows, prepared once per valuation.
@@ -373,6 +495,7 @@ fn accumulate_zero_oas_cashflows(
 /// Fixed contiguous blocks bound scratch storage to at most 32 monthly
 /// vectors. Indexed collection and an ordered serial merge keep the arithmetic
 /// independent of Rayon scheduling and thread count; WASM uses the same blocks.
+#[cfg(test)]
 fn mean_zero_oas_cashflows(
     mbs: &AgencyMbsPassthrough,
     paths: &[RatePath],
@@ -520,17 +643,16 @@ pub(crate) fn calculate_mc_oas(
     let hw = HullWhiteParams::constant(config.hw1f_mean_reversion, config.hw1f_sigma)?;
     let model = FittedHullWhite::new(hw, discount_curve, as_of)?;
     let initial_rate = model.get_initial_rate()?;
-    let paths = simulate_rate_paths(&model, &steps, config.num_paths, config.seed)?;
-
     // Projection and path discounting are independent of OAS. The objective
     // only applies spread discounting to the mean monthly coefficients.
-    let coefficients = mean_zero_oas_cashflows(
+    let coefficients = mean_zero_oas_cashflows_fused(
         mbs,
-        &paths,
+        &model,
         initial_rate,
         super::PREPAY_RATE_SENSITIVITY,
         &steps,
-    );
+        config,
+    )?;
     let objective = |oas: f64| {
         Ok(spread_value(
             &coefficients,
