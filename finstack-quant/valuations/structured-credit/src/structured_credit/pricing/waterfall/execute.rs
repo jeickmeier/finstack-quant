@@ -408,10 +408,13 @@ pub fn execute_waterfall(
             }
             FundingSource::InterestThenPrincipal => {
                 // Interest proceeds first; only the shortfall touches principal.
-                let from_interest = Money::from_model_value(
-                    tier_cash.amount().min(interest_remaining.amount()).max(0.0),
+                let from_interest = Money::from_decimal(
+                    tier_cash
+                        .amount_decimal()
+                        .min(interest_remaining.amount_decimal())
+                        .max(rust_decimal::Decimal::ZERO),
                     waterfall.currency,
-                )?;
+                );
                 let from_principal = tier_cash.checked_sub(from_interest)?;
                 interest_remaining = interest_remaining.checked_sub(from_interest)?;
                 principal_remaining = principal_remaining.checked_sub(from_principal)?;
