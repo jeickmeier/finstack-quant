@@ -508,33 +508,16 @@ pub(super) struct TaylorInstrumentDeps {
     fx_directions: Vec<(Currency, Currency)>,
 }
 
-impl TaylorInstrumentDeps {
-    fn resolve_single(
-        instrument: &dyn Instrument,
-        currency: Currency,
-        reporting_currency: Currency,
-        history: &MarketHistory,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<Self> {
-        let deps = instrument.market_dependencies_at(market, as_of)?;
-        let has_fx_shift = (currency != reporting_currency || !deps.fx_pairs.is_empty())
-            && history.iter().any(|scenario| {
-                scenario
-                    .shifts
-                    .iter()
-                    .any(|shift| matches!(shift.factor, RiskFactorType::FxSpot { .. }))
-            });
-        Self::from_deps(
-            deps,
-            currency,
-            reporting_currency,
-            has_fx_shift,
-            market,
-            as_of,
-        )
-    }
+fn history_has_fx_shift(history: &MarketHistory) -> bool {
+    history.iter().any(|scenario| {
+        scenario
+            .shifts
+            .iter()
+            .any(|shift| matches!(shift.factor, RiskFactorType::FxSpot { .. }))
+    })
+}
 
+impl TaylorInstrumentDeps {
     fn resolve(
         instrument: &dyn Instrument,
         currency: Currency,
@@ -544,14 +527,8 @@ impl TaylorInstrumentDeps {
         as_of: Date,
     ) -> Result<Self> {
         let deps = instrument.market_dependencies_at(market, as_of)?;
-        Self::from_deps(
-            deps,
-            currency,
-            reporting_currency,
-            has_fx_shift,
-            market,
-            as_of,
-        )
+        let need_fx = has_fx_shift && (currency != reporting_currency || !deps.fx_pairs.is_empty());
+        Self::from_deps(deps, currency, reporting_currency, need_fx, market, as_of)
     }
 
     fn from_deps(
@@ -1378,6 +1355,28 @@ fn admit_taylor_history_vol_shift(
     Ok(())
 }
 
+fn accumulate_scenario_taylor<'a>(
+    ctx: &mut TaylorProcessCtx<'a, '_>,
+    deps: &TaylorInstrumentDeps,
+    scenario: &'a MarketScenario,
+    net_shifts: &mut Vec<(&'a RiskFactorType, f64)>,
+    acc: &mut NeumaierAccumulator,
+) -> Result<()> {
+    if !deps.has_vol_deps {
+        for (shift_idx, shift) in scenario.shifts.iter().enumerate() {
+            if deps.is_relevant(&shift.factor) {
+                process_taylor_factor(ctx, scenario, &shift.factor, shift.shift, shift_idx, acc)?;
+            }
+        }
+    } else {
+        deps.net_relevant_shifts(scenario, net_shifts);
+        for (shift_idx, &(factor, dx)) in net_shifts.iter().enumerate() {
+            process_taylor_factor(ctx, scenario, factor, dx, shift_idx, acc)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn calculate_var_taylor(
     instruments: &[&dyn Instrument],
     base_market: &MarketContext,
@@ -1397,6 +1396,7 @@ pub(super) fn calculate_var_taylor(
             .hazard()
             .is_some_and(|h| h.hazard_calibration().is_some())
     });
+    let has_fx_shift = history_has_fx_shift(history);
 
     let pnls: Vec<f64> = if instruments.len() == 1 {
         let instrument = instruments[0];
@@ -1440,11 +1440,11 @@ pub(super) fn calculate_var_taylor(
                 (base_value, currency, reporting_currency, fixed_bond)
             };
 
-        let deps = TaylorInstrumentDeps::resolve_single(
+        let deps = TaylorInstrumentDeps::resolve(
             instrument,
             currency,
             reporting_currency,
-            history,
+            has_fx_shift,
             base_market,
             as_of,
         )?;
@@ -1466,67 +1466,34 @@ pub(super) fn calculate_var_taylor(
         let mut net_shifts = Vec::new();
         let mut pnls = Vec::with_capacity(history.len());
         for scenario in history.iter() {
-            if !deps.has_vol_deps {
-                if scenario.shifts.len() == 1 {
-                    let shift = &scenario.shifts[0];
-                    if deps.is_relevant(&shift.factor) {
-                        if shift.shift != 0.0 {
-                            let (delta, gamma) = eval_taylor_factor(
-                                &mut ctx,
-                                scenario,
-                                &shift.factor,
-                                shift.shift,
-                                0,
-                            )?;
-                            pnls.push(
-                                delta.mul_add(shift.shift, 0.5 * gamma * shift.shift * shift.shift),
-                            );
-                        } else {
-                            validate_taylor_shift_and_limit(
-                                &shift.factor,
-                                shift.shift,
-                                ctx.base_market,
-                            )?;
-                            pnls.push(0.0);
-                        }
+            if !deps.has_vol_deps && scenario.shifts.len() == 1 {
+                let shift = &scenario.shifts[0];
+                if deps.is_relevant(&shift.factor) {
+                    if shift.shift != 0.0 {
+                        let (delta, gamma) =
+                            eval_taylor_factor(&mut ctx, scenario, &shift.factor, shift.shift, 0)?;
+                        pnls.push(
+                            delta.mul_add(shift.shift, 0.5 * gamma * shift.shift * shift.shift),
+                        );
                     } else {
-                        pnls.push(0.0);
-                    }
-                    continue;
-                }
-                let mut acc = NeumaierAccumulator::new();
-                for (shift_idx, shift) in scenario.shifts.iter().enumerate() {
-                    if deps.is_relevant(&shift.factor) {
-                        process_taylor_factor(
-                            &mut ctx,
-                            scenario,
+                        validate_taylor_shift_and_limit(
                             &shift.factor,
                             shift.shift,
-                            shift_idx,
-                            &mut acc,
+                            ctx.base_market,
                         )?;
+                        pnls.push(0.0);
                     }
+                } else {
+                    pnls.push(0.0);
                 }
-                pnls.push(acc.get_total()?);
-            } else {
-                let mut acc = NeumaierAccumulator::new();
-                deps.net_relevant_shifts(scenario, &mut net_shifts);
-                for (shift_idx, &(factor, dx)) in net_shifts.iter().enumerate() {
-                    process_taylor_factor(&mut ctx, scenario, factor, dx, shift_idx, &mut acc)?;
-                }
-                pnls.push(acc.get_total()?);
+                continue;
             }
+            let mut acc = NeumaierAccumulator::new();
+            accumulate_scenario_taylor(&mut ctx, &deps, scenario, &mut net_shifts, &mut acc)?;
+            pnls.push(acc.get_total()?);
         }
         pnls
     } else {
-        let mut has_fx_shift = false;
-        for scenario in history.iter() {
-            for shift in &scenario.shifts {
-                if matches!(shift.factor, RiskFactorType::FxSpot { .. }) {
-                    has_fx_shift = true;
-                }
-            }
-        }
         let base_values_money: Vec<Money> = instruments
             .iter()
             .map(|instrument| reprice_with_dispatch(*instrument, base_market, as_of, dispatch))
@@ -1591,25 +1558,7 @@ pub(super) fn calculate_var_taylor(
             };
             let mut net_shifts = Vec::new();
             for (total, scenario) in scenario_totals.iter_mut().zip(history.iter()) {
-                if !deps.has_vol_deps {
-                    for (shift_idx, shift) in scenario.shifts.iter().enumerate() {
-                        if deps.is_relevant(&shift.factor) {
-                            process_taylor_factor(
-                                &mut ctx,
-                                scenario,
-                                &shift.factor,
-                                shift.shift,
-                                shift_idx,
-                                total,
-                            )?;
-                        }
-                    }
-                } else {
-                    deps.net_relevant_shifts(scenario, &mut net_shifts);
-                    for (shift_idx, &(factor, dx)) in net_shifts.iter().enumerate() {
-                        process_taylor_factor(&mut ctx, scenario, factor, dx, shift_idx, total)?;
-                    }
-                }
+                accumulate_scenario_taylor(&mut ctx, &deps, scenario, &mut net_shifts, total)?;
             }
         }
 

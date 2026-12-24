@@ -43,6 +43,25 @@ fn cache_var_diagnostics(context: &mut MetricContext, result: &VarResult) {
     );
 }
 
+fn compute_var_and_es(
+    context: &mut MetricContext,
+    missing_history_message: &str,
+) -> Result<(f64, f64)> {
+    let result = calculate_var_result(context, missing_history_message)?;
+    let var = result.var.ok_or_else(|| {
+        finstack_quant_core::Error::Internal(
+            "Historical VaR unavailable for nonempty scenario distribution".to_string(),
+        )
+    })?;
+    let es = result.expected_shortfall.ok_or_else(|| {
+        finstack_quant_core::Error::Internal(
+            "Expected Shortfall unavailable for nonempty scenario distribution".to_string(),
+        )
+    })?;
+    cache_var_diagnostics(context, &result);
+    Ok((var, es))
+}
+
 /// Generic Historical VaR calculator that works with any instrument.
 ///
 /// This calculator integrates Historical VaR into the standard metrics
@@ -58,25 +77,11 @@ impl MetricCalculator for GenericHVar {
             return Ok(var);
         }
 
-        let result = calculate_var_result(
+        let (var, es) = compute_var_and_es(
             context,
             "Market history required for VaR calculation. Provide it via Instrument::price_with_metrics(...) with PricingOptions::with_market_history(...)",
         )?;
-
-        let var = result.var.ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
-                "Historical VaR unavailable for nonempty scenario distribution".to_string(),
-            )
-        })?;
-        let es = result.expected_shortfall.ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
-                "Expected Shortfall unavailable for nonempty scenario distribution".to_string(),
-            )
-        })?;
-
         context.computed.insert(MetricId::ExpectedShortfall, es);
-        cache_var_diagnostics(context, &result);
-
         Ok(var)
     }
 }
@@ -103,25 +108,11 @@ impl MetricCalculator for GenericExpectedShortfall {
             return Ok(es);
         }
 
-        let result = calculate_var_result(
+        let (var, es) = compute_var_and_es(
             context,
             "Market history required for VaR/ES calculation. Provide it via Instrument::price_with_metrics(...) with PricingOptions::with_market_history(...)",
         )?;
-
-        let var = result.var.ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
-                "Historical VaR unavailable for nonempty scenario distribution".to_string(),
-            )
-        })?;
-        let es = result.expected_shortfall.ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
-                "Expected Shortfall unavailable for nonempty scenario distribution".to_string(),
-            )
-        })?;
-
         context.computed.insert(MetricId::HVar, var);
-        cache_var_diagnostics(context, &result);
-
         Ok(es)
     }
 }
