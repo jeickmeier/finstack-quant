@@ -29392,10 +29392,6 @@ class BasketDict(TypedDict):
     """
     Basket constituents (the actual holdings)
     """
-    discount_curve_id: Id
-    """
-    Discount curve identifier for present value calculations
-    """
     expense: BasketExpense
     """
     Explicit accrued expense election at the valuation cut.

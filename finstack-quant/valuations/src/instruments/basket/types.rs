@@ -137,8 +137,6 @@ pub struct Basket {
     /// on a basket whose NAV is 150.40 per unit is worth USD 150.4m. The
     /// currency must equal `reporting_currency`.
     pub notional: Money,
-    /// Discount curve identifier for present value calculations
-    pub discount_curve_id: finstack_quant_core::types::CurveId,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -206,7 +204,6 @@ impl Basket {
             .expense(BasketExpense::None)
             .reporting_currency(Currency::USD)
             .notional(Money::from((1_000_000_i64, Currency::USD)))
-            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
             .attributes(Attributes::new())
             .pricing_config(BasketPricingConfig::default())
             .build()
@@ -278,7 +275,6 @@ impl Instrument for Basket {
         &self,
     ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
         let mut deps = crate::instruments::MarketDependencies::new();
-        deps.add_discount_curve(self.discount_curve_id.clone());
         for constituent in &self.constituents {
             match &constituent.reference {
                 ConstituentReference::Instrument(instrument) => deps.merge(
@@ -339,7 +335,6 @@ mod tests {
             expense: BasketExpense::None,
             reporting_currency: Currency::USD,
             notional: Money::from((1_000_000_i64, Currency::USD)),
-            discount_curve_id: "USD-OIS".into(),
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -381,7 +376,6 @@ mod tests {
             expense: BasketExpense::None,
             reporting_currency: Currency::USD,
             notional: Money::from((1_000_000_i64, Currency::USD)),
-            discount_curve_id: "USD-OIS".into(),
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -409,10 +403,7 @@ mod tests {
         let deps =
             crate::instruments::Instrument::market_dependencies(&basket).expect("dependencies");
 
-        assert_eq!(
-            deps.curves.discount_curves.as_slice(),
-            &[basket.discount_curve_id]
-        );
+        assert!(deps.curves.discount_curves.is_empty());
         assert_eq!(
             deps.market_scalar_ids,
             vec!["AAPL-SPOT".to_string(), "UST10Y-PRICE".to_string()]

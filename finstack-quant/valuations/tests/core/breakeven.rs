@@ -384,7 +384,6 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
             .expense(BasketExpense::None)
             .reporting_currency(Currency::USD)
             .notional(Money::from((1_i64, Currency::USD)))
-            .discount_curve_id("USD-OIS".into())
             .attributes(Default::default())
             .pricing_config(BasketPricingConfig::default())
             .build()

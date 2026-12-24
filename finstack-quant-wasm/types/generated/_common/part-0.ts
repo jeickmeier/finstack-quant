@@ -12585,10 +12585,6 @@ export interface Basket {
    */
   constituents: BasketConstituent[];
   /**
-   * Discount curve identifier for present value calculations
-   */
-  discount_curve_id: Id;
-  /**
    * Explicit accrued expense election at the valuation cut.
    */
   expense: BasketExpense;

@@ -2844,10 +2844,6 @@
           },
           "type": "array"
         },
-        "discount_curve_id": {
-          "$ref": "#/$defs/Id",
-          "description": "Discount curve identifier for present value calculations"
-        },
         "expense": {
           "$ref": "#/$defs/BasketExpense",
           "description": "Explicit accrued expense election at the valuation cut."
@@ -2893,7 +2889,6 @@
         "expense",
         "reporting_currency",
         "notional",
-        "discount_curve_id",
         "attributes",
         "pricing_config"
       ],
