@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::super::{
     MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType, UnshiftedHazardPolicy,
-    apply_market_scenario, same_grid_coordinate,
+    apply_market_scenario, lookup_historical_vol_node, same_grid_coordinate,
 };
 use crate::instruments::Instrument;
 use crate::pricer::PricingDispatch;
@@ -805,8 +805,8 @@ impl<'a> TaylorFactorKey<'a> {
     }
 }
 
-/// Validate a single non-zero Taylor shift against `market` and return the
-/// symmetric bump limit in factor units (`f64::INFINITY` if unbounded below).
+/// Validate a single Taylor shift against `market` and return the symmetric
+/// bump limit in factor units (`f64::INFINITY` if unbounded below).
 fn validate_taylor_shift_and_limit(
     factor: &RiskFactorType,
     shift: f64,
@@ -824,20 +824,13 @@ fn validate_taylor_shift_and_limit(
             strike,
         } => {
             let surface = market.get_surface(vol_surface_id)?;
-            let row = surface
-                .expiries()
-                .iter()
-                .position(|v| same_grid_coordinate(*v, *expiry_years));
-            let col = surface
-                .secondary_values()
-                .iter()
-                .position(|v| same_grid_coordinate(*v, *strike));
-            let (Some(row), Some(col)) = (row, col) else {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Taylor volatility point ({expiry_years}, {strike}) must exactly match a grid node on '{vol_surface_id}'"
-                )));
-            };
-            let vol = surface.vols()[row * surface.secondary_values().len() + col];
+            let vol = lookup_historical_vol_node(
+                surface.as_ref(),
+                vol_surface_id,
+                *expiry_years,
+                *strike,
+                "Taylor",
+            )?;
             if vol + shift < 0.0 {
                 return Err(finstack_quant_core::Error::Validation(
                     "Taylor volatility scenario would be negative".into(),
@@ -1193,6 +1186,7 @@ fn eval_taylor_factor<'a>(
     hint_idx: usize,
 ) -> Result<(f64, f64)> {
     if dx == 0.0 {
+        validate_taylor_shift_and_limit(factor, dx, ctx.base_market)?;
         return Ok((0.0, 0.0));
     }
     if !dx.is_finite() {
@@ -1354,10 +1348,39 @@ fn process_taylor_factor<'a>(
     total: &mut NeumaierAccumulator,
 ) -> Result<()> {
     if dx == 0.0 {
+        validate_taylor_shift_and_limit(factor, dx, ctx.base_market)?;
         return Ok(());
     }
     let (delta, gamma) = eval_taylor_factor(ctx, scenario, factor, dx, hint_idx)?;
     total.add(delta.mul_add(dx, 0.5 * gamma * dx * dx))
+}
+
+fn admit_taylor_history_vol_shift(
+    factor: &RiskFactorType,
+    shift: f64,
+    market: &MarketContext,
+) -> Result<()> {
+    if !shift.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "Taylor scenario shifts must be finite".into(),
+        ));
+    }
+    if let RiskFactorType::ImpliedVol {
+        vol_surface_id,
+        expiry_years,
+        strike,
+    } = factor
+    {
+        let surface = market.get_surface(vol_surface_id)?;
+        lookup_historical_vol_node(
+            surface.as_ref(),
+            vol_surface_id,
+            *expiry_years,
+            *strike,
+            "Taylor",
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn calculate_var_taylor(
@@ -1369,6 +1392,11 @@ pub(super) fn calculate_var_taylor(
     dispatch: &PricingDispatch,
     provider: Option<Arc<dyn crate::recalibration::RecalibrationProvider>>,
 ) -> Result<VarResult> {
+    for scenario in history.iter() {
+        for shift in &scenario.shifts {
+            admit_taylor_history_vol_shift(&shift.factor, shift.shift, base_market)?;
+        }
+    }
     let has_calibrated_hazards = base_market.iter_curves().any(|(_, storage)| {
         storage
             .hazard()
@@ -1442,17 +1470,26 @@ pub(super) fn calculate_var_taylor(
             if !deps.has_vol_deps {
                 if scenario.shifts.len() == 1 {
                     let shift = &scenario.shifts[0];
-                    if !shift.shift.is_finite() {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "Taylor scenario shifts must be finite".into(),
-                        ));
-                    }
-                    if deps.is_relevant(&shift.factor) && shift.shift != 0.0 {
-                        let (delta, gamma) =
-                            eval_taylor_factor(&mut ctx, scenario, &shift.factor, shift.shift, 0)?;
-                        pnls.push(
-                            delta.mul_add(shift.shift, 0.5 * gamma * shift.shift * shift.shift),
-                        );
+                    if deps.is_relevant(&shift.factor) {
+                        if shift.shift != 0.0 {
+                            let (delta, gamma) = eval_taylor_factor(
+                                &mut ctx,
+                                scenario,
+                                &shift.factor,
+                                shift.shift,
+                                0,
+                            )?;
+                            pnls.push(
+                                delta.mul_add(shift.shift, 0.5 * gamma * shift.shift * shift.shift),
+                            );
+                        } else {
+                            validate_taylor_shift_and_limit(
+                                &shift.factor,
+                                shift.shift,
+                                ctx.base_market,
+                            )?;
+                            pnls.push(0.0);
+                        }
                     } else {
                         pnls.push(0.0);
                     }
@@ -1460,11 +1497,6 @@ pub(super) fn calculate_var_taylor(
                 }
                 let mut acc = NeumaierAccumulator::new();
                 for (shift_idx, shift) in scenario.shifts.iter().enumerate() {
-                    if !shift.shift.is_finite() {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "Taylor scenario shifts must be finite".into(),
-                        ));
-                    }
                     if deps.is_relevant(&shift.factor) {
                         process_taylor_factor(
                             &mut ctx,
@@ -1478,13 +1510,6 @@ pub(super) fn calculate_var_taylor(
                 }
                 pnls.push(acc.get_total()?);
             } else {
-                for shift in &scenario.shifts {
-                    if !shift.shift.is_finite() {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "Taylor scenario shifts must be finite".into(),
-                        ));
-                    }
-                }
                 let mut acc = NeumaierAccumulator::new();
                 deps.net_relevant_shifts(scenario, &mut net_shifts);
                 for (shift_idx, &(factor, dx)) in net_shifts.iter().enumerate() {
@@ -1498,11 +1523,6 @@ pub(super) fn calculate_var_taylor(
         let mut has_fx_shift = false;
         for scenario in history.iter() {
             for shift in &scenario.shifts {
-                if !shift.shift.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "Taylor scenario shifts must be finite".into(),
-                    ));
-                }
                 if matches!(shift.factor, RiskFactorType::FxSpot { .. }) {
                     has_fx_shift = true;
                 }
