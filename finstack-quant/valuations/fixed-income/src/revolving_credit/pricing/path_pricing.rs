@@ -274,22 +274,31 @@ impl RevolvingCreditPricer {
         // Add upfront fee if applicable, weighted by conditional survival to issue_date.
         let upfront_fee = facility.upfront_fee_amount()?;
         if upfront_fee.amount() != 0.0 && facility.issue_date > as_of {
-            let issue_sp = if path_schedule.path_data.is_some() {
-                // Pathwise simulation starts at issue_date so S(issue_date) == 1.0 == sp_as_of.
-                sp_as_of
-            } else if let Some(ref hazard_id) = facility.credit_curve_id {
+            let pre_issue_survival = if let Some(ref hazard_id) = facility.credit_curve_id {
                 let hazard = market.get_hazard(hazard_id.as_str())?;
-                let t = hazard.day_count().year_fraction(
+                let t_as_of = hazard.day_count().year_fraction(
+                    hazard.base_date(),
+                    as_of,
+                    finstack_quant_core::dates::DayCountContext::default(),
+                )?;
+                let t_issue = hazard.day_count().year_fraction(
                     hazard.base_date(),
                     facility.issue_date,
                     finstack_quant_core::dates::DayCountContext::default(),
                 )?;
-                hazard.sp(t)?
+                let sp_start = hazard.sp(t_as_of)?;
+                if !sp_start.is_finite() || sp_start <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "survival probability to valuation date must be positive and finite, \
+                         got {sp_start}"
+                    )));
+                }
+                hazard.sp(t_issue)? / sp_start
             } else {
-                sp_as_of
+                1.0
             };
             total_pv.add(
-                upfront_fee.amount() * df_asof_to(facility.issue_date)? * (issue_sp / sp_as_of),
+                upfront_fee.amount() * df_asof_to(facility.issue_date)? * pre_issue_survival,
             )?;
         }
 

@@ -64,10 +64,12 @@ impl SoftCallProbability {
             };
         }
 
+        /// For `observation_days <= 1_000`, `half_cells` is at most 783.
+        const MAX_HALF_CELLS: usize = 1024;
         let cell = daily_sd / CELLS_PER_DAILY_SD;
         let half_width =
             GRID_WINDOW_SDS * daily_sd * (days as f64).sqrt() + KERNEL_DAILY_SDS * daily_sd;
-        let half_cells = (half_width / cell).ceil() as usize;
+        let half_cells = ((half_width / cell).ceil() as usize).min(MAX_HALF_CELLS);
         let size = 2 * half_cells;
         let reach = (KERNEL_DAILY_SDS * CELLS_PER_DAILY_SD).ceil() as isize;
         // Probability of moving `offset` cells in one day, integrated over the

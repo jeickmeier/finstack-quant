@@ -927,15 +927,13 @@ impl PreparedHazardBond {
             .map(|(&df, &s)| df * s)
             .collect();
         let recovery = haz_grid.recovery_rate;
-        let base_recovery_factors: Vec<f64> = (0..self.steps)
-            .map(|step| {
-                if self.has_active_recovery && recovery > 0.0 {
-                    base_cash_factors[step] * recovery * self.step_outstanding[step]
-                } else {
-                    0.0
-                }
-            })
-            .collect();
+        let base_recovery_factors: Vec<f64> = if self.has_active_recovery && recovery > 0.0 {
+            (0..self.steps)
+                .map(|step| base_cash_factors[step] * recovery * self.step_outstanding[step])
+                .collect()
+        } else {
+            Vec::new()
+        };
         PreparedSpreadPairGrid {
             disc: Arc::clone(&disc_grid.disc),
             hazard: Arc::clone(&haz_grid.hazard),

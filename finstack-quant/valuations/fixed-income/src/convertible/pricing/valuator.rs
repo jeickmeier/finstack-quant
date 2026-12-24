@@ -358,7 +358,14 @@ impl ConvertibleBondValuator {
             let start = dates[0];
             let end = dates[1];
             rf_step_dfs.push(rf_curve.df_between_dates(start, end)?);
-            survival_factors.push(survival_between(start, end)?);
+            let survival = survival_between(start, end)?;
+            if !(survival > 0.0 && survival.is_finite()) {
+                return Err(Error::Validation(format!(
+                    "convertible tree requires a positive finite survival probability per step, \
+                     got {survival}"
+                )));
+            }
+            survival_factors.push(survival);
             let credit_df = credit_discount(start, end)?;
             if !(credit_df > 0.0 && credit_df.is_finite()) {
                 return Err(Error::Validation(format!(

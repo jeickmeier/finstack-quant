@@ -112,11 +112,11 @@ pub(super) fn visit_three_factor_paths(
             sigma,
             spread_sensitivity,
         } => {
-            // Zero (or effectively-zero) volatility is parity mode: pass a
-            // true σ = 0 so the utilization diffusion term vanishes exactly
-            // rather than substituting a tiny placeholder volatility.
-            let is_zero = sigma.abs() < 1e-8;
-            let vol = if is_zero { 0.0 } else { *sigma };
+            // Exact zero volatility is parity mode: pass σ = 0 so the
+            // utilization diffusion term vanishes without silently snapping
+            // small positive volatilities to zero.
+            let is_zero = *sigma == 0.0;
+            let vol = *sigma;
             (
                 UtilizationParams::new(*kappa, *theta, vol)?
                     .with_spread_sensitivity(*spread_sensitivity)?,
@@ -308,6 +308,11 @@ pub(super) fn visit_three_factor_paths(
         .as_ref()
         .map(|m| m.prepare_grid(&time_grid))
         .transpose()?;
+    if payment_dates.windows(2).any(|pair| pair[1] <= pair[0]) {
+        return Err(finstack_quant_core::Error::Validation(
+            "revolving-credit payment_dates must be strictly increasing".into(),
+        ));
+    }
     let obs_indices = obs_times
         .iter()
         .map(|t| time_grid.get_index(t.max(0.0)))
