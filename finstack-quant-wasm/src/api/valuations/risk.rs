@@ -21,7 +21,7 @@ use wasm_bindgen::prelude::*;
 /// `1 - confidence_level` empirical probability mass without zero clipping, so
 /// offsetting positions diversify. Quote-recalibrated shocks (credit spreads)
 /// use the same recalibration provider as `priceInstrument`.
-/// @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 16 MiB; an empty array requires an explicit `reporting_currency` in `config` and validated scenarios, yielding zero P&L per scenario (or `null` tails when `historyJson` has zero scenarios).
+/// @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 64 MiB; an empty array requires an explicit `reporting_currency` in `config` and validated scenarios, yielding zero P&L per scenario (or `null` tails when `historyJson` has zero scenarios).
 /// @param marketJson - Unshocked base market (JSON string or plain object) every scenario perturbs.
 /// @param historyJson - `MarketHistory` (JSON string or plain object); a non-empty portfolio needs at least one scenario.
 /// @param asOf - ISO-8601 valuation date for the base and every scenario revaluation.

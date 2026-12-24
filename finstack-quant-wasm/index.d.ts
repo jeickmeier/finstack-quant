@@ -9932,7 +9932,7 @@ export interface ValuationsNamespace {
    * Each trade is priced for its mark and classified by its regulatory notional,
    * schedule asset class and residual maturity; gross IM (notional times the
    * schedule rate) is scaled by `0.4 + 0.6 * NGR`. Expired trades contribute nothing.
-   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction.
+   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction. The whole array is capped at 64 MiB.
    * @param market - MarketContext the trades are priced on.
    * @param asOf - ISO-8601 valuation date for the marks, maturities and result.
    * @param currency - Calculation currency, omitted for USD. Every mark and notional must already be in it.
@@ -9942,7 +9942,7 @@ export interface ValuationsNamespace {
   readonly calculateScheduleIm: typeof wasm.calculateScheduleIm;
   /**
    * Calculate model SIMM for a single selected set of trades.
-   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction.
+   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction. The whole array is capped at 64 MiB.
    * @param market - MarketContext supplying the trades' SIMM risk factors.
    * @param asOf - ISO-8601 valuation date used for sensitivities and the result.
    * @param version - Embedded SIMM label, omitted for the registered default.
@@ -9963,7 +9963,7 @@ export interface ValuationsNamespace {
    * `1 - confidence_level` empirical probability mass without zero clipping, so
    * offsetting positions diversify. Quote-recalibrated shocks (credit spreads)
    * use the same recalibration provider as `priceInstrument`.
-   * @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 16 MiB; an empty array requires an explicit `reporting_currency` in `config` and validated scenarios, yielding zero P&L per scenario (or `null` tails when `historyJson` has zero scenarios).
+   * @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 64 MiB; an empty array requires an explicit `reporting_currency` in `config` and validated scenarios, yielding zero P&L per scenario (or `null` tails when `historyJson` has zero scenarios).
    * @param marketJson - Unshocked base market (JSON string or plain object) every scenario perturbs.
    * @param historyJson - `MarketHistory` (JSON string or plain object); a non-empty portfolio needs at least one scenario.
    * @param asOf - ISO-8601 valuation date for the base and every scenario revaluation.

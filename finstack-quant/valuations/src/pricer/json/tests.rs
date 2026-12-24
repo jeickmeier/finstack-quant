@@ -6,7 +6,7 @@ use crate::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
 use crate::metrics::MetricId;
 use crate::results::ValuationResult;
 use finstack_quant_core::Error;
-use finstack_quant_core::contract::LoadLimits;
+use finstack_quant_core::contract::{DEFAULT_MAX_BYTES, LoadLimits};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::capture::{PathRequest, path_request};
 use serde_json::{Map, Value, json};
@@ -768,7 +768,7 @@ fn instrument_inventory_parses_envelopes_in_order_and_shares_error_text() {
     );
     assert!(many.contains("invalid instrument envelope JSON"), "{many}");
 
-    let oversized = format!("[{}]", " ".repeat(MAX_JSON_BYTES));
+    let oversized = format!("[{}]", " ".repeat(DEFAULT_MAX_BYTES));
     let error = parse_boxed_instruments_from_json(&oversized)
         .err()
         .expect("oversized inventory must be rejected")
