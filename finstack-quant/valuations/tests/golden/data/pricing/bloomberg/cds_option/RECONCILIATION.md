@@ -3,7 +3,7 @@
 The [strict replay](../../../../../../../../scripts/golden/bloomberg/cdx_market.py)
 checks all 153 screen values against the fixture limits. The Rust and Python
 golden harnesses warn on the measured mismatches in the
-[discrepancy ledger](../../../../known_non_executable.json), fail on larger
+[discrepancy ledger](../../../../known_benchmark_discrepancies.json), fail on larger
 or unlisted mismatches, and fail on every mismatch in strict mode.
 
 - **Premium.** The limit is the larger of USD 6 and 0.0001% of the Bloomberg premium.

@@ -245,7 +245,7 @@ def test_swpm_cap_cashflow_reconciliation() -> None:
     assert native_total == pytest.approx(cap.price, abs=1e-6, rel=0)
     if residuals:
         print("SWPM caplet PV differences (USD)", residuals)
-    # Until Bloomberg supplies the calibration, known_non_executable.json bounds
+    # Until Bloomberg supplies the calibration, known_benchmark_discrepancies.json bounds
     # the aggregate discrepancy in the golden runners. A matching total must
     # never mask compensating cashflow errors. Strict mode checks every caplet.
     strict = os.getenv("GOLDEN_IGNORE_NON_EXECUTABLE", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -283,7 +283,7 @@ def test_bhccn_callable_bond_uses_archived_quotes() -> None:
     if strict:
         assert oas == pytest.approx(expected["oas"], abs=oas_tol, rel=0)
     else:
-        ledger_path = BLOOMBERG.parents[2] / "known_non_executable.json"
+        ledger_path = BLOOMBERG.parents[2] / "known_benchmark_discrepancies.json"
         ledger = json.loads(ledger_path.read_text())
         fixture_rel = "pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json"
         entry = next(item for item in ledger["fixtures"] if item["path"] == fixture_rel)

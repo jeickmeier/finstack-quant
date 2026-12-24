@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::Path;
 
-/// One unresolved metric in `known_non_executable.json`.
+/// One unresolved metric in `known_benchmark_discrepancies.json`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct UnresolvedMetricEntry {
@@ -56,7 +56,8 @@ fn known_non_executable() -> Result<Vec<NonExecutableEntry>, String> {
     if strict_golden_mode_enabled() {
         return Ok(Vec::new());
     }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/known_non_executable.json");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden/known_benchmark_discrepancies.json");
     let raw =
         std::fs::read_to_string(&path).map_err(|err| format!("read {}: {err}", path.display()))?;
     let parsed: NonExecutableFile =

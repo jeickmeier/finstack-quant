@@ -157,7 +157,7 @@ The comparison runner validates each fixture before dispatch, including the foll
 - The instrument and market payloads must validate — `MarketContext.from_json`
   for snapshots, `validate_calibration` for envelopes.
 
-The [shared benchmark list](../../finstack-quant/valuations/tests/golden/known_non_executable.json)
+The [shared benchmark list](../../finstack-quant/valuations/tests/golden/known_benchmark_discrepancies.json)
 records the maximum known absolute difference for each unresolved comparison.
 Only finite mismatches within that bound warn. A larger gap fails, and a
 listed metric that starts passing fails the test as a stale entry. Set
