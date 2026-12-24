@@ -327,34 +327,14 @@ impl TermLoan {
             self.validate_covenants(covenants, &context)?;
         }
         if let Some(schedule) = &self.call_schedule {
-            for call in &schedule.calls {
-                if call.date < self.issue_date || call.date >= self.maturity {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "{context} call dates must lie in [issue, maturity)"
-                    )));
-                }
-                if !call.price_pct_of_par.is_finite() || call.price_pct_of_par <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "{context} call prices must be positive and finite"
-                    )));
-                }
-                if let super::spec::LoanCallType::MakeWhole(spec) = &call.call_type
-                    && (!(spec.spread_bp.is_finite() && spec.spread_bp >= 0.0)
-                        || spec.reference_curve_id.as_str().trim().is_empty())
-                {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "{context} call_schedule make_whole spread_bp must be finite and \
-                             non-negative with a non-empty reference_curve_id"
-                    )));
-                }
-            }
+            schedule.validate()?;
             if schedule
                 .calls
-                .windows(2)
-                .any(|calls| calls[0].date >= calls[1].date)
+                .iter()
+                .any(|call| call.date < self.issue_date || call.date >= self.maturity)
             {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "{context} call dates must be strictly increasing"
+                    "{context} call dates must lie in [issue, maturity)"
                 )));
             }
         }
@@ -578,19 +558,15 @@ impl TermLoan {
 
     fn validate_ddtl(&self, ddtl: &DdtlSpec, context: &str) -> finstack_quant_core::Result<()> {
         self.validate_money(ddtl.commitment, "ddtl.commitment", true)?;
+        ddtl.validate()?;
         if self.notional_limit.amount_decimal() > ddtl.commitment.amount_decimal() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "{context} notional_limit cannot exceed ddtl.commitment"
             )));
         }
-        if ddtl.availability_start < self.issue_date
-            || ddtl.availability_start > ddtl.availability_end
-            || ddtl.availability_end > self.maturity
-            || ddtl.usage_fee_bp < Decimal::ZERO
-            || ddtl.commitment_fee_bp < Decimal::ZERO
-        {
+        if ddtl.availability_start < self.issue_date || ddtl.availability_end > self.maturity {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "{context} DDTL availability must lie inside the loan life and fees cannot be negative"
+                "{context} DDTL availability must lie inside the loan life"
             )));
         }
         let mut cumulative_draws = Money::zero(self.currency);

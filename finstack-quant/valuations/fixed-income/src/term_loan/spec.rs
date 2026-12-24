@@ -255,25 +255,7 @@ impl DdtlSpec {
     }
 }
 
-impl serde::Serialize for DdtlSpec {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        Self::serialize(self, serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for DdtlSpec {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = Self::deserialize(deserializer)?;
-        value.validate().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
+finstack_quant_valuations_core::validate_on_deserialize!(DdtlSpec);
 
 /// Payment-in-kind (PIK) toggle event.
 ///
@@ -424,25 +406,7 @@ impl LoanCall {
     }
 }
 
-impl serde::Serialize for LoanCall {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        Self::serialize(self, serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for LoanCall {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = Self::deserialize(deserializer)?;
-        value.validate().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
+finstack_quant_valuations_core::validate_on_deserialize!(LoanCall);
 
 /// Complete call schedule for callable term loans.
 ///
@@ -502,22 +466,4 @@ impl LoanCallSchedule {
     }
 }
 
-impl serde::Serialize for LoanCallSchedule {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        Self::serialize(self, serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for LoanCallSchedule {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = Self::deserialize(deserializer)?;
-        value.validate().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
+finstack_quant_valuations_core::validate_on_deserialize!(LoanCallSchedule);
