@@ -338,7 +338,8 @@ pub(in super::super) fn simulate_period(
     // account (investor balances flat) and released as a bullet at the
     // accumulation end. Suspended while reinvestment recycles principal and on
     // early amortization (which pays down immediately). `principal_diverted`
-    // unifies the two phases where pool principal is withheld from the waterfall.
+    // marks controlled accumulation only; reinvestment is deducted separately
+    // via `reinvested_cash`.
     let accumulation_spec = instrument
         .waterfall_rules
         .as_ref()
@@ -357,28 +358,27 @@ pub(in super::super) fn simulate_period(
         // recycled: their whole outstanding balance is owed out of principal
         // proceeds, so only the excess over it can buy collateral.
         let (required_paydown, price) = match state.pool.reinvestment_period.as_ref() {
-            Some(period) => (
-                period
-                    .amortizing_tranches
-                    .iter()
-                    .map(|id| {
-                        state
-                            .tranche_balances
-                            .get(id.as_str())
-                            .map_or(0.0, Money::amount)
-                            .max(0.0)
-                    })
-                    .sum::<f64>(),
-                period.assumptions.as_ref().map_or(100.0, |a| a.price_pct),
-            ),
-            None => (0.0, 100.0),
+            Some(period) => {
+                let mut required = Money::zero(state.currency);
+                for id in &period.amortizing_tranches {
+                    if let Some(&bal) = state.tranche_balances.get(id.as_str())
+                        && bal.amount_decimal() > rust_decimal::Decimal::ZERO
+                    {
+                        required = required.checked_add(bal)?;
+                    }
+                }
+                (
+                    required,
+                    period.assumptions.as_ref().map_or(100.0, |a| a.price_pct),
+                )
+            }
+            None => (Money::zero(state.currency), 100.0),
         };
-        // Preserve the exact decimal cash budget. Converting the whole account
-        // to f64 and back can spend a fraction more than the available cash.
-        let budget = if required_paydown >= recyclable.amount() {
-            Money::from((0_i64, state.currency))
+        // Exact Decimal cash budget so no rounding drift spends beyond `recyclable`.
+        let budget = if required_paydown.amount_decimal() >= recyclable.amount_decimal() {
+            Money::zero(state.currency)
         } else {
-            recyclable.checked_sub(Money::from_model_value(required_paydown, state.currency)?)?
+            recyclable.checked_sub(required_paydown)?
         };
         recycle_reinvestment_principal(state, budget, price / 100.0, pay_date, context)?
     } else {
@@ -390,10 +390,10 @@ pub(in super::super) fn simulate_period(
     // consumed by collateral draws and reserve replenishment).
     let total_principal_from_pool = pool_principal;
 
-    // During reinvestment, principal collections are reinvested into new assets;
-    // during controlled accumulation they are held in the funding account. Either
-    // way pool principal is withheld from the waterfall (`principal_diverted`).
-    // Recoveries are CASH and always flow through the waterfall.
+    // During controlled accumulation (`principal_diverted`), pool principal is
+    // withheld in the funding account; during reinvestment, `reinvested_cash`
+    // is subtracted explicitly. Recoveries are CASH and always flow through
+    // the waterfall.
     let mut principal_available_for_waterfall = if principal_diverted {
         released_recoveries
     } else {

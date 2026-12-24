@@ -131,6 +131,12 @@ impl StochasticPricer {
         instrument: &StructuredCredit,
         context: &MarketContext,
     ) -> Result<PreparedRun> {
+        if instrument.frequency.months().is_none() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "stochastic pricing requires a month-based payment frequency, got {:?}",
+                instrument.frequency
+            )));
+        }
         // Fail fast on invalid default specs and keep the built model so the
         // per-path hot loops can assume a validated, already-built spec.
         let default_model = PreparedDefault::new(&self.config.tree_config.default_spec)?;

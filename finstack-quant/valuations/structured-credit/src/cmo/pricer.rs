@@ -6,7 +6,11 @@
 #[cfg(test)]
 use super::types::CmoTranche;
 use super::types::{AgencyCmo, CmoTrancheType};
+#[cfg(test)]
 use super::waterfall::execute_waterfall_with_principal_breakdown;
+use super::waterfall::{
+    execute_validated_waterfall_with_principal_breakdown, validate_pac_schedules,
+};
 use crate::structured_credit::assumptions::CMO_COLLATERAL_DEFAULTS;
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
@@ -90,6 +94,7 @@ pub(crate) fn tranche_cashflows_on(
     let collateral_cfs = generate_cashflows(collateral, as_of, max_periods)?;
 
     let mut waterfall = cmo.waterfall.clone();
+    validate_pac_schedules(&waterfall)?;
 
     let mut tranche_cfs = Vec::new();
     cmo.reference_tranche()?;
@@ -105,7 +110,7 @@ pub(crate) fn tranche_cashflows_on(
         // The waterfall accrues on beginning IO notional and applies collateral
         // survival to that notional only after allocating this period's cash.
         let collateral_survival = collateral_survival(cf.beginning_balance, cf.ending_balance);
-        let result = execute_waterfall_with_principal_breakdown(
+        let result = execute_validated_waterfall_with_principal_breakdown(
             &mut waterfall,
             cf.scheduled_principal,
             cf.prepayment,

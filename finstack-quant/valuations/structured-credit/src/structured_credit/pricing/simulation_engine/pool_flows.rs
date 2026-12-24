@@ -339,11 +339,10 @@ pub(super) fn calculate_pool_flows_with_rates(
         // next period on, its level payment recast on the re-performing
         // balance.
         if let Some(spec) = state.pool_state.liquidation[i] {
-            let months = i32::try_from(spec.months_to_resolution).map_err(|_| {
-                finstack_quant_core::Error::Validation(
-                    "liquidation resolution months exceed supported range".into(),
-                )
-            })?;
+            let months = super::period_helpers::months_i32(
+                spec.months_to_resolution,
+                "liquidation resolution months",
+            )?;
             let anchor = state.pool_state.acquisition_dates[i].unwrap_or(state.closing_date);
             if request.pay_date < anchor.add_months(months)? {
                 continue;
@@ -361,13 +360,13 @@ pub(super) fn calculate_pool_flows_with_rates(
             }
             if liquidated > 0.0 {
                 // Dated so the deal's recovery lag lands the release today.
-                let claim_date = request.pay_date.add_months(
-                    -i32::try_from(state.recovery_lag_months).map_err(|_| {
-                        finstack_quant_core::Error::Validation(
-                            "recovery lag months exceed supported range".into(),
-                        )
-                    })?,
-                )?;
+                let claim_date =
+                    request
+                        .pay_date
+                        .add_months(-super::period_helpers::months_i32(
+                            state.recovery_lag_months,
+                            "recovery lag months",
+                        )?)?;
                 workout_claims.push((
                     claim_date,
                     Money::from_model_value(proceeds, currency)?,
@@ -621,6 +620,14 @@ pub(super) fn calculate_pool_flows_with_rates(
         if default_amt >= balance * (1.0 - 1e-10) {
             state.pool_state.defaulted[i] = true;
             state.pool_state.balances[i] = 0.0;
+            if delinquency.is_some() {
+                state.pool_state.delinquent[i]
+                    .iter_mut()
+                    .for_each(|bucket| *bucket = 0.0);
+                state.pool_state.arrears_interest[i] = 0.0;
+                state.pool_state.arrears_principal[i] = 0.0;
+                state.pool_state.advances[i] = 0.0;
+            }
             continue;
         }
 
@@ -687,15 +694,13 @@ pub(super) fn calculate_pool_flows_with_rates(
                         let shift = if spec.workout_months == 0 {
                             0
                         } else {
-                            i32::try_from(spec.workout_months).map_err(|_| {
-                                finstack_quant_core::Error::Validation(
-                                    "workout months exceed supported range".into(),
-                                )
-                            })? - i32::try_from(state.recovery_lag_months).map_err(|_| {
-                                finstack_quant_core::Error::Validation(
-                                    "recovery lag months exceed supported range".into(),
-                                )
-                            })?
+                            super::period_helpers::months_i32(
+                                spec.workout_months,
+                                "workout months",
+                            )? - super::period_helpers::months_i32(
+                                state.recovery_lag_months,
+                                "recovery lag months",
+                            )?
                         };
                         let claim_date = request.pay_date.add_months(shift)?;
                         total_default = total_default
@@ -713,11 +718,10 @@ pub(super) fn calculate_pool_flows_with_rates(
                     let extended = performing_at_maturity * extension_prob;
                     if extended > 0.0 {
                         state.pool_state.maturities[i] = state.pool_state.maturities[i]
-                            .add_months(i32::try_from(spec.extension_months).map_err(|_| {
-                                finstack_quant_core::Error::Validation(
-                                    "extension months exceed supported range".into(),
-                                )
-                            })?)?;
+                            .add_months(super::period_helpers::months_i32(
+                                spec.extension_months,
+                                "extension months",
+                            )?)?;
                         if let Some(extension_rate) = spec.extension_rate {
                             // An all-in modification rate: the extended
                             // balance no longer floats.
@@ -1082,15 +1086,23 @@ pub(super) fn calculate_pool_flows_with_rates(
             }
         }
 
-        // Workout fee: the special servicer's cut of the P&I collected on
-        // a loan in special servicing at the period's opening, taken from
-        // its interest first, then its principal.
+        // Workout fee: the special servicer's cut of current-period performing
+        // P&I collected on a loan in special servicing at the period's opening
+        // (interest + scheduled principal + prepayment; excludes cured-arrears
+        // repayments routed via `to_trust`), taken from interest first, then
+        // scheduled principal, then prepayment.
         if serviced_bop && request.special_servicing.workout > 0.0 {
-            let collected = interest.amount() + scheduled_principal + prepay_amt;
+            let scheduled_collected = match (open_cached, after_scheduled_cached) {
+                (Some(open), Some(after)) => {
+                    open.checked_sum_exact([after.checked_neg()])?.amount()
+                }
+                _ => scheduled_principal,
+            };
+            let collected = interest.amount() + scheduled_collected + prepay_amt;
             let fee = collected.max(0.0) * request.special_servicing.workout.clamp(0.0, 1.0);
             let from_interest = fee.min(interest.amount().max(0.0));
             let rem = fee - from_interest;
-            let from_scheduled = rem.min(scheduled_principal.max(0.0));
+            let from_scheduled = rem.min(scheduled_collected.max(0.0));
             let from_prepay = (rem - from_scheduled).min(prepay_amt.max(0.0));
             total_interest =
                 total_interest.checked_sub(Money::from_model_value(from_interest, currency)?)?;

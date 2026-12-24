@@ -318,7 +318,11 @@ impl AssetBackedFacility {
         facility: &TrancheCashflows,
         commitment_end: Date,
     ) -> finstack_quant_core::Result<Vec<(Date, Money)>> {
-        let fee_bp = self.commitment_fee_bp.to_f64().unwrap_or_default();
+        let fee_bp = self.commitment_fee_bp.to_f64().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "ABF commitment_fee_bp cannot be represented as f64".into(),
+            )
+        })?;
         if fee_bp <= 0.0 {
             return Ok(Vec::new());
         }

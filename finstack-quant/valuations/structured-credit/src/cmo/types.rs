@@ -80,7 +80,8 @@ impl PacCollar {
     /// * `lower_speed_multiplier` - Lower collar speed as a multiple of the
     ///   standard PSA curve (`1.0` = 100% PSA).
     /// * `upper_speed_multiplier` - Upper collar speed as a multiple of the
-    ///   standard PSA curve; at least `lower_speed_multiplier`.
+    ///   standard PSA curve; must be at least `lower_speed_multiplier` (enforced
+    ///   by [`PacSchedule::validate`], not this constructor).
     pub fn new(lower_speed_multiplier: f64, upper_speed_multiplier: f64) -> Self {
         Self {
             lower_speed_multiplier,

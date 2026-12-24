@@ -14,6 +14,13 @@ use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 
+/// Convert a month count to `i32`, returning a validation error on overflow.
+pub(super) fn months_i32(months: u32, label: &str) -> Result<i32> {
+    i32::try_from(months).map_err(|_| {
+        finstack_quant_core::Error::Validation(format!("{label} exceed supported range"))
+    })
+}
+
 /// Fixing date of the collateral coupon period starting at `accrual_start`, and
 /// whether the index has published that fixing by the valuation date.
 ///

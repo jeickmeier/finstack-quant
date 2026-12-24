@@ -281,7 +281,7 @@ impl ScenarioCollector {
                 .collect(),
             unfunded_paths: 0,
             draw_stats: OnlineStats::new(),
-            option_cost_sum: track_option_cost.then_some(-0.0),
+            option_cost_sum: track_option_cost.then_some(0.0),
             option_costs: Vec::with_capacity(if track_option_cost { num_paths } else { 0 }),
         })
     }

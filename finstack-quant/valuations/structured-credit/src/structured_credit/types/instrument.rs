@@ -30,11 +30,13 @@ impl CashflowScheduleSource for StructuredCredit {
         context: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        let mut tranches = self.run_simulation(context, as_of)?.tranches;
         let detailed_flows = self
-            .run_simulation(context, as_of)?
             .tranches
-            .into_values()
-            .flat_map(|result| result.detailed_flows.into_iter())
+            .tranches
+            .iter()
+            .filter_map(|tranche| tranches.remove(tranche.id.as_str()))
+            .flat_map(|result| result.detailed_flows)
             .collect();
         let projected_fixings = self.collect_projected_fixings(context, as_of)?;
         self.projected_schedule(detailed_flows, projected_fixings)
