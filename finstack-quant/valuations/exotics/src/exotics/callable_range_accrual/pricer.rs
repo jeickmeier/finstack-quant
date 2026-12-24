@@ -474,7 +474,7 @@ fn build_schedule(
         if t > 0.0 {
             if event.is_observation {
                 // Term reference rate over [t, t + index_tenor].
-                event.forward_coeffs = term_forward.period_coeffs(t, index_tenor)?;
+                event.forward_coeffs = term_forward.period_coeffs(t, index_tenor, index_tenor)?;
             }
             events.push(event);
             event_times.push(t);

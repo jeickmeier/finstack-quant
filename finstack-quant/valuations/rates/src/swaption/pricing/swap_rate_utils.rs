@@ -64,7 +64,10 @@ fn test_bond_price_exact_a_reproduces_curve_non_flat() {
         (2.5, 2.5, 0.047590958087858175, 0.8935823366906183),
         (4., 3., 0.044227582159358646, 0.8902617531428597),
     ] {
-        let price = fwd.period_coeffs(t, tau).expect("curve").discount_factor(r);
+        let price = fwd
+            .period_coeffs(t, tau, tau)
+            .expect("curve")
+            .discount_factor(r);
         assert!(
             (price - expected).abs() < 1e-9,
             "t={t}, tenor={tau}, price={price}"
@@ -105,7 +108,7 @@ fn test_bond_price_reprices_curve_at_t0() {
     .unwrap();
     for (maturity, expected) in bonds {
         let price = fwd
-            .period_coeffs(0., maturity)
+            .period_coeffs(0., maturity, maturity)
             .expect("curve")
             .discount_factor(0.025);
         assert!(

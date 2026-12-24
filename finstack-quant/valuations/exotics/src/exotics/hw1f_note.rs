@@ -364,11 +364,11 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
         let index_end =
             spec.index_tenor
                 .add_to_date(proj_start, None, BusinessDayConvention::Unadjusted)?;
-        let tenor_years =
+        let accrual_tau =
             spec.day_count
                 .year_fraction(proj_start, index_end, DayCountContext::default())?;
         let projected_index_rate =
-            forward_curve.rate_between_dates(proj_start, index_end, tenor_years)?;
+            forward_curve.rate_between_dates(proj_start, index_end, accrual_tau)?;
 
         if start > as_of {
             let fixing_time = model_time(as_of, start);
@@ -379,9 +379,11 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
                     spec.id.as_str()
                 )));
             }
+            let model_tau = model_time(as_of, index_end) - fixing_time;
             event_times.push(fixing_time);
-            let coeffs = term_forward.period_coeffs(fixing_time, tenor_years)?;
-            let discount_forward = term_forward.curve_forward(fixing_time, tenor_years)?;
+            let coeffs = term_forward.period_coeffs(fixing_time, model_tau, accrual_tau)?;
+            let discount_forward =
+                term_forward.curve_forward(fixing_time, model_tau, accrual_tau)?;
             let basis = projected_index_rate - discount_forward;
             events.push(CouponEvent {
                 payment_date: end,
