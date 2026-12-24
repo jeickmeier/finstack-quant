@@ -14,7 +14,7 @@ pub const Z_SPREAD_SOLVER_TOLERANCE: f64 = 1e-12;
 
 /// Solver tolerance for YTM calculations (decimal yield).
 ///
-/// Market standard: 0.1 bp = 1e-6 in decimal terms.
+/// Solver tolerance: 0.01 bp = 1e-6 in decimal terms (0.1 bp = 1e-5).
 /// YTM is quoted in bp to 1 decimal place.
 pub const YTM_SOLVER_TOLERANCE: f64 = 1e-6;
 

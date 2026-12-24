@@ -393,7 +393,7 @@ impl StructuredCredit {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
-        let cashflows = (self).tranche_cashflows(tranche_id, market, as_of)?;
+        let cashflows = self.tranche_cashflows(tranche_id, market, as_of)?;
         let effective_as_of = self.resolve_pricing_as_of(market, as_of);
         self.value_tranche_cashflows(&cashflows, market, effective_as_of)
     }

@@ -185,7 +185,7 @@ pub fn tranche_oas(
     let tranche = deal.tranches.require(tranche_id)?;
     // Prices are per CURRENT face (the factor-adjusted quote basis).
     let current_balance = tranche.current_balance.amount();
-    let base_cashflows = (deal).tranche_cashflows(tranche_id, market, as_of)?;
+    let base_cashflows = deal.tranche_cashflows(tranche_id, market, as_of)?;
     let quote = super::super::quote::SettlementQuote::for_tranche(
         deal,
         as_of,

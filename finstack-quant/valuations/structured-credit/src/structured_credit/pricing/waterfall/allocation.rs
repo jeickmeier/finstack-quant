@@ -402,10 +402,6 @@ pub(super) fn water_fill_allocation(total_units: i64, weights: &[f64], caps: &[i
     alloc
 }
 
-/// Evaluate coverage tests.
-///
-/// `principal_collections` is the cash component of the OC numerator
-/// (standard CLO par-OC counts only principal proceeds, never interest).
 /// Whether a payment calculation pays PRINCIPAL rather than interest.
 ///
 /// The waterfall's own classification, decided in exactly one place.
