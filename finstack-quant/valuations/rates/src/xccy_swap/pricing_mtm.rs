@@ -24,6 +24,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxQuery;
 use finstack_quant_valuations_core::instruments::ResettingSide;
@@ -88,13 +89,7 @@ pub(crate) fn pv_mtm_reset_raw(
     context: &finstack_quant_core::market_data::context::MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    let (flows, _) = project_mtm_cashflows(swap, resetting_side, context, as_of)?;
-    let fx = context.fx().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "XccySwap '{}': MtM-reset PV requires an FxMatrix in the MarketContext",
-            swap.id
-        ))
-    })?;
+    let (flows, _, fx) = project_mtm_cashflows(swap, resetting_side, context, as_of)?;
     let (constant_leg, resetting_leg) = swap.partition_legs(resetting_side)?;
     let constant_discount = context.get_discounting(&constant_leg.leg.discount_curve_id)?;
     let resetting_discount = context.get_discounting(&resetting_leg.leg.discount_curve_id)?;
@@ -144,14 +139,15 @@ pub(crate) fn pv_mtm_reset_raw(
 ///    corresponding rebalancing — under CIP no-vol the constant-currency half of the
 ///    funding FX swap is PV-fair, so we don't double-count it.
 /// 4. Final principal exchange at `T_n` with amount `sign * N_n^R` (kind `Notional`).
-fn project_mtm_cashflows(
+fn project_mtm_cashflows<'a>(
     swap: &XccySwap,
     resetting_side: ResettingSide,
-    context: &finstack_quant_core::market_data::context::MarketContext,
+    context: &'a finstack_quant_core::market_data::context::MarketContext,
     as_of: Date,
 ) -> Result<(
     Vec<finstack_quant_core::cashflow::CashFlow>,
     finstack_quant_cashflows::builder::CashFlowMeta,
+    &'a finstack_quant_core::money::fx::FxMatrix,
 )> {
     use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
     use finstack_quant_core::money::fx::FxQuery;
@@ -303,7 +299,7 @@ fn project_mtm_cashflows(
             .build()?
     });
 
-    let spread_c = constant_leg.leg.spread_bp.as_f64() / 10_000.0;
+    let spread_c = constant_leg.leg.spread_bp.as_f64() * ONE_BASIS_POINT;
     let constant_final_end = constant_periods.last().map(|period| period.accrual_end);
     for period in &constant_periods {
         if period.payment_date <= as_of {
@@ -339,7 +335,7 @@ fn project_mtm_cashflows(
         );
     }
 
-    let spread_decimal = resetting_leg.leg.spread_bp.as_f64() / 10_000.0;
+    let spread_decimal = resetting_leg.leg.spread_bp.as_f64() * ONE_BASIS_POINT;
 
     let mut n_r_prev = n_r_initial;
     let resetting_final_end = resetting_periods.last().map(|period| period.accrual_end);
@@ -470,6 +466,7 @@ fn project_mtm_cashflows(
             untracked_principal: true,
             ..Default::default()
         },
+        fx,
     ))
 }
 
@@ -479,7 +476,7 @@ pub(crate) fn mtm_cashflow_schedule(
     context: &finstack_quant_core::market_data::context::MarketContext,
     as_of: Date,
 ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-    let (flows, meta) = project_mtm_cashflows(swap, resetting_side, context, as_of)?;
+    let (flows, meta, _) = project_mtm_cashflows(swap, resetting_side, context, as_of)?;
     let (_, resetting_leg) = swap.partition_legs(resetting_side)?;
     finstack_quant_cashflows::schedule_from_classified_flows(
         flows,

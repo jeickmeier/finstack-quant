@@ -139,16 +139,20 @@ impl MetricSeed for IrsMetricSeed {
     }
 }
 
+/// Quantize model amounts only outside `[1e-20, 1e28)` so typical amounts avoid
+/// a `Decimal` round-trip while subnormal/extreme magnitudes are normalized.
 #[inline]
-fn round_model_amount(raw: f64) -> Result<f64> {
+fn normalize_model_amount(raw: f64) -> Result<f64> {
     if raw == 0.0 || (raw.is_finite() && raw.abs() >= 1.0e-20 && raw.abs() < 1.0e28) {
         Ok(raw)
     } else {
-        Ok(
-            finstack_quant_core::decimal::f64_to_decimal_model_value(raw)?
-                .to_f64()
-                .unwrap_or(raw),
-        )
+        finstack_quant_core::decimal::f64_to_decimal_model_value(raw)?
+            .to_f64()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "normalized model amount {raw} could not be converted back to f64"
+                ))
+            })
     }
 }
 
@@ -450,7 +454,7 @@ impl IrsRateView {
                             let r = fwd.rate_between(t1, t2, index_alpha)?;
                             (r, None)
                         };
-                        let amount = round_model_amount(
+                        let amount = normalize_model_amount(
                             swap.notional.amount() * (rate + spread_decimal) * yf,
                         )?;
                         base_float_flows.push((disc_idx, amount));
@@ -725,7 +729,7 @@ impl IrsRateView {
             } else {
                 let r = self.eval_period_rate_cached(fwd, period, &mut prev_end)?;
                 let raw = self.notional_amount * (r + self.spread_decimal) * period.yf;
-                amounts.push(round_model_amount(raw)?);
+                amounts.push(normalize_model_amount(raw)?);
             }
         }
         Ok(amounts)
@@ -835,7 +839,7 @@ impl IrsRateView {
                                     period,
                                     &mut prev_end,
                                 )?;
-                                round_model_amount(
+                                normalize_model_amount(
                                     self.notional_amount * (r + self.spread_decimal) * period.yf,
                                 )?
                             };
@@ -877,7 +881,7 @@ impl IrsRateView {
                                     period,
                                     &mut prev_end,
                                 )?;
-                                round_model_amount(
+                                normalize_model_amount(
                                     self.notional_amount * (r + self.spread_decimal) * period.yf,
                                 )?
                             };
@@ -1076,10 +1080,10 @@ pub(crate) fn try_analytical_rate_dv01(
                 let r_up = elementary::expm1(ell_base + d_ell) / period.index_alpha;
                 let r_dn = elementary::expm1(ell_base - d_ell) / period.index_alpha;
                 (
-                    round_model_amount(
+                    normalize_model_amount(
                         view.notional_amount * (r_up + view.spread_decimal) * period.yf,
                     )?,
-                    round_model_amount(
+                    normalize_model_amount(
                         view.notional_amount * (r_dn + view.spread_decimal) * period.yf,
                     )?,
                 )
@@ -1099,26 +1103,26 @@ pub(crate) fn try_analytical_rate_dv01(
     let buckets = &defaults.dv01_buckets_years;
     validate_buckets_strictly_increasing(buckets)?;
 
-    let mut stack_net = [0.0_f64; 256];
+    let mut stack_net = [NeumaierAccumulator::new(); 256];
     let mut heap_net = if n_dates > 256 {
-        vec![0.0_f64; n_dates]
+        vec![NeumaierAccumulator::new(); n_dates]
     } else {
         Vec::new()
     };
-    let net_amounts: &mut [f64] = if n_dates <= 256 {
+    let net_amounts: &mut [NeumaierAccumulator] = if n_dates <= 256 {
         &mut stack_net[..n_dates]
     } else {
         heap_net.as_mut_slice()
     };
     for &(disc_idx, amt) in view.fixed_flows.iter() {
-        net_amounts[disc_idx] += fixed_sign * amt;
+        net_amounts[disc_idx].add(fixed_sign * amt)?;
     }
     for &(disc_idx, amt) in view.base_float_flows.iter() {
-        net_amounts[disc_idx] += float_sign * amt;
+        net_amounts[disc_idx].add(float_sign * amt)?;
     }
     let mut disc_entries: Vec<(f64, f64)> = Vec::with_capacity(n_dates);
     for k in 0..n_dates {
-        let pv = net_amounts[k] * view.unique_disc_dfs[k] * shock_mult;
+        let pv = net_amounts[k].get_total()? * view.unique_disc_dfs[k] * shock_mult;
         if disc_times[k] > 0.0 && pv != 0.0 {
             disc_entries.push((disc_times[k], pv));
         }
@@ -1204,10 +1208,10 @@ pub(crate) fn try_analytical_rate_dv01(
             let d_ell = delta_r * (w2 * t2 - w1 * t1);
             let r_up = elementary::expm1(ell_base + d_ell) / period.index_alpha;
             let r_dn = elementary::expm1(ell_base - d_ell) / period.index_alpha;
-            let amt_up = round_model_amount(
+            let amt_up = normalize_model_amount(
                 view.notional_amount * (r_up + view.spread_decimal) * period.yf,
             )?;
-            let amt_dn = round_model_amount(
+            let amt_dn = normalize_model_amount(
                 view.notional_amount * (r_dn + view.spread_decimal) * period.yf,
             )?;
             acc.add((amt_up - amt_dn) * fwd_scale * view.unique_disc_dfs[period.disc_idx])?;

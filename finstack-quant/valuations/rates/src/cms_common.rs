@@ -341,11 +341,19 @@ pub fn par_annuity(rate: f64, tenor_years: f64, m: f64) -> Result<f64> {
             "par_annuity requires 1 + rate / m > 0, got rate={rate}, m={m}"
         )));
     }
-    if rate.abs() < 1e-9 {
-        return Ok(tenor_years);
+    let n = tenor_years * m;
+    let x = rate / m;
+    // Match `annuity_weight`: fourth-order series avoids cancellation and the
+    // discontinuity of a hard cutoff near zero.
+    if (n * x).abs() < 1e-3 {
+        let c1 = -(n + 1.0) / 2.0;
+        let c2 = (n + 1.0) * (n + 2.0) / 6.0;
+        let c3 = -(n + 1.0) * (n + 2.0) * (n + 3.0) / 24.0;
+        let c4 = (n + 1.0) * (n + 2.0) * (n + 3.0) * (n + 4.0) / 120.0;
+        return Ok(tenor_years * (1.0 + x * (c1 + x * (c2 + x * (c3 + x * c4)))));
     }
-    let discount = compounding_factor.powf(-tenor_years * m);
-    Ok((1.0 - discount) / rate)
+    let one_minus_discount = -(-n * x.ln_1p()).exp_m1();
+    Ok(one_minus_discount / rate)
 }
 
 /// ACT/365F year fraction from `start` to `end`, signed when payment precedes swap start.
