@@ -1181,7 +1181,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/convertible_greeks.schema.json",
-      "bytes": 1342,
+      "bytes": 1375,
       "kind": "output",
       "path": "schemas/results/1/convertible_greeks.schema.json",
       "summary": "Tree price and Greeks of a convertible bond.",

@@ -2373,7 +2373,6 @@ export interface ConvertibleGreeks {
    * Vega (volatility sensitivity per 1% vol move)
    */
   vega: number;
-  [k: string]: unknown;
 }
 /**
  * Price, delta, parity, conversion premium, regime and bond floor of a convertible at a ladder of share prices.

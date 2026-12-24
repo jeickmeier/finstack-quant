@@ -5634,7 +5634,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/convertible_greeks.schema.json",
             "type_name": "ConvertibleGreeks",
             "kind": "output",
-            "bytes": 1342
+            "bytes": 1375
           },
           {
             "path": "schemas/results/1/convertible_spot_ladder.schema.json",
@@ -11871,7 +11871,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/convertible_greeks.schema.json",
             "type_name": "ConvertibleGreeks",
             "kind": "output",
-            "bytes": 1342
+            "bytes": 1375
           },
           {
             "domain": "valuations",

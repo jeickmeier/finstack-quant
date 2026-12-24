@@ -21,6 +21,7 @@ use super::super::types::{DrawRepaySpec, RevolvingCredit};
 /// reset dates), enabling cashflow generation and survival probability
 /// computation.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ThreeFactorPathData {
     /// Utilization trajectory at each payment date [0, 1]
     pub utilization_path: Vec<f64>,
