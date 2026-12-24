@@ -141,22 +141,45 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
             t_end,
             ..
         } = *inputs;
+        let series = match self.trs.fixing_series_id.as_deref() {
+            Some(id) => match context.get_series(id) {
+                Ok(series) => Some(series),
+                Err(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::NotFound { .. },
+                )) => None,
+                Err(err) => return Err(err),
+            },
+            None => None,
+        };
         // A held level comes first: the series can record a later observation
         // that a roll of the opening market does not know.
-        let recorded = |date: Date| -> Option<f64> {
-            let held = self.trs.theta_fixings.iter().find(|(d, _)| *d == date);
-            held.map(|&(_, level)| level).or_else(|| {
-                let series = context
-                    .get_series(self.trs.fixing_series_id.as_ref()?)
-                    .ok()?;
-                series.get_value_exact(date).ok()
-            })
+        let recorded = |date: Date| -> Result<Option<f64>> {
+            if let Some(&(_, level)) = self.trs.theta_fixings.iter().find(|(d, _)| *d == date) {
+                return Ok(Some(level));
+            }
+            let Some(series) = series else {
+                return Ok(None);
+            };
+            match series.get_value_exact(date) {
+                Ok(level) => Ok(Some(level)),
+                Err(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::NotFound { .. },
+                )) => Ok(None),
+                Err(err) => Err(err),
+            }
         };
         let fixing = |date: Date| -> Result<f64> {
-            let level = if let Some(level) = recorded(date) {
+            let level = if let Some(level) = recorded(date)? {
                 level
             } else if let Some(id) = &self.trs.fixing_series_id {
-                context.get_series(id)?.get_value_exact(date)?
+                return Err(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::NotFound {
+                        id: match series {
+                            Some(_) => format!("series '{id}' observation on {date}"),
+                            None => id.to_string(),
+                        },
+                    },
+                ));
             } else if date == self.trs.schedule.reset_date_for(self.trs.schedule.start)? {
                 self.trs.initial_level.ok_or_else(|| {
                     finstack_quant_core::Error::Validation(format!(
@@ -180,7 +203,7 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
         let known = context.get_information_date(inputs.as_of);
         let completed = period_end <= inputs.as_of
             || (period_end <= known
-                && (recorded(period_end).is_some()
+                && (recorded(period_end)?.is_some()
                     || self.trs.schedule.payment_date_for(period_end)? <= known));
         if completed {
             return Ok(fixing(period_end)? / fixing(period_start)? - 1.0);

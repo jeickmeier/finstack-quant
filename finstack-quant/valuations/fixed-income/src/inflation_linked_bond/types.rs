@@ -687,7 +687,7 @@ impl InflationLinkedBond {
         //   df = (1 + y/f)^(-f*t)  then  r_ann = df^(-1/t) - 1
         //
         // For annual frequency, Periodic(1) == Annual, so no correction is applied.
-        let t = self.years_to_maturity(as_of).unwrap_or(1.0).max(1e-6); // guard against zero / expired bond
+        let t = self.years_to_maturity(as_of)?.max(1e-6); // guard against zero / expired bond
 
         let n_f = self.frequency.payments_per_year()?.max(1.0);
         // ILB coupon frequencies are always an integer number of periods per

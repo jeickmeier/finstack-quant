@@ -173,12 +173,7 @@ impl RevolvingCredit {
         )?;
 
         if let Some(calendar_id) = self.calendar_id.as_deref() {
-            validation::require_with(calendar_by_id_strict(calendar_id).is_ok(), || {
-                format!(
-                    "RevolvingCredit {} unknown calendar_id '{calendar_id}'",
-                    self.id
-                )
-            })?;
+            calendar_by_id_strict(calendar_id)?;
         }
 
         validate_step_dates(

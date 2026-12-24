@@ -517,17 +517,14 @@ impl BondRateView {
                 .has_price_driver();
 
         let mut base_pv: Option<f64> = None;
-        let floating = bond.cashflow_spec.floating_rate_spec().map(|spec| {
+        let floating = if let Some(spec) = bond.cashflow_spec.floating_rate_spec() {
             let projection = &spec.forward_curve_id;
             let source = market
                 .get_overnight_projection_source(projection)
                 .unwrap_or(projection)
                 .clone();
             let (compiled, compiled_pv) = if can_direct_discount {
-                match compile_floating_bond_view(bond, schedule.as_ref(), market, as_of, &source)
-                    .ok()
-                    .flatten()
-                {
+                match compile_floating_bond_view(bond, schedule.as_ref(), market, as_of, &source)? {
                     Some((view, pv)) => (Some(view), pv),
                     None => (None, None),
                 }
@@ -537,7 +534,7 @@ impl BondRateView {
             if compiled_pv.is_some() {
                 base_pv = compiled_pv;
             }
-            Arc::new(FloatingProjection {
+            Some(Arc::new(FloatingProjection {
                 plan,
                 source,
                 conditioned: market
@@ -545,8 +542,10 @@ impl BondRateView {
                     .is_ok_and(|curve| curve.base_date() != as_of)
                     .then(OnceLock::new),
                 compiled,
-            })
-        });
+            }))
+        } else {
+            None
+        };
 
         let direct_fixed = if can_direct_discount
             && floating.is_none()
@@ -713,44 +712,44 @@ fn triangular_integral(
     prev: Option<f64>,
     target: f64,
     next: Option<f64>,
-) -> f64 {
+) -> finstack_quant_core::Result<f64> {
     let flat = -rate;
     let mut sum = NeumaierAccumulator::default();
     if let Some(p) = prev {
         if t <= p {
-            return 0.0;
+            return Ok(0.0);
         }
-        let _ = sum.add(0.0);
+        sum.add(0.0)?;
         let coeff_up = -rate / (target - p);
         let val_p = coeff_up * (2.0 * p - p);
         let slope_p = 2.0 * coeff_up;
         if t < target {
             let width = t - p;
-            let _ = sum.add(width * (val_p + 0.5 * slope_p * width));
-            return sum.get_total().unwrap_or(0.0);
+            sum.add(width * (val_p + 0.5 * slope_p * width))?;
+            return sum.get_total();
         }
         let width_up = target - p;
-        let _ = sum.add(width_up * (val_p + 0.5 * slope_p * width_up));
+        sum.add(width_up * (val_p + 0.5 * slope_p * width_up))?;
     } else {
         if t < target {
-            return t * flat;
+            return Ok(t * flat);
         }
-        let _ = sum.add(target * flat);
+        sum.add(target * flat)?;
     }
     if let Some(n) = next {
         if t >= n {
-            return 0.0;
+            return Ok(0.0);
         }
         let coeff_dn = rate / (n - target);
         let val_t = coeff_dn * (2.0 * target - n);
         let slope_t = 2.0 * coeff_dn;
         let width = t - target;
-        let _ = sum.add(width * (val_t + 0.5 * slope_t * width));
+        sum.add(width * (val_t + 0.5 * slope_t * width))?;
     } else {
         let width = t - target;
-        let _ = sum.add(width * flat);
+        sum.add(width * flat)?;
     }
-    sum.get_total().unwrap_or(0.0)
+    sum.get_total()
 }
 
 fn analytical_disc_series(
@@ -817,8 +816,8 @@ fn analytical_disc_series(
             } else {
                 let amount = dated_flows[idx].1;
                 let base_df = base_dfs[idx];
-                let exp_up = triangular_integral(t, rate_up, prev, target_time, next);
-                let exp_dn = triangular_integral(t, rate_dn, prev, target_time, next);
+                let exp_up = triangular_integral(t, rate_up, prev, target_time, next)?;
+                let exp_dn = triangular_integral(t, rate_dn, prev, target_time, next)?;
                 let df_up = base_df * exp_up.exp();
                 let df_dn = base_df * exp_dn.exp();
                 up_acc.add(amount * df_up)?;
@@ -1048,8 +1047,14 @@ fn try_fast_float_bond_bucketed_dv01(
         let series_id = finstack_quant_core::market_data::fixings::fixing_series_id(
             rate_spec.index_id.as_str(),
         );
-        if let Ok(series) = context.curves.get_series(series_id.as_str()) {
-            minimal_market = minimal_market.insert_series(series.clone());
+        match context.curves.get_series(series_id.as_str()) {
+            Ok(series) => {
+                minimal_market = minimal_market.insert_series(series.clone());
+            }
+            Err(finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
+                ..
+            })) => {}
+            Err(err) => return Err(err),
         }
     }
 

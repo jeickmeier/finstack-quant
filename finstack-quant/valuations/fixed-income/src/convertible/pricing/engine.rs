@@ -285,11 +285,13 @@ pub(super) fn prepare_for_pricing(
             finstack_quant_core::dates::DayCountContext::default(),
         )?;
         let df_short = discount_curve.df_between_dates(as_of, next_day)?;
-        if df_short > 0.0 {
-            -df_short.ln() / epsilon
-        } else {
-            0.0
+        if !(df_short > 0.0 && df_short.is_finite()) {
+            return Err(Error::Validation(format!(
+                "convertible pricing requires a positive finite short-term discount factor, \
+                 got {df_short}"
+            )));
         }
+        -df_short.ln() / epsilon
     } else {
         0.0
     };
@@ -941,7 +943,10 @@ pub(crate) fn calculate_convertible_greeks_with_model(
         let price_vol_down =
             match price_convertible_bond_with_model(&bond_down, market, as_of, model) {
                 Ok(price) => price.amount(),
-                Err(Error::Validation(_)) => {
+                Err(Error::Validation(msg))
+                    if msg.contains("CRR probability")
+                        || msg.contains("CRR evolution is degenerate") =>
+                {
                     // All other inputs already priced successfully. A lower quote
                     // can violate the lattice's drift/probability constraint.
                     vol_down = inputs.volatility;

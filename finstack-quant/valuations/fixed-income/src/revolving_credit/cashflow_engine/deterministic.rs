@@ -703,7 +703,12 @@ impl<'a> CashflowEngine<'a> {
             return Ok(());
         }
 
-        let fee_bp = term_out.term_out_fee_bp.to_f64().unwrap_or_default();
+        let fee_bp = term_out.term_out_fee_bp.to_f64().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit '{}': term_out_fee_bp ({}) is not representable as f64",
+                self.facility.id, term_out.term_out_fee_bp
+            ))
+        })?;
         if conversion > self.as_of && fee_bp > 0.0 {
             let fee = Money::new(converted_balance.amount() * fee_bp * 1e-4, ccy)?;
             if !rc.is_effectively_zero(fee.amount(), ZeroKind::Money(ccy)) {
@@ -724,11 +729,12 @@ impl<'a> CashflowEngine<'a> {
                 .unwrap_or_else(|| finstack_quant_core::dates::WEEKENDS_ONLY_ID.into()),
             stub: self.facility.stub,
             end_of_month: false,
-            payment_lag_days: self
-                .facility
-                .payment_lag_days
-                .try_into()
-                .unwrap_or(i32::MAX),
+            payment_lag_days: i32::try_from(self.facility.payment_lag_days).map_err(|_| {
+                finstack_quant_core::Error::Validation(format!(
+                    "RevolvingCredit '{}': payment_lag_days ({}) exceeds i32 range",
+                    self.facility.id, self.facility.payment_lag_days
+                ))
+            })?,
             adjust_accrual_dates: false,
             roll_rule: RollRule::None,
         };
