@@ -49,7 +49,7 @@ pub(in crate::cds) fn validate_recovery_consistency(
 
 /// Compute time from hazard curve's base date using its day-count and calendar context.
 #[inline]
-pub(super) fn haz_t(surv: &HazardCurve, date: Date) -> Result<f64> {
+pub(crate) fn haz_t(surv: &HazardCurve, date: Date) -> Result<f64> {
     surv.day_count()
         .year_fraction(surv.base_date(), date, surv.day_count_context())
 }

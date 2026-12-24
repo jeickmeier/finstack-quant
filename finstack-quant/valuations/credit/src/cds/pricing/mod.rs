@@ -78,8 +78,8 @@ mod metrics;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use conventions::date_from_hazard_time;
 pub(super) use conventions::validate_recovery_consistency;
+pub(crate) use conventions::{date_from_hazard_time, haz_t};
 pub use engine::PreparedCds;
 pub(crate) use engine::{pv_premium_leg, pv_protection_leg};
 #[cfg(test)]

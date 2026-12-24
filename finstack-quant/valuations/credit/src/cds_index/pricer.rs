@@ -11,8 +11,8 @@
 
 use crate::cds::CreditDefaultSwap;
 use crate::cds::pricing::{
-    coupon_periods, date_from_hazard_time, npv_full, par_legs, pv_premium_leg, pv_protection_leg,
-    risky_pv01,
+    coupon_periods, date_from_hazard_time, haz_t, npv_full, par_legs, pv_premium_leg,
+    pv_protection_leg, risky_pv01,
 };
 use crate::cds_index::{CdsIndex, IndexPricing};
 use crate::constants::credit;
@@ -597,11 +597,7 @@ fn project_cds_flows(
     let mut prev_survival = if as_of <= survival.base_date() {
         1.0
     } else {
-        let t = survival.day_count().year_fraction(
-            survival.base_date(),
-            as_of,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
+        let t = haz_t(survival, as_of)?;
         survival.sp(t)?
     };
     let conditioning_survival = prev_survival.max(f64::EPSILON);
@@ -610,11 +606,7 @@ fn project_cds_flows(
 
     for flow in premiums {
         if matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub) {
-            let t = survival.day_count().year_fraction(
-                survival.base_date(),
-                flow.get_date(),
-                finstack_quant_core::dates::DayCountContext::default(),
-            )?;
+            let t = haz_t(survival, flow.get_date())?;
             let current_survival = survival.sp(t)?;
             let delta_default = (prev_survival - current_survival).max(0.0);
             let conditional_default = delta_default / conditioning_survival;
@@ -666,16 +658,8 @@ fn project_cds_flows(
 }
 
 fn midpoint_default_date(survival: &HazardCurve, start_date: Date, end_date: Date) -> Result<Date> {
-    let t_start = survival.day_count().year_fraction(
-        survival.base_date(),
-        start_date,
-        finstack_quant_core::dates::DayCountContext::default(),
-    )?;
-    let t_end = survival.day_count().year_fraction(
-        survival.base_date(),
-        end_date,
-        finstack_quant_core::dates::DayCountContext::default(),
-    )?;
+    let t_start = haz_t(survival, start_date)?;
+    let t_end = haz_t(survival, end_date)?;
     Ok(date_from_hazard_time(survival, 0.5 * (t_start + t_end)))
 }
 
@@ -1305,5 +1289,26 @@ mod tests {
             d,
             "T+0 settlement is a pass-through of the default date"
         );
+    }
+
+    #[test]
+    fn project_cds_flows_preserves_hazard_day_count_context() -> Result<()> {
+        let base_date = date(2025, 1, 2);
+        let as_of = date(2025, 2, 3);
+        let hazard = HazardCurve::builder("CDX.NA.IG.BUS252")
+            .base_date(base_date)
+            .currency(Currency::USD)
+            .recovery_rate(0.40)
+            .knots([(5.0, 0.02)])
+            .day_count(finstack_quant_core::dates::DayCount::Bus252)
+            .calendar_id("nyse")
+            .build()?;
+        let synthetic = CdsIndex::example()?.to_synthetic_cds()?;
+        let flows = project_cds_flows(&synthetic, &hazard, as_of)?;
+        assert!(
+            !flows.is_empty(),
+            "projected flows should succeed using the hazard curve's Bus/252 calendar context"
+        );
+        Ok(())
     }
 }
