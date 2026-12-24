@@ -263,12 +263,25 @@ pub(in super::super) fn simulate_period(
     let defaulted_collateral_value = super::losses::defaulted_collateral_value(state, waterfall)?;
     super::losses::allocate_realized_loss(state, instrument, pay_date)?;
 
-    // The tests are evaluated on what the executor will see: the waterfall
-    // with this period's hedge payments ranked as fees, and interest proceeds
-    // including call premia, reserve interest and hedge receipts.
+    // Pre-reinvestment/pre-reserve trigger evaluation: runs before
+    // reinvestment purchases and before excess-spread/reserve/funding-account
+    // adjustments so breach outcomes (e.g., `stop_reinvestment`) govern
+    // current-period buying. Apply this period's hedge payments and live AFC
+    // cap so IC denominators match the waterfall's capped interest claims.
     let mut trigger_waterfall = std::borrow::Cow::Borrowed(waterfall);
     if !hedge_flows.payments.is_empty() {
         insert_hedge_payments(trigger_waterfall.to_mut(), &hedge_flows.payments);
+    }
+    if let Some(afc) = instrument
+        .waterfall_rules
+        .as_ref()
+        .and_then(|rules| rules.afc.as_ref())
+    {
+        crate::structured_credit::pricing::resolve::apply_afc_cap(
+            trigger_waterfall.to_mut(),
+            afc,
+            live_afc_cap,
+        );
     }
     let trigger_actions = super::super::triggers::advance(
         state,

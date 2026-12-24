@@ -149,6 +149,13 @@ pub(super) struct TriggerCashInputs {
 
 /// Advance the per-tranche breach/cure states and evaluate the waterfall's
 /// own coverage tests for this period's reinvestment rule.
+///
+/// Timing: evaluated **pre-reinvestment and pre-reserve** (before collateral
+/// purchases, excess-spread capture/draw, reserve release/draw, and funding-
+/// account transfers) so breach consequences control current-period buying.
+/// Callers must pass a waterfall that already reflects this period's hedge
+/// payments and live AFC cap so IC claims agree with `execute_waterfall`
+/// (which later runs on post-account cash).
 pub(super) fn advance(
     state: &mut SimulationState,
     waterfall: &Waterfall,
