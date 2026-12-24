@@ -129,7 +129,7 @@ impl BondValuator {
     ///
     /// Returns `Err` when the grid is invalid, curves are missing, or
     /// schedule/day-count computation fails.
-    pub fn new_with_time_steps(
+    pub(crate) fn new_with_time_steps(
         bond: Bond,
         market: &MarketContext,
         as_of: Date,
