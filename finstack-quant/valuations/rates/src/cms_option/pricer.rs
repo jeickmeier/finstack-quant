@@ -293,6 +293,12 @@ impl Pricer for CmsOptionPricer {
 /// pricer (`replication_pricer`, `ModelKey::StaticReplication`), which captures
 /// convexity to all orders.
 ///
+/// This helper is **lognormal-only** (it scales with `F² · σ² · T`) and
+/// returns `0.0` whenever `forward_rate <= 0.0`, `time_to_fixing <= 0.0`,
+/// `swap_tenor <= 0.0`, or `payments_per_year` is non-finite or non-positive.
+/// It does not compute a normal (Bachelier) convexity adjustment in zero- or
+/// negative-rate regimes.
+///
 /// # References
 ///
 /// - Hagan, P. S. (2003). "Convexity Conundrums: Pricing CMS Swaps, Caps, and Floors."
