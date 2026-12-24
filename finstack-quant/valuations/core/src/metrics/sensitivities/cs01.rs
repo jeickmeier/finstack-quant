@@ -138,7 +138,56 @@ mod parallel_pool {
             (idx < self.actions.len()).then_some(idx)
         }
 
+        fn mark_task_done(&self, idx: usize) {
+            let parallel_done_now = idx < self.parallel_count
+                && self.parallel_remaining.fetch_sub(1, Ordering::AcqRel) == 1;
+            let all_done_now = self.remaining.fetch_sub(1, Ordering::AcqRel) == 1;
+            if all_done_now || parallel_done_now {
+                let mut done = self
+                    .done_lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if all_done_now {
+                    *done = true;
+                }
+                self.done_cv.notify_all();
+            }
+        }
+
         fn execute_task(&self, idx: usize) {
+            struct TaskCompletionGuard<'a> {
+                batch: &'a Cs01Batch,
+                idx: usize,
+                completed: bool,
+            }
+
+            impl Drop for TaskCompletionGuard<'_> {
+                fn drop(&mut self) {
+                    if !self.completed
+                        && let Some(result_slot) = self.batch.results.get(self.idx)
+                    {
+                        let mut slot = result_slot
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if slot.is_none() {
+                            *slot = Some(Err(finstack_quant_core::Error::Calibration {
+                                message: format!(
+                                    "CS01 worker task {} aborted unexpectedly during hazard curve re-calibration",
+                                    self.idx
+                                ),
+                                category: "cs01_rebootstrap".to_string(),
+                            }));
+                        }
+                    }
+                    self.batch.mark_task_done(self.idx);
+                }
+            }
+
+            let mut guard = TaskCompletionGuard {
+                batch: self,
+                idx,
+                completed: false,
+            };
             let action = match &self.actions[idx] {
                 TaskAction::Parallel(bp) => {
                     HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(*bp))
@@ -168,19 +217,7 @@ mod parallel_pool {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 *slot = Some(res);
             }
-            let parallel_done_now = idx < self.parallel_count
-                && self.parallel_remaining.fetch_sub(1, Ordering::AcqRel) == 1;
-            let all_done_now = self.remaining.fetch_sub(1, Ordering::AcqRel) == 1;
-            if all_done_now || parallel_done_now {
-                let mut done = self
-                    .done_lock
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if all_done_now {
-                    *done = true;
-                }
-                self.done_cv.notify_all();
-            }
+            guard.completed = true;
         }
 
         fn wait_parallel(&self) {
@@ -446,6 +483,200 @@ mod parallel_pool {
         batch.wait_all();
         batch.take_range(0, len)
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::recalibration::{
+            DiscountCurveRecalibrationRequest, HazardSpreadRiskBucket,
+            RateMarketRecalibrationRequest,
+        };
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        struct UnwindOnFirstCallProvider {
+            hazard: Arc<HazardCurve>,
+            entered_tx: Mutex<Option<mpsc::Sender<()>>>,
+            release_rx: Mutex<Option<mpsc::Receiver<()>>>,
+        }
+
+        impl RecalibrationProvider for UnwindOnFirstCallProvider {
+            fn rebuild_rate_market(
+                &self,
+                _: &RateMarketRecalibrationRequest,
+            ) -> finstack_quant_core::Result<Arc<MarketContext>> {
+                Err(finstack_quant_core::Error::Validation("unused".into()))
+            }
+
+            fn rebuild_discount_curve(
+                &self,
+                _: &DiscountCurveRecalibrationRequest,
+            ) -> finstack_quant_core::Result<Arc<DiscountCurve>> {
+                Err(finstack_quant_core::Error::Validation("unused".into()))
+            }
+
+            fn rebuild_hazard_curve(
+                &self,
+                req: &HazardRecalibrationRequest,
+            ) -> finstack_quant_core::Result<Arc<HazardCurve>> {
+                if let HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(bp)) = req.action
+                    && bp > 0.0
+                {
+                    if let Some(tx) = self
+                        .entered_tx
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take()
+                    {
+                        let _ = tx.send(());
+                    }
+                    if let Some(rx) = self
+                        .release_rx
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take()
+                    {
+                        let _ = rx.recv_timeout(Duration::from_secs(5));
+                    }
+                    std::panic::resume_unwind(Box::new("simulated worker unwind"));
+                }
+                Ok(Arc::clone(&self.hazard))
+            }
+
+            fn get_hazard_discount_curve_id(
+                &self,
+                _: &HazardCurve,
+            ) -> finstack_quant_core::Result<CurveId> {
+                Ok(CurveId::new("DISC"))
+            }
+
+            fn hazard_spread_risk_buckets(
+                &self,
+                _: &HazardCurve,
+            ) -> finstack_quant_core::Result<Vec<HazardSpreadRiskBucket>> {
+                Ok(Vec::new())
+            }
+        }
+
+        fn make_batch(
+            parallel_count: usize,
+        ) -> finstack_quant_core::Result<(Arc<Cs01Batch>, mpsc::Receiver<()>, mpsc::Sender<()>)>
+        {
+            let as_of = time::macros::date!(2025 - 01 - 01);
+            let hazard = Arc::new(HazardCurve::flat(
+                "CREDIT",
+                as_of,
+                0.02,
+                0.4,
+                DayCount::Act365F,
+            )?);
+            let market = Arc::new(MarketContext::new());
+            let (entered_tx, entered_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel();
+            let provider = Arc::new(UnwindOnFirstCallProvider {
+                hazard: Arc::clone(&hazard),
+                entered_tx: Mutex::new(Some(entered_tx)),
+                release_rx: Mutex::new(Some(release_rx)),
+            });
+            let batch = Cs01Batch::new(
+                BatchCommon {
+                    provider,
+                    hazard,
+                    source_market: Arc::clone(&market),
+                    target_market: market,
+                    discount_curve_id: CurveId::new("DISC"),
+                    doc_clause: None,
+                    cds_valuation_convention: None,
+                    deal_quote_override: None,
+                },
+                vec![TaskAction::Parallel(1.0), TaskAction::Parallel(-1.0)],
+                parallel_count,
+            );
+            Ok((batch, entered_rx, release_tx))
+        }
+
+        #[test]
+        fn completion_guard_wakes_wait_parallel_and_records_error_on_unwind()
+        -> finstack_quant_core::Result<()> {
+            let (batch, entered_rx, release_tx) = make_batch(2)?;
+            // Pre-claim both slots so task 0 runs on the worker and task 1 on the caller.
+            assert_eq!(batch.claim_next(), Some(0));
+            assert_eq!(batch.claim_next(), Some(1));
+            assert_eq!(batch.claim_next(), None);
+
+            let worker_batch = Arc::clone(&batch);
+            let worker = std::thread::spawn(move || worker_batch.execute_task(0));
+            entered_rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("worker entered rebuild_hazard_curve");
+
+            batch.execute_task(1);
+            let trigger = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(20));
+                let _ = release_tx.send(());
+            });
+
+            batch.wait_parallel();
+            assert!(worker.join().is_err(), "worker should have unwound");
+            trigger.join().expect("trigger thread exited");
+            assert_eq!(batch.parallel_remaining.load(Ordering::Acquire), 0);
+            assert_eq!(batch.remaining.load(Ordering::Acquire), 0);
+            assert!(
+                *batch
+                    .done_lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+            );
+            let mut results = batch.take_range(0, 2);
+            let down = results.pop().expect("down result");
+            let up = results.pop().expect("up result");
+            assert!(down.is_ok());
+            let err = up.expect_err("unwound task must record calibration error");
+            assert!(err.to_string().contains("aborted unexpectedly"));
+            Ok(())
+        }
+
+        #[test]
+        fn completion_guard_wakes_wait_all_and_records_error_on_unwind()
+        -> finstack_quant_core::Result<()> {
+            let (batch, entered_rx, release_tx) = make_batch(0)?;
+            assert_eq!(batch.claim_next(), Some(0));
+            assert_eq!(batch.claim_next(), Some(1));
+            assert_eq!(batch.claim_next(), None);
+
+            let worker_batch = Arc::clone(&batch);
+            let worker = std::thread::spawn(move || worker_batch.execute_task(0));
+            entered_rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("worker entered rebuild_hazard_curve");
+
+            batch.execute_task(1);
+            let trigger = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(20));
+                let _ = release_tx.send(());
+            });
+
+            batch.wait_all();
+            assert!(worker.join().is_err(), "worker should have unwound");
+            trigger.join().expect("trigger thread exited");
+            assert_eq!(batch.remaining.load(Ordering::Acquire), 0);
+            assert!(
+                *batch
+                    .done_lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+            );
+            let mut results = batch.take_range(0, 2);
+            let down = results.pop().expect("down result");
+            let up = results.pop().expect("up result");
+            assert!(down.is_ok());
+            let err = up.expect_err("unwound task must record calibration error");
+            assert!(err.to_string().contains("aborted unexpectedly"));
+            Ok(())
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -688,6 +919,15 @@ where
     pv
 }
 
+fn validate_bump_bp(bump_bp: f64) -> finstack_quant_core::Result<()> {
+    if !bump_bp.is_finite() || bump_bp <= MIN_BUMP_BP_THRESHOLD {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CS01 bump size must be finite and greater than {MIN_BUMP_BP_THRESHOLD} bp, got {bump_bp}"
+        )));
+    }
+    Ok(())
+}
+
 pub fn compute_parallel_cs01_with_provider_raw<RevalFn>(
     provider: &dyn crate::recalibration::RecalibrationProvider,
     hazard: Arc<HazardCurve>,
@@ -708,11 +948,7 @@ where
     } = request;
     let bump_bp = *bump_bp;
     require_hazard_replay(hazard.as_ref(), "quote-space CS01")?;
-    if !bump_bp.is_finite() || bump_bp <= MIN_BUMP_BP_THRESHOLD {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "CS01 bump size must be finite and greater than {MIN_BUMP_BP_THRESHOLD} bp, got {bump_bp}"
-        )));
-    }
+    validate_bump_bp(bump_bp)?;
 
     let rebuild = |bump: QuoteBump, direction: &str| {
         provider
@@ -787,11 +1023,7 @@ where
             deal_quote_override,
         } = request;
         let bump_bp = *bump_bp;
-        if !bump_bp.is_finite() || bump_bp <= MIN_BUMP_BP_THRESHOLD {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CS01 bump size must be finite and greater than {MIN_BUMP_BP_THRESHOLD} bp, got {bump_bp}"
-            )));
-        }
+        validate_bump_bp(bump_bp)?;
         let mut rebuilt = context
             .prefetched_cs01
             .as_ref()
@@ -910,6 +1142,7 @@ where
         deal_quote_override,
     } = request;
     let bump_bp = *bump_bp;
+    validate_bump_bp(bump_bp)?;
     let curves = Arc::clone(&context.curves);
     let hazard_ref = hazard.as_ref();
     require_hazard_replay(hazard_ref, "quote-space bucketed CS01")?;
@@ -1267,5 +1500,112 @@ mod tests {
         // slope is exactly 2 currency units per bp. Allow binary64 roundoff.
         let risk = super::sensitivity_central_diff(1.21, 0.81, 0.1).expect("finite samples");
         assert!((risk - 2.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn bucketed_cs01_rejects_invalid_bump_bp_upfront() -> finstack_quant_core::Result<()> {
+        use crate::instruments::{Instrument, MarketDependencies};
+        use crate::metrics::{MetricContext, MetricId};
+        use crate::pricer::InstrumentType;
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::dates::{Date, DayCount};
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::HazardCurve;
+        use finstack_quant_core::money::Money;
+        use finstack_quant_core::types::{Attributes, CurveId};
+        use std::sync::Arc;
+
+        #[derive(Clone, Default)]
+        struct NoopInstrument {
+            attrs: Attributes,
+        }
+
+        crate::impl_empty_cashflow_provider!(
+            NoopInstrument,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+
+        impl Instrument for NoopInstrument {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+
+            fn id(&self) -> &str {
+                "noop"
+            }
+
+            fn key(&self) -> InstrumentType {
+                InstrumentType::Cds
+            }
+
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+
+            fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+                Ok(MarketDependencies::new())
+            }
+
+            fn base_value(&self, _: &MarketContext, _: Date) -> finstack_quant_core::Result<Money> {
+                Money::new(0.0, Currency::USD)
+            }
+
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let hazard = Arc::new(HazardCurve::flat(
+            "CREDIT",
+            as_of,
+            0.02,
+            0.4,
+            DayCount::Act365F,
+        )?);
+        let market = Arc::new(MarketContext::new().insert(Arc::clone(&hazard))?);
+        let mut context = MetricContext::new(
+            Arc::new(NoopInstrument::default()),
+            market,
+            as_of,
+            Money::new(0.0, Currency::USD)?,
+            MetricContext::default_config(),
+        );
+        let series_id = MetricId::composite(&MetricId::BucketedCs01, &["CREDIT"]);
+
+        for invalid_bump in [0.0, -1.0, 1e-12, f64::NAN, f64::INFINITY] {
+            let request = super::Cs01Request::generic(invalid_bump, CurveId::new("DISC"));
+            let mut repriced = false;
+            let err = super::compute_key_rate_cs01_series_for_hazard(
+                &mut context,
+                Arc::clone(&hazard),
+                series_id.clone(),
+                &request,
+                |_| {
+                    repriced = true;
+                    Ok(0.0)
+                },
+            )
+            .expect_err("invalid bump_bp must return validation error");
+            assert!(!repriced);
+            assert!(
+                matches!(err, finstack_quant_core::Error::Validation(_)),
+                "expected Validation error for bump_bp={invalid_bump}, got {err:?}"
+            );
+            assert!(err.to_string().contains("CS01 bump size must be finite"));
+        }
+        Ok(())
     }
 }
