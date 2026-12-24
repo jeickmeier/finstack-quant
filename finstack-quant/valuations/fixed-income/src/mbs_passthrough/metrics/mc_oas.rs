@@ -302,7 +302,11 @@ const SMM_SAFETY_CAP: f64 = 0.9999;
 /// The output is clamped to `[0.0, SMM_SAFETY_CAP]` for numerical robustness;
 /// see [`SMM_SAFETY_CAP`] for the rationale.
 fn rate_adjusted_smm(base_smm: f64, current_rate: f64, base_rate: f64, sensitivity: f64) -> f64 {
-    let multiplier = (-sensitivity * (current_rate - base_rate)).exp();
+    if base_smm <= 0.0 {
+        return 0.0;
+    }
+    let exponent = (-sensitivity * (current_rate - base_rate)).min(700.0);
+    let multiplier = exponent.exp();
     (base_smm * multiplier).clamp(0.0, SMM_SAFETY_CAP)
 }
 
@@ -646,6 +650,15 @@ mod production_mortgage_audit {
             (before - 6.804e-4).abs() > 1e-5,
             "Feb 10 OAS must no longer price the seller's in-flight January flow"
         );
+    }
+
+    #[test]
+    fn rate_adjusted_smm_handles_extreme_negative_shock_without_nan() {
+        let zero_base = rate_adjusted_smm(0.0, -20.0, 0.05, 69.3);
+        assert_eq!(zero_base, 0.0);
+
+        let positive_base = rate_adjusted_smm(0.01, -20.0, 0.05, 69.3);
+        assert_eq!(positive_base, SMM_SAFETY_CAP);
     }
 }
 
