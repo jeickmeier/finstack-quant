@@ -209,18 +209,34 @@ pub fn bond_future_basis(
         Some(rate) if ranked_by_repo => rate,
         _ => -row.net_basis / row.dirty_price,
     };
-    let mut cheapest = 0;
-    for index in 1..rows.len() {
-        if score(&rows[index]) > score(&rows[cheapest]) {
-            cheapest = index;
-        }
-    }
-    let ctd = rows.get_mut(cheapest).ok_or_else(|| {
-        Error::Validation(format!(
+    let Some(first) = rows.first() else {
+        return Err(Error::Validation(format!(
             "BondFuture '{}': deliverable_basket cannot be empty",
             future.id
-        ))
-    })?;
+        )));
+    };
+    let mut cheapest = 0;
+    let mut best_score = score(first);
+    if !best_score.is_finite() {
+        return Err(Error::Validation(format!(
+            "BondFuture '{}': non-finite CTD score for deliverable '{}'",
+            future.id, first.bond_id
+        )));
+    }
+    for (index, row) in rows.iter().enumerate().skip(1) {
+        let candidate = score(row);
+        if !candidate.is_finite() {
+            return Err(Error::Validation(format!(
+                "BondFuture '{}': non-finite CTD score for deliverable '{}'",
+                future.id, row.bond_id
+            )));
+        }
+        if candidate > best_score {
+            cheapest = index;
+            best_score = candidate;
+        }
+    }
+    let ctd = &mut rows[cheapest];
     ctd.is_ctd = true;
     let ctd_bond_id = ctd.bond_id.clone();
 
@@ -298,6 +314,35 @@ impl HeldBond {
             gain += amount;
             financed -= amount * years(*date)?;
         }
-        Ok(Some(gain / financed))
+        if !financed.is_finite() || financed <= 0.0 {
+            return Ok(None);
+        }
+        let rate = gain / financed;
+        if !rate.is_finite() {
+            return Ok(None);
+        }
+        Ok(Some(rate))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    #[test]
+    fn implied_repo_returns_none_when_financed_is_non_positive() {
+        let held = HeldBond {
+            settlement: date!(2025 - 01 - 02),
+            clean: 10.0,
+            dirty: 10.0,
+            accrued_at_delivery: 0.0,
+            receipts: vec![(date!(2025 - 01 - 03), 20.0)],
+        };
+        assert_eq!(
+            held.implied_repo(10.0, date!(2025 - 04 - 02), DayCount::Act360)
+                .expect("ok"),
+            None
+        );
     }
 }

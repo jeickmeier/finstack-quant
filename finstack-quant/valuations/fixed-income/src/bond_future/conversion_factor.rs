@@ -162,7 +162,8 @@ pub fn ust_conversion_factor(
         )));
     }
 
-    let coupon = (coupon * COUPONS_PER_UNIT + 0.5).floor() / COUPONS_PER_UNIT;
+    let coupon = finstack_quant_core::math::round_half_away(coupon * COUPONS_PER_UNIT, 0)?
+        / COUPONS_PER_UNIT;
     let months_to_maturity = month_start.months_until(bond.maturity)?;
     let whole_years = f64::from(months_to_maturity / 12);
     let extra_months = months_to_maturity % 12;
