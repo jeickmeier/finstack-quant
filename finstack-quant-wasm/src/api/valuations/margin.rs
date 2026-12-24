@@ -76,18 +76,7 @@ pub fn calculate_simm(
 /// @param asOf - ISO-8601 valuation date for the marks, maturities and result.
 /// @param currency - Calculation currency, omitted for USD. Every mark and notional must already be in it.
 /// @returns Schedule initial margin with its asset-class breakdown, methodology, MPOR and valuation date.
-/// @throws TypeError for a mistyped input, or FinstackError for an invalid instrument, empty set, a set with no live trade, a trade without a schedule classification, regulatory notional or expiry, a currency mismatch, missing market data or failed repricing.
-///
-/// # Arguments
-///
-/// * `instruments` - Canonical instrument envelopes of one netting set.
-/// * `market` - Market the trades are priced on.
-/// * `as_of` - Valuation date.
-/// * `currency` - Optional calculation currency (USD when omitted).
-///
-/// # Errors
-///
-/// Throws for invalid inputs, unclassifiable trades, currency mismatches or pricing failures.
+/// @throws Error - Throws with kind `invalid_type` for a mistyped input, kind `validation` for an invalid instrument, empty set, a set with no live trade, an unclassifiable trade, or a currency mismatch, kind `not_found` for missing market data, or kind `computation` for failed repricing.
 #[wasm_bindgen(js_name = calculateScheduleIm, unchecked_return_type = "generated.margin.ImResult")]
 pub fn calculate_schedule_im(
     #[wasm_bindgen(

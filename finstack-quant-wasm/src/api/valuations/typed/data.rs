@@ -345,7 +345,7 @@ pub fn tranche_structure_from_balances(
 /// Sum the tranche balances on the structure's native currency basis.
 /// @param structure - Tranche structure object or JSON text.
 /// @returns Total tranche balance as a Money wire value.
-/// @throws Error - Throws if the structure is malformed, currencies differ, or the amount overflows.
+/// @throws Error - Throws with kind `validation` if the structure is malformed, currencies differ, or the amount overflows.
 #[wasm_bindgen(js_name = trancheStructureTotalSize, unchecked_return_type = "MoneyValue")]
 pub fn tranche_structure_total_size(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.TrancheStructure | string")]
@@ -358,7 +358,7 @@ pub fn tranche_structure_total_size(
 /// Resolve whether the tranche's interest must be paid without deferral.
 /// @param tranche - Tranche object or JSON text, including any explicit non-deferrable election.
 /// @returns The resolved interest treatment, using the tranche rules when the flag is absent.
-/// @throws Error - Throws if the input does not match the tranche schema.
+/// @throws Error - Throws with kind `validation` if the input does not match the tranche schema.
 #[wasm_bindgen(js_name = trancheIsNonDeferrable)]
 pub fn tranche_is_non_deferrable(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.Tranche | string")]
@@ -371,7 +371,7 @@ pub fn tranche_is_non_deferrable(
 /// Read the tranche's waterfall payment priority.
 /// @param tranche - Tranche object or JSON text, including its optional authored priority.
 /// @returns The nonnegative integer priority used to order tranche payments.
-/// @throws Error - Throws if the input does not match the tranche schema.
+/// @throws Error - Throws with kind `validation` if the input does not match the tranche schema.
 #[wasm_bindgen(js_name = tranchePaymentPriority)]
 pub fn tranche_payment_priority(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.Tranche | string")]
@@ -384,7 +384,7 @@ pub fn tranche_payment_priority(
 /// Resolve liquidation proceeds after modeled costs.
 /// @param spec - Liquidation specification object or JSON text, with recovery and cost terms.
 /// @returns Net proceeds as a decimal fraction of the liquidated balance.
-/// @throws Error - Throws if the input does not match the liquidation specification.
+/// @throws Error - Throws with kind `validation` if the input does not match the liquidation specification.
 #[wasm_bindgen(js_name = liquidationSpecNetProceedsFraction)]
 pub fn liquidation_spec_net_proceeds_fraction(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.LiquidationSpec | string")]
@@ -397,7 +397,7 @@ pub fn liquidation_spec_net_proceeds_fraction(
 /// Compute lender cashflows of an asset-backed facility projection.
 /// @param projection - Facility projection object or JSON text containing the projected payments, fees and draws.
 /// @returns Dated signed lender cashflows as ISO date and Money wire value pairs.
-/// @throws Error - Throws for malformed projection data or when the signed cashflows cannot be combined.
+/// @throws Error - Throws with kind `validation` for malformed projection data or when the signed cashflows cannot be combined.
 #[wasm_bindgen(js_name = facilityProjectionLenderCashflows, unchecked_return_type = "[string, MoneyValue][]")]
 pub fn facility_projection_lender_cashflows(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.FacilityProjection | string")]
@@ -418,7 +418,7 @@ pub fn facility_projection_lender_cashflows(
 /// Free-function twin of Python `FacilityProjection.totals` (Rust `FacilityProjection::totals`).
 /// @param projection - Facility projection object or JSON text containing the projected payments, fees and draws.
 /// @returns `TableEnvelope` with one row and columns `interest`, `principal`, `commitment_fee`, `draw`, `lender_total` and `residual`: undiscounted sums in the facility currency.
-/// @throws Error - Throws for malformed projection data, mixed currencies, or a total that is not finite.
+/// @throws Error - Throws with kind `validation` for malformed projection data or mixed currencies, or kind `computation` for a total that is not finite.
 #[wasm_bindgen(js_name = facilityProjectionTotals, unchecked_return_type = "TableEnvelope")]
 pub fn facility_projection_totals(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.FacilityProjection | string")]
@@ -758,7 +758,7 @@ pub fn asset_pool_assets_by_industry(
 
 /// One row per payment date of a tranche's flows (mirrors Rust `TrancheCashflows::to_table`).
 ///
-/// Python reaches the same table through `TrancheCashflows.to_dataframe`.
+/// Python reaches the same table through `TrancheCashflows.to_pandas`, `to_polars`, or `to_arrow`.
 /// @param cashflows - `TrancheCashflows` plain object or JSON string, as `StructuredCredit.trancheCashflows` returns it.
 /// @returns `TableEnvelope` with a `date` column in ascending order and float `cashflow`, `interest`, `principal`, `pik`, `deferred` and `writedown` columns in the flows' one currency, which the table does not state (read `total_interest.currency`). Flows on one date are summed per kind; a kind with no flow on a date is zero; the columns remain when there are no rows.
 /// @throws Error - Throws with kind `validation` if `cashflows` does not match the `TrancheCashflows` schema or mixes currencies.
@@ -795,7 +795,7 @@ pub fn pool_report(
 
 /// The three concentration tables of a pool report stacked as one long table (mirrors Rust `PoolReport::to_table`).
 ///
-/// Python reaches the same table through `PoolReport.to_dataframe`.
+/// Python reaches the same table through `PoolReport.to_pandas`, `to_polars`, or `to_arrow`.
 /// @param report - `PoolReport` plain object or JSON string, as `poolReport` returns it.
 /// @returns `TableEnvelope` with the obligor rows, then industry, then rating, each in report order, and columns `dimension` (`obligor`, `industry` or `rating`), `key` (nullable string, null for the assets with no value on the dimension), `balance` (float), `currency` (ISO code of the balance), `balance_pct` (percent points) and `asset_count` (integer). The columns remain when every table is empty.
 /// @throws Error - Throws with kind `validation` if `report` does not match the `PoolReport` schema.
@@ -1053,13 +1053,6 @@ index_preset!(
 );
 
 /// Construct validated CDS tranche parameters from their named wire fields.
-///
-/// # Arguments
-///
-/// * `fields` - Tranche terms in the wire shape. Attachment and detachment are
-///   in percent points, notional is positive Money, and coupon is in basis points.
-///   Supply index version, dated pool credit events, and the copula selection.
-///
 /// @param fields - Tranche terms, with attachment and detachment in percent points, a positive Money notional, ISO-8601 maturity, and a finite running coupon in basis points. Supply the index version, dated pool credit events, and copula selection.
 /// @returns The validated `CdsTrancheParams` object, including its credit history and dependence law.
 /// @throws Error - Throws with kind `invalid_type` if the argument cannot be represented as JSON, and kind `validation` for invalid fields or tranche bounds.
@@ -1119,11 +1112,10 @@ tranche_preset!(
 
 /// Wrap a bare instrument spec in the canonical envelope after validating it.
 ///
-/// Mirrors Rust `pricer::instrument_envelope_from_spec`. This is the
-/// construction route for every instrument type without a typed class (FRA,
-/// deposit, inflation swaps, exotics, ...): build the type's `spec` object and
-/// pass the returned envelope object straight to `priceInstrument` or
-/// `instrumentCashflows`.
+/// Mirrors Rust `pricer::instrument_envelope_from_spec`. Build a registered
+/// instrument type's bare `spec` object and pass the returned envelope object
+/// straight to `priceInstrument` or `instrumentCashflows`, even when working
+/// from raw JSON rather than a typed class builder.
 /// @param typeTag - Canonical instrument discriminator, one of `valuations.schema.instrumentTypes()`, e.g. `"forward_rate_agreement"` or `"fx_spot"`.
 /// @param spec - The bare `spec` object for that type (plain object or JSON string); tagged `{type, spec}` payloads and envelopes are rejected.
 /// @returns The canonical `finstack_quant.instrument/1` envelope as a plain object (`{ schema, instrument: { type, spec } }`); use `JSON.stringify` when the wire text is needed.

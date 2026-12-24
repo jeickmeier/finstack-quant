@@ -1,5 +1,5 @@
-//! Typed `InterestRateSwap`, `Swaption` and `CapFloor` classes and their
-//! fluent builders.
+//! Typed `Deposit`, `ForwardRateAgreement`, `InterestRateSwap`, `Swaption` and
+//! `CapFloor` classes and their fluent builders.
 
 use crate::api::core::dates::{JsDayCount, JsTenor};
 use crate::api::core::money::JsMoney;
@@ -223,7 +223,7 @@ getters!(JsForwardRateAgreement, "ForwardRateAgreement", |i| {
     /// @returns Signed business-day lag used to resolve a missing fixing date.
     reset_lag_days as resetLagDays: "number" => json(i.reset_lag_days),
     /// Read the contract's observed fixing.
-    /// @returns Locked annualized fixing as a decimal rate once known, or None.
+    /// @returns Locked annualized fixing as a decimal rate once known, or null.
     observed_fixing as observedFixing: "number | null" => json(i.observed_fixing),
     /// Read the contract's forward curve id.
     /// @returns Market curve used for the projected fixing.
@@ -248,7 +248,7 @@ builder_class!(
     /// ```typescript
     /// import init, { core, valuations } from "finstack-quant-wasm";
     /// await init();
-    /// const builder = valuations.instruments.ForwardRateAgreement.builder().id("DEP");
+    /// const builder = valuations.instruments.ForwardRateAgreement.builder().id("FRA");
     /// const usd = new core.Currency("USD");
     /// const notional = new core.Money(100_000, usd);
     /// const configured = builder.notional(notional);
@@ -642,7 +642,7 @@ setters!(JsSwaptionBuilder, "SwaptionBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         underlying_float_leg as underlyingFloatLeg: "generated.valuations.Swaption['underlying_float_leg']" => from_js_json,
         /// Set the SABR volatility model parameters.
-        /// @param value - Rust `SabrParameters` in serde form (plain object or JSON string), e.g. `{"alpha": 0.025, "beta": 0.5, "nu": 0.4, "rho": -0.3, "shift": `null`}`.
+        /// @param value - Rust `SabrParameters` in serde form (plain object or JSON string), e.g. `{"alpha": 0.025, "beta": 0.5, "nu": 0.4, "rho": -0.3, "shift": null}`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         sabr_params as sabrParams: "NonNullable<generated.valuations.Swaption['sabr_params']>" => from_js_json,
@@ -851,7 +851,7 @@ setters!(JsCapFloorBuilder, "CapFloorBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         vol_surface_id as volSurfaceId: "string" => id,
         /// Set the volatility type convention.
-        /// @param value - Volatility type convention (serde string). Must match the configured surface; `"auto"` (the default when unset) follows source convention and displacement metadata. Normal quotes use decimal rate units; Black quotes use dimensionless annual volatility. Incompatible model/source conventions raise `ValueError`.
+        /// @param value - Volatility type convention (serde string). Must match the configured surface; `"auto"` (the default when unset) follows source convention and displacement metadata. Normal quotes use decimal rate units; Black quotes use dimensionless annual volatility. Incompatible model/source conventions throw `FinstackError` (kind `validation`).
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         vol_type as volType: "NonNullable<generated.valuations.CapFloor['vol_type']>" => js_wire,

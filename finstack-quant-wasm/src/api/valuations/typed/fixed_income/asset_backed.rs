@@ -92,7 +92,7 @@ impl JsAssetBackedFacility {
     /// Borrowing base on the closing collateral: eligible collateral,
     /// concentration excess and the advance-rate-weighted base.
     /// @returns Plain `BorrowingBaseReport` object with `eligible_collateral`, `concentration_excess` and `borrowing_base` Money values.
-    /// @throws If the borrowing-base rules are malformed.
+    /// @throws Error - Throws with kind `validation` if the borrowing-base rules are malformed.
     #[wasm_bindgen(js_name = borrowingBase, unchecked_return_type = "BorrowingBaseReport")]
     pub fn borrowing_base(&self) -> Result<JsValue, JsValue> {
         let report = self.inner.borrowing_base().map_err(to_js_err)?;
@@ -104,7 +104,7 @@ factories!(JsAssetBackedFacility, "AssetBackedFacility", finstack_quant_valuatio
         /// The canonical example facility: the example CLO pool financed by a
         /// USD 80M commitment drawn USD 70M.
         /// @returns The example facility.
-        /// @throws If construction fails (should not occur).
+        /// @throws Error - Throws with kind `validation` if construction fails (should not occur).
         example as example,
 });
 

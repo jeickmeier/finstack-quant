@@ -16,19 +16,8 @@ instrument_class!(
     ///
     /// @example
     /// ```typescript
-    /// import init, { core, valuations } from "finstack-quant-wasm";
+    /// import init, { valuations } from "finstack-quant-wasm";
     /// await init();
-    /// const tranche = valuations.instruments
-    ///   .trancheBuilder()
-    ///   .id("A")
-    ///   .attachPct(0)
-    ///   .detachPct(100)
-    ///   .seniority("senior")
-    ///   .balance(new core.Money(100, new core.Currency("USD")))
-    ///   .coupon({ fixed: { rate: 0.05 } })
-    ///   .maturity("2029-01-01")
-    ///   .build();
-    /// const zero = { amount: "0", currency: "USD" as const };
     /// const structuredCredit = valuations.instruments.StructuredCredit.example();
     /// console.log(structuredCredit.id, structuredCredit.dealType); // "CLO-EXAMPLE", "clo"
     /// structuredCredit.free();
@@ -317,22 +306,22 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         recovery_spec as recoverySpec: "NonNullable<generated.valuations.StructuredCredit['recovery_spec']>" => from_js_json,
-        /// Set the stochastic prepayment specification used by `StructuredCredit.price_stochastic`.
+        /// Set the stochastic prepayment specification used by `StructuredCredit.priceStochastic`.
         /// @param value - `StochasticPrepaySpec` serde object (Richard-Roll or factor parameters).
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         stochastic_prepay_spec as stochasticPrepaySpec: "NonNullable<generated.valuations.StructuredCredit['stochastic_prepay_spec']>" => from_js_json,
-        /// Set the stochastic default specification used by `StructuredCredit.price_stochastic`.
+        /// Set the stochastic default specification used by `StructuredCredit.priceStochastic`.
         /// @param value - `StochasticDefaultSpec` serde object.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         stochastic_default_spec as stochasticDefaultSpec: "NonNullable<generated.valuations.StructuredCredit['stochastic_default_spec']>" => from_js_json,
-        /// Set the stochastic recovery specification used by `StructuredCredit.price_stochastic`.
+        /// Set the stochastic recovery specification used by `StructuredCredit.priceStochastic`.
         /// @param value - `RecoverySpec` serde object: `{"type": "constant", "rate": 0.4}` or `{"type": "market_correlated", "mean_recovery": 0.4, "recovery_volatility": 0.25, "factor_correlation": 0.4}` (recovery falls with the systematic factor, so heavy-default paths recover less).
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         stochastic_recovery_spec as stochasticRecoverySpec: "NonNullable<generated.valuations.StructuredCredit['stochastic_recovery_spec']>" => from_js_json,
-        /// Set the default correlation structure used by `StructuredCredit.price_stochastic`.
+        /// Set the default correlation structure used by `StructuredCredit.priceStochastic`.
         /// @param value - `CorrelationStructure` serde object (factor loadings).
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.

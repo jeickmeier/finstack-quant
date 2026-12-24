@@ -100,7 +100,7 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     /// @returns Joint business days from the fixing to the value date for official and live quotes, zero for cash.
     fixing_value_lag_days as fixingValueLagDays: "number" => json(i.fixing_value_lag_days),
     /// Read the contract's trading days per year.
-    /// @returns Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR (252).
+    /// @returns Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to 252 trading days per year.
     trading_days_per_year as tradingDaysPerYear: "number" => json(i.trading_days_per_year),
     /// Read the contract's open series id.
     /// @returns Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
@@ -251,7 +251,7 @@ setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder", {
     /// @throws FinstackError for a negative, nonintegral or out-of-range lag or an inactive builder.
     fixing_value_lag_days as fixingValueLagDays: "number" => js_uint,
     /// Set the contract's trading days per year.
-    /// @param value - Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR (252).
+    /// @param value - Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to 252 trading days per year.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     trading_days_per_year as tradingDaysPerYear: "number" => js_f64,

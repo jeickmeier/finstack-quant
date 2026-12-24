@@ -46,26 +46,11 @@ pub(crate) fn price_result_with_context(
 ///
 /// Deserializes the input against the known instrument schema and
 /// returns the canonical (re-serialized) JSON.
-///
-/// # Arguments
-///
-/// * `json` - Required `finstack_quant.instrument/1` envelope.
-/// * `metric_pricing_overrides` - Plain object patch applied before native
-///   validation. Only supplied fields replace stored overrides; `{}` preserves them.
-///   Supplied `bump_config` fields merge into the stored object. Explicit `null`
-///   clears nullable fields to their Rust fallback. Omitting the argument or
-///   passing JavaScript `null`/`undefined` retains the envelope configuration.
-///
-/// # Errors
-///
-/// Throws `TypeError` if a present patch is not a plain object. Throws a
-/// validation error if the instrument is malformed, the merged payload is not
-/// a canonical v1 instrument envelope, or instrument validation fails.
 /// @param json - Required `finstack_quant.instrument/1` envelope.
 /// @param metricPricingOverrides - Plain `MetricPricingOverridesPatch` object applied before native validation. Only supplied fields replace stored overrides; `{}` preserves them. Supplied `bump_config` fields merge into the stored object. Explicit `null` clears nullable fields to their Rust fallback. Omitting the argument or passing JavaScript `null`/`undefined` retains the envelope configuration.
 /// @param typeTag - If supplied, the required canonical instrument discriminator, for example `"bond"`. Omitting it accepts every registered instrument type.
 /// @returns Canonical instrument envelope JSON after domain validation.
-/// @throws TypeError if a supplied patch is not a plain object or a supplied type tag is not a string. Throws a validation error if the merged envelope is invalid or its type differs from the requested tag.
+/// @throws Error - Throws with kind `invalid_type` if a supplied patch is not a plain object or a supplied type tag is not a string, and kind `validation` if the merged envelope is malformed, fails domain validation, or its type differs from the requested tag.
 #[wasm_bindgen(js_name = validateInstrumentJson)]
 pub fn validate_instrument_json(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] json: JsValue,
@@ -144,14 +129,7 @@ pub fn validate_instrument_json(
 /// `value`, `measures`, `meta`, `provenance`, …). `provenance` records the
 /// model, requested date, declared market dependencies, scenario adjustment and,
 /// when metrics are requested, the finite-difference bump sizes.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if an instrument, market or `extras` payload is
-/// invalid (including an unknown `extras` key); `metrics` is not a string array; `asOf`,
-/// `model`, or a metric identifier is invalid; required market data is missing;
-/// pricing or a metric calculation fails; or the valuation cannot be converted
-/// to a JavaScript value.
+/// @throws Error - Throws with kind `invalid_type` if `metrics` is not a string array or an argument has the wrong JS type, kind `validation` if an instrument, market, `extras` (including unknown keys), `asOf`, `model`, or metric identifier is invalid, kind `not_found` if required market data is missing, kind `computation` if pricing or a metric fails, or kind `internal` if serialization fails.
 #[wasm_bindgen(js_name = priceInstrument, unchecked_return_type = "ValuationResult")]
 pub fn price_instrument(
     #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
@@ -383,14 +361,7 @@ impl PriceRequest {
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
 /// @param model - Must be `"discounting"` or `"hazard_rate"`; `"default"` is not accepted.
 /// @returns `InstrumentCashflowEnvelope` with one row per flow and the total PV.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if the instrument or market JSON or `asOf` is
-/// invalid, `model` is unsupported or incompatible with the instrument, a
-/// bond with embedded exercise rights is requested under a static cashflow
-/// model, required curves are missing, the schedule mixes currencies, or
-/// canonical pricing fails.
+/// @throws Error - Throws with kind `invalid_type` if an argument has the wrong JS type, kind `validation` if the instrument or market payload or `asOf` is invalid, `model` is unsupported or incompatible, a bond with embedded exercise rights is requested under a static cashflow model, or currencies mix, kind `not_found` if required curves are missing, or kind `computation` if canonical pricing fails.
 #[wasm_bindgen(js_name = instrumentCashflows, unchecked_return_type = "generated.valuations.InstrumentCashflowEnvelope")]
 pub fn instrument_cashflows(
     #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
@@ -410,12 +381,8 @@ pub fn instrument_cashflows(
 }
 
 /// List all metric IDs in the standard metric registry.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if the metric identifier list cannot be
-/// converted to a JavaScript value.
 /// @returns Canonical metric identifiers, sorted alphabetically.
+/// @throws Error - Throws with kind `internal` if the metric identifier list cannot be converted to a JavaScript value.
 #[wasm_bindgen(js_name = listStandardMetrics, unchecked_return_type = "string[]")]
 pub fn list_standard_metrics() -> Result<JsValue, JsValue> {
     let ids = finstack_quant_valuations::pricer::list_standard_metrics();
@@ -427,12 +394,8 @@ pub fn list_standard_metrics() -> Result<JsValue, JsValue> {
 /// Returns a JSON object `{ group_name: [metric_id, ...], ... }` where
 /// each key is a human-readable group name (e.g. "Pricing", "Greeks",
 /// "Sensitivity") and the value is a sorted array of metric ID strings.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if the grouped metric registry cannot be
-/// converted to a JavaScript value.
 /// @returns Metric identifiers grouped by human-readable group name.
+/// @throws Error - Throws with kind `internal` if the grouped metric registry cannot be converted to a JavaScript value.
 #[wasm_bindgen(js_name = listStandardMetricsGrouped, unchecked_return_type = "Record<string, string[]>")]
 pub fn list_standard_metrics_grouped() -> Result<JsValue, JsValue> {
     let map = finstack_quant_valuations::pricer::list_standard_metrics_grouped();
@@ -449,13 +412,9 @@ pub fn list_standard_metrics_grouped() -> Result<JsValue, JsValue> {
 /// `"Instrument Specific"`. A listed metric is registered for the type; whether
 /// it computes under a given pricing model or market still depends on that
 /// model and market.
-///
-/// # Arguments
-///
-/// * `instrument_type` - Canonical instrument-type tag, matched exactly in snake case (for example `"bond"`, `"fx_option"` or `"structured_credit"`); the same tag an instrument envelope carries in its `type` field.
-/// @returns Applicable metric identifiers keyed by human-readable group name, each array sorted ascending.
-/// @throws Error - Throws a validation error when `instrumentType` is not a known instrument type, or a `TypeError` when it is not a string.
 /// @param instrumentType - Canonical instrument-type tag, matched exactly in snake case (for example `"bond"`, `"fx_option"` or `"structured_credit"`); the same tag an instrument envelope carries in its `type` field.
+/// @returns Applicable metric identifiers keyed by human-readable group name, each array sorted ascending.
+/// @throws Error - Throws with kind `invalid_type` when `instrumentType` is not a string, and kind `validation` when it is not a known instrument type.
 ///
 /// @example
 /// ```typescript
@@ -477,16 +436,9 @@ pub fn metrics_for_instrument(
 }
 
 /// Describe canonical metric identifiers using Rust-owned units and coordinates.
-///
-/// # Arguments
-///
-/// * `keys` - Canonical scalar or qualified wire keys in output order. A custom
-///   key has a unit only when Rust declares one; one the standard registry holds gets the group
-///   `"Instrument Specific"`, any other gets no group; malformed or obsolete
-///   encodings are rejected.
-/// @returns Ordered records with original keys, decoded components, ordering coordinates, unit, display group and bucket eligibility. Optional normalization and denominator specify the economic scale. For futures_price, by_instrument supplies the quote convention by contract type.
-/// @throws Error - Throws a validation error for malformed canonical metric keys or a serialization error when conversion fails.
 /// @param keys - Canonical scalar or qualified wire keys in output order. A custom key has a unit only when Rust declares one; one the standard registry holds gets the group `"Instrument Specific"`, any other gets no group; malformed or obsolete encodings are rejected.
+/// @returns Ordered records with original keys, decoded components, ordering coordinates, unit, display group and bucket eligibility. Optional normalization and denominator specify the economic scale. For futures_price, by_instrument supplies the quote convention by contract type.
+/// @throws Error - Throws with kind `validation` for malformed canonical metric keys, kind `invalid_type` if `keys` is not a string array, or kind `internal` when serialization fails.
 ///
 /// @example
 /// ```typescript
@@ -742,12 +694,8 @@ pub fn pool_report_field_units(
 /// dispatch coverage: a model with no registered pricer is omitted. Returns a
 /// sorted array of canonical keys (`"discounting"`, `"rates_credit"`, …)
 /// accepted by the `model` argument of `priceInstrument`.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if the model key list cannot be converted to
-/// a JavaScript value.
 /// @returns Returns the resulting `string[]` collection in ascending model-key order.
+/// @throws Error - Throws with kind `internal` if the model key list cannot be converted to a JavaScript value.
 #[wasm_bindgen(js_name = listModels, unchecked_return_type = "string[]")]
 pub fn list_models() -> Result<JsValue, JsValue> {
     let models = finstack_quant_valuations::pricer::list_models();
@@ -761,12 +709,8 @@ pub fn list_models() -> Result<JsValue, JsValue> {
 /// lists only the models that can actually price that instrument. The
 /// `"bond"` entry includes `"discounting"`, `"hazard_rate"`, `"tree"`, and
 /// `"rates_credit"`.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if the grouped model registry cannot be
-/// converted to a JavaScript value.
 /// @returns Returns the resulting `Record<string, string[]>` value keyed by instrument type.
+/// @throws Error - Throws with kind `internal` if the grouped model registry cannot be converted to a JavaScript value.
 #[wasm_bindgen(js_name = listModelsGrouped, unchecked_return_type = "Record<string, string[]>")]
 pub fn list_models_grouped() -> Result<JsValue, JsValue> {
     let grouped = finstack_quant_valuations::pricer::list_models_grouped();

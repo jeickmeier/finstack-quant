@@ -146,7 +146,7 @@ pub fn convertible_spot_ladder(
 
 /// One row per share price of a convertible spot ladder (mirrors Rust `ConvertibleSpotLadder::to_table`).
 ///
-/// Python reaches the same table through `ConvertibleSpotLadder.to_dataframe`.
+/// Python reaches the same table through `ConvertibleSpotLadder.to_pandas`, `to_polars`, or `to_arrow`.
 /// @param ladder - `ConvertibleSpotLadder` plain object or JSON string, as `convertibleSpotLadder` returns it.
 /// @returns `TableEnvelope` in ascending share price with columns `spot` (float), `is_market_spot` (boolean), `price` (float), `delta` and `hedge_ratio` (nullable float), `regime` (nullable string: `busted`, `balanced` or `equity_sensitive`), `conversion_value` and `parity` (float), `conversion_premium` (nullable float), `bond_floor` and `pnl` (float), `hedge_pnl` and `hedged_pnl` (nullable float); money columns are in the ladder's `currency`, which the table does not state. The columns remain when there are no rows.
 /// @throws Error - Throws with kind `validation` if `ladder` does not match the `ConvertibleSpotLadder` schema.

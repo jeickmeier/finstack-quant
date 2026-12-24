@@ -38,28 +38,14 @@ fn parse_metrics(metrics: Option<JsValue>) -> Result<Vec<MetricId>, JsValue> {
 /// Resolve an unresolved composite specification into a priceable instrument.
 ///
 /// Fixed-quantity specs resolve without historical observations. Volatility
-/// weighting requires `history_json` to be strictly increasing and to end on
-/// `as_of`. There is no separate `initializeFixed` export.
-///
-/// @returns Object containing a canonical composite instrument envelope and primitive establishment trades.
-///
-/// # Arguments
-///
-/// * `spec_json` - Bare serialized composite definition with embedded instruments.
-/// * `market_json` - Complete market used for unit values, additive metrics,
-///   notionals, and reporting-currency FX conversion.
-/// * `as_of` - ISO-8601 state effective date; no later history is permitted.
-/// * `history_json` - Optional strictly increasing dated observations. Required
-///   for volatility weighting and must end on `as_of`; unused for `fixed_quantity`.
-///
-/// # Errors
-///
-/// Throws for malformed JSON, invalid specifications, missing market/history
-/// inputs, unsupported metrics/notionals, or non-finite resolved quantities.
+/// weighting requires `historyJson` to be strictly increasing and to end on
+/// `asOf`. There is no separate `initializeFixed` export.
 /// @param specJson - Bare canonical `CompositeSpec` object or JSON string.
 /// @param marketJson - Complete market-context object or JSON string at `asOf`.
 /// @param asOf - ISO-8601 state effective date; no later history is permitted.
-/// @param historyJson - Optional chronological market-observation array or JSON for volatility or expression inputs.
+/// @param historyJson - Optional chronological market-observation array or JSON for volatility or expression inputs; required for volatility weighting and must end on `asOf`, unused for `fixed_quantity`.
+/// @returns Object containing a canonical composite instrument envelope and primitive establishment trades.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for malformed JSON, invalid specifications, or invalid history, kind `not_found` for missing market/history inputs, or kind `computation` for unsupported metrics/notionals or non-finite resolved quantities.
 #[wasm_bindgen(js_name = initializeComposite, unchecked_return_type = "CompositeRebalanceResult")]
 pub fn initialize_composite(
     #[wasm_bindgen(js_name = "specJson", unchecked_param_type = "JsonInput")] spec_json: JsValue,
@@ -90,18 +76,9 @@ pub fn initialize_composite(
 }
 
 /// Collect the market-data identifiers required by a resolved composite.
-///
-/// # Arguments
-///
-/// * `instrument` - Canonical v1 envelope for a resolved composite with frozen holdings.
-///
-/// # Errors
-///
-/// Throws if the envelope or a leg is invalid or a leg cannot enumerate its market dependencies.
-///
 /// @param instrument - Resolved `finstack_quant.instrument/1` composite envelope object or its JSON text.
 /// @returns Market dependencies merged across the composite legs, including its configured FX01 pair when present.
-/// @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or `validation` for invalid instrument or dependency data.
+/// @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or kind `validation` for invalid instrument or dependency data.
 #[wasm_bindgen(js_name = compositeMarketDependencies, unchecked_return_type = "generated.valuations.MarketDependencies")]
 pub fn composite_market_dependencies(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.InstrumentEnvelope | string")]
@@ -113,18 +90,9 @@ pub fn composite_market_dependencies(
 }
 
 /// Return the canonical default pricing-model label for a resolved composite.
-///
-/// # Arguments
-///
-/// * `instrument` - Canonical v1 envelope for a resolved composite with frozen holdings.
-///
-/// # Errors
-///
-/// Throws if the argument cannot be decoded as a valid composite envelope.
-///
 /// @param instrument - Resolved `finstack_quant.instrument/1` composite envelope object or its JSON text.
 /// @returns The Rust instrument's default pricing-model label, currently `"discounting"`.
-/// @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or `validation` for an invalid or non-composite envelope.
+/// @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or kind `validation` for an invalid or non-composite envelope.
 #[wasm_bindgen(js_name = compositeDefaultModel)]
 pub fn composite_default_model(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.InstrumentEnvelope | string")]
@@ -138,27 +106,13 @@ pub fn composite_default_model(
 /// Explicitly rebalance a resolved composite without mutating the prior state.
 ///
 /// Trades are net primitive quantity deltas from the supplied envelope to the
-/// newly resolved state. Volatility weighting requires history ending on `as_of`.
-///
-/// @returns Object containing the new envelope and net primitive quantity deltas.
-///
-/// # Arguments
-///
-/// * `instrument_json` - Existing resolved composite envelope used as the trade baseline.
-/// * `market_json` - Complete market used to resolve new quantities and convert
-///   notionals, metrics, and FX into the reporting currency.
-/// * `as_of` - ISO-8601 effective date for the distinct returned state.
-/// * `history_json` - Optional strictly increasing dated observations. Required
-///   for volatility weighting and must end on `as_of`.
-///
-/// # Errors
-///
-/// Throws for malformed inputs, a non-composite envelope, invalid history,
-/// missing market data, or quantity-resolution failures.
+/// newly resolved state. Volatility weighting requires history ending on `asOf`.
 /// @param instrumentJson - Canonical resolved composite envelope object or JSON.
 /// @param marketJson - Complete rebalance-date market-context object or JSON.
 /// @param asOf - ISO-8601 effective date for the new state.
 /// @param historyJson - Optional chronological market-observation array or JSON; required for volatility weighting and must end on `asOf`.
+/// @returns Object containing the new envelope and net primitive quantity deltas.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for malformed inputs, a non-composite envelope, or invalid history, kind `not_found` for missing market data, or kind `computation` for quantity-resolution failures.
 #[wasm_bindgen(js_name = rebalanceComposite, unchecked_return_type = "CompositeRebalanceResult")]
 pub fn rebalance_composite(
     #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
@@ -192,26 +146,13 @@ pub fn rebalance_composite(
 ///
 /// Only additive metrics can be requested. Yield, duration, implied
 /// volatility, and other non-linear measures are rejected. Amounts are
-/// converted to the composite reporting currency on `as_of`.
-///
-/// @returns Plain object containing primitive paths and net/gross aggregates.
-///
-/// # Arguments
-///
-/// * `instrument_json` - Resolved composite whose frozen quantities are decomposed.
-/// * `market_json` - Complete valuation and FX context.
-/// * `as_of` - ISO-8601 valuation date used for prices, metrics, and FX.
-/// * `metrics` - Optional JavaScript array of additive metric identifiers;
-///   omit or pass `[]` to report value only.
-///
-/// # Errors
-///
-/// Throws for invalid input, non-additive metrics, missing market data, or
-/// primitive valuation failures.
+/// converted to the composite reporting currency on `asOf`.
 /// @param instrumentJson - Canonical resolved composite envelope object or JSON.
 /// @param marketJson - Complete valuation and FX context object or JSON.
 /// @param asOf - ISO-8601 valuation date used for prices, metrics, and FX.
 /// @param metrics - Optional additive metric identifiers; omit or pass `[]` to report value only.
+/// @returns Plain object containing primitive paths and net/gross aggregates.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for invalid input or non-additive metrics, kind `not_found` for missing market data, or kind `computation` for primitive valuation failures.
 #[wasm_bindgen(js_name = compositePrimitiveExposures, unchecked_return_type = "CompositeExposureReport")]
 pub fn composite_primitive_exposures(
     #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
@@ -237,20 +178,10 @@ pub fn composite_primitive_exposures(
 }
 
 /// Flatten current holdings or a state transition into executable primitive deltas.
-///
-/// @returns Primitive trade array with signed quantity deltas.
-///
-/// # Arguments
-///
-/// * `instrument_json` - Target resolved composite state.
-/// * `previous_instrument_json` - Optional prior resolved state used to calculate net deltas.
-///
-/// # Errors
-///
-/// Throws for malformed or non-composite envelopes, conflicting primitive
-/// definitions, or invalid frozen states.
 /// @param instrumentJson - Canonical target resolved composite envelope.
 /// @param previousInstrumentJson - Optional prior resolved envelope; omit for establishment trades.
+/// @returns Primitive trade array with signed quantity deltas.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, or kind `validation` for malformed or non-composite envelopes, conflicting primitive definitions, or invalid frozen states.
 #[wasm_bindgen(js_name = compositeExecutionTrades, unchecked_return_type = "CompositeTrade[]")]
 pub fn composite_execution_trades(
     #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
@@ -281,28 +212,12 @@ pub fn composite_execution_trades(
 /// reports pre-trade P&L, then the next interval opens at the post-trade
 /// financed value. Period return is `pnl / capital`. The first row has
 /// `return_index = 100` and zero P&L, cashflows, and period return.
-///
-/// @returns Chronological rows containing value, cashflows, P&L, return, index, exposures, state dates, and trades.
-///
-/// # Arguments
-///
-/// * `spec_json` - Unresolved composite specification initialized from warmup
-///   plus the first output observation.
-/// * `observations_json` - Non-empty strictly increasing complete snapshots
-///   that become output rows.
-/// * `warmup_json` - Optional complete snapshots whose last date precedes the
-///   first output observation; used only for weighting inputs.
-/// * `metrics` - Optional additive primitive metrics reported on every row;
-///   omit or pass `[]` to report value only.
-///
-/// # Errors
-///
-/// Throws for empty, duplicate, or unordered observations; overlapping warmup;
-/// noncanonical metric keys; initialization/rebalance failures; or missing market/history inputs.
 /// @param specJson - Bare canonical `CompositeSpec` object or JSON string.
 /// @param observationsJson - Non-empty strictly increasing complete observation array or JSON.
 /// @param warmupJson - Optional complete observations strictly before the output period.
 /// @param metrics - Optional additive primitive metrics reported on every row; omit or pass `[]` for value only.
+/// @returns Chronological rows containing value, cashflows, P&L, return, index, exposures, state dates, and trades.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for empty, duplicate, or unordered observations, overlapping warmup, or noncanonical metric keys, kind `not_found` for missing market/history inputs, or kind `computation` for initialization/rebalance failures.
 #[wasm_bindgen(js_name = compositeHistoryFromSpec, unchecked_return_type = "CompositeHistoryRow[]")]
 pub fn composite_history_from_spec(
     #[wasm_bindgen(js_name = "specJson", unchecked_param_type = "JsonInput")] spec_json: JsValue,
@@ -341,25 +256,11 @@ pub fn composite_history_from_spec(
 /// The initial state's effective date must be on or before the first
 /// observation. Scheduled rebalances after that date are close-effective.
 /// Period return is `pnl / capital`; `return_index` starts at `100`.
-///
-/// @returns Chronological composite history rows.
-///
-/// # Arguments
-///
-/// * `instrument_json` - Resolved immutable holdings held from the first
-///   observation until a later scheduled rebalance.
-/// * `observations_json` - Non-empty strictly increasing complete snapshots
-///   that become output rows.
-/// * `metrics` - Optional additive primitive metrics reported on every row;
-///   omit or pass `[]` to report value only.
-///
-/// # Errors
-///
-/// Throws for invalid states, empty/duplicate/unordered observations, missing
-/// market data, or valuation and rebalance failures.
 /// @param instrumentJson - Canonical resolved composite envelope object or JSON.
 /// @param observationsJson - Non-empty strictly increasing complete observation array or JSON.
 /// @param metrics - Optional additive primitive metrics reported on every row; omit or pass `[]` for value only.
+/// @returns Chronological composite history rows.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for invalid states or empty/duplicate/unordered observations, kind `not_found` for missing market data, or kind `computation` for valuation and rebalance failures.
 #[wasm_bindgen(js_name = compositeHistory, unchecked_return_type = "CompositeHistoryRow[]")]
 pub fn composite_history(
     #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
