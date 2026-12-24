@@ -157,10 +157,8 @@ pub mod vol_resolution;
 pub mod xccy_swap;
 
 mod family;
-mod schedule_pv;
 pub use family::RATES;
 
-pub use schedule_pv::schedule_pv_raw;
 pub use swap_legs::{FixedLegSpec, FloatLegSpec, add_payment_delay};
 pub(crate) use vol_model::HW_SIGMA_BUMP;
 pub use vol_model::VolatilityModel;
