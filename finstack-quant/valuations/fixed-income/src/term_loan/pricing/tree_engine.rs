@@ -432,9 +432,10 @@ impl TermLoanValuator {
                         is_exercise,
                     )?;
                 }
-                // Signed principal cashflows: positive repayments/redemption
-                // and negative future DDTL funding legs.
-                CFKind::Amortization | CFKind::Notional => {
+                // Signed principal cashflows: positive repayments/prepayments/redemption
+                // and negative future DDTL funding legs. Zero-cash PrincipalPosting rows
+                // carry `settlement_cash = Some(0)` and book 0.0 without double-counting.
+                CFKind::Amortization | CFKind::Notional | CFKind::PrePayment => {
                     book(
                         &mut principal_vec,
                         &mut principal_components,

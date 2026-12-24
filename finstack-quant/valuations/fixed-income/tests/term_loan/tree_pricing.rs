@@ -767,3 +767,106 @@ fn term_loan_short_rate_tree_conditions_curve_to_origin_date() {
         "term loan short-rate tree should condition discount curve to origin={origin}: {pv_from_unconditioned} vs {pv_from_conditioned}"
     );
 }
+
+#[test]
+fn term_loan_tree_prices_prepayment_sweeps_matching_discounting() {
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_valuations_fixed_income::loan_terms::{
+        LoanScheduleAdjustments, PrincipalPosting, ProceedsEvent, ProceedsSource, ProceedsSweepRule,
+    };
+    use finstack_quant_valuations_fixed_income::term_loan::{
+        CashSweepEvent, TermLoanCovenantEvents, TermLoanDiscountingPricer, TermLoanTreePricer,
+    };
+
+    let as_of = date!(2025 - 01 - 01);
+    let market = base_market(as_of);
+
+    let mut loan = build_callable_loan(as_of);
+    loan.call_schedule = None;
+    loan.credit_curve_id = None;
+    loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    loan.covenants = Some(TermLoanCovenantEvents {
+        cash_sweeps: vec![CashSweepEvent {
+            date: date!(2026 - 04 - 15),
+            amount: Money::new(2_000_000.0, Currency::USD).expect("valid sweep"),
+        }],
+        proceeds_rules: vec![ProceedsSweepRule {
+            source: ProceedsSource::AssetDisposal,
+            sweep_fraction: 0.75,
+            de_minimis_threshold: Some(
+                Money::new(500_000.0, Currency::USD).expect("valid threshold"),
+            ),
+            reinvestment_window_days: Some(30),
+            application_order: None,
+        }],
+        proceeds_events: vec![ProceedsEvent {
+            date: date!(2027 - 07 - 01),
+            source: ProceedsSource::AssetDisposal,
+            net_proceeds: Money::new(2_500_000.0, Currency::USD).expect("valid proceeds"),
+            reinvested_amount: None,
+        }],
+        ..Default::default()
+    });
+
+    let schedule = loan
+        .cashflow_schedule(&market, as_of)
+        .expect("loan schedule");
+    let prepayments: Vec<(Date, f64)> = schedule
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_kind() == CFKind::PrePayment)
+        .map(|cf| (cf.get_date(), cf.get_amount().amount()))
+        .collect();
+    assert_eq!(
+        prepayments,
+        vec![
+            (date!(2026 - 04 - 15), 2_000_000.0),
+            (date!(2027 - 07 - 31), 1_500_000.0),
+        ]
+    );
+
+    let tree_pv = TermLoanTreePricer
+        .price_callable(&loan, &market, as_of)
+        .expect("tree pv")
+        .amount();
+    let disc_pv = finstack_quant_valuations_core::pricer::Pricer::price_dyn(
+        &TermLoanDiscountingPricer,
+        &loan,
+        &market,
+        as_of,
+    )
+    .expect("discounting pv")
+    .value
+    .amount();
+    assert!(
+        (tree_pv - disc_pv).abs() < 1e-6,
+        "zero-vol no-credit tree PV ({tree_pv}) must match discounting PV ({disc_pv}) with PrePayment sweeps"
+    );
+
+    // Non-cash PrincipalPosting rows carry CFKind::PrePayment with settlement_cash = 0,
+    // so booking PrePayment cashflows contributes 0.0 and cannot double-count them.
+    let postings = [PrincipalPosting {
+        effective_date: date!(2026 - 07 - 01),
+        delta: Money::new(-500_000.0, Currency::USD).expect("valid posting"),
+    }];
+    let adjustments = LoanScheduleAdjustments {
+        postings: &postings,
+        ..Default::default()
+    };
+    let posted_schedule = loan
+        .cashflow_schedule_with_adjustments(&market, as_of, &adjustments)
+        .expect("posted schedule");
+    let posted_row = posted_schedule
+        .get_flows()
+        .iter()
+        .find(|cf| cf.get_kind() == CFKind::PrePayment && cf.get_date() == date!(2026 - 07 - 01))
+        .expect("posted PrePayment row");
+    assert_eq!(posted_row.get_amount().amount(), 0.0);
+    assert_eq!(
+        posted_row
+            .get_principal_delta()
+            .expect("principal delta")
+            .amount(),
+        -500_000.0
+    );
+}
