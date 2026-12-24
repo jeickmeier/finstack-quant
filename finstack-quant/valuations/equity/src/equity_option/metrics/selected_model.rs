@@ -25,6 +25,13 @@ pub(crate) fn selected_equity_greek(
         GenericFdDelta, GenericFdGamma, GenericFdVanna, GenericFdVega, GenericFdVolga,
     };
 
+    const FOREIGN_RHO_ERROR: &str = "Foreign rho is not defined for an equity option";
+    if matches!(kind, OptionGreekKind::ForeignRho) {
+        return Err(finstack_quant_core::Error::Validation(
+            FOREIGN_RHO_ERROR.into(),
+        ));
+    }
+
     let option: &EquityOption = context.instrument_as()?;
     if option
         .exercise
@@ -33,14 +40,17 @@ pub(crate) fn selected_equity_greek(
     {
         let g =
             crate::equity_option::pricing::compute_greeks(option, &context.curves, context.as_of)?;
-        return Ok(match kind {
-            OptionGreekKind::Delta => g.delta,
-            OptionGreekKind::Gamma => g.gamma,
-            OptionGreekKind::Vega => g.vega,
-            OptionGreekKind::Theta => g.theta,
-            OptionGreekKind::Rho => g.rho,
-            _ => 0.0,
-        });
+        return match kind {
+            OptionGreekKind::Delta => Ok(g.delta),
+            OptionGreekKind::Gamma => Ok(g.gamma),
+            OptionGreekKind::Vega => Ok(g.vega),
+            OptionGreekKind::Theta => Ok(g.theta),
+            OptionGreekKind::Rho => Ok(g.rho),
+            OptionGreekKind::Vanna | OptionGreekKind::Volga => Ok(0.0),
+            OptionGreekKind::ForeignRho => Err(finstack_quant_core::Error::Validation(
+                FOREIGN_RHO_ERROR.into(),
+            )),
+        };
     }
     match kind {
         OptionGreekKind::Delta | OptionGreekKind::Gamma => {
@@ -67,7 +77,7 @@ pub(crate) fn selected_equity_greek(
         )
         .calculate(context),
         OptionGreekKind::ForeignRho => Err(finstack_quant_core::Error::Validation(
-            "Foreign rho is not defined for an equity option".into(),
+            FOREIGN_RHO_ERROR.into(),
         )),
     }
 }
@@ -391,6 +401,40 @@ mod tests {
         assert!(
             (last_day - (-0.41719434477352546)).abs() < 1e-6,
             "last live day {last_day}"
+        );
+    }
+
+    #[test]
+    fn exercised_equity_option_rejects_foreign_rho() {
+        use finstack_quant_core::money::Money;
+        use finstack_quant_valuations_core::instruments::OptionGreekKind;
+        use finstack_quant_valuations_core::metrics::MetricContext;
+        use std::sync::Arc;
+
+        let (mut option, market) = fixture();
+        let as_of = date!(2025 - 06 - 01);
+        option.exercise = Some(crate::equity_option::EquityOptionExercise::new(
+            as_of,
+            110.0,
+            date!(2025 - 06 - 03),
+            true,
+        ));
+        let mut context = MetricContext::new(
+            Arc::new(option),
+            Arc::new(market),
+            as_of,
+            Money::new(10.0, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        let err = super::selected_equity_greek(OptionGreekKind::ForeignRho, &mut context)
+            .expect_err("exercised equity option must reject ForeignRho");
+        assert!(
+            matches!(
+                err,
+                finstack_quant_core::Error::Validation(ref msg)
+                    if msg == "Foreign rho is not defined for an equity option"
+            ),
+            "unexpected error: {err:?}"
         );
     }
 }
