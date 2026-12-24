@@ -291,23 +291,6 @@ fn test_cip_parity_forward_at_premium() {
     use finstack_quant_core::dates::Date;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::InterpStyle;
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
-    use std::sync::Arc;
-
-    // Mock FX provider with S = 1.0
-    #[derive(Clone)]
-    struct UnitSpotProvider;
-    impl FxProvider for UnitSpotProvider {
-        fn rate(
-            &self,
-            _from: Currency,
-            _to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            Ok(1.0)
-        }
-    }
 
     let as_of = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
     let near_date = Date::from_calendar_date(2024, time::Month::January, 3).unwrap();
@@ -335,7 +318,7 @@ fn test_cip_parity_forward_at_premium() {
         .build()
         .unwrap();
 
-    let fx_matrix = FxMatrix::new(Arc::new(UnitSpotProvider), None);
+    let fx_matrix = eurusd_matrix(1.0);
 
     let market = finstack_quant_core::market_data::context::MarketContext::new()
         .insert(usd_curve)

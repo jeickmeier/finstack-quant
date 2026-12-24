@@ -18,7 +18,7 @@ valuations into every `core` test build.
 | `assertions` | `assert_positive`, `assert_non_negative`, `assert_finite` |
 | `builders` | `TestMarketBuilder`, `simple_option_market` |
 | `fixtures` | `base_date`, USD discount curves |
-| `tolerances` | `TIGHT`, `ANALYTICAL`, `NUMERICAL`, `CURVE_PRICING`, `RELATIVE`, `BUMP_VS_ANALYTICAL`, `STATISTICAL` |
+| `tolerances` | `TIGHT`, `ANALYTICAL`, `NUMERICAL`, `CURVE_PRICING`, `RELATIVE`, `BUMP_VS_ANALYTICAL` |
 | `parity` | `ParityConfig`, `compare_values`, `assert_parity!` |
 | `test_helpers` | standard dates; flat discount, forward and hazard curves; `usd_swap_market`, `credit_market`; `usd`, `eur` |
 | `date`, `discount_forward_curves`, `volatility`, `commodity_curves` | one-line `date`, `flat_discount`, `flat_vol_surface`, `flat_price_curve` constructors |
