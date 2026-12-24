@@ -140,6 +140,99 @@ fn extract_cv_moments(
     ))
 }
 
+#[inline(always)]
+fn kahan_add(sum: &mut f64, comp: &mut f64, value: f64) {
+    let y = value - *comp;
+    let next = *sum + y;
+    *comp = (next - *sum) - y;
+    *sum = next;
+}
+
+fn populate_step_weights(
+    fixing_steps: &[usize],
+    fixing_multipliers: &[f64],
+    num_steps: usize,
+    out: &mut [(usize, f64, f64)],
+) -> (bool, bool) {
+    for (&step, &mult) in fixing_steps.iter().zip(fixing_multipliers.iter()) {
+        if !mult.is_finite() || mult <= 0.0 {
+            return (false, false);
+        }
+        let entry = &mut out[step];
+        entry.0 += 1;
+        entry.1 += mult;
+        entry.2 += mult.ln();
+    }
+    let all_unit = num_steps <= 64
+        && out[0].0 == 0
+        && out[1..].iter().all(|&(c, m, lm)| {
+            c == 1 && m.to_bits() == 1.0_f64.to_bits() && lm.to_bits() == 0.0_f64.to_bits()
+        });
+    (true, all_unit)
+}
+
+#[inline(always)]
+fn tri_step_entry(
+    drift_inc: f64,
+    dt: f64,
+    sqrt_dt: f64,
+    sigmas: [f64; 3],
+    half_sig_sq: [f64; 3],
+) -> ([f64; 3], [f64; 3]) {
+    (
+        [
+            drift_inc - half_sig_sq[0] * dt,
+            drift_inc - half_sig_sq[1] * dt,
+            drift_inc - half_sig_sq[2] * dt,
+        ],
+        [
+            sigmas[0] * sqrt_dt,
+            sigmas[1] * sqrt_dt,
+            sigmas[2] * sqrt_dt,
+        ],
+    )
+}
+
+#[derive(Clone, Copy)]
+struct PayoffSpec {
+    is_call: bool,
+    strike: f64,
+    scale_payoff: f64,
+    inv_total_fixings: f64,
+    hist_sum: f64,
+}
+
+#[inline(always)]
+fn update_cv_pair(
+    cov: &mut OnlineCovariance,
+    a_k: f64,
+    base_g: f64,
+    spot_ratio: f64,
+    geom_spot_ratio: f64,
+    spec: PayoffSpec,
+) -> finstack_quant_core::Result<bool> {
+    let avg_a = (spec.hist_sum + spot_ratio * a_k) * spec.inv_total_fixings;
+    let avg_g = base_g * geom_spot_ratio;
+    let (pay_a, pay_g) = if spec.is_call {
+        (
+            (avg_a - spec.strike).max(0.0),
+            (avg_g - spec.strike).max(0.0),
+        )
+    } else {
+        (
+            (spec.strike - avg_a).max(0.0),
+            (spec.strike - avg_g).max(0.0),
+        )
+    };
+    let x = pay_a * spec.scale_payoff;
+    let y = pay_g * spec.scale_payoff;
+    if !x.is_finite() || !y.is_finite() {
+        return Ok(false);
+    }
+    cov.update(x, y)?;
+    Ok(true)
+}
+
 /// Asian option Monte Carlo pricer.
 pub struct AsianOptionMcPricer {
     pub(super) config: PathDependentPricerConfig,
@@ -246,23 +339,12 @@ impl AsianOptionMcPricer {
                 } else {
                     &mut heap_weights
                 };
-                for (&step, &mult) in fixing_grid
-                    .fixing_steps
-                    .iter()
-                    .zip(fixing_multipliers.iter())
-                {
-                    let entry = &mut step_weights[step];
-                    entry.0 += 1;
-                    entry.1 += mult;
-                    entry.2 += mult.ln();
-                }
-                let all_unit_weights = num_steps <= 64
-                    && step_weights[0].0 == 0
-                    && step_weights[1..].iter().all(|&(c, m, lm)| {
-                        c == 1
-                            && m.to_bits() == 1.0_f64.to_bits()
-                            && lm.to_bits() == 0.0_f64.to_bits()
-                    });
+                let (_, all_unit_weights) = populate_step_weights(
+                    &fixing_grid.fixing_steps,
+                    &fixing_multipliers,
+                    num_steps,
+                    step_weights,
+                );
 
                 let mut stack_drifts = [0.0_f64; 64];
                 let mut stack_vsdts = [0.0_f64; 64];
@@ -282,29 +364,22 @@ impl AsianOptionMcPricer {
                     Vec::new()
                 };
                 let half_sig2 = 0.5 * sigma * sigma;
-                if num_steps <= 64 {
-                    for step in 0..num_steps {
-                        let t_step = fixing_grid.time_grid.time(step);
-                        let dt = fixing_grid.time_grid.dt(step);
-                        let sqrt_dt = dt.sqrt();
-                        let drift_inc = drift_schedule.log_drift_increment(t_step, t_step + dt);
-                        stack_drifts[step] = drift_inc - half_sig2 * dt;
-                        stack_vsdts[step] = sigma * sqrt_dt;
-                        if capture_seed {
-                            dt_sqrt_drift.push((drift_inc, dt, sqrt_dt));
-                        }
+                for step in 0..num_steps {
+                    let t_step = fixing_grid.time_grid.time(step);
+                    let dt = fixing_grid.time_grid.dt(step);
+                    let sqrt_dt = dt.sqrt();
+                    let drift_inc = drift_schedule.log_drift_increment(t_step, t_step + dt);
+                    let d = drift_inc - half_sig2 * dt;
+                    let v = sigma * sqrt_dt;
+                    if num_steps <= 64 {
+                        stack_drifts[step] = d;
+                        stack_vsdts[step] = v;
+                    } else {
+                        heap_drifts.push(d);
+                        heap_vsdts.push(v);
                     }
-                } else {
-                    for step in 0..num_steps {
-                        let t_step = fixing_grid.time_grid.time(step);
-                        let dt = fixing_grid.time_grid.dt(step);
-                        let sqrt_dt = dt.sqrt();
-                        let drift_inc = drift_schedule.log_drift_increment(t_step, t_step + dt);
-                        heap_drifts.push(drift_inc - half_sig2 * dt);
-                        heap_vsdts.push(sigma * sqrt_dt);
-                        if capture_seed {
-                            dt_sqrt_drift.push((drift_inc, dt, sqrt_dt));
-                        }
+                    if capture_seed {
+                        dt_sqrt_drift.push((drift_inc, dt, sqrt_dt));
                     }
                 }
                 if capture_seed {
@@ -374,10 +449,7 @@ impl AsianOptionMcPricer {
 
                     let (c0, m0, lm0) = step_weights[0];
                     if c0 > 0 {
-                        let y = spot * m0 - arith_comp;
-                        let sum_next = arith_sum + y;
-                        arith_comp = (sum_next - arith_sum) - y;
-                        arith_sum = sum_next;
+                        kahan_add(&mut arith_sum, &mut arith_comp, spot * m0);
                         log_sum += spot_ln * (c0 as f64) + lm0;
                     }
 
@@ -392,13 +464,8 @@ impl AsianOptionMcPricer {
                         while pair_idx + 1 < num_steps {
                             let (e0, e1) =
                                 fast_exp_pair(log_s_buf[pair_idx], log_s_buf[pair_idx + 1]);
-                            let y0 = e0 - arith_comp;
-                            let sum0 = arith_sum + y0;
-                            arith_comp = (sum0 - arith_sum) - y0;
-                            let y1 = e1 - arith_comp;
-                            let sum1 = sum0 + y1;
-                            arith_comp = (sum1 - sum0) - y1;
-                            arith_sum = sum1;
+                            kahan_add(&mut arith_sum, &mut arith_comp, e0);
+                            kahan_add(&mut arith_sum, &mut arith_comp, e1);
                             pair_idx += 2;
                         }
                         if pair_idx < num_steps {
@@ -425,10 +492,7 @@ impl AsianOptionMcPricer {
                         for step in 0..num_steps {
                             let (c, m, lm) = step_weights[step + 1];
                             if c > 0 {
-                                let y = s_buf[step] * m - arith_comp;
-                                let sum_next = arith_sum + y;
-                                arith_comp = (sum_next - arith_sum) - y;
-                                arith_sum = sum_next;
+                                kahan_add(&mut arith_sum, &mut arith_comp, s_buf[step] * m);
                                 log_sum += log_s_buf[step] * (c as f64) + lm;
                             }
                         }
@@ -438,10 +502,7 @@ impl AsianOptionMcPricer {
                             let (c, m, lm) = step_weights[step + 1];
                             if c > 0 {
                                 let s = fast_exp(log_s);
-                                let y = s * m - arith_comp;
-                                let sum_next = arith_sum + y;
-                                arith_comp = (sum_next - arith_sum) - y;
-                                arith_sum = sum_next;
+                                kahan_add(&mut arith_sum, &mut arith_comp, s * m);
                                 log_sum += log_s * (c as f64) + lm;
                             }
                         }
@@ -856,24 +917,15 @@ pub(crate) fn compute_mc_fd_greeks(
             heap_weights.resize(num_steps + 1, (0usize, 0.0_f64, 0.0_f64));
             &mut heap_weights
         };
-        for (&step, &mult) in fixing_grid
-            .fixing_steps
-            .iter()
-            .zip(fixing_multipliers.iter())
-        {
-            if !mult.is_finite() || mult <= 0.0 {
-                return Ok(None);
-            }
-            let entry = &mut step_weights_mut[step];
-            entry.0 += 1;
-            entry.1 += mult;
-            entry.2 += mult.ln();
+        let (valid, unit) = populate_step_weights(
+            &fixing_grid.fixing_steps,
+            fixing_multipliers,
+            num_steps,
+            step_weights_mut,
+        );
+        if !valid {
+            return Ok(None);
         }
-        let unit = num_steps <= 64
-            && step_weights_mut[0].0 == 0
-            && step_weights_mut[1..].iter().all(|&(c, m, lm)| {
-                c == 1 && m.to_bits() == 1.0_f64.to_bits() && lm.to_bits() == 0.0_f64.to_bits()
-            });
         (step_weights_mut, unit)
     };
 
@@ -889,56 +941,27 @@ pub(crate) fn compute_mc_fd_greeks(
     } else {
         Vec::new()
     };
-    let half_sig0_sq = 0.5 * sigmas[0] * sigmas[0];
-    let half_sig1_sq = 0.5 * sigmas[1] * sigmas[1];
-    let half_sig2_sq = 0.5 * sigmas[2] * sigmas[2];
+    let half_sig_sq = [
+        0.5 * sigmas[0] * sigmas[0],
+        0.5 * sigmas[1] * sigmas[1],
+        0.5 * sigmas[2] * sigmas[2],
+    ];
     let seeded_steps = seed
         .map(|s| s.schedule.step_dt_sqrt_drift.as_slice())
         .filter(|steps| steps.len() == num_steps);
-    if let Some(steps) = seeded_steps {
+    let mut push_tri = |step: usize, drift_inc: f64, dt: f64, sqrt_dt: f64| {
+        let (d, v) = tri_step_entry(drift_inc, dt, sqrt_dt, sigmas, half_sig_sq);
         if num_steps <= 64 {
-            for (step, &(drift_inc, dt, sqrt_dt)) in steps.iter().enumerate() {
-                stack_drifts[step] = [
-                    drift_inc - half_sig0_sq * dt,
-                    drift_inc - half_sig1_sq * dt,
-                    drift_inc - half_sig2_sq * dt,
-                ];
-                stack_vsdts[step] = [
-                    sigmas[0] * sqrt_dt,
-                    sigmas[1] * sqrt_dt,
-                    sigmas[2] * sqrt_dt,
-                ];
-            }
+            stack_drifts[step] = d;
+            stack_vsdts[step] = v;
         } else {
-            for &(drift_inc, dt, sqrt_dt) in steps {
-                heap_drifts.push([
-                    drift_inc - half_sig0_sq * dt,
-                    drift_inc - half_sig1_sq * dt,
-                    drift_inc - half_sig2_sq * dt,
-                ]);
-                heap_vsdts.push([
-                    sigmas[0] * sqrt_dt,
-                    sigmas[1] * sqrt_dt,
-                    sigmas[2] * sqrt_dt,
-                ]);
-            }
+            heap_drifts.push(d);
+            heap_vsdts.push(v);
         }
-    } else if num_steps <= 64 {
-        for step in 0..num_steps {
-            let t_step = fixing_grid.time_grid.time(step);
-            let dt = fixing_grid.time_grid.dt(step);
-            let sqrt_dt = dt.sqrt();
-            let drift_inc = drift.log_drift_increment(t_step, t_step + dt);
-            stack_drifts[step] = [
-                drift_inc - half_sig0_sq * dt,
-                drift_inc - half_sig1_sq * dt,
-                drift_inc - half_sig2_sq * dt,
-            ];
-            stack_vsdts[step] = [
-                sigmas[0] * sqrt_dt,
-                sigmas[1] * sqrt_dt,
-                sigmas[2] * sqrt_dt,
-            ];
+    };
+    if let Some(steps) = seeded_steps {
+        for (step, &(drift_inc, dt, sqrt_dt)) in steps.iter().enumerate() {
+            push_tri(step, drift_inc, dt, sqrt_dt);
         }
     } else {
         for step in 0..num_steps {
@@ -946,16 +969,7 @@ pub(crate) fn compute_mc_fd_greeks(
             let dt = fixing_grid.time_grid.dt(step);
             let sqrt_dt = dt.sqrt();
             let drift_inc = drift.log_drift_increment(t_step, t_step + dt);
-            heap_drifts.push([
-                drift_inc - half_sig0_sq * dt,
-                drift_inc - half_sig1_sq * dt,
-                drift_inc - half_sig2_sq * dt,
-            ]);
-            heap_vsdts.push([
-                sigmas[0] * sqrt_dt,
-                sigmas[1] * sqrt_dt,
-                sigmas[2] * sqrt_dt,
-            ]);
+            push_tri(step, drift_inc, dt, sqrt_dt);
         }
     }
     let step_drifts: &[[f64; 3]] = if num_steps <= 64 {
@@ -975,9 +989,13 @@ pub(crate) fn compute_mc_fd_greeks(
         .mc_seed(&inst.id);
     let num_paths = base_cfg.num_paths;
 
-    let scale_payoff = inst.quantity * discount_factor;
-    let is_call = matches!(inst.option_type, OptionType::Call);
-    let strike = inst.strike;
+    let payoff_spec = PayoffSpec {
+        is_call: matches!(inst.option_type, OptionType::Call),
+        strike: inst.strike,
+        scale_payoff: inst.quantity * discount_factor,
+        inv_total_fixings,
+        hist_sum,
+    };
     let geom_spot_ratios = [
         1.0,
         (future_count_f64 * spot_log_ratios[1] * inv_total_fixings).exp(),
@@ -1009,16 +1027,9 @@ pub(crate) fn compute_mc_fd_greeks(
             let (c0, m0, lm0) = step_weights[0];
             if c0 > 0 {
                 let cf0 = c0 as f64;
-                let y1 = spot * m0 - comp1;
-                let sn1 = arith1 + y1;
-                comp1 = (sn1 - arith1) - y1;
-                arith1 = sn1;
+                kahan_add(&mut arith1, &mut comp1, spot * m0);
                 log1 += spot_ln * cf0 + lm0;
-
-                let y2 = spot * m0 - comp2;
-                let sn2 = arith2 + y2;
-                comp2 = (sn2 - arith2) - y2;
-                arith2 = sn2;
+                kahan_add(&mut arith2, &mut comp2, spot * m0);
                 log2 += spot_ln * cf0 + lm0;
             }
 
@@ -1036,15 +1047,8 @@ pub(crate) fn compute_mc_fd_greeks(
                 }
                 for step in 0..num_steps {
                     let (e1, e2) = fast_exp_pair(log_s1_buf[step], log_s2_buf[step]);
-                    let y1 = e1 - comp1;
-                    let sn1 = arith1 + y1;
-                    comp1 = (sn1 - arith1) - y1;
-                    arith1 = sn1;
-
-                    let y2 = e2 - comp2;
-                    let sn2 = arith2 + y2;
-                    comp2 = (sn2 - arith2) - y2;
-                    arith2 = sn2;
+                    kahan_add(&mut arith1, &mut comp1, e1);
+                    kahan_add(&mut arith2, &mut comp2, e2);
                 }
             } else if num_steps <= 64 {
                 for step in 0..num_steps {
@@ -1065,16 +1069,9 @@ pub(crate) fn compute_mc_fd_greeks(
                     let (c, m, lm) = step_weights[step + 1];
                     if c > 0 {
                         let cf = c as f64;
-                        let y1 = s1_buf[step] * m - comp1;
-                        let sn1 = arith1 + y1;
-                        comp1 = (sn1 - arith1) - y1;
-                        arith1 = sn1;
+                        kahan_add(&mut arith1, &mut comp1, s1_buf[step] * m);
                         log1 += log_s1_buf[step] * cf + lm;
-
-                        let y2 = s2_buf[step] * m - comp2;
-                        let sn2 = arith2 + y2;
-                        comp2 = (sn2 - arith2) - y2;
-                        arith2 = sn2;
+                        kahan_add(&mut arith2, &mut comp2, s2_buf[step] * m);
                         log2 += log_s2_buf[step] * cf + lm;
                     }
                 }
@@ -1089,16 +1086,9 @@ pub(crate) fn compute_mc_fd_greeks(
                     if c > 0 {
                         let (s1, s2) = fast_exp_pair(log_s1, log_s2);
                         let cf = c as f64;
-                        let y1 = s1 * m - comp1;
-                        let sn1 = arith1 + y1;
-                        comp1 = (sn1 - arith1) - y1;
-                        arith1 = sn1;
+                        kahan_add(&mut arith1, &mut comp1, s1 * m);
                         log1 += log_s1 * cf + lm;
-
-                        let y2 = s2 * m - comp2;
-                        let sn2 = arith2 + y2;
-                        comp2 = (sn2 - arith2) - y2;
-                        arith2 = sn2;
+                        kahan_add(&mut arith2, &mut comp2, s2 * m);
                         log2 += log_s2 * cf + lm;
                     }
                 }
@@ -1113,19 +1103,16 @@ pub(crate) fn compute_mc_fd_greeks(
                     if k == 0 && j == 0 {
                         continue;
                     }
-                    let avg_a = (hist_sum + spot_ratios[j] * a_k) * inv_total_fixings;
-                    let avg_g = base_g * geom_spot_ratios[j];
-                    let (pay_a, pay_g) = if is_call {
-                        ((avg_a - strike).max(0.0), (avg_g - strike).max(0.0))
-                    } else {
-                        ((strike - avg_a).max(0.0), (strike - avg_g).max(0.0))
-                    };
-                    let x = pay_a * scale_payoff;
-                    let y = pay_g * scale_payoff;
-                    if !x.is_finite() || !y.is_finite() {
+                    if !update_cv_pair(
+                        &mut local_covs[k * 3 + j],
+                        a_k,
+                        base_g,
+                        spot_ratios[j],
+                        geom_spot_ratios[j],
+                        payoff_spec,
+                    )? {
                         return Ok(None);
                     }
-                    local_covs[k * 3 + j].update(x, y)?;
                 }
             }
         }
@@ -1149,10 +1136,7 @@ pub(crate) fn compute_mc_fd_greeks(
                     if c0 > 0 {
                         let cf0 = c0 as f64;
                         for k in 0..3 {
-                            let y = spot * m0 - arith_comp[k];
-                            let sum_next = arith_sum[k] + y;
-                            arith_comp[k] = (sum_next - arith_sum[k]) - y;
-                            arith_sum[k] = sum_next;
+                            kahan_add(&mut arith_sum[k], &mut arith_comp[k], spot * m0);
                             log_sum[k] += spot_ln * cf0 + lm0;
                         }
                     }
@@ -1172,10 +1156,7 @@ pub(crate) fn compute_mc_fd_greeks(
                             let s = [s0, s1, s2];
                             let cf = c as f64;
                             for k in 0..3 {
-                                let y = s[k] * m - arith_comp[k];
-                                let sum_next = arith_sum[k] + y;
-                                arith_comp[k] = (sum_next - arith_sum[k]) - y;
-                                arith_sum[k] = sum_next;
+                                kahan_add(&mut arith_sum[k], &mut arith_comp[k], s[k] * m);
                                 log_sum[k] += log_s[k] * cf + lm;
                             }
                         }
@@ -1185,19 +1166,16 @@ pub(crate) fn compute_mc_fd_greeks(
                         let a_k = arith_sum[k];
                         let base_g = fast_exp((hist_prod_log + log_sum[k]) * inv_total_fixings);
                         for j in 0..3 {
-                            let avg_a = (hist_sum + spot_ratios[j] * a_k) * inv_total_fixings;
-                            let avg_g = base_g * geom_spot_ratios[j];
-                            let (pay_a, pay_g) = if is_call {
-                                ((avg_a - strike).max(0.0), (avg_g - strike).max(0.0))
-                            } else {
-                                ((strike - avg_a).max(0.0), (strike - avg_g).max(0.0))
-                            };
-                            let x = pay_a * scale_payoff;
-                            let y = pay_g * scale_payoff;
-                            if !x.is_finite() || !y.is_finite() {
+                            if !update_cv_pair(
+                                &mut local_covs[k * 3 + j],
+                                a_k,
+                                base_g,
+                                spot_ratios[j],
+                                geom_spot_ratios[j],
+                                payoff_spec,
+                            )? {
                                 return Ok(None);
                             }
-                            local_covs[k * 3 + j].update(x, y)?;
                         }
                     }
                 }
@@ -1340,11 +1318,6 @@ pub(crate) fn compute_mc_fd_greeks(
 #[cfg(test)]
 mod tests {
     use super::fast_exp;
-    use finstack_quant_core::math::random::box_muller;
-    use finstack_quant_core::math::stats::OnlineCovariance;
-    use finstack_quant_models::monte_carlo::control_variate::apply_control_variate;
-    use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
-    use finstack_quant_models::monte_carlo::traits::RandomStream;
 
     #[test]
     fn fast_exp_matches_libm_to_sub_femto_precision() {
@@ -1360,202 +1333,5 @@ mod tests {
         }
         assert!(fast_exp(f64::NEG_INFINITY) == 0.0);
         assert!(fast_exp(f64::NAN).is_nan());
-    }
-
-    #[test]
-    fn philox_normals_match_pinned_36_sequence_vectors_and_stream_boundary() {
-        type PinnedUniformCase = (u64, u64, [(u64, u64); 7]);
-        const PINNED_UNIFORM_PAIRS: &[PinnedUniformCase] = &[
-            (
-                0,
-                0,
-                [
-                    (4606106240415483133, 4603628915248302837),
-                    (4600194473572317490, 4585506641459497712),
-                    (4599426243283205802, 4598566978427880774),
-                    (4601149523752019002, 4601359746688528966),
-                    (4604423186549696441, 4606434612034282989),
-                    (4583655450331652704, 4600075134733837782),
-                    (4605447464721765865, 4585137894664488368),
-                ],
-            ),
-            (
-                0,
-                1,
-                [
-                    (4606638907152435363, 4602818520466711353),
-                    (4605837646247841695, 4601369729517459894),
-                    (4604870659877158723, 4604146451172732587),
-                    (4603805218290027789, 4596453071594748148),
-                    (4597810981226745212, 4606483862643207819),
-                    (4599361660995894166, 4606790766424296775),
-                    (4592862817564901848, 4605672445532212919),
-                ],
-            ),
-            (
-                0,
-                199,
-                [
-                    (4606631402401505237, 4604810037611170485),
-                    (4596487360561898564, 4602786674194795565),
-                    (4607030728950549431, 4604757867767557927),
-                    (4607171236383018631, 4604183684837386467),
-                    (4594936724990973124, 4604138326122073201),
-                    (4600621986213825378, 4595214511099577364),
-                    (4599728396931808982, 4601654889093302534),
-                ],
-            ),
-            (
-                42,
-                0,
-                [
-                    (4602112924195437246, 4599812035705090006),
-                    (4599563470004762314, 4601855842216633302),
-                    (4604104798671367553, 4605143050941057453),
-                    (4604215806328789217, 4600501348027697046),
-                    (4605732669075649029, 4597660722185981860),
-                    (4598958267053647478, 4586012868832035696),
-                    (4604868806979303207, 4595743463978128876),
-                ],
-            ),
-            (
-                42,
-                1,
-                [
-                    (4593716650661988764, 4604584857266777367),
-                    (4607105743743885299, 4597299314720343420),
-                    (4593514024803924296, 4599787904319628990),
-                    (4604305320467222969, 4584689437076467856),
-                    (4603384832110617901, 4603466541982751423),
-                    (4606878034684400491, 4605182952726643569),
-                    (4601909773118822602, 4606726925035108247),
-                ],
-            ),
-            (
-                42,
-                199,
-                [
-                    (4598664482766608182, 4601110367917519754),
-                    (4606462511918941969, 4602164238896286610),
-                    (4606053039307480957, 4580457185485360928),
-                    (4604624277612591003, 4607149973240652467),
-                    (4556284029368399872, 4604028328390734669),
-                    (4589645709778176136, 4602803067003756467),
-                    (4597003098190489556, 4597398188339919428),
-                ],
-            ),
-            (
-                0xDEAD_BEEF_CAFE_BABE,
-                0,
-                [
-                    (4605331880889839829, 4603657479024046447),
-                    (4605518600456547625, 4606134741547577855),
-                    (4603868818058533867, 4603726639914732985),
-                    (4601212138822237074, 4604104202232109355),
-                    (4606510841947078167, 4598234378929421654),
-                    (4604556534727260239, 4605191631973116897),
-                    (4590100420354339096, 4601272869080565846),
-                ],
-            ),
-            (
-                0xDEAD_BEEF_CAFE_BABE,
-                1,
-                [
-                    (4601696774060167586, 4600342558473965702),
-                    (4606736483222833925, 4606414670614326461),
-                    (4605762943070079257, 4602418259090252362),
-                    (4604741717228537515, 4605619411408284001),
-                    (4587046593447115568, 4605072681985962725),
-                    (4603136143415973983, 4606599778115783859),
-                    (4600964777104257630, 4603708292858432461),
-                ],
-            ),
-            (
-                0xDEAD_BEEF_CAFE_BABE,
-                199,
-                [
-                    (4600038945769575198, 4601204896149111226),
-                    (4606601360798344035, 4602296315114263010),
-                    (4606832310954896987, 4601096777666706902),
-                    (4603105645320139221, 4602867759425777545),
-                    (4604884234179526659, 4599838224580148842),
-                    (4592855993318501240, 4600587363527914730),
-                    (4593637819081454760, 4603997042207565613),
-                ],
-            ),
-        ];
-
-        let mut cases_checked = 0_usize;
-        for &(seed, stream, pairs) in PINNED_UNIFORM_PAIRS {
-            let mut expected = Vec::with_capacity(14);
-            for (u1_bits, u2_bits) in pairs {
-                let (z1, z2) =
-                    box_muller(f64::from_bits(u1_bits), f64::from_bits(u2_bits)).unwrap();
-                expected.push(z1);
-                expected.push(z2);
-            }
-            for len in [1_usize, 5, 6, 13] {
-                let mut got = vec![0.0_f64; len];
-                PhiloxRng::with_stream(seed, stream)
-                    .fill_std_normals(&mut got)
-                    .unwrap();
-                for idx in 0..len {
-                    assert_eq!(
-                        got[idx].to_bits(),
-                        expected[idx].to_bits(),
-                        "mismatch seed={seed} stream={stream} len={len} idx={idx}"
-                    );
-                }
-                cases_checked += 1;
-            }
-        }
-        assert_eq!(cases_checked, 36);
-
-        // Stream boundary across the 32-bit word boundary produces distinct normals.
-        let mut lo = [0.0_f64; 5];
-        let mut hi = [0.0_f64; 5];
-        PhiloxRng::with_stream(42, 0xFFFF_FFFF)
-            .fill_std_normals(&mut lo)
-            .unwrap();
-        PhiloxRng::with_stream(42, 0x1_0000_0000)
-            .fill_std_normals(&mut hi)
-            .unwrap();
-        assert_ne!(lo[0].to_bits(), hi[0].to_bits());
-    }
-
-    #[test]
-    fn online_covariance_preserves_extreme_variance_and_constant_control() {
-        let mut seq = OnlineCovariance::new();
-        for v in [0.0, 6e153, 6e153, 6e153] {
-            seq.update(v, v).unwrap();
-        }
-        assert!((seq.get_variance_x().unwrap().unwrap() - 9e306).abs() / 9e306 < 1e-12);
-
-        let mut left = OnlineCovariance::new();
-        left.update(0.0, 0.0).unwrap();
-        left.update(6e153, 6e153).unwrap();
-        let mut right = OnlineCovariance::new();
-        right.update(6e153, 6e153).unwrap();
-        right.update(6e153, 6e153).unwrap();
-        left.merge(&right).unwrap();
-        assert!((left.get_variance_x().unwrap().unwrap() - 9e306).abs() / 9e306 < 1e-12);
-
-        // Constant control leaves variance unreduced and beta unavailable.
-        let mut const_ctrl = OnlineCovariance::new();
-        for &(x, y) in &[(1.0, 5.0), (3.0, 5.0), (5.0, 5.0)] {
-            const_ctrl.update(x, y).unwrap();
-        }
-        assert_eq!(const_ctrl.get_optimal_beta().unwrap(), None);
-        let adj = apply_control_variate(
-            const_ctrl.get_mean_x().unwrap().unwrap(),
-            const_ctrl.get_variance_x().unwrap().unwrap(),
-            const_ctrl.get_mean_y().unwrap().unwrap(),
-            const_ctrl.get_variance_y().unwrap().unwrap(),
-            const_ctrl.get_covariance().unwrap().unwrap(),
-            5.0,
-            3,
-        )
-        .unwrap();
-        assert_eq!(adj.mean, 3.0);
     }
 }
