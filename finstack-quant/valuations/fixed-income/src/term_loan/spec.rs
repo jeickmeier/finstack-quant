@@ -169,7 +169,7 @@ pub enum CommitmentFeeBase {
 /// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_core::dates::create_date;
 /// use finstack_quant_core::money::Money;
-/// use finstack_quant_valuations_fixed_income::term_loan::spec::{CommitmentFeeBase, DdtlSpec};
+/// use finstack_quant_valuations_fixed_income::term_loan::{CommitmentFeeBase, DdtlSpec};
 /// use rust_decimal::Decimal;
 /// use time::Month;
 ///
