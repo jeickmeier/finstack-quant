@@ -21,7 +21,7 @@ struct VolPointShift {
 
 // Coordinates use exact numeric equality: signed zeros coincide, adjacent
 // floating-point values remain distinct, and NaN never matches a grid node.
-pub(crate) fn same_grid_coordinate(left: f64, right: f64) -> bool {
+fn same_grid_coordinate(left: f64, right: f64) -> bool {
     left.partial_cmp(&right) == Some(Ordering::Equal)
 }
 

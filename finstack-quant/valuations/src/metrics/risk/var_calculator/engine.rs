@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::super::{
     MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType, UnshiftedHazardPolicy,
-    apply_market_scenario, lookup_historical_vol_node, same_grid_coordinate,
+    apply_market_scenario, lookup_historical_vol_node,
 };
 use crate::instruments::Instrument;
 use crate::pricer::PricingDispatch;
@@ -874,250 +874,6 @@ struct FastRateFactorEntry<'a> {
     sensitivity: (f64, f64),
 }
 
-struct FixedBondDiscountCache {
-    discount_curve_id: CurveId,
-    base_curve: Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
-    cashflows: Vec<(Date, f64)>,
-    base_cashflows: Option<Vec<(f64, f64)>>,
-    can_fast_key_rate: bool,
-}
-
-impl FixedBondDiscountCache {
-    fn try_prepare_with_base(
-        instrument: &dyn Instrument,
-        base_market: &MarketContext,
-        as_of: Date,
-        dispatch: &PricingDispatch,
-        reporting_currency: Option<Currency>,
-        expected_base_value: Option<f64>,
-    ) -> Option<(f64, Currency, Self)> {
-        use crate::instruments::fixed_income::bond::{Bond, CashflowSpec};
-        use crate::pricer::ModelKey;
-        use finstack_quant_cashflows::CashflowProvider;
-        use finstack_quant_core::cashflow::CFKind;
-        use finstack_quant_core::market_data::traits::Discounting;
-        use finstack_quant_core::math::interp::ExtrapolationPolicy;
-
-        if dispatch.model().is_some_and(|m| m != ModelKey::Discounting) {
-            return None;
-        }
-        let bond = instrument.as_any().downcast_ref::<Bond>()?;
-        let currency = bond.notional.currency();
-        if reporting_currency.is_some_and(|rc| rc != currency) {
-            return None;
-        }
-        if bond.call_put.is_some()
-            || bond.return_floor.is_some()
-            || bond.credit_curve_id.is_some()
-            || bond.custom_cashflows.is_some()
-            || !matches!(bond.cashflow_spec, CashflowSpec::Fixed(_))
-            || bond
-                .instrument_pricing_overrides
-                .market_quotes
-                .has_price_driver()
-            || bond
-                .instrument_pricing_overrides
-                .market_quotes
-                .quoted_oas
-                .is_some()
-            || bond
-                .scenario_pricing_overrides
-                .scenario_spread_shock_bp
-                .is_some()
-            || bond
-                .scenario_pricing_overrides
-                .scenario_price_shock_decimal
-                .is_some()
-            || bond
-                .settlement_convention
-                .as_ref()
-                .is_some_and(|s| s.ex_coupon_days > 0)
-            || bond
-                .instrument_pricing_overrides
-                .model_config
-                .hazard_sigma
-                .is_some()
-            || bond
-                .instrument_pricing_overrides
-                .model_config
-                .hazard_mean_reversion
-                .is_some()
-            || bond
-                .instrument_pricing_overrides
-                .model_config
-                .rate_credit_correlation
-                .is_some()
-            || bond
-                .instrument_pricing_overrides
-                .market_quotes
-                .validate()
-                .is_err()
-        {
-            return None;
-        }
-        let schedule = bond.cashflow_schedule(base_market, as_of).ok()?;
-        let mut cashflows = Vec::with_capacity(schedule.get_flows().len());
-        for cf in schedule.get_flows() {
-            if cf.get_date() > as_of
-                && cf.get_kind().is_cash_settlement()
-                && !(cf.get_kind() == CFKind::Notional && cf.get_amount().amount() < 0.0)
-            {
-                let amt = cf.get_amount();
-                if amt.currency() != currency {
-                    return None;
-                }
-                cashflows.push((cf.get_date(), amt.amount()));
-            }
-        }
-        let base_curve = base_market
-            .get_discount(bond.discount_curve_id.as_str())
-            .ok()?;
-        let same_origin = as_of == base_curve.base_date()
-            && base_curve.source_base_date() == base_curve.base_date()
-            && base_curve.day_count_context().calendar.is_none();
-
-        let mut acc = NeumaierAccumulator::new();
-        let (base_cashflows, can_fast_key_rate) = if same_origin {
-            let day_count = base_curve.day_count();
-            let ctx = base_curve.day_count_context();
-            let mut flows = Vec::with_capacity(cashflows.len());
-            for &(date, amt) in &cashflows {
-                let t = day_count.year_fraction(as_of, date, ctx).ok()?;
-                let base_df = base_curve.df(t).ok()?;
-                let base_pv = amt * base_df;
-                acc.add(base_pv).ok()?;
-                flows.push((t, base_pv));
-            }
-            let fast_kr = base_curve.extrapolation() != ExtrapolationPolicy::Error;
-            (Some(flows), fast_kr)
-        } else {
-            for &(date, amt) in &cashflows {
-                acc.add(amt * base_curve.df_between_dates(as_of, date).ok()?)
-                    .ok()?;
-            }
-            (None, false)
-        };
-        let check_pv = acc.get_total().ok()?;
-        if let Some(base_value) = expected_base_value
-            && (check_pv - base_value).abs() > 1e-12 * base_value.abs().max(1.0)
-        {
-            return None;
-        }
-        // Validate Money::from_model_value succeeds just like BondPricer.
-        let base_money = Money::from_model_value(check_pv, currency).ok()?;
-        Some((
-            base_money.amount(),
-            currency,
-            Self {
-                discount_curve_id: bond.discount_curve_id.clone(),
-                base_curve,
-                cashflows,
-                base_cashflows,
-                can_fast_key_rate,
-            },
-        ))
-    }
-
-    fn try_prepare(
-        instrument: &dyn Instrument,
-        base_market: &MarketContext,
-        as_of: Date,
-        dispatch: &PricingDispatch,
-        currency: Currency,
-        reporting_currency: Currency,
-        base_value: f64,
-    ) -> Option<Self> {
-        if currency != reporting_currency {
-            return None;
-        }
-        let (_, _, cache) = Self::try_prepare_with_base(
-            instrument,
-            base_market,
-            as_of,
-            dispatch,
-            Some(reporting_currency),
-            Some(base_value),
-        )?;
-        Some(cache)
-    }
-
-    fn price_bumped_curve(
-        &self,
-        curve_bump: finstack_quant_core::market_data::bumps::BumpSpec,
-        as_of: Date,
-    ) -> Result<f64> {
-        use finstack_quant_core::market_data::bumps::Bumpable;
-        use finstack_quant_core::market_data::traits::Discounting;
-
-        let bumped = self.base_curve.apply_bump(curve_bump)?;
-        let mut acc = NeumaierAccumulator::new();
-        for &(date, amt) in &self.cashflows {
-            acc.add(amt * bumped.df_between_dates(as_of, date)?)?;
-        }
-        acc.get_total()
-    }
-
-    fn fast_key_rate_sensitivity(
-        &self,
-        curve_id: &CurveId,
-        tenor_years: f64,
-        grid_years: &[f64],
-        base_value: f64,
-    ) -> Result<Option<(f64, f64)>> {
-        if !self.can_fast_key_rate {
-            return Ok(None);
-        }
-        let Some(base_cashflows) = self.base_cashflows.as_deref() else {
-            return Ok(None);
-        };
-        if grid_years.iter().any(|&t| !t.is_finite() || t <= 0.0) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "historical rate grid for '{curve_id}' requires finite positive coordinates"
-            )));
-        }
-        crate::metrics::validate_buckets_strictly_increasing(grid_years)?;
-        let index = grid_years
-            .iter()
-            .position(|&t| same_grid_coordinate(t, tenor_years))
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "historical rate tenor {tenor_years} must be an exact grid coordinate for '{curve_id}'"
-                ))
-            })?;
-        let prev = grid_years[..index].last().copied();
-        let next = grid_years.get(index + 1).copied();
-        let h = 1e-4_f64;
-
-        let mut up_delta_acc = NeumaierAccumulator::new();
-        let mut dn_delta_acc = NeumaierAccumulator::new();
-        for &(t_i, base_pv_i) in base_cashflows {
-            if prev.is_some_and(|p| t_i <= p) || next.is_some_and(|n| t_i >= n) {
-                continue;
-            }
-            let w = if t_i < tenor_years {
-                match prev {
-                    Some(p) => (t_i - p) / (tenor_years - p),
-                    None => 1.0,
-                }
-            } else {
-                match next {
-                    Some(n) => (n - t_i) / (n - tenor_years),
-                    None => 1.0,
-                }
-            };
-            let arg = -h * w * t_i;
-            up_delta_acc.add(base_pv_i * arg.exp_m1())?;
-            dn_delta_acc.add(base_pv_i * (-arg).exp_m1())?;
-        }
-        let _ = base_value;
-        let up_delta = up_delta_acc.get_total()?;
-        let dn_delta = dn_delta_acc.get_total()?;
-        let delta = (up_delta - dn_delta) / (2.0 * h);
-        let gamma = (up_delta + dn_delta) / (h * h);
-        Ok(Some((delta, gamma)))
-    }
-}
-
 struct TaylorProcessCtx<'a, 'b> {
     instrument: &'b dyn Instrument,
     base_market: &'a MarketContext,
@@ -1127,8 +883,6 @@ struct TaylorProcessCtx<'a, 'b> {
     currency: Currency,
     reporting_currency: Currency,
     base_value: f64,
-    has_calibrated_hazards: bool,
-    fixed_bond: Option<FixedBondDiscountCache>,
     fast_rate_cache: Vec<FastRateFactorEntry<'a>>,
     sensitivities: FxHashMap<TaylorFactorKey<'a>, (f64, f64)>,
 }
@@ -1236,34 +990,7 @@ fn eval_taylor_factor_cold<'a>(
         return Ok(cached);
     }
 
-    let computed = if let Some(bond_cache) = ctx.fixed_bond.as_ref()
-        && !ctx.has_calibrated_hazards
-        && let RiskFactorType::DiscountRate {
-            curve_id,
-            tenor_years,
-            grid_years,
-        } = factor
-        && *curve_id == bond_cache.discount_curve_id
-    {
-        if let Some(sens) = bond_cache.fast_key_rate_sensitivity(
-            curve_id,
-            *tenor_years,
-            grid_years,
-            ctx.base_value,
-        )? {
-            sens
-        } else {
-            compute_factor_sensitivity(factor, symmetric_limit, ctx.base_value, |bump_size| {
-                let (_, spec) = super::super::market_history::key_rate_bp_bump(
-                    curve_id,
-                    *tenor_years,
-                    grid_years,
-                    bump_size,
-                )?;
-                bond_cache.price_bumped_curve(spec, ctx.as_of)
-            })?
-        }
-    } else {
+    let computed =
         compute_factor_sensitivity(factor, symmetric_limit, ctx.base_value, |bump_size| {
             let mut single_factor_scenario = MarketScenario::new(
                 ctx.as_of,
@@ -1289,8 +1016,7 @@ fn eval_taylor_factor_cold<'a>(
                 ctx.as_of,
                 "Historical VaR",
             )
-        })?
-    };
+        })?;
 
     if let Some((is_discount, curve_id, tenor_bits, grid)) = fast_lookup
         && ctx.fast_rate_cache.len() < 32
@@ -1391,54 +1117,21 @@ pub(super) fn calculate_var_taylor(
             admit_taylor_history_vol_shift(&shift.factor, shift.shift, base_market)?;
         }
     }
-    let has_calibrated_hazards = base_market.iter_curves().any(|(_, storage)| {
-        storage
-            .hazard()
-            .is_some_and(|h| h.hazard_calibration().is_some())
-    });
     let has_fx_shift = history_has_fx_shift(history);
 
     let pnls: Vec<f64> = if instruments.len() == 1 {
         let instrument = instruments[0];
-        let (base_value, currency, reporting_currency, fixed_bond) =
-            if matches!(dispatch, PricingDispatch::InstrumentDefault)
-                && let Some((bv, ccy, cache)) = FixedBondDiscountCache::try_prepare_with_base(
-                    instrument,
-                    base_market,
-                    as_of,
-                    dispatch,
-                    config.reporting_currency,
-                    None,
-                )
-            {
-                (bv, ccy, ccy, Some(cache))
-            } else {
-                let base_money = reprice_with_dispatch(instrument, base_market, as_of, dispatch)?;
-                let currency = base_money.currency();
-                let reporting_currency = config.reporting_currency.unwrap_or(currency);
-                let base_value = convert_amount_to_reporting(
-                    base_money.amount(),
-                    currency,
-                    reporting_currency,
-                    base_market,
-                    as_of,
-                    "Historical VaR",
-                )?;
-                let fixed_bond = if matches!(dispatch, PricingDispatch::InstrumentDefault) {
-                    None
-                } else {
-                    FixedBondDiscountCache::try_prepare(
-                        instrument,
-                        base_market,
-                        as_of,
-                        dispatch,
-                        currency,
-                        reporting_currency,
-                        base_value,
-                    )
-                };
-                (base_value, currency, reporting_currency, fixed_bond)
-            };
+        let base_money = reprice_with_dispatch(instrument, base_market, as_of, dispatch)?;
+        let currency = base_money.currency();
+        let reporting_currency = config.reporting_currency.unwrap_or(currency);
+        let base_value = convert_amount_to_reporting(
+            base_money.amount(),
+            currency,
+            reporting_currency,
+            base_market,
+            as_of,
+            "Historical VaR",
+        )?;
 
         let deps = TaylorInstrumentDeps::resolve(
             instrument,
@@ -1458,8 +1151,6 @@ pub(super) fn calculate_var_taylor(
             currency,
             reporting_currency,
             base_value,
-            has_calibrated_hazards,
-            fixed_bond,
             fast_rate_cache: Vec::with_capacity(16),
             sensitivities: FxHashMap::default(),
         };
@@ -1532,16 +1223,6 @@ pub(super) fn calculate_var_taylor(
                 base_market,
                 as_of,
             )?;
-            let fixed_bond = FixedBondDiscountCache::try_prepare(
-                *instrument,
-                base_market,
-                as_of,
-                dispatch,
-                currency,
-                reporting_currency,
-                base_value,
-            );
-
             let mut ctx = TaylorProcessCtx {
                 instrument: *instrument,
                 base_market,
@@ -1551,8 +1232,6 @@ pub(super) fn calculate_var_taylor(
                 currency,
                 reporting_currency,
                 base_value,
-                has_calibrated_hazards,
-                fixed_bond,
                 fast_rate_cache: Vec::with_capacity(16),
                 sensitivities: FxHashMap::default(),
             };
