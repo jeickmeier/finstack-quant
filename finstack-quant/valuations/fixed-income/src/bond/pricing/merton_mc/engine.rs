@@ -825,19 +825,11 @@ impl MertonMcEngine {
                                 leg.defaulted_at = Some(t);
                                 leg.recovery_rate = recovery_rate;
                                 if let Some(tr) = &mut trace {
-                                    let level = first_passage_barriers
-                                        .get(step + 1)
-                                        .copied()
-                                        .unwrap_or(debt_barrier);
-                                    tr.point(t, v, n_current, level, path_pv);
+                                    tr.point(t, v, n_current, debt_barrier, path_pv);
                                     tr.event(
                                         step + 1,
                                         t,
-                                        if v > level {
-                                            "bridge_default"
-                                        } else {
-                                            "default"
-                                        },
+                                        "default",
                                         recovery_rate,
                                         Some((recovery_cashflow, df)),
                                     );
