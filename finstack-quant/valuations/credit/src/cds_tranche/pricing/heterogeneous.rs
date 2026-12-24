@@ -130,15 +130,7 @@ impl PreparedHeterogeneousPool {
             if exact_states.is_none() {
                 // Preserve the existing heterogeneous resource failure before
                 // replacing its grid with a smaller exact count distribution.
-                let max_grid_index: f64 = (0..count)
-                    .map(|i| (weights[i] * exposures[i] / GRID_STEP).ceil())
-                    .sum();
-                if !max_grid_index.is_finite() {
-                    return Err(Error::Validation(
-                        "non-finite heterogeneous pool exposure".to_owned(),
-                    ));
-                }
-                checked_convolution_grid(count, max_grid_index)?;
+                checked_heterogeneous_grid_points(weights, exposures)?;
             }
             let unit = weights[0] * exposures[0];
             if let PoolPayoff::Cap(cap) = payoff
@@ -213,15 +205,7 @@ impl PreparedHeterogeneousPool {
         // Fractional-bin interpolation can round each name upward. Bound the
         // sum of those rounded supports, not just the rounded aggregate loss,
         // so no reachable probability mass falls off the convolution grid.
-        let max_grid_index: f64 = (0..count)
-            .map(|i| (weights[i] * exposures[i] / GRID_STEP).ceil())
-            .sum();
-        if !max_grid_index.is_finite() {
-            return Err(Error::Validation(
-                "non-finite heterogeneous pool exposure".to_owned(),
-            ));
-        }
-        let max_points = checked_convolution_grid(count, max_grid_index)?;
+        let max_points = checked_heterogeneous_grid_points(weights, exposures)?;
         // Conditional subsets that differ only by which names within one
         // equal-increment group defaulted have the same payoff. Keep all
         // such states exactly whenever their product fits the work limits.
@@ -526,6 +510,19 @@ fn count_expectation(pmf: &[f64], weight: f64, exposure: f64, payoff: PoolPayoff
             .enumerate()
             .map(|(k, &mass)| mass * payoff.value(k as f64 * weight * exposure)),
     )
+}
+
+fn checked_heterogeneous_grid_points(weights: &[f64], exposures: &[f64]) -> Result<usize> {
+    let count = weights.len();
+    let max_grid_index: f64 = (0..count)
+        .map(|i| (weights[i] * exposures[i] / GRID_STEP).ceil())
+        .sum();
+    if !max_grid_index.is_finite() {
+        return Err(Error::Validation(
+            "non-finite heterogeneous pool exposure".to_owned(),
+        ));
+    }
+    checked_convolution_grid(count, max_grid_index)
 }
 
 /// Check conservative PMF storage and work before allocation or convolution.

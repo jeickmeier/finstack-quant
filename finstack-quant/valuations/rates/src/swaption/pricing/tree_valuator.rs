@@ -57,11 +57,11 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         discount_curve: &'a DiscountCurve,
         as_of: Date,
     ) -> Result<Self> {
-        if swaption.get_forward_curve_id() != swaption.get_discount_curve_id() {
-            return Err(finstack_quant_core::Error::Validation(
-                super::bermudan::single_curve_only_message("Bermudan tree"),
-            ));
-        }
+        super::bermudan::require_single_curve(
+            "Bermudan tree",
+            swaption.get_forward_curve_id(),
+            swaption.get_discount_curve_id(),
+        )?;
 
         model.validate_curve_match(discount_curve, as_of)?;
         model.validate_horizon(swaption.time_to_maturity(as_of)?)?;
