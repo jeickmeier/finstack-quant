@@ -355,8 +355,8 @@ pub struct NdfTradeDateParams {
     /// Spot lag: business days from trade date to spot on the joint
     /// base/settlement calendar, stated by the trade's convention.
     pub settlement_days: u32,
-    /// Joint business days from fixing to maturity (typically 2); a negative
-    /// value places the fixing after maturity's unadjusted date.
+    /// Joint business days from fixing to maturity (typically 2); must be
+    /// non-negative (negative values are rejected by validation).
     pub fixing_offset_days: i64,
     /// Business-day convention rolling the maturity once on the joint
     /// calendar.
@@ -1129,7 +1129,7 @@ mod tests {
     }
 
     #[test]
-    fn test_ndf_validate_fixing_source_mismatch_warns() {
+    fn test_ndf_validate_fixing_source_mismatch_errors() {
         let err = Ndf::builder()
             .id(InstrumentId::new("USDINR"))
             .base_currency(Currency::INR)
@@ -1281,10 +1281,9 @@ mod tests {
             .insert_fx(fx_matrix)
     }
 
-    /// Audit F2: the `fixing_date > maturity` guard, previously stranded in the
-    /// unregistered `NdfDiscountingPricer`, now lives in `base_value` so it runs
-    /// on every valuation. `Ndf::validate` rejects this at construction, so we
-    /// mutate the field directly to reach the value path.
+    /// The `fixing_date > maturity` guard runs via `validate_invariants()` in
+    /// `Instrument::value()`. `Ndf::validate` rejects this at construction, so
+    /// we mutate the field directly to reach the valuation path.
     #[test]
     fn test_ndf_value_rejects_fixing_after_maturity() {
         use finstack_quant_valuations_core::instruments::Instrument;

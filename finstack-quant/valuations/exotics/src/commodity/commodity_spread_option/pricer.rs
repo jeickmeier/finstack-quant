@@ -17,8 +17,9 @@
 //!
 //! # Guard Conditions
 //!
-//! - Kirk's approximation breaks down when F2 + K ~ 0 (division by near-zero).
-//!   A guard returns intrinsic value when |F2 + K| < epsilon.
+//! - Kirk's approximation breaks down when `F2 + K <= KIRK_DENOM_EPSILON`.
+//!   The pricer fails closed with a validation error rather than returning
+//!   intrinsic value.
 //! - Correlation must be in [-1, 1].
 //!
 //! # References
@@ -34,12 +35,12 @@ use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::black76_price;
 use finstack_quant_models::types::OptionType;
 
-/// Minimum denominator for Kirk's approximation (F2 + K).
+/// Minimum denominator for Kirk's approximation (`F2 + K`).
+///
 /// When `k_adj = F2 + K <= KIRK_DENOM_EPSILON` (zero or negative), the
-/// Black-76 mapping `ln(F1/k_adj)` is undefined and Kirk's formula breaks
-/// down entirely. In that region we fall back to the discounted intrinsic
-/// value `df*(F1-F2-K)` for the call; the put is worthless by put-call
-/// parity. This guard covers both the near-zero and strictly negative cases.
+/// Black-76 mapping `ln(F1/k_adj)` is outside Kirk's lognormal domain, so
+/// [`compute_pv`] fails closed with `Error::Validation` rather than discarding
+/// spread optionality via an intrinsic fallback.
 const KIRK_DENOM_EPSILON: f64 = 1e-10;
 
 /// Compute the present value of a commodity spread option using Kirk's approximation.
