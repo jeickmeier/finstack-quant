@@ -142,12 +142,10 @@ pub(crate) fn equity_cashflows(
             if !cf.get_kind().is_cash_settlement() {
                 continue;
             }
-            let is_principal = matches!(
-                cf.get_kind(),
-                finstack_quant_core::cashflow::CFKind::Notional
-                    | finstack_quant_core::cashflow::CFKind::Amortization
-            );
-            if cf.get_date() == exit && is_principal {
+            // Exit-date principal movements (notional, amortization, prepayments,
+            // revolver draws/repayments) settle through `payoff_at(exit)`, which
+            // reads the opening balance strictly before `exit`.
+            if cf.get_date() == exit && cf.get_kind().is_principal_like() {
                 continue;
             }
             *flows.entry(cf.get_date()).or_insert(0.0) += -cf.get_amount().amount();
