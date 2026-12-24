@@ -104,8 +104,8 @@ getters!(JsCdsOption, "CdsOption", |i| {
         /// @returns The count, or `null` for a single name or when unset.
         num_constituents as numConstituents: "NonNullable<generated.valuations.CdsOption['num_constituents']> | null" => json(i.num_constituents),
         /// Running coupon of the underlying CDS in basis points.
-        /// @returns The coupon, or `null` when the strike spread is the coupon.
-        coupon_bp as couponBp: "number | null" => opt_dec(i.coupon_bp),
+        /// @returns Exact decimal string, or `null` when the strike spread is the coupon.
+        coupon_bp as couponBp: "string | null" => opt_exact_decimal(i.coupon_bp),
 });
 
 common_getters!(JsCdsOption, "CdsOption");
@@ -261,10 +261,10 @@ setters!(JsCdsOptionBuilder, "CdsOptionBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         num_constituents as numConstituents: "number" => js_uint,
         /// Set the running coupon of the underlying CDS.
-        /// @param value - Coupon in basis points (`100` for CDX.NA.IG, `500` for CDX.NA.HY); when never set the strike spread is the coupon.
+        /// @param value - Exact decimal string in basis points (`"100"` for CDX.NA.IG, `"500"` for CDX.NA.HY); JSON numbers are rejected. When never set the strike spread is the coupon.
         /// @returns The builder, for chaining.
-        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        coupon_bp as couponBp: "number" => dec,
+        /// @throws Error - Throws with kind `invalid_type` if `value` is not a string, and kind `validation` if it cannot be parsed as a decimal or the builder was already consumed by `build()`.
+        coupon_bp as couponBp: "string" => exact_decimal,
 });
 
 common_setters!(JsCdsOptionBuilder, "CdsOptionBuilder");
