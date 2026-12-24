@@ -362,10 +362,7 @@ impl TreePricer {
                         })
                         .fold(0.0_f64, f64::max)
                 };
-                score(*a)
-                    .partial_cmp(&score(*b))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.cmp(b))
+                score(*a).total_cmp(&score(*b)).then_with(|| a.cmp(b))
             })
             .unwrap_or(self.config.tree_steps)
     }

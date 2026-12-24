@@ -368,7 +368,7 @@ impl TermLoanValuator {
         let mut principal_components = vec![Vec::new(); num_steps];
 
         // Identify exercise dates for snapping cashflows to exercise steps.
-        let mut exercise_dates = std::collections::HashSet::new();
+        let mut exercise_dates = std::collections::BTreeSet::new();
         if let Some(ref cs) = loan.call_schedule {
             for c in &cs.calls {
                 if c.date >= origin && c.date <= loan.maturity {
