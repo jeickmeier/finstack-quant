@@ -25,6 +25,7 @@ Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-
 2. Identify the affected component: Rust, Python, WASM, bindings, docs, dependency audit, or parity.
 3. Read the smallest relevant files and tests.
 4. Fix the root cause, not downstream symptoms.
+   To fix oversized splittable JSON fixtures rejected by `check-added-large-files`, split them losslessly, update consumers and `scripts/golden/fixtures.toml`, and verify unchanged reference values.
 5. Re-run the smallest check that proves the fix.
 6. If a new failure appears, repeat from the new first real error.
 7. Stop only when the target check passes or a blocker requires user input.
