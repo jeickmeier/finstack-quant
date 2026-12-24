@@ -5725,7 +5725,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/pool_report.schema.json",
             "type_name": "PoolReport",
             "kind": "output",
-            "bytes": 7638
+            "bytes": 7640
           },
           {
             "path": "schemas/results/1/pool_report_field_units.schema.json",
@@ -11975,7 +11975,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/pool_report.schema.json",
             "type_name": "PoolReport",
             "kind": "output",
-            "bytes": 7638
+            "bytes": 7640
           },
           {
             "domain": "valuations",

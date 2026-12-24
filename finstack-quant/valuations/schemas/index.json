@@ -1298,7 +1298,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/pool_report.schema.json",
-      "bytes": 7638,
+      "bytes": 7640,
       "kind": "output",
       "path": "schemas/results/1/pool_report.schema.json",
       "summary": "Collateral-pool statistics, WARF and concentration by obligor, industry and rating.",

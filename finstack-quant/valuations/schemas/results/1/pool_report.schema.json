@@ -189,7 +189,7 @@
       "description": "Current balance of every asset row, defaulted assets included, in the\npool's base currency: the denominator of each `balance_pct`."
     },
     "warf": {
-      "description": "Moody's weighted-average rating factor, the number `CloWarfCalculator`\nand `PeriodDiagnostics::warf` report: weighted by balance over the\nperforming rows only (defaulted and non-positive-balance rows are out of\nboth numerator and denominator). An unrated asset takes the Moody's table\nfactor for `NR`. `None` when no performing balance remains; the\n`clo_warf` metric, which must return a number, reports `0.0` there.",
+      "description": "Moody's weighted-average rating factor, the number the `clo_warf` metric\nand `PeriodDiagnostics::warf` report: weighted by balance over the\nperforming rows only (defaulted and non-positive-balance rows are out of\nboth numerator and denominator). An unrated asset takes the Moody's table\nfactor for `NR`. `None` when no performing balance remains; the\n`clo_warf` metric, which must return a number, reports `0.0` there.",
       "format": "double",
       "type": [
         "number",
