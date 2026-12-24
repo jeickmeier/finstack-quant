@@ -3,7 +3,7 @@ use super::conventions::{
     date_from_hazard_time, discount_knot_dates, haz_t,
     isda_standard_model_boundaries_from_disc_haz_times, settlement_date,
 };
-use super::engine::{CouponPeriod, DiscountWindow, IsdaGrid, act360_inclusive_year_fraction};
+use super::engine::{CouponPeriod, DiscountWindow, IsdaGrid, aod_accrual_bias, aod_tau_remaining};
 use crate::cds::CreditDefaultSwap;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, HolidayCalendar};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
@@ -183,6 +183,21 @@ pub(super) struct FlatWindow {
     pub(super) has_pos_dfs: bool,
 }
 
+impl FlatWindow {
+    #[inline]
+    fn from_discount(t1: f64, t2: f64, win: DiscountWindow) -> Self {
+        Self {
+            t1,
+            t2,
+            dt: t2 - t1,
+            df1: win.df1,
+            interest_rate: win.interest_rate,
+            df_ratio: win.df_ratio,
+            has_pos_dfs: win.has_pos_dfs,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct FlatPeriodEntry {
     pub(super) accrual: f64,
@@ -281,25 +296,17 @@ fn build_discounts_per_boundary(
         }
     }
 
+    build_grid_discounts(boundaries, &dfs, all_ok)
+}
+
+fn build_grid_discounts(boundaries: &[f64], dfs: &[Result<f64>], all_ok: bool) -> GridDiscounts {
     let n_windows = boundaries.len().saturating_sub(1);
     if all_ok {
         let mut ok_windows = Vec::with_capacity(n_windows);
         for (idx, w) in boundaries.windows(2).enumerate() {
             let dt = w[1] - w[0];
             if let (Ok(df1), Ok(df2)) = (&dfs[idx], &dfs[idx + 1]) {
-                let (df1, df2) = (*df1, *df2);
-                let (interest_rate, df_ratio, has_pos_dfs) = if df1 > 0.0 && df2 > 0.0 {
-                    let ratio = df2 / df1;
-                    (-ratio.ln() / dt, ratio, true)
-                } else {
-                    (0.0, 1.0, false)
-                };
-                ok_windows.push(DiscountWindow {
-                    df1,
-                    interest_rate,
-                    df_ratio,
-                    has_pos_dfs,
-                });
+                ok_windows.push(DiscountWindow::from_dfs(*df1, *df2, dt));
             }
         }
         return GridDiscounts::AllOk(ok_windows);
@@ -311,18 +318,7 @@ fn build_discounts_per_boundary(
         let win_res = (|| {
             let df1 = *dfs[idx].as_ref().map_err(Clone::clone)?;
             let df2 = *dfs[idx + 1].as_ref().map_err(Clone::clone)?;
-            let (interest_rate, df_ratio, has_pos_dfs) = if df1 > 0.0 && df2 > 0.0 {
-                let ratio = df2 / df1;
-                (-ratio.ln() / dt, ratio, true)
-            } else {
-                (0.0, 1.0, false)
-            };
-            Ok(DiscountWindow {
-                df1,
-                interest_rate,
-                df_ratio,
-                has_pos_dfs,
-            })
+            Ok(DiscountWindow::from_dfs(df1, df2, dt))
         })();
         discounts.push(win_res);
     }
@@ -372,11 +368,15 @@ fn fill_period_boundaries(
 }
 
 impl IsdaWindowCache {
+    #[inline]
+    fn lock_unpoison(&self) -> std::sync::MutexGuard<'_, Option<CachedTopology>> {
+        self.last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     pub(super) fn get(&self, grid: &IsdaGrid<'_>) -> Result<Arc<PreparedIsdaGrid>> {
-        let mut cached = match self.last.lock() {
-            Ok(lock) => lock,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut cached = self.lock_unpoison();
         if cached.as_ref().is_some_and(|last| !last.matches(grid.surv)) {
             *cached = None;
         }
@@ -424,10 +424,7 @@ impl IsdaWindowCache {
         surv: &HazardCurve,
     ) -> Result<(Arc<PreparedCdsTopology>, Option<PrefixCheckpoints>)> {
         {
-            let cached = match self.last.lock() {
-                Ok(lock) => lock,
-                Err(poisoned) => poisoned.into_inner(),
-            };
+            let cached = self.lock_unpoison();
             if let Some(last) = cached.as_ref()
                 && last.matches(surv)
                 && let Some(topo) = &last.prepared_topology
@@ -497,16 +494,7 @@ impl IsdaWindowCache {
             None
         };
 
-        let mut bias_days = 0.0;
-        if spec.cds.premium_leg.day_count == DayCount::Act360 {
-            if spec.cds.valuation_convention.act360_includes_last_day() {
-                bias_days += 0.5;
-            }
-            if spec.cds.valuation_convention.aod_half_day_bias() {
-                bias_days += 0.5;
-            }
-        }
-        let accrual_bias = bias_days / 360.0;
+        let accrual_bias = aod_accrual_bias(spec.cds);
 
         let need_fallback_grids = t_asof != 0.0;
         let mut period_end_t = if need_fallback_grids {
@@ -586,18 +574,7 @@ impl IsdaWindowCache {
             if need_fallback_grids {
                 period_end_t.push(t_end);
             }
-            let tau_remaining = if spec.cds.valuation_convention.act360_includes_last_day()
-                && spec.cds.premium_leg.day_count == DayCount::Act360
-                && end_date > period.accrual_start
-            {
-                act360_inclusive_year_fraction(period.accrual_start, end_date)
-            } else {
-                spec.cds.premium_leg.day_count.year_fraction(
-                    period.accrual_start,
-                    end_date,
-                    DayCountContext::default(),
-                )?
-            };
+            let tau_remaining = aod_tau_remaining(spec.cds, period.accrual_start, end_date)?;
             let accrual_period_length_haz = t_end - t_accrual_start;
             if accrual_period_length_haz <= 0.0 || tau_remaining <= 0.0 {
                 if need_fallback_grids {
@@ -630,16 +607,8 @@ impl IsdaWindowCache {
                 && all_aod_ok
             {
                 let win_start = aod_window_index(flat_aod_windows.len())?;
-                for (w, win) in pg.boundaries.windows(2).zip(ok_wins.iter()) {
-                    flat_aod_windows.push(FlatWindow {
-                        t1: w[0],
-                        t2: w[1],
-                        dt: w[1] - w[0],
-                        df1: win.df1,
-                        interest_rate: win.interest_rate,
-                        df_ratio: win.df_ratio,
-                        has_pos_dfs: win.has_pos_dfs,
-                    });
+                for (w, &win) in pg.boundaries.windows(2).zip(ok_wins.iter()) {
+                    flat_aod_windows.push(FlatWindow::from_discount(w[0], w[1], win));
                 }
                 let win_end = aod_window_index(flat_aod_windows.len())?;
                 flat_periods.push(FlatPeriodEntry {
@@ -694,23 +663,8 @@ impl IsdaWindowCache {
             if this_all_ok && all_aod_ok && !need_fallback_grids {
                 for (idx, w) in boundaries_buf.windows(2).enumerate() {
                     if let (Ok(df1), Ok(df2)) = (&dfs_buf[idx], &dfs_buf[idx + 1]) {
-                        let dt = w[1] - w[0];
-                        let (df1, df2) = (*df1, *df2);
-                        let (interest_rate, df_ratio, has_pos_dfs) = if df1 > 0.0 && df2 > 0.0 {
-                            let ratio = df2 / df1;
-                            (-ratio.ln() / dt, ratio, true)
-                        } else {
-                            (0.0, 1.0, false)
-                        };
-                        flat_aod_windows.push(FlatWindow {
-                            t1: w[0],
-                            t2: w[1],
-                            dt,
-                            df1,
-                            interest_rate,
-                            df_ratio,
-                            has_pos_dfs,
-                        });
+                        let win = DiscountWindow::from_dfs(*df1, *df2, w[1] - w[0]);
+                        flat_aod_windows.push(FlatWindow::from_discount(w[0], w[1], win));
                     }
                 }
                 let win_end = aod_window_index(flat_aod_windows.len())?;
@@ -773,68 +727,15 @@ impl IsdaWindowCache {
                 all_aod_ok = false;
             }
 
-            let n_windows = boundaries_buf.len().saturating_sub(1);
-            let discounts = if this_all_ok {
-                let mut ok_windows = Vec::with_capacity(n_windows);
-                for (idx, w) in boundaries_buf.windows(2).enumerate() {
-                    let dt = w[1] - w[0];
-                    if let (Ok(df1), Ok(df2)) = (&dfs_buf[idx], &dfs_buf[idx + 1]) {
-                        let (df1, df2) = (*df1, *df2);
-                        let (interest_rate, df_ratio, has_pos_dfs) = if df1 > 0.0 && df2 > 0.0 {
-                            let ratio = df2 / df1;
-                            (-ratio.ln() / dt, ratio, true)
-                        } else {
-                            (0.0, 1.0, false)
-                        };
-                        ok_windows.push(DiscountWindow {
-                            df1,
-                            interest_rate,
-                            df_ratio,
-                            has_pos_dfs,
-                        });
-                    }
-                }
-                GridDiscounts::AllOk(ok_windows)
-            } else {
-                let mut mixed = Vec::with_capacity(n_windows);
-                for (idx, w) in boundaries_buf.windows(2).enumerate() {
-                    let dt = w[1] - w[0];
-                    let win_res = (|| {
-                        let df1 = *dfs_buf[idx].as_ref().map_err(Clone::clone)?;
-                        let df2 = *dfs_buf[idx + 1].as_ref().map_err(Clone::clone)?;
-                        let (interest_rate, df_ratio, has_pos_dfs) = if df1 > 0.0 && df2 > 0.0 {
-                            let ratio = df2 / df1;
-                            (-ratio.ln() / dt, ratio, true)
-                        } else {
-                            (0.0, 1.0, false)
-                        };
-                        Ok(DiscountWindow {
-                            df1,
-                            interest_rate,
-                            df_ratio,
-                            has_pos_dfs,
-                        })
-                    })();
-                    mixed.push(win_res);
-                }
-                GridDiscounts::Mixed(mixed)
-            };
+            let discounts = build_grid_discounts(&boundaries_buf, &dfs_buf, this_all_ok);
 
             let grid = Arc::new(PreparedIsdaGrid {
                 boundaries: boundaries_buf.clone(),
                 discounts,
             });
             if all_aod_ok && let GridDiscounts::AllOk(ok_wins) = &grid.discounts {
-                for (w, win) in grid.boundaries.windows(2).zip(ok_wins.iter()) {
-                    flat_aod_windows.push(FlatWindow {
-                        t1: w[0],
-                        t2: w[1],
-                        dt: w[1] - w[0],
-                        df1: win.df1,
-                        interest_rate: win.interest_rate,
-                        df_ratio: win.df_ratio,
-                        has_pos_dfs: win.has_pos_dfs,
-                    });
+                for (w, &win) in grid.boundaries.windows(2).zip(ok_wins.iter()) {
+                    flat_aod_windows.push(FlatWindow::from_discount(w[0], w[1], win));
                 }
             }
             let win_end = aod_window_index(flat_aod_windows.len())?;
@@ -877,15 +778,7 @@ impl IsdaWindowCache {
                     pg.boundaries
                         .windows(2)
                         .zip(ok_wins.iter())
-                        .map(|(w, win)| FlatWindow {
-                            t1: w[0],
-                            t2: w[1],
-                            dt: w[1] - w[0],
-                            df1: win.df1,
-                            interest_rate: win.interest_rate,
-                            df_ratio: win.df_ratio,
-                            has_pos_dfs: win.has_pos_dfs,
-                        })
+                        .map(|(w, &win)| FlatWindow::from_discount(w[0], w[1], win))
                         .collect(),
                 ),
                 GridDiscounts::Mixed(_) => None,
@@ -908,10 +801,7 @@ impl IsdaWindowCache {
             unique_grid_windows: seen_grids.values().sum(),
         });
 
-        let mut cached = match self.last.lock() {
-            Ok(lock) => lock,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut cached = self.lock_unpoison();
         #[cfg(test)]
         if !cached
             .as_ref()
@@ -937,10 +827,7 @@ impl IsdaWindowCache {
         surv: &HazardCurve,
         checkpoints: PrefixCheckpoints,
     ) {
-        let mut cached = match self.last.lock() {
-            Ok(lock) => lock,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut cached = self.lock_unpoison();
         if let Some(last) = cached.as_mut()
             && last.matches(surv)
         {
