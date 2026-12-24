@@ -63,8 +63,22 @@ pub fn relabel_quote_type(
 /// * `expiries` - Expiry grid in years from the valuation date, ascending.
 /// * `strikes` - Strike grid in the surface's quote units, ascending and strictly positive for Black lognormal quotes.
 /// * `vol` - Annualised volatility, as a decimal, written at every grid node.
-pub fn flat_vol_surface(id: &str, expiries: &[f64], strikes: &[f64], vol: f64) -> VolSurface {
-    flat_vol_surface_with_quote_type(id, expiries, strikes, vol, VolQuoteType::BlackLognormal)
+/// * `expiry_clock` - Optional expiry clock attached to the surface; pass `None` to leave the surface undated.
+pub fn flat_vol_surface(
+    id: &str,
+    expiries: &[f64],
+    strikes: &[f64],
+    vol: f64,
+    expiry_clock: Option<VolatilityClock>,
+) -> VolSurface {
+    flat_vol_surface_with_quote_type(
+        id,
+        expiries,
+        strikes,
+        vol,
+        VolQuoteType::BlackLognormal,
+        expiry_clock,
+    )
 }
 
 /// Build a constant volatility surface under an explicit quote convention.
@@ -76,12 +90,14 @@ pub fn flat_vol_surface(id: &str, expiries: &[f64], strikes: &[f64], vol: f64) -
 /// * `strikes` - Strike grid in the surface's quote units, strictly ascending and compatible with `quote_type`.
 /// * `vol` - Annualised volatility in the units of `quote_type` (decimal lognormal volatility for Black or decimal rate volatility for Bachelier), written at every grid node.
 /// * `quote_type` - Quoted volatility convention stored on the surface.
+/// * `expiry_clock` - Optional expiry clock attached to the surface; pass `None` to leave the surface undated.
 pub fn flat_vol_surface_with_quote_type(
     id: &str,
     expiries: &[f64],
     strikes: &[f64],
     vol: f64,
     quote_type: VolQuoteType,
+    expiry_clock: Option<VolatilityClock>,
 ) -> VolSurface {
     let mut builder = VolSurface::builder(id)
         .secondary_axis(VolSurfaceAxis::Strike)
@@ -89,6 +105,9 @@ pub fn flat_vol_surface_with_quote_type(
         .interpolation_mode(VolInterpolationMode::Vol)
         .expiries(expiries)
         .secondary_values(strikes);
+    if let Some(clock) = expiry_clock {
+        builder = builder.expiry_clock(clock);
+    }
     for _ in expiries {
         builder = builder.row(&vec![vol; strikes.len()]);
     }

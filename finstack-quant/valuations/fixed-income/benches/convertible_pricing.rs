@@ -50,10 +50,6 @@ fn issue_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).unwrap()
 }
 
-fn maturity_5y() -> Date {
-    Date::from_calendar_date(2030, Month::January, 1).unwrap()
-}
-
 fn maturity_3y() -> Date {
     Date::from_calendar_date(2028, Month::January, 1).unwrap()
 }
@@ -131,7 +127,7 @@ fn create_standard_convertible() -> ConvertibleBond {
         id: "CONVERTIBLE".to_string().into(),
         notional: Money::new(NOTIONAL, Currency::USD).expect("valid money fixture"),
         issue_date: issue_date(),
-        maturity: maturity_5y(),
+        maturity: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: None,
@@ -185,7 +181,7 @@ fn create_zero_coupon_convertible() -> ConvertibleBond {
         id: "ZERO_COUPON".to_string().into(),
         notional: Money::new(NOTIONAL, Currency::USD).expect("valid money fixture"),
         issue_date: issue_date(),
-        maturity: maturity_5y(),
+        maturity: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: None,

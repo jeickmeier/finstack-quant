@@ -93,7 +93,12 @@ pub fn build_flat_forward_curve(
 
 /// Creates a flat discount curve at the given rate
 pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act360).unwrap()
+    finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
+        curve_id,
+        base_date,
+        rate,
+        DayCount::Act360,
+    )
 }
 
 /// Creates an upward sloping forward curve (normal term structure)

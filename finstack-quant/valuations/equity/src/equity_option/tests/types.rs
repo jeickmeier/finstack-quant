@@ -195,10 +195,13 @@ fn mixed_day_count_act365_vol_act360_discount() {
     let curves = MarketContext::new()
         .insert(act360_curve)
         .expect("insert market curve")
-        .insert_surface(
-            flat_vol_surface(VOL_ID, &expiries, &strikes, 0.20)
-                .with_expiry_clock(act365f_clock(as_of)),
-        )
+        .insert_surface(flat_vol_surface(
+            VOL_ID,
+            &expiries,
+            &strikes,
+            0.20,
+            Some(act365f_clock(as_of)),
+        ))
         .insert_price(
             SPOT_ID,
             MarketScalar::unitless(100.0).expect("valid scalar"),

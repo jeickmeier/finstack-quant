@@ -31,7 +31,13 @@ fn ng_swaption() -> (CommoditySwaption, MarketContext, Date) {
         3.50,
         finstack_quant_core::dates::DayCount::Act365F,
     );
-    let vol_surface = flat_vol_surface("NG-VOL", &[0.25, 0.5, 1.0, 2.0], &[2.0, 3.5, 5.0], 0.30);
+    let vol_surface = flat_vol_surface(
+        "NG-VOL",
+        &[0.25, 0.5, 1.0, 2.0],
+        &[2.0, 3.5, 5.0],
+        0.30,
+        None,
+    );
 
     let market = MarketContext::new()
         .insert(discount_curve)
@@ -154,6 +160,7 @@ fn commodity_swaption_zero_vol_greeks_are_unavailable_and_regular_limit_matches_
                     &[0.5, 1.0],
                     &[2.0, 3.5, 5.0],
                     0.0,
+                    None,
                 ));
             let pv = option.value(&market, as_of)?.amount();
             assert!((pv - intrinsic).abs() < 1e-6, "{kind:?} at {f}: {pv}");

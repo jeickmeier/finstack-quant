@@ -43,3 +43,36 @@ pub fn assert_finite(value: f64, name: &str) {
         "assertion failed: {name} should be finite, got {value}"
     );
 }
+
+/// Assert that two [`finstack_quant_core::money::Money`] values share a currency and agree within `tolerance` (`<=`).
+///
+/// # Arguments
+///
+/// * `actual` - Computed monetary value under test.
+/// * `expected` - Independently prepared reference monetary value.
+/// * `tolerance` - Maximum permitted absolute difference in currency units (inclusive).
+/// * `name` - Label identifying the assertion in failure messages.
+#[track_caller]
+pub fn assert_money_approx_eq(
+    actual: finstack_quant_core::money::Money,
+    expected: finstack_quant_core::money::Money,
+    tolerance: f64,
+    name: &str,
+) {
+    assert_eq!(
+        actual.currency(),
+        expected.currency(),
+        "assertion failed: {name} currency mismatch ({} vs {})",
+        actual.currency(),
+        expected.currency()
+    );
+    let diff = (actual.amount() - expected.amount()).abs();
+    assert!(
+        diff <= tolerance,
+        "assertion failed: {name} expected {} {}, got {} {} (diff: {diff}, tolerance: {tolerance})",
+        expected.amount(),
+        expected.currency(),
+        actual.amount(),
+        actual.currency(),
+    );
+}

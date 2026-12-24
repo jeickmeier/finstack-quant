@@ -49,6 +49,7 @@ fn create_inflation_market() -> MarketContext {
         &[0.25, 0.5, 1.0, 2.0, 5.0, 10.0],
         &[0.005, 0.01, 0.02, 0.05],
         0.20,
+        None,
     );
 
     MarketContext::new()

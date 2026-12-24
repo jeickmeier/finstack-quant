@@ -37,6 +37,7 @@ fn test_interest_calculation_act360() {
         interest,
         Money::new(expected, Currency::USD).expect("valid money fixture"),
         0.01,
+        "repo interest",
     );
 }
 
@@ -68,6 +69,7 @@ fn test_interest_calculation_act365() {
         interest,
         Money::new(expected, Currency::USD).expect("valid money fixture"),
         0.01,
+        "repo interest",
     );
 }
 
@@ -139,6 +141,7 @@ fn test_zero_rate_interest() {
         interest,
         Money::new(0.0, Currency::USD).expect("valid money fixture"),
         0.01,
+        "zero-rate repo interest",
     );
 }
 
@@ -184,7 +187,7 @@ fn test_total_repayment() {
     assert_eq!(interest.amount(), 12_500.0);
     let expected_total = Money::from((1_012_500_i64, Currency::USD));
 
-    assert_money_approx_eq(total, expected_total, 0.01);
+    assert_money_approx_eq(total, expected_total, 0.01, "repo total repayment");
     assert!(
         total.amount() > 1_000_000.0,
         "Total should include interest"
@@ -437,5 +440,6 @@ fn test_long_term_repo_interest() {
         interest,
         Money::new(expected, Currency::USD).expect("valid money fixture"),
         0.01,
+        "repo interest",
     );
 }

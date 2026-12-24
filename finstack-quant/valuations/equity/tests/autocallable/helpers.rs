@@ -29,73 +29,23 @@ pub fn build_discount_curve_with_day_count(
     curve_id: &str,
     day_count: DayCount,
 ) -> DiscountCurve {
-    let builder = DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(day_count)
-        .knots([
-            (0.0, 1.0),
-            (
-                0.25,
-                finstack_quant_core::math::Compounding::Continuous
-                    .df_from_rate(rate, 0.25)
-                    .expect("continuous zero rate"),
-            ),
-            (
-                0.5,
-                finstack_quant_core::math::Compounding::Continuous
-                    .df_from_rate(rate, 0.5)
-                    .expect("continuous zero rate"),
-            ),
-            (
-                1.0,
-                finstack_quant_core::math::Compounding::Continuous
-                    .df_from_rate(rate, 1.0)
-                    .expect("continuous zero rate"),
-            ),
-            (
-                2.0,
-                finstack_quant_core::math::Compounding::Continuous
-                    .df_from_rate(rate, 2.0)
-                    .expect("continuous zero rate"),
-            ),
-            (
-                5.0,
-                finstack_quant_core::math::Compounding::Continuous
-                    .df_from_rate(rate, 5.0)
-                    .expect("continuous zero rate"),
-            ),
-            (
-                10.0,
-                finstack_quant_core::math::Compounding::Continuous
-                    .df_from_rate(rate, 10.0)
-                    .expect("continuous zero rate"),
-            ),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
-
-    builder.build().unwrap()
+    finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
+        curve_id, base_date, rate, day_count,
+    )
 }
 
-/// Build a flat vol surface.
+/// Build a flat undated vol surface.
 ///
 /// The vol surface expiries are year fractions computed assuming the standard
 /// vol surface convention (typically ACT/365F for equity options).
 pub fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
-    VolSurface::builder(vol_surface_id)
-        .expiries(&[0.25, 0.5, 0.75, 1.0, 2.0, 5.0])
-        .secondary_values(&[50.0, 80.0, 100.0, 120.0, 150.0, 200.0])
-        .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
-        .quote_type(finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal)
-        .interpolation_mode(finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol)
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .build()
-        .unwrap()
+    finstack_quant_valuations_test_support::volatility::flat_vol_surface(
+        vol_surface_id,
+        &[0.25, 0.5, 0.75, 1.0, 2.0, 5.0],
+        &[50.0, 80.0, 100.0, 120.0, 150.0, 200.0],
+        vol,
+        None,
+    )
 }
 
 /// Create a quarterly observation autocallable.

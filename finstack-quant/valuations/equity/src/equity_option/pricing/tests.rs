@@ -637,7 +637,7 @@ fn equity_surface_requires_dated_calibration_positive_source_time_and_pathwise_c
     let unclocked =
         curves
             .clone()
-            .insert_surface(flat_vol_surface("SPX-VOL", &[1.0], &[100.0], 0.20));
+            .insert_surface(flat_vol_surface("SPX-VOL", &[1.0], &[100.0], 0.20, None));
     let error = call.value(&unclocked, as_of).expect_err("missing clock");
     assert!(error.to_string().contains("expiry_clock"), "{error}");
     call.instrument_pricing_overrides

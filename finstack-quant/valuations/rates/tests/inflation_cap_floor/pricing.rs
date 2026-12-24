@@ -229,6 +229,7 @@ fn cap_floor_parity_matches_same_forward_swap_across_quote_volatilities() {
                 &[0.01, 0.02, 0.03],
                 sigma,
                 quote_type,
+                None,
             ));
         for (strike, (cap_ref, floor_ref, swap_ref)) in [0.01, 0.02, 0.03].into_iter().zip(cases) {
             cap.strike = Decimal::try_from(strike).unwrap();
@@ -304,6 +305,7 @@ fn zero_and_day_lag_caplets_do_not_consume_unpublished_denominators() {
             &[0.0],
             0.01,
             VolQuoteType::Normal,
+            None,
         ));
     for (lag, start, end) in [
         (
@@ -397,6 +399,7 @@ fn monthly_publication_controls_availability_and_explicit_quote_clock() {
             &[0.02],
             0.01,
             VolQuoteType::Normal,
+            None,
         ));
     let mut cap = InflationCapFloor::example().unwrap();
     cap.start_date = date!(2025 - 04 - 01);
@@ -475,7 +478,7 @@ fn test_caplet_intrinsic_after_fixing() {
     let disc = flat_discount("USD-OIS", as_of, 0.02, DayCount::Act365F);
     let infl_curve = flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.02).unwrap();
     let index = simple_index("US-CPI-U", as_of, 300.0, Currency::USD);
-    let vol_surface = flat_vol_surface("US-CPI-VOL", &[0.25], &[0.02], 0.20);
+    let vol_surface = flat_vol_surface("US-CPI-VOL", &[0.25], &[0.02], 0.20, None);
 
     let ctx = MarketContext::new()
         .insert(disc)
@@ -537,6 +540,7 @@ fn test_floor_value_with_negative_forward_normal_model() {
         &[0.0],
         0.01,
         finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
+        None,
     );
 
     let ctx = MarketContext::new()

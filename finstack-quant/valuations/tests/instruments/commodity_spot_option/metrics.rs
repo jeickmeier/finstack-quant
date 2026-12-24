@@ -31,7 +31,7 @@ fn test_commodity_spot_option_core_greeks_registered() -> finstack_quant_core::R
         100.0,
         finstack_quant_core::dates::DayCount::Act365F,
     );
-    let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20);
+    let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20, None);
 
     let market = MarketContext::new()
         .insert(discount_curve)
@@ -141,7 +141,7 @@ fn test_forward_based_greeks_with_both_spot_and_price_curve() -> finstack_quant_
         100.0,
         finstack_quant_core::dates::DayCount::Act365F,
     );
-    let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20);
+    let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20, None);
 
     let market = MarketContext::new()
         .insert(discount_curve)
@@ -247,7 +247,7 @@ fn atm_commodity_spot_option(
         100.0,
         finstack_quant_core::dates::DayCount::Act365F,
     );
-    let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20);
+    let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20, None);
     let market = MarketContext::new()
         .insert(discount_curve)
         .expect("insert market curve")

@@ -15,7 +15,7 @@ valuations into every `core` test build.
 
 | Module | What it provides |
 |---|---|
-| `assertions` | `assert_positive`, `assert_non_negative`, `assert_finite` |
+| `assertions` | `assert_positive`, `assert_non_negative`, `assert_finite`, `assert_money_approx_eq` |
 | `builders` | `TestMarketBuilder`, `simple_option_market` |
 | `fixtures` | `base_date`, USD discount curves |
 | `tolerances` | `TIGHT`, `ANALYTICAL`, `NUMERICAL`, `CURVE_PRICING`, `RELATIVE`, `BUMP_VS_ANALYTICAL` |

@@ -38,7 +38,13 @@ fn atm_asian_option(option_type: OptionType) -> (CommodityAsianOption, MarketCon
         strike,
         finstack_quant_core::dates::DayCount::Act365F,
     );
-    let vol_surface = flat_vol_surface("CL-VOL", &[0.25, 0.5, 1.0, 2.0], &[60.0, 75.0, 90.0], 0.25);
+    let vol_surface = flat_vol_surface(
+        "CL-VOL",
+        &[0.25, 0.5, 1.0, 2.0],
+        &[60.0, 75.0, 90.0],
+        0.25,
+        None,
+    );
 
     let market = MarketContext::new()
         .insert(discount_curve)

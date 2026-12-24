@@ -123,6 +123,7 @@ fn test_convexity_increases_with_maturity() {
             &[0.01, 0.10],
             0.01,
             finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
+            None,
         ),
     );
 

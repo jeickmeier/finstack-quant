@@ -55,7 +55,13 @@ fn build_market(as_of: Date, vol: f64) -> MarketContext {
         .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
         .expect("insert market curve")
         .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
-        .insert_surface(flat_vol_surface("US-CPI-VOL", &[1.0, 5.0], &[0.025], vol))
+        .insert_surface(flat_vol_surface(
+            "US-CPI-VOL",
+            &[1.0, 5.0],
+            &[0.025],
+            vol,
+            None,
+        ))
 }
 
 #[test]
@@ -104,6 +110,7 @@ fn risk_uses_selected_model_and_declared_bump_units() {
                 &[strike],
                 sigma,
                 quote_type,
+                None,
             ));
         let mut option = build_caplet();
         option.strike = Decimal::try_from(strike).unwrap();
@@ -200,6 +207,7 @@ fn risk_retains_custom_registered_pricing_dispatch() {
         &[0.025],
         0.02,
         VolQuoteType::Normal,
+        None,
     ));
     let option = build_caplet();
     let pricers = finstack_quant_valuations_rates::RATES.pricers();
@@ -462,6 +470,7 @@ fn vega_uses_implied_vol_override_and_handles_low_vol_surfaces() {
             &[0.025],
             0.005,
             VolQuoteType::Normal,
+            None,
         ));
     let low_vol_vega = *build_caplet()
         .price_with_metrics(

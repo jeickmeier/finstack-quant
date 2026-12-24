@@ -6,9 +6,7 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::surfaces::{
-    VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
-};
+use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxMatrix;
@@ -85,33 +83,23 @@ impl MarketParams {
 
 /// Build a flat discount curve.
 pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::from_zero_rates(
+    finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
         curve_id,
         base_date,
-        &[(0.25, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
-        finstack_quant_core::math::Compounding::Continuous,
+        rate,
         DayCount::Act365F,
-        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
-        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
     )
-    .expect("discount curve")
 }
 
-/// Build a flat volatility surface.
+/// Build a flat undated volatility surface.
 pub fn build_flat_vol_surface(vol: f64, vol_surface_id: &str) -> VolSurface {
-    VolSurface::builder(vol_surface_id)
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 0.5, 1.0, 2.0, 5.0])
-        .secondary_values(&[0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4])
-        .row(&[vol; 7])
-        .row(&[vol; 7])
-        .row(&[vol; 7])
-        .row(&[vol; 7])
-        .row(&[vol; 7])
-        .build()
-        .unwrap()
+    finstack_quant_valuations_test_support::volatility::flat_vol_surface(
+        vol_surface_id,
+        &[0.25, 0.5, 1.0, 2.0, 5.0],
+        &[0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4],
+        vol,
+        None,
+    )
 }
 
 /// Create FX matrix with a given spot rate.

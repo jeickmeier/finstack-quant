@@ -9,15 +9,9 @@ use finstack_quant_core::{
         term_structures::{DiscountCurve, ForwardCurve},
     },
     math::interp::InterpStyle,
-    money::Money,
 };
 pub use finstack_quant_test_utils::assert::approx_eq;
-use time::Month;
-
-/// Creates a standard test date.
-pub fn d(y: i32, m: u8, day: u8) -> Date {
-    Date::from_calendar_date(y, Month::try_from(m).unwrap(), day).unwrap()
-}
+pub use finstack_quant_valuations_test_support::date::date as d;
 
 /// Standard valuation date for tests.
 pub fn as_of_date() -> Date {
@@ -194,14 +188,3 @@ pub fn create_market_context() -> MarketContext {
 
 /// Tolerance for floating point comparisons (1 cent).
 pub const TOLERANCE_CENTS: f64 = 0.01;
-
-/// Helper to assert two Money values are approximately equal.
-pub fn assert_money_approx_eq(actual: Money, expected: Money, tolerance: f64, msg: &str) {
-    assert_eq!(
-        actual.currency(),
-        expected.currency(),
-        "{}: currency mismatch",
-        msg
-    );
-    approx_eq(actual.amount(), expected.amount(), tolerance, msg);
-}

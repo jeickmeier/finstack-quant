@@ -25,25 +25,23 @@ pub const LOOSE_TOL: f64 = 1e-3;
 
 /// Build a flat discount curve with constant zero rate
 pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act365F).expect("flat continuous rate")
+    finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
+        curve_id,
+        base_date,
+        rate,
+        DayCount::Act365F,
+    )
 }
 
-/// Build a flat volatility surface (same vol for all strikes/expiries)
+/// Build a flat volatility surface (same vol for all strikes/expiries) with an ACT/365F expiry clock.
 pub fn build_flat_vol_surface(vol: f64, base_date: Date, vol_surface_id: &str) -> VolSurface {
-    VolSurface::builder(vol_surface_id)
-        .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(base_date))
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 0.5, 1.0, 2.0, 5.0])
-        .secondary_values(&[50.0, 80.0, 100.0, 120.0, 150.0])
-        .row(&[vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol])
-        .build()
-        .unwrap()
+    finstack_quant_valuations_test_support::volatility::flat_vol_surface(
+        vol_surface_id,
+        &[0.25, 0.5, 1.0, 2.0, 5.0],
+        &[50.0, 80.0, 100.0, 120.0, 150.0],
+        vol,
+        Some(finstack_quant_valuations_test_support::volatility::act365f_clock(base_date)),
+    )
 }
 
 /// Build a smile vol surface (higher vol at wings)

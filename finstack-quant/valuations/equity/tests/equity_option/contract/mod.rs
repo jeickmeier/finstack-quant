@@ -217,10 +217,13 @@ fn pricing_fails_when_dividend_yield_missing() {
     let curves = MarketContext::new()
         .insert(flat_discount_with_tenor(DISC_ID, as_of, 0.03, 5.0))
         .expect("insert market curve")
-        .insert_surface(
-            flat_vol_surface(VOL_ID, &expiries, &strikes, 0.25)
-                .with_expiry_clock(act365f_clock(as_of)),
-        )
+        .insert_surface(flat_vol_surface(
+            VOL_ID,
+            &expiries,
+            &strikes,
+            0.25,
+            Some(act365f_clock(as_of)),
+        ))
         .insert_price(
             SPOT_ID,
             MarketScalar::unitless(100.0).expect("valid scalar"),
@@ -259,10 +262,13 @@ fn pricing_fails_when_dividend_yield_wrong_type() {
     let curves = MarketContext::new()
         .insert(flat_discount_with_tenor(DISC_ID, as_of, 0.03, 5.0))
         .expect("insert market curve")
-        .insert_surface(
-            flat_vol_surface(VOL_ID, &expiries, &strikes, 0.25)
-                .with_expiry_clock(act365f_clock(as_of)),
-        )
+        .insert_surface(flat_vol_surface(
+            VOL_ID,
+            &expiries,
+            &strikes,
+            0.25,
+            Some(act365f_clock(as_of)),
+        ))
         .insert_price(
             SPOT_ID,
             MarketScalar::unitless(100.0).expect("valid scalar"),

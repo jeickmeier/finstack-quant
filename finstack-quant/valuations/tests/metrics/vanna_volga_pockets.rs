@@ -38,10 +38,13 @@ fn equity_market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) ->
     MarketContext::new()
         .insert(flat_discount_with_tenor("USD-OIS", as_of, rate, 5.0))
         .expect("insert market curve")
-        .insert_surface(
-            flat_vol_surface("EQUITY-VOL", &expiries, &strikes, vol)
-                .with_expiry_clock(act365f_clock(as_of)),
-        )
+        .insert_surface(flat_vol_surface(
+            "EQUITY-VOL",
+            &expiries,
+            &strikes,
+            vol,
+            Some(act365f_clock(as_of)),
+        ))
         .insert_price(
             "EQUITY-SPOT",
             MarketScalar::unitless(spot).expect("valid scalar"),
@@ -138,7 +141,13 @@ fn fx_market(as_of: Date, spot: f64, vol: f64, r_d: f64, r_f: f64) -> MarketCont
         .expect("insert market curve")
         .insert(flat_discount_with_tenor("EUR-OIS", as_of, r_f, 5.0))
         .expect("insert market curve")
-        .insert_surface(flat_vol_surface("EURUSD-VOL", &expiries, &strikes, vol))
+        .insert_surface(flat_vol_surface(
+            "EURUSD-VOL",
+            &expiries,
+            &strikes,
+            vol,
+            None,
+        ))
 }
 
 #[test]
