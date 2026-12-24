@@ -403,29 +403,12 @@ impl PreparedHazardBond {
             .model_config
             .tree_steps
             .unwrap_or(1);
-        if minimum_steps == 0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "rates-credit calibration requires at least one requested step".to_string(),
-            ));
-        }
-        let span_days_raw = (final_payment_date - as_of).whole_days();
-        if span_days_raw <= 0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "rates-credit bond horizon date {final_payment_date} must be after origin {as_of}"
-            )));
-        }
-        let span_days = usize::try_from(span_days_raw).map_err(|_| {
-            finstack_quant_core::Error::Validation(
-                "hazard bond payment horizon exceeds supported grid size".to_string(),
-            )
-        })?;
-        let substeps_per_day = minimum_steps.div_ceil(span_days).max(1);
-        let steps = span_days.checked_mul(substeps_per_day).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "rates-credit bond grid step count overflow".to_string(),
-            )
-        })?;
-        let horizon = span_days_raw as f64 / 365.0;
+        let layout =
+            crate::rates_credit::daily_grid_layout(as_of, final_payment_date, minimum_steps)?;
+        let span_days = layout.span_days;
+        let substeps_per_day = layout.substeps_per_day;
+        let steps = layout.steps;
+        let horizon = layout.horizon;
         let times: Vec<f64> = (0..=steps)
             .map(|step| step as f64 * horizon / steps as f64)
             .collect();
@@ -697,12 +680,16 @@ impl PreparedHazardBond {
         }))
     }
 
+    #[inline]
+    fn lock_cache(&self) -> std::sync::MutexGuard<'_, HazardBondCache> {
+        self.cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn get_discount_grid(&self, disc: Arc<DiscountCurve>) -> Result<Arc<PreparedDiscountGrid>> {
         {
-            let guard = match self.cache.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
+            let guard = self.lock_cache();
             if let Some(cached) = &guard.discount
                 && Arc::ptr_eq(&cached.disc, &disc)
             {
@@ -710,20 +697,14 @@ impl PreparedHazardBond {
             }
         }
         let built = self.build_discount_grid(disc)?;
-        let mut guard = match self.cache.lock() {
-            Ok(g) => g,
-            Err(p) => p.into_inner(),
-        };
+        let mut guard = self.lock_cache();
         guard.discount = Some(Arc::clone(&built));
         Ok(built)
     }
 
     fn get_hazard_grid(&self, hazard: Arc<HazardCurve>) -> Result<Arc<PreparedHazardGrid>> {
         {
-            let guard = match self.cache.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
+            let guard = self.lock_cache();
             if let Some(cached) = &guard.hazard
                 && Arc::ptr_eq(&cached.hazard, &hazard)
             {
@@ -731,10 +712,7 @@ impl PreparedHazardBond {
             }
         }
         let built = self.build_hazard_grid(hazard)?;
-        let mut guard = match self.cache.lock() {
-            Ok(g) => g,
-            Err(p) => p.into_inner(),
-        };
+        let mut guard = self.lock_cache();
         guard.hazard = Some(Arc::clone(&built));
         Ok(built)
     }
@@ -766,10 +744,7 @@ impl PreparedHazardBond {
         // or fixed-(hazard, spread) DV01 cache.
         let spread_bits = spread.to_bits();
         let (cached_disc, cached_haz, cached_disc_spread, cached_haz_spread, cached_spread_pair) = {
-            let guard = match self.cache.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
+            let guard = self.lock_cache();
             let disc_spread = guard
                 .disc_spread
                 .as_ref()
@@ -840,30 +815,21 @@ impl PreparedHazardBond {
         // Promote to a combined cache table on repeat calls along any two fixed axes.
         if disc_hit && haz_hit {
             let pair = Arc::new(self.build_spread_pair_grid(&disc_grid, &haz_grid));
-            let mut guard = match self.cache.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
+            let mut guard = self.lock_cache();
             guard.spread_pair = Some(Arc::clone(&pair));
             drop(guard);
             return self.eval_fixed_pair_varying_spread(&pair, spread);
         }
         if disc_hit {
             let disc_spread = Arc::new(self.build_disc_spread_grid(&disc_grid, spread));
-            let mut guard = match self.cache.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
+            let mut guard = self.lock_cache();
             guard.disc_spread = Some(Arc::clone(&disc_spread));
             drop(guard);
             return self.eval_fixed_disc_spread(&disc_spread, &haz_grid);
         }
         if haz_hit {
             let haz_spread = Arc::new(self.build_haz_spread_grid(&haz_grid, spread));
-            let mut guard = match self.cache.lock() {
-                Ok(g) => g,
-                Err(p) => p.into_inner(),
-            };
+            let mut guard = self.lock_cache();
             guard.haz_spread = Some(Arc::clone(&haz_spread));
             drop(guard);
             return self.eval_fixed_haz_spread(&haz_spread, &disc_grid);
@@ -948,10 +914,12 @@ impl PreparedHazardBond {
         }
     }
 
-    fn eval_fixed_disc_spread(
+    fn eval_step_loop(
         &self,
-        disc_spread: &PreparedDiscountSpreadGrid,
-        haz_grid: &PreparedHazardGrid,
+        do_recovery: bool,
+        mut cash_factor_at: impl FnMut(usize) -> f64,
+        mut flow_factor_at: impl FnMut(usize, f64) -> f64,
+        mut recovery_pv_at: impl FnMut(usize, f64) -> f64,
     ) -> Result<f64> {
         let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
         let mut flow_idx = 0_usize;
@@ -959,40 +927,61 @@ impl PreparedHazardBond {
             .flow_step_amounts
             .first()
             .map_or(usize::MAX, |&(s, _)| s);
+        for step in 0..=self.steps {
+            let is_flow = step == next_flow_step;
+            let rec_eligible = do_recovery && step < self.steps;
+            if is_flow || rec_eligible {
+                let cash_factor = cash_factor_at(step);
+                if is_flow {
+                    let flow_factor = flow_factor_at(step, cash_factor);
+                    while flow_idx < self.flow_step_amounts.len()
+                        && self.flow_step_amounts[flow_idx].0 == step
+                    {
+                        pv.add(self.flow_step_amounts[flow_idx].1 * flow_factor)?;
+                        flow_idx += 1;
+                    }
+                    next_flow_step = self
+                        .flow_step_amounts
+                        .get(flow_idx)
+                        .map_or(usize::MAX, |&(s, _)| s);
+                }
+                if rec_eligible {
+                    let recovery_pv = recovery_pv_at(step, cash_factor);
+                    if recovery_pv != 0.0 {
+                        pv.add(recovery_pv)?;
+                    }
+                }
+            }
+        }
+        pv.get_total()
+    }
+
+    fn eval_fixed_disc_spread(
+        &self,
+        disc_spread: &PreparedDiscountSpreadGrid,
+        haz_grid: &PreparedHazardGrid,
+    ) -> Result<f64> {
         let recovery = haz_grid.recovery_rate;
         let do_recovery = self.has_active_recovery && recovery > 0.0;
-        for step in 0..=self.steps {
-            let cash_factor = disc_spread.disc_spread_factors[step] * haz_grid.survivals[step];
-            if step == next_flow_step {
-                while flow_idx < self.flow_step_amounts.len()
-                    && self.flow_step_amounts[flow_idx].0 == step
-                {
-                    pv.add(self.flow_step_amounts[flow_idx].1 * cash_factor)?;
-                    flow_idx += 1;
-                }
-                next_flow_step = self
-                    .flow_step_amounts
-                    .get(flow_idx)
-                    .map_or(usize::MAX, |&(s, _)| s);
-            }
-            if step == self.steps {
-                break;
-            }
-            if do_recovery {
+        self.eval_step_loop(
+            do_recovery,
+            |step| disc_spread.disc_spread_factors[step] * haz_grid.survivals[step],
+            |_, cash_factor| cash_factor,
+            |step, cash_factor| {
                 let outstanding = self.step_outstanding[step];
-                if outstanding != 0.0 {
-                    let recovery_pv = cash_factor
+                if outstanding == 0.0 {
+                    0.0
+                } else {
+                    cash_factor
                         * recovery
                         * outstanding
                         * frp_from_integrated_hazard(
                             disc_spread.log_interval_discounts[step],
                             haz_grid.step_intensities[step],
-                        );
-                    pv.add(recovery_pv)?;
+                        )
                 }
-            }
-        }
-        pv.get_total()
+            },
+        )
     }
 
     fn eval_fixed_haz_spread(
@@ -1000,46 +989,27 @@ impl PreparedHazardBond {
         haz_spread: &PreparedHazardSpreadGrid,
         disc_grid: &PreparedDiscountGrid,
     ) -> Result<f64> {
-        let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
-        let mut flow_idx = 0_usize;
-        let mut next_flow_step = self
-            .flow_step_amounts
-            .first()
-            .map_or(usize::MAX, |&(s, _)| s);
         let recovery = haz_spread.recovery_rate;
         let do_recovery = self.has_active_recovery && recovery > 0.0;
-        for step in 0..=self.steps {
-            let cash_factor = disc_grid.dfs[step] * haz_spread.haz_spread_factors[step];
-            if step == next_flow_step {
-                while flow_idx < self.flow_step_amounts.len()
-                    && self.flow_step_amounts[flow_idx].0 == step
-                {
-                    pv.add(self.flow_step_amounts[flow_idx].1 * cash_factor)?;
-                    flow_idx += 1;
-                }
-                next_flow_step = self
-                    .flow_step_amounts
-                    .get(flow_idx)
-                    .map_or(usize::MAX, |&(s, _)| s);
-            }
-            if step == self.steps {
-                break;
-            }
-            if do_recovery {
+        self.eval_step_loop(
+            do_recovery,
+            |step| disc_grid.dfs[step] * haz_spread.haz_spread_factors[step],
+            |_, cash_factor| cash_factor,
+            |step, cash_factor| {
                 let outstanding = self.step_outstanding[step];
-                if outstanding != 0.0 {
-                    let recovery_pv = cash_factor
+                if outstanding == 0.0 {
+                    0.0
+                } else {
+                    cash_factor
                         * recovery
                         * outstanding
                         * frp_from_integrated_hazard(
                             disc_grid.log_df_diffs[step] - haz_spread.spread_dt_steps[step],
                             haz_spread.step_intensities[step],
-                        );
-                    pv.add(recovery_pv)?;
+                        )
                 }
-            }
-        }
-        pv.get_total()
+            },
+        )
     }
 
     fn eval_fixed_pair_varying_spread(
@@ -1047,47 +1017,25 @@ impl PreparedHazardBond {
         pair: &PreparedSpreadPairGrid,
         spread: f64,
     ) -> Result<f64> {
-        let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
-        let mut flow_idx = 0_usize;
-        let mut next_flow_step = self
-            .flow_step_amounts
-            .first()
-            .map_or(usize::MAX, |&(s, _)| s);
         let do_recovery = self.has_active_recovery && !pair.base_recovery_factors.is_empty();
-        for step in 0..=self.steps {
-            let spread_discount = (-spread * self.times[step]).exp();
-            if step == next_flow_step {
-                while flow_idx < self.flow_step_amounts.len()
-                    && self.flow_step_amounts[flow_idx].0 == step
-                {
-                    let cash_factor = pair.base_cash_factors[step] * spread_discount;
-                    pv.add(self.flow_step_amounts[flow_idx].1 * cash_factor)?;
-                    flow_idx += 1;
-                }
-                next_flow_step = self
-                    .flow_step_amounts
-                    .get(flow_idx)
-                    .map_or(usize::MAX, |&(s, _)| s);
-            }
-            if step == self.steps {
-                break;
-            }
-            if do_recovery {
+        self.eval_step_loop(
+            do_recovery,
+            |step| (-spread * self.times[step]).exp(),
+            |step, spread_discount| pair.base_cash_factors[step] * spread_discount,
+            |step, spread_discount| {
                 let base_rec = pair.base_recovery_factors[step];
-                if base_rec != 0.0 {
-                    let log_interval_discount =
-                        pair.base_log_df_diffs[step] - spread * self.dt_steps[step];
-                    let recovery_pv = base_rec
+                if base_rec == 0.0 {
+                    0.0
+                } else {
+                    base_rec
                         * spread_discount
                         * frp_from_integrated_hazard(
-                            log_interval_discount,
+                            pair.base_log_df_diffs[step] - spread * self.dt_steps[step],
                             pair.step_intensities[step],
-                        );
-                    pv.add(recovery_pv)?;
+                        )
                 }
-            }
-        }
-        pv.get_total()
+            },
+        )
     }
 
     fn eval_direct(
@@ -1096,39 +1044,29 @@ impl PreparedHazardBond {
         haz_grid: &PreparedHazardGrid,
         spread: f64,
     ) -> Result<f64> {
-        let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
-        let mut flow_idx = 0_usize;
         let recovery = haz_grid.recovery_rate;
         let do_recovery = self.has_active_recovery && recovery > 0.0;
-        for step in 0..=self.steps {
-            let spread_discount = (-spread * self.times[step]).exp();
-            let cash_factor = disc_grid.dfs[step] * haz_grid.survivals[step] * spread_discount;
-            while flow_idx < self.flow_step_amounts.len()
-                && self.flow_step_amounts[flow_idx].0 == step
-            {
-                pv.add(self.flow_step_amounts[flow_idx].1 * cash_factor)?;
-                flow_idx += 1;
-            }
-            if step == self.steps {
-                break;
-            }
-            if do_recovery {
+        self.eval_step_loop(
+            do_recovery,
+            |step| {
+                disc_grid.dfs[step] * haz_grid.survivals[step] * (-spread * self.times[step]).exp()
+            },
+            |_, cash_factor| cash_factor,
+            |step, cash_factor| {
                 let outstanding = self.step_outstanding[step];
-                if outstanding != 0.0 {
-                    let log_interval_discount =
-                        disc_grid.log_df_diffs[step] - spread * self.dt_steps[step];
-                    let recovery_pv = cash_factor
+                if outstanding == 0.0 {
+                    0.0
+                } else {
+                    cash_factor
                         * recovery
                         * outstanding
                         * frp_from_integrated_hazard(
-                            log_interval_discount,
+                            disc_grid.log_df_diffs[step] - spread * self.dt_steps[step],
                             haz_grid.step_intensities[step],
-                        );
-                    pv.add(recovery_pv)?;
+                        )
                 }
-            }
-        }
-        pv.get_total()
+            },
+        )
     }
 }
 

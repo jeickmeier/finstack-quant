@@ -186,6 +186,45 @@ pub(crate) fn frp_from_integrated_hazard(log_discount: f64, integrated_hazard: f
 /// Returns [`Error::Validation`] when the date range is empty, the requested
 /// step count is zero, the resulting grid overflows, or a curve target is not
 /// positive and finite.
+pub(crate) struct DailyGridLayout {
+    pub(crate) span_days: usize,
+    pub(crate) substeps_per_day: usize,
+    pub(crate) steps: usize,
+    pub(crate) horizon: f64,
+}
+
+pub(crate) fn daily_grid_layout(
+    origin: Date,
+    horizon_date: Date,
+    minimum_steps: usize,
+) -> Result<DailyGridLayout> {
+    if minimum_steps == 0 {
+        return Err(Error::Validation(
+            "rates-credit calibration requires at least one requested step".to_string(),
+        ));
+    }
+    let span_days_raw = (horizon_date - origin).whole_days();
+    if span_days_raw <= 0 {
+        return Err(Error::Validation(format!(
+            "rates-credit bond horizon date {horizon_date} must be after origin {origin}"
+        )));
+    }
+    let span_days = usize::try_from(span_days_raw).map_err(|_| {
+        Error::Validation("rates-credit bond horizon exceeds supported grid size".to_string())
+    })?;
+    let substeps_per_day = minimum_steps.div_ceil(span_days).max(1);
+    let steps = span_days.checked_mul(substeps_per_day).ok_or_else(|| {
+        Error::Validation("rates-credit bond grid step count overflow".to_string())
+    })?;
+    let horizon = span_days_raw as f64 / 365.0;
+    Ok(DailyGridLayout {
+        span_days,
+        substeps_per_day,
+        steps,
+        horizon,
+    })
+}
+
 pub(crate) fn build_daily_bond_rates_credit_targets(
     discount: &dyn Discounting,
     hazard: &HazardCurve,
@@ -193,26 +232,15 @@ pub(crate) fn build_daily_bond_rates_credit_targets(
     horizon_date: Date,
     minimum_steps: usize,
 ) -> Result<RatesCreditCalibrationTargets> {
-    if minimum_steps == 0 {
-        return Err(Error::Validation(
-            "rates-credit calibration requires at least one requested step".to_string(),
-        ));
-    }
-    let span_days = (horizon_date - origin).whole_days();
-    if span_days <= 0 {
-        return Err(Error::Validation(format!(
-            "rates-credit bond horizon date {horizon_date} must be after origin {origin}"
-        )));
-    }
-    let days = usize::try_from(span_days).map_err(|_| {
-        Error::Validation("rates-credit bond horizon exceeds supported grid size".to_string())
-    })?;
-    let substeps_per_day = minimum_steps.div_ceil(days).max(1);
-    let steps = days.checked_mul(substeps_per_day).ok_or_else(|| {
-        Error::Validation("rates-credit bond grid step count overflow".to_string())
-    })?;
-    let horizon = span_days as f64 / 365.0;
-    build_rates_credit_targets(discount, hazard, origin, horizon_date, horizon, steps)
+    let layout = daily_grid_layout(origin, horizon_date, minimum_steps)?;
+    build_rates_credit_targets(
+        discount,
+        hazard,
+        origin,
+        horizon_date,
+        layout.horizon,
+        layout.steps,
+    )
 }
 
 /// Build conditional discount and survival targets on a uniform model grid.
