@@ -20,6 +20,25 @@ use finstack_quant_models::{
 };
 use smallvec::SmallVec;
 
+/// Maximum concurrent worker blocks/draw buffers admitted by the Merton MC engine.
+///
+/// Chunking base paths into at most this many blocks keeps both the upfront
+/// storage budget and peak transient buffer memory independent of host core count.
+const MAX_LOGICAL_WORKERS: usize = 32;
+
+fn workspace_bytes(
+    n_base: usize,
+    outcome_size: usize,
+    leg_count: usize,
+    shared: usize,
+    per_worker: usize,
+) -> u128 {
+    let workers = n_base.min(MAX_LOGICAL_WORKERS);
+    n_base as u128 * outcome_size as u128
+        + (leg_count as u128 + shared as u128 + workers as u128 * per_worker as u128)
+            * size_of::<f64>() as u128
+}
+
 /// Upper bounds for one leg. Only coupon dates produce intermediate
 /// emissions, even on a much finer first-passage simulation grid.
 struct MertonLayout {
@@ -620,18 +639,19 @@ impl MertonMcEngine {
         };
 
         // The retained outcomes coexist with path PVs, common knots and
-        // barriers, and a separate draw buffer for each active worker.
-        #[cfg(not(target_arch = "wasm32"))]
-        let workers = n_base.min(rayon::current_num_threads());
-        #[cfg(target_arch = "wasm32")]
-        let workers = 1usize;
+        // barriers, and at most MAX_LOGICAL_WORKERS draw buffers so the
+        // budget and peak transient memory do not depend on host core count.
         let shared = grid.times().len() * (1 + usize::from(first_passage))
             + total_steps
             + 2 * dfs_ref.map_or(0, <[_]>::len);
         let per_worker = total_steps + bridge_draws + toggle_draws + nested_grid_values;
-        let storage = n_base as u128 * size_of::<SmallVec<[LegOutcome; 2]>>() as u128
-            + (leg_count as u128 + shared as u128 + workers as u128 * per_worker as u128)
-                * size_of::<f64>() as u128;
+        let storage = workspace_bytes(
+            n_base,
+            size_of::<SmallVec<[LegOutcome; 2]>>(),
+            leg_count,
+            shared,
+            per_worker,
+        );
         if storage > MAX_WORKSPACE_BYTES as u128 {
             return Err(finstack_quant_core::Error::Validation(
                 "Merton path outcomes and draw buffers exceed the storage limit".into(),
@@ -1039,17 +1059,27 @@ impl MertonMcEngine {
                 .collect::<Result<Vec<_>>>()
         };
         #[cfg(target_arch = "wasm32")]
-        let outcomes = serial(recorder.as_mut())?;
+        let outcome_chunks = vec![serial(recorder.as_mut())?];
         #[cfg(not(target_arch = "wasm32"))]
-        let outcomes = if recorder.is_some() {
+        let outcome_chunks = if recorder.is_some() {
             // Deliver selected legs directly on the host thread. The same
             // per-stream simulation and ordered reduction run in both modes.
-            serial(recorder.as_mut())?
+            vec![serial(recorder.as_mut())?]
         } else {
+            let blocks = n_base.min(MAX_LOGICAL_WORKERS);
+            let block_len = n_base.div_ceil(blocks.max(1));
             finstack_quant_core::parallel::try_map_ordered_init(
-                0..n_base,
+                0..blocks,
                 init_bufs,
-                |bufs, id| simulate_base(bufs, id, None),
+                |bufs, block| {
+                    let start = block * block_len;
+                    let end = (start + block_len).min(n_base);
+                    let mut chunk = Vec::with_capacity(end.saturating_sub(start));
+                    for id in start..end {
+                        chunk.push(simulate_base(bufs, id, None)?);
+                    }
+                    Result::Ok(chunk)
+                },
             )?
         };
 
@@ -1057,20 +1087,22 @@ impl MertonMcEngine {
         // reproduces the exact serial accumulation sequence (base path, then
         // leg, then statistic), so every aggregate — including the path-PV sum
         // and the default-time / recovery statistics — is bit-identical.
-        for legs in outcomes {
-            for leg in legs {
-                if let Some(t) = leg.defaulted_at {
-                    total_defaults += 1;
-                    total_default_time += t;
-                    total_recovery_rate += leg.recovery_rate;
+        for chunk in outcome_chunks {
+            for legs in chunk {
+                for leg in legs {
+                    if let Some(t) = leg.defaulted_at {
+                        total_defaults += 1;
+                        total_default_time += t;
+                        total_recovery_rate += leg.recovery_rate;
+                    }
+                    if leg.survived {
+                        surviving_paths += 1;
+                        total_terminal_notional += leg.terminal_notional;
+                    }
+                    total_pik_elections += leg.pik_elections;
+                    total_coupon_periods += leg.coupon_periods;
+                    path_pvs.push(leg.pv);
                 }
-                if leg.survived {
-                    surviving_paths += 1;
-                    total_terminal_notional += leg.terminal_notional;
-                }
-                total_pik_elections += leg.pik_elections;
-                total_coupon_periods += leg.coupon_periods;
-                path_pvs.push(leg.pv);
             }
         }
 

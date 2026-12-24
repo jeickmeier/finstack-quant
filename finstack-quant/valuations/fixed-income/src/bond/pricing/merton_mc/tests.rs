@@ -1530,3 +1530,28 @@ fn merton_mc_calibration_spec_rejects_max_iter() {
         .expect_err("retired max_iter key must be rejected");
     assert!(err.to_string().contains("max_iter"), "{err}");
 }
+
+#[test]
+fn workspace_bytes_is_independent_of_host_thread_count() {
+    let n_base = 1000_usize;
+    let outcome_size = 80_usize;
+    let leg_count = 2000_usize;
+    let shared = 500_usize;
+    let per_worker = 10_000_usize;
+    let expected = n_base as u128 * outcome_size as u128
+        + (leg_count as u128 + shared as u128 + MAX_LOGICAL_WORKERS as u128 * per_worker as u128)
+            * size_of::<f64>() as u128;
+    assert_eq!(
+        workspace_bytes(n_base, outcome_size, leg_count, shared, per_worker),
+        expected
+    );
+
+    let small_n = 4_usize;
+    let expected_small = small_n as u128 * outcome_size as u128
+        + (small_n as u128 + shared as u128 + small_n as u128 * per_worker as u128)
+            * size_of::<f64>() as u128;
+    assert_eq!(
+        workspace_bytes(small_n, outcome_size, small_n, shared, per_worker),
+        expected_small
+    );
+}
