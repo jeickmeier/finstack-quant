@@ -291,14 +291,18 @@ impl FactorBumper {
 pub fn make_rates_bumper(context: &MetricContext) -> Result<Option<FactorBumper>> {
     let deps = context.instrument.market_dependencies()?;
     let mut curve_ids = Vec::new();
-    for curve_id in deps
-        .curves
-        .discount_curves
-        .iter()
-        .chain(&deps.curves.forward_curves)
-    {
+    for curve_id in &deps.curves.discount_curves {
         if !curve_ids.contains(curve_id) {
             curve_ids.push(curve_id.clone());
+        }
+    }
+    for curve_id in &deps.curves.forward_curves {
+        let resolved = context
+            .curves
+            .get_overnight_projection_source(curve_id)
+            .unwrap_or(curve_id);
+        if !curve_ids.contains(resolved) {
+            curve_ids.push(resolved.clone());
         }
     }
     if curve_ids.is_empty() {
@@ -627,5 +631,96 @@ mod tests {
             .expect("VOL-B value");
         assert!((bumped_a - 0.21).abs() < 1e-12);
         assert!((bumped_b - 0.31).abs() < 1e-12);
+    }
+
+    #[test]
+    fn make_rates_bumper_resolves_linked_overnight_projection() -> finstack_quant_core::Result<()> {
+        use crate::instruments::{Instrument, MarketDependencies};
+        use crate::metrics::MetricContext;
+        use crate::pricer::InstrumentType;
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::context::MarketContextState;
+        use finstack_quant_core::market_data::term_structures::{
+            DiscountCurve, OvernightProjection,
+        };
+        use finstack_quant_core::money::Money;
+        use finstack_quant_core::types::{Attributes, IndexId};
+        use std::sync::Arc;
+        use time::macros::date;
+
+        #[derive(Clone, Default)]
+        struct LinkedStub {
+            attrs: Attributes,
+        }
+
+        crate::impl_empty_cashflow_provider!(
+            LinkedStub,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+
+        impl Instrument for LinkedStub {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "linked-rates-stub"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::Irs
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+            fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+                let mut deps = MarketDependencies::new();
+                deps.add_discount_curve("USD-OIS");
+                deps.add_forward_curve("USD-SOFR-ON");
+                Ok(deps)
+            }
+            fn base_value(&self, _: &MarketContext, _: Date) -> finstack_quant_core::Result<Money> {
+                Money::new(0.0, Currency::USD)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+
+        let as_of = date!(2025 - 01 - 01);
+        let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F)?;
+        let base_market = MarketContext::new().insert(disc)?;
+        let mut state = MarketContextState::try_from(&base_market)?;
+        state.overnight_projections.insert(
+            CurveId::new("USD-OIS"),
+            OvernightProjection {
+                index_id: IndexId::new("SOFR"),
+                projection_curve_id: CurveId::new("USD-SOFR-ON"),
+            },
+        );
+        let market = Arc::new(MarketContext::try_from(state)?);
+        let context = MetricContext::new(
+            Arc::new(LinkedStub::default()),
+            market,
+            as_of,
+            Money::new(0.0, Currency::USD)?,
+            MetricContext::default_config(),
+        );
+        let bumper = super::make_rates_bumper(&context)?.expect("rates bumper");
+        let FactorBumper::ParallelCurve { curve_ids, .. } = bumper else {
+            return Err(finstack_quant_core::Error::Validation(
+                "expected ParallelCurve bumper".into(),
+            ));
+        };
+        assert_eq!(curve_ids, vec![CurveId::new("USD-OIS")]);
+        Ok(())
     }
 }

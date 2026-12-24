@@ -478,6 +478,9 @@ impl UnifiedDv01Calculator {
             return Ok(0.0);
         }
 
+        // Intentionally condition onto `context.as_of` rather than reusing
+        // unconditioned `with_market_scratch`: triangular bumps below operate
+        // on the conditioned source clock (see `compute_triangular_for_curve`).
         let mut scratch = context.curves.condition(context.as_of)?;
         let mut curve_totals = Vec::with_capacity(curves.len());
         for (curve_id, _kind) in curves.iter() {
