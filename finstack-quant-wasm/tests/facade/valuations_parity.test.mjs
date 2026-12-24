@@ -905,7 +905,9 @@ test('instrument data-type constructors match Python', () => {
     'rep lines'
   );
   same(
-    plain(instruments.assetPoolWithInstruments(data.pool, data.pool_with_instruments.instruments.bonds)),
+    plain(
+      instruments.assetPoolWithInstruments(data.pool, data.pool_with_instruments.instruments.bonds)
+    ),
     data.pool_with_instruments,
     'instruments'
   );
@@ -955,8 +957,16 @@ test('instrument data-type constructors match Python', () => {
     collection_account: null,
     excess_spread_account: usd(25_000),
   });
-  same(partialMerged.collection_account, usd(125_000), 'accounts null preserves collection_account');
-  same(partialMerged.original_balance, usd(3_000_000), 'accounts omitted preserves original_balance');
+  same(
+    partialMerged.collection_account,
+    usd(125_000),
+    'accounts null preserves collection_account'
+  );
+  same(
+    partialMerged.original_balance,
+    usd(3_000_000),
+    'accounts omitted preserves original_balance'
+  );
   same(partialMerged.excess_spread_account, usd(25_000), 'accounts updates excess_spread_account');
   same(
     plain([

@@ -364,9 +364,9 @@ fn risk_ladder(
     let table = finstack_quant_valuations::pricer::risk_ladder(
         |shock| {
             let result = reprice.call1((shock,)).map_err(DetachError::Py)?;
-            let valuation = result
-                .cast::<PyValuationResult>()
-                .map_err(|_| DetachError::Py(type_error("reprice must return a ValuationResult")))?;
+            let valuation = result.cast::<PyValuationResult>().map_err(|_| {
+                DetachError::Py(type_error("reprice must return a ValuationResult"))
+            })?;
             Ok(valuation.borrow().inner.clone())
         },
         spot,

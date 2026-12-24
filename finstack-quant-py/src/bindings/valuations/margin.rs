@@ -26,7 +26,9 @@ fn with_parsed_instruments<T, F>(
 ) -> PyResult<T>
 where
     T: Send,
-    F: FnOnce(&[&dyn finstack_quant_valuations::instruments::Instrument]) -> finstack_quant_core::Result<T>
+    F: FnOnce(
+            &[&dyn finstack_quant_valuations::instruments::Instrument],
+        ) -> finstack_quant_core::Result<T>
         + Send,
 {
     py.detach(|| {
