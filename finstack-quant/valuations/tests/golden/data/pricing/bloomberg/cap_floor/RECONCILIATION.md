@@ -17,7 +17,7 @@ The captured VCUB grid quotes ATM normal swaption volatilities by expiry and und
 
 **Additional Bloomberg data required.** Obtain the same snapshot's calibration instruments, stripped overnight optionlet quotes or fitted mean reversion and volatility schedule, model clock, and treatment of compounding and payment lag. Finstack uses a first-order Normal approximation for the compounded coupon. The screen identifies the model and Normal convexity setting but omits the numerical method. The [term-index calibrator](../../../../../../../calibration/src/hull_white/cap_floor.rs) excludes compounded overnight coupons. Using the displayed market value to fit sigma would invalidate the price comparison and leave large errors along the schedule.
 
-SWPM reports **market-normal-volatility vega of USD 2,659.46 per basis point**. Reproducing that measure requires bumped market quotes and the mapping from quotes into model parameters. The native curve DV01 is USD 2,165.73 against the screen magnitude of USD 2,158.57. [SWPM risk](screenshots/usd_cap_5y_atm_black__main.png)
+SWPM reports **market-normal-volatility vega of USD 2,659.46 per basis point**. Reproducing that measure requires bumped market quotes and the mapping from quotes into model parameters. The native curve DV01 is USD 2,165.73 against the screen magnitude of USD 2,158.57. The 0.05% comparison fails; the [discrepancy ledger](../../../../known_non_executable.json) bounds the gap while the bump conventions are reconciled. [SWPM risk](screenshots/usd_cap_5y_atm_black__main.png)
 
 ## Native model checks
 

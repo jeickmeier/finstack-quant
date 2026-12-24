@@ -1352,9 +1352,8 @@
       "tolerance_reason": "The independent derivative in RECONCILIATION.md uses daily SOFR growth and Hull-White state innovations. USD 0.05 covers truncation of the central 1 bp sigma step per 0.01 sigma. SWPM market-normal vega requires recalibration and is recorded separately."
     },
     "dv01": {
-      "abs": 25.0,
       "rel": 0.0005,
-      "tolerance_reason": "The long cap uses the positive magnitude of SWPM DV01 for a rate increase. The comparison allows USD 25 absolute or 0.05% relative error pending reconciliation of curve bump conventions."
+      "tolerance_reason": "Allow 0.05% on the positive SWPM DV01 magnitude per 1 bp rate increase."
     }
   }
 }

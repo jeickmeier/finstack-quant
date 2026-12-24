@@ -21,23 +21,21 @@ def test_cdso_observations_use_declared_tolerances() -> None:
     """The HY screens report forward prices, so only IG has a spread comparator."""
     ig46 = json.loads(IG46.read_text())
     bounds = {
-        "npv": (6.0, 0.0015),
-        "par_spread": (0.07, 1e-6),
-        "delta": (0.001, 1e-6),
-        "gamma": (0.005, None),
-        "vega": (25.0, 0.01),
-        "dv01": (35.0, 1e-6),
-        "cs01": (650.0, None),
-        "theta": (55.0, None),
+        "npv": (6.0, 1e-6),
+        "par_spread": (0.07, None),
+        "delta": (0.00005, None),
+        "gamma": (0.00005, None),
+        "vega": (0.005, None),
+        "dv01": (0.5, None),
+        "cs01": (0.005, None),
+        "theta": (0.005, None),
     }
-    assert _bounds(ig46) == {**bounds, "par_spread": (0.35, 1e-6)}
+    assert _bounds(ig46) == bounds
     assert ig46["expected"].keys() == bounds.keys()
     for ticket in _series47_fixtures("IG", 12):
         assert _bounds(ticket) == bounds
         assert ticket["expected"].keys() == bounds.keys()
     del bounds["par_spread"]
-    bounds["npv"] = (6.0, 0.0025)
-    bounds["dv01"] = (100.0, 1e-6)
     for ticket in _series47_fixtures("HY", 7):
         assert _bounds(ticket) == bounds
         assert ticket["expected"].keys() == bounds.keys()

@@ -1,18 +1,20 @@
 # CDX option reconciliation
 
-**All 153 Bloomberg comparisons pass under the temporary limits.** The same valuations pass 112 comparisons under the original limits and 132 with only IR DV01 widened. The [strict replay](../../../../../../../../scripts/golden/bloomberg/cdx_market.py) checks every screen value against the active fixture limits. No CDX option comparison requires a warning exception.
+The [strict replay](../../../../../../../../scripts/golden/bloomberg/cdx_market.py)
+checks all 153 screen values against the fixture limits. The Rust and Python
+golden harnesses warn on the measured mismatches in the
+[discrepancy ledger](../../../../known_non_executable.json), fail on larger
+or unlisted mismatches, and fail on every mismatch in strict mode.
 
-The following temporary limits apply only to this set of CDX options. The ticket results below retain the differences for investigation.
+- **Premium.** The limit is the larger of USD 6 and 0.0001% of the Bloomberg premium.
+- **ATM forward.** IG allows 0.07 bp. The single-pillar IG 46 forward misses this limit; HY shows a price and is excluded from the spread comparison.
+- **Risk.** IR DV01 allows USD 0.50 per bp. Delta, gamma, vega, CS01 and theta use half the relevant display tick.
 
-- **Premium.** The limit is 0.15% of the Bloomberg premium for IG and 0.25% for HY, with a USD 6 absolute floor. The largest absolute relative errors are 0.1264% and 0.2139% respectively. Restore the original relative limit of 0.0001% after reconciling the forward and volatility inputs.
-- **ATM forward.** IG 46 uses 0.35 bp pending the full May mid curve. The single-pillar forward is 0.3136 bp below the screen. IG 47 retains 0.07 bp. HY shows a price and is excluded from the spread comparison.
-- **IR DV01.** The [rate investigation](#ir-dv01-investigation) records the temporary USD 35 and USD 100 limits and the original USD 0.50 target.
-
-| Series | Date | Comparisons within tolerance | Mean absolute premium error, dated | Mean absolute premium error, default |
+| Series | Date | Comparisons | Mean absolute premium error, dated | Mean absolute premium error, default |
 | --- | --- | ---: | ---: | ---: |
-| IG 46 | 2026-05-07 | 8 / 8 | 2,484.88 | 92.78 |
-| IG 47 | 2026-12-16 | 96 / 96 | 2,945.57 | 64.94 |
-| HY 47 | 2026-12-16 | 49 / 49 | 17,322.05 | 2,133.64 |
+| IG 46 | 2026-05-07 | 8 | 2,484.88 | 92.78 |
+| IG 47 | 2026-12-16 | 96 | 2,945.57 | 64.94 |
+| HY 47 | 2026-12-16 | 49 | 17,322.05 | 2,133.64 |
 
 ## Ticket results
 
@@ -73,7 +75,9 @@ The [fixture checks](../../../../../../../../scripts/tests/test_bloomberg_cdso_f
 
 ## IR DV01 investigation
 
-The temporary absolute IR DV01 limits are USD 35 for IG and USD 100 for HY per basis point on USD 100 million. The largest observed absolute differences are USD 32.80 and USD 94.57 respectively. All 20 exceed the original USD 0.50 threshold. Restore that threshold once the benchmark shock and credit recalibration are reconciled. The screen values, relative IR DV01 tolerance and spread DV01 limits are unchanged.
+All 20 observed IR DV01 differences exceed the USD 0.50 per bp threshold on
+USD 100 million. The ledger records a bound for each ticket while the
+benchmark shock and credit recalibration are reconciled.
 
 [Bloomberg DOCS 2055833](../../../../../../../../docs/REFERENCES.md#bloomberg-cdso), section 2.5, specifies an upward parallel benchmark move of 1 bp. The supplied CDSO glossary identifies the discount curve. Neither specifies the credit quote basis or the revaluation of the forward under the shock.
 

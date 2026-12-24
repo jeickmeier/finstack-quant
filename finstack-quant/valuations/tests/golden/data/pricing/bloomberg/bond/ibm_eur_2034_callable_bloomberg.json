@@ -691,8 +691,8 @@
       "tolerance_reason": "Bloomberg I-spread is source-backed; Finstack parity target is within 1 bp."
     },
     "oas": {
-      "abs": 0.0002,
-      "tolerance_reason": "Bloomberg OAS is source-backed; Finstack parity target is within 1 bp."
+      "abs": 0.0001,
+      "tolerance_reason": "Allow 1 bp in decimal spread for OAS on the reconstructed benchmark curve."
     },
     "asw_market": {
       "abs": 0.0001,
@@ -719,8 +719,8 @@
       "tolerance_reason": "Bloomberg option price value is displayed to 0.01 price points; on 1MM face, half the display increment is 50 currency units."
     },
     "embedded_option_vega": {
-      "abs": 100.0,
-      "tolerance_reason": "Bloomberg OAS displays -0.01 per 100 face per +0.01 BDT sigma. Scale the screen value and 0.01 point tolerance by 1,000,000 / 100 to report native cash."
+      "abs": 50.0,
+      "tolerance_reason": "Half a 0.01 price-point tick on EUR 1 million face per 0.01 BDT sigma."
     }
   }
 }

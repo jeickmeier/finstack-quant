@@ -149,11 +149,10 @@ fixture's recorded tolerance. Each runner writes comparison rows before
 reporting numerical mismatches. The only exception is a metric listed in
 the unresolved list described below, within its recorded bound.
 
-The outstanding Bloomberg comparisons are the [BHCCN option value and
-option-free yield](data/pricing/bloomberg/bond/RECONCILIATION.md), the
-[SOFR cap NPV](data/pricing/bloomberg/cap_floor/RECONCILIATION.md)
-and [5% payer swaption vega](data/pricing/bloomberg/swaption/RECONCILIATION.md).
-Retain the original targets while reconciling market inputs and conventions.
+The [discrepancy ledger](known_non_executable.json) lists the outstanding
+Bloomberg comparisons, including CDX options, BHCCN callable bond measures,
+SOFR cap and swap measures, and 5% payer swaption vega. Retain the Bloomberg
+targets and acceptance limits while reconciling market inputs and conventions.
 
 ## Metric-specific unresolved comparisons
 

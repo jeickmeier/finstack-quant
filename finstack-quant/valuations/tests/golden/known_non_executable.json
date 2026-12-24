@@ -16,6 +16,12 @@
           "reason": "The dated S23 discount factors, spread compounding and full exercise conventions underlying the OAS1 screen are unavailable.",
           "evidence": "At the same solved OAS the straight bond on the unadjusted coupon schedule has yield 8.82160% versus the 8.815% OAS1 option-free yield.",
           "max_abs_diff": 6.599e-05
+        },
+        {
+          "metric": "oas",
+          "reason": "The captured S23 curve and OAS lattice settings are insufficient to reproduce the displayed callable OAS.",
+          "evidence": "Archived Bloomberg value 0.04771 versus native 0.04768272895 in fixture units.",
+          "max_abs_diff": 3e-05
         }
       ]
     },
@@ -28,6 +34,912 @@
           "reason": "The HW1F sigma 0.0102198114667328 is a historical fixture parameter fitted under the earlier inputs (log-linear curve, usny fixing calendar, 2026-05-02 valuation), not a Bloomberg screen value. #201 corrected the inputs to the screen (Smooth Forward (Cont) curve, Treasury repo fixing days, 2026-05-05 valuation) and kept that sigma. Calibrating sigma to the fixture's Bloomberg-derived normal optionlet strip instead would move the gap to about -4.2%, because Bloomberg's HW1F calibration and VCUB stripping are not exposed.",
           "evidence": "SWPM NPV USD 258327.94 versus USD 257835.00. All 20 payment discount factors agree within 0.00000059. See data/pricing/bloomberg/cap_floor/RECONCILIATION.md for the model and strip diagnostics.",
           "max_abs_diff": 492.95
+        },
+        {
+          "metric": "dv01",
+          "reason": "SWPM and native curve bump and recalibration conventions are not yet aligned.",
+          "evidence": "Archived Bloomberg value 2158.57 versus native 2165.733477 in fixture units.",
+          "max_abs_diff": 7.17
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_hy_47_01_receiver_99_8950px_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 4420178.120000000112 versus native 4417360.657 in fixture units.",
+          "max_abs_diff": 2817.47
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value -0.6993 versus native -0.6992198953 in fixture units.",
+          "max_abs_diff": 0.0001
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.0276 versus native 0.02766988377 in fixture units.",
+          "max_abs_diff": 0.0001
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 27092.34 versus native 27108.05237 in fixture units.",
+          "max_abs_diff": 15.72
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -1194.74 versus native -1209.917528 in fixture units.",
+          "max_abs_diff": 15.18
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -28978.860000000001 versus native -29203.12933 in fixture units.",
+          "max_abs_diff": 224.27
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -9013.65 versus native -9019.577842 in fixture units.",
+          "max_abs_diff": 5.93
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_hy_47_02_receiver_99_8950px_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 4123832.669999999925 versus native 4120712.713 in fixture units.",
+          "max_abs_diff": 3119.96
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 25026.98 versus native 25046.18675 in fixture units.",
+          "max_abs_diff": 19.21
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -1158.55 versus native -1152.959722 in fixture units.",
+          "max_abs_diff": 5.6
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -31079.91 versus native -31320.84633 in fixture units.",
+          "max_abs_diff": 240.94
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -6760.02 versus native -6765.499952 in fixture units.",
+          "max_abs_diff": 5.48
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_hy_47_03_receiver_105_0924px_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 433424.820000000007 versus native 432497.5476 in fixture units.",
+          "max_abs_diff": 927.28
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value -0.25 versus native -0.2496332075 in fixture units.",
+          "max_abs_diff": 0.0004
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 25355.360000000001 versus native 25336.08657 in fixture units.",
+          "max_abs_diff": 19.28
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -464.77 versus native -482.0818603 in fixture units.",
+          "max_abs_diff": 17.32
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -10281.450000000001 versus native -10345.39011 in fixture units.",
+          "max_abs_diff": 63.95
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -4616.41 versus native -4613.334446 in fixture units.",
+          "max_abs_diff": 3.08
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_hy_47_07_receiver_atm_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 1279687.959999999963 versus native 1277777.640 in fixture units.",
+          "max_abs_diff": 1910.32
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value -0.4701 versus native -0.4697619141 in fixture units.",
+          "max_abs_diff": 0.0004
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.051 versus native 0.05105803356 in fixture units.",
+          "max_abs_diff": 0.0001
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 31468.310000000001 versus native 31471.22549 in fixture units.",
+          "max_abs_diff": 2.92
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -797.49 versus native -813.4404261 in fixture units.",
+          "max_abs_diff": 15.96
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -19414.66 versus native -19551.13534 in fixture units.",
+          "max_abs_diff": 136.48
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -6738.47 versus native -6739.237154 in fixture units.",
+          "max_abs_diff": 0.77
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_hy_47_08_payer_atm_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 1279687.949999999953 versus native 1281808.049 in fixture units.",
+          "max_abs_diff": 2120.1
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value 0.5296 versus native 0.5302380859 in fixture units.",
+          "max_abs_diff": 0.0007
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.051 versus native 0.05105803360 in fixture units.",
+          "max_abs_diff": 0.0001
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 31468.310000000001 versus native 31471.22549 in fixture units.",
+          "max_abs_diff": 2.92
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value 270.13 versus native 175.5624473 in fixture units.",
+          "max_abs_diff": 94.57
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value 22096.360000000001 versus native 22297.97624 in fixture units.",
+          "max_abs_diff": 201.62
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -6738.47 versus native -6738.764485 in fixture units.",
+          "max_abs_diff": 0.3
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_hy_47_09_payer_100px_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 587541.510000000009 versus native 588449.3848 in fixture units.",
+          "max_abs_diff": 907.88
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value 0.2541 versus native 0.2544838751 in fixture units.",
+          "max_abs_diff": 0.0004
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.0311 versus native 0.03118265440 in fixture units.",
+          "max_abs_diff": 0.0001
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 25266.93 versus native 25285.99719 in fixture units.",
+          "max_abs_diff": 19.07
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -0.47 versus native -72.04682727 in fixture units.",
+          "max_abs_diff": 71.58
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value 10617.25 versus native 10716.02307 in fixture units.",
+          "max_abs_diff": 98.78
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -7183.08 versus native -7187.907439 in fixture units.",
+          "max_abs_diff": 4.83
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_hy_47_10_receiver_100px_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 4028790.430000000168 versus native 4025657.955 in fixture units.",
+          "max_abs_diff": 3132.48
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.0311 versus native 0.03118265433 in fixture units.",
+          "max_abs_diff": 0.0001
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 25266.93 versus native 25285.99719 in fixture units.",
+          "max_abs_diff": 19.07
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -1152.27 versus native -1147.127913 in fixture units.",
+          "max_abs_diff": 5.15
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -30893.759999999998 versus native -31133.08851 in fixture units.",
+          "max_abs_diff": 239.33
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -6779.54 versus native -6784.806491 in fixture units.",
+          "max_abs_diff": 5.27
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_46_payer_atm_jun26.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 118781.759999999995 versus native 118688.9829 in fixture units.",
+          "max_abs_diff": 92.78
+        },
+        {
+          "metric": "par_spread",
+          "reason": "The single-pillar IG 46 credit curve lacks the contemporaneous full CDSO mid strip.",
+          "evidence": "Archived Bloomberg value 55.2848 versus native 54.97123968 in fixture units.",
+          "max_abs_diff": 0.3136
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value 0.507 versus native 0.5065169044 in fixture units.",
+          "max_abs_diff": 0.0005
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.547 versus native 0.5473356677 in fixture units.",
+          "max_abs_diff": 0.0004
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 3411.78 versus native 3411.350708 in fixture units.",
+          "max_abs_diff": 0.43
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value 228.21 versus native 207.5108595 in fixture units.",
+          "max_abs_diff": 20.7
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value 25352.02 versus native 25164.96293 in fixture units.",
+          "max_abs_diff": 187.06
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -1499.93 versus native -1499.551090 in fixture units.",
+          "max_abs_diff": 0.38
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_01_payer_67_1961bp_jan27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 79893.940000000002 versus native 79994.95918 in fixture units.",
+          "max_abs_diff": 101.02
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value 0.3437 versus native 0.3436006345 in fixture units.",
+          "max_abs_diff": 0.0001
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.4187 versus native 0.4188068709 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 3084.74 versus native 3085.902576 in fixture units.",
+          "max_abs_diff": 1.17
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value 101.52 versus native 89.47135021 in fixture units.",
+          "max_abs_diff": 12.05
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value 16535.490000000002 versus native 16549.36654 in fixture units.",
+          "max_abs_diff": 13.88
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -2113.49 versus native -2114.455798 in fixture units.",
+          "max_abs_diff": 0.97
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_02_receiver_67_1961bp_jan27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 258831.48000000001 versus native 258709.7621 in fixture units.",
+          "max_abs_diff": 121.72
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value -0.6567 versus native -0.6563993655 in fixture units.",
+          "max_abs_diff": 0.0004
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.4187 versus native 0.4188068709 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 3084.75 versus native 3085.902576 in fixture units.",
+          "max_abs_diff": 1.16
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -312.1 versus native -310.9793036 in fixture units.",
+          "max_abs_diff": 1.13
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -28663.299999999999 versus native -28652.25469 in fixture units.",
+          "max_abs_diff": 11.05
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -2092.98 versus native -2093.970581 in fixture units.",
+          "max_abs_diff": 1.0
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_03_receiver_67_1961bp_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 289022.599999999977 versus native 288986.1742 in fixture units.",
+          "max_abs_diff": 36.43
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.2788 versus native 0.2788985487 in fixture units.",
+          "max_abs_diff": 0.0001
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 5616.71 versus native 5616.283433 in fixture units.",
+          "max_abs_diff": 0.43
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -279.11 versus native -274.8655653 in fixture units.",
+          "max_abs_diff": 4.25
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -21950.84 versus native -21955.67055 in fixture units.",
+          "max_abs_diff": 4.84
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -1328.63 versus native -1328.415177 in fixture units.",
+          "max_abs_diff": 0.22
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_04_payer_67_2033bp_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 221175.989999999991 versus native 221159.8384 in fixture units.",
+          "max_abs_diff": 16.16
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value 0.5 versus native 0.4998320228 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.2787 versus native 0.2788370686 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 5616.71 versus native 5616.281334 in fixture units.",
+          "max_abs_diff": 0.43
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value 130.08 versus native 98.29688168 in fixture units.",
+          "max_abs_diff": 31.79
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value 23228.939999999999 versus native 23233.62306 in fixture units.",
+          "max_abs_diff": 4.69
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -1336.75 versus native -1336.672433 in fixture units.",
+          "max_abs_diff": 0.08
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_05_payer_100bp_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 58842.540000000001 versus native 58796.72170 in fixture units.",
+          "max_abs_diff": 45.82
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value 0.1395 versus native 0.1393837709 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 3147.53 versus native 3146.172173 in fixture units.",
+          "max_abs_diff": 1.36
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value 7.78 versus native -6.790137838 in fixture units.",
+          "max_abs_diff": 14.58
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value 6543.7 versus native 6541.666123 in fixture units.",
+          "max_abs_diff": 2.04
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -1123.56 versus native -1122.993204 in fixture units.",
+          "max_abs_diff": 0.57
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_06_receiver_100bp_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 1496481.010000000009 versus native 1496662.347 in fixture units.",
+          "max_abs_diff": 181.34
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 3147.53 versus native 3146.172173 in fixture units.",
+          "max_abs_diff": 1.36
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -435 versus native -414.2996177 in fixture units.",
+          "max_abs_diff": 20.71
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -38644.279999999999 versus native -38655.43151 in fixture units.",
+          "max_abs_diff": 11.16
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -954.97 versus native -954.3665454 in fixture units.",
+          "max_abs_diff": 0.61
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_10_receiver_atm_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 248772.429999999993 versus native 248762.0428 in fixture units.",
+          "max_abs_diff": 10.39
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.2854 versus native 0.2855282325 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 5594.41 versus native 5593.979428 in fixture units.",
+          "max_abs_diff": 0.44
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -262.13 versus native -258.8703146 in fixture units.",
+          "max_abs_diff": 3.26
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -20324.560000000001 versus native -20328.46843 in fixture units.",
+          "max_abs_diff": 3.91
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -1291.51 versus native -1291.452861 in fixture units.",
+          "max_abs_diff": 0.06
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_17_payer_atm_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 240214.170000000013 versus native 240203.1019 in fixture units.",
+          "max_abs_diff": 11.07
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value 0.5359 versus native 0.5357018254 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.2854 versus native 0.2855282325 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 5594.41 versus native 5593.979428 in fixture units.",
+          "max_abs_diff": 0.44
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value 145.69 versus native 112.8868781 in fixture units.",
+          "max_abs_diff": 32.81
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value 24863.41 versus native 24868.62920 in fixture units.",
+          "max_abs_diff": 5.22
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -1292.52 versus native -1292.456616 in fixture units.",
+          "max_abs_diff": 0.07
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_18_receiver_100bp_jan27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 1612249.129999999888 versus native 1612035.099 in fixture units.",
+          "max_abs_diff": 214.04
+        },
+        {
+          "metric": "delta",
+          "reason": "CDSO hedge normalization is not confirmed against native loss-adjusted forward PV delta.",
+          "evidence": "Archived Bloomberg value -0.9533 versus native -0.9528978527 in fixture units.",
+          "max_abs_diff": 0.0005
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 835.49 versus native 835.9487441 in fixture units.",
+          "max_abs_diff": 0.46
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -422.96 versus native -414.4321180 in fixture units.",
+          "max_abs_diff": 8.53
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -42926.5 versus native -42927.85177 in fixture units.",
+          "max_abs_diff": 1.36
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -875.34 versus native -875.9793904 in fixture units.",
+          "max_abs_diff": 0.64
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_19_payer_100bp_jan27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 12778.1 versus native 12787.69290 in fixture units.",
+          "max_abs_diff": 9.6
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 835.49 versus native 835.9487441 in fixture units.",
+          "max_abs_diff": 0.46
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value 2.46 versus native -1.400055609 in fixture units.",
+          "max_abs_diff": 3.87
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value 2272.28 versus native 2273.769458 in fixture units.",
+          "max_abs_diff": 1.49
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -1058.71 versus native -1059.293417 in fixture units.",
+          "max_abs_diff": 0.59
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_20_receiver_atm_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 254375.959999999992 versus native 254356.0222 in fixture units.",
+          "max_abs_diff": 19.94
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.2792 versus native 0.2793162466 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 5592.35 versus native 5591.923926 in fixture units.",
+          "max_abs_diff": 0.43
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -263.36 versus native -260.4485461 in fixture units.",
+          "max_abs_diff": 2.92
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -20291.240000000002 versus native -20295.13223 in fixture units.",
+          "max_abs_diff": 3.9
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -1320.8 versus native -1320.696313 in fixture units.",
+          "max_abs_diff": 0.11
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/cds_option/cdx_ig_47_21_receiver_atm_mar27.json",
+      "description": "Bloomberg CDSO comparisons on reconstructed market inputs; see cds_option/RECONCILIATION.md.",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "Rounded ticket volatility and incomplete or reconstructed forward credit inputs do not reproduce the archived CDSO premium.",
+          "evidence": "Archived Bloomberg value 248773.839999999997 versus native 248762.0428 in fixture units.",
+          "max_abs_diff": 11.8
+        },
+        {
+          "metric": "gamma",
+          "reason": "The CDSO change in hedge delta has not been reconciled to native quote shocks and forward PV hedge normalization.",
+          "evidence": "Archived Bloomberg value 0.2854 versus native 0.2855282325 in fixture units.",
+          "max_abs_diff": 0.0002
+        },
+        {
+          "metric": "vega",
+          "reason": "The CDSO quote-to-model volatility mapping is unconfirmed; native vega uses a one-sided increase at fixed cash forward.",
+          "evidence": "Archived Bloomberg value 5594.41 versus native 5593.979428 in fixture units.",
+          "max_abs_diff": 0.44
+        },
+        {
+          "metric": "dv01",
+          "reason": "The CDSO S531 shock and credit refit convention have not been reconciled with native rate risk.",
+          "evidence": "Archived Bloomberg value -262.13 versus native -258.8703146 in fixture units.",
+          "max_abs_diff": 3.26
+        },
+        {
+          "metric": "cs01",
+          "reason": "The CDSO spread shock stencil is unconfirmed; native CS01 refits hazard at shifted equivalent par spreads.",
+          "evidence": "Archived Bloomberg value -20324.619999999999 versus native -20328.46843 in fixture units.",
+          "max_abs_diff": 3.85
+        },
+        {
+          "metric": "theta",
+          "reason": "The CDSO time roll has not been reconciled with the native diffusion-horizon and expiry-discount roll.",
+          "evidence": "Archived Bloomberg value -1291.51 versus native -1291.452861 in fixture units.",
+          "max_abs_diff": 0.06
+        }
+      ]
+    },
+    {
+      "path": "pricing/bloomberg/irs/usd_sofr_5y_receive_fixed_swpm.json",
+      "description": "usd_sofr_5y_receive_fixed_swpm",
+      "metrics": [
+        {
+          "metric": "npv",
+          "reason": "The reconstructed SOFR curve and overnight coupon conventions do not exactly reproduce the archived SWPM NPV.",
+          "evidence": "Archived Bloomberg value -91334.809999999998 versus native -91334.64665 in fixture units.",
+          "max_abs_diff": 0.17
+        },
+        {
+          "metric": "dv01",
+          "reason": "The native curve shock and reconstructed SOFR market differ from the SWPM risk calculation.",
+          "evidence": "Archived Bloomberg value -4523.48 versus native -4523.453148 in fixture units.",
+          "max_abs_diff": 0.03
         }
       ]
     },
