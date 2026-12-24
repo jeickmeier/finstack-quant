@@ -1348,7 +1348,7 @@ impl InterestRateSwap {
     ///
     /// # Numerical Stability
     ///
-    /// Uses Kahan compensated summation for accurate PV calculation on
+    /// Uses Neumaier compensated summation for accurate PV calculation on
     /// long-dated swaps with many periods (30Y+ = 60+ semi-annual payments).
     /// Discounts the amounts and payment dates emitted by the fixed-leg schedule.
     ///
@@ -1425,7 +1425,7 @@ impl InterestRateSwap {
     ///
     /// # Numerical Stability
     ///
-    /// Uses Kahan compensated summation for accurate PV calculation on
+    /// Uses Neumaier compensated summation for accurate PV calculation on
     /// long-dated swaps with many periods (30Y+ = 120+ quarterly payments).
     /// Discounts the amounts and payment dates emitted by the floating-leg schedule.
     ///

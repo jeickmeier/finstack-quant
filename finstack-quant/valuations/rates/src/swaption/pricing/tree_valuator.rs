@@ -10,31 +10,8 @@
 //! 2. At exercise dates, compute the signed exercise value (S - K) × A × N for payer
 //! 3. Take max(continuation, exercise) for optimal exercise decision
 //!
-//! # Usage
-//!
-//! ```text
-//! use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
-//! use finstack_quant_valuations_rates::swaption::{BermudanSwaption, PreparedHullWhiteModel, pricing::BermudanSwaptionTreeValuator};
-//!
-//! let swaption = BermudanSwaption::example().expect("example");
-//! # let discount_curve: &finstack_quant_core::market_data::term_structures::DiscountCurve = todo!();
-//! # let as_of = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
-//!
-//! // Create calibrated model
-//! let ttm = swaption.time_to_maturity(as_of).unwrap();
-//! let model = PreparedHullWhiteModel::prepare(
-//!     HullWhiteCalibrationParams::default(),
-//!     100,
-//!     discount_curve,
-//!     as_of,
-//!     ttm,
-//!     &swaption.exercise_times(as_of).unwrap(),
-//! ).unwrap();
-//!
-//! // Create valuator and price
-//! let valuator = BermudanSwaptionTreeValuator::new(&swaption, &model, discount_curve, as_of).unwrap();
-//! let price = valuator.price().unwrap();
-//! ```
+//! Invoke through [`crate::swaption::BermudanSwaptionPricer::tree`] or
+//! [`crate::swaption::BermudanSwaptionPricer::tree_with_config`].
 use super::hw_cashflows::{HwExerciseNode, HwExerciseTerms, HwSwaptionCashflows};
 use crate::swaption::BermudanSwaption;
 use crate::swaption::PreparedHullWhiteModel;
