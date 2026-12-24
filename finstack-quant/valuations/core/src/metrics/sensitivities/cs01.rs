@@ -807,28 +807,6 @@ pub fn ensure_cs01_prefetch(
     );
 }
 
-/// Prefetch both parallel and bucketed hazard curve recalibrations when the
-/// active metric batch requests both `Cs01` and `BucketedCs01`.
-///
-/// # Arguments
-///
-/// * `context` - Active metric evaluation context checked for paired CS01 hints.
-/// * `hazard_id` - Primary hazard curve identifier targeted by the instrument.
-/// * `request` - Canonical CS01 shock and CDS bootstrap convention settings.
-#[doc(hidden)]
-pub fn maybe_prefetch_cs01_pair(
-    context: &mut MetricContext,
-    hazard_id: &CurveId,
-    request: &Cs01Request,
-) {
-    #[cfg(not(target_arch = "wasm32"))]
-    if context.requested_cs01 == (true, true) && context.prefetched_cs01.is_none() {
-        start_cs01_prefetch(context, hazard_id, request, true, true);
-    }
-    #[cfg(target_arch = "wasm32")]
-    let _ = (context, hazard_id, request);
-}
-
 /// Minimum bump size threshold (in basis points) to avoid division by near-zero.
 const MIN_BUMP_BP_THRESHOLD: f64 = 1e-10;
 

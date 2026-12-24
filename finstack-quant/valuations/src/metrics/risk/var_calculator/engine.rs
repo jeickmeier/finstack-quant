@@ -897,11 +897,6 @@ struct FastRateFactorEntry<'a> {
     sensitivity: (f64, f64),
 }
 
-#[inline]
-fn canonical_grid_eq(left: &[f64], right: &[f64]) -> bool {
-    left == right
-}
-
 struct FixedBondDiscountCache {
     discount_curve_id: CurveId,
     base_curve: Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
@@ -1174,7 +1169,7 @@ fn entry_matches<'a>(
         && entry.is_discount == is_discount
         && ((entry.policies_empty && policies.is_empty()) || entry.policies == policies)
         && entry.curve_id == curve_id
-        && canonical_grid_eq(entry.grid, grid)
+        && entry.grid == grid
 }
 
 #[inline]

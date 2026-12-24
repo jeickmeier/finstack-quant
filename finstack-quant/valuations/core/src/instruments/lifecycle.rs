@@ -195,20 +195,6 @@ pub(crate) fn compute_metrics_dyn(
     metrics: &[crate::metrics::MetricId],
     options: MetricBuildOptions,
 ) -> finstack_quant_core::Result<IndexMap<crate::metrics::MetricId, f64>> {
-    compute_metrics_dyn_with_pricer(
-        instrument, curves, as_of, base_value, metrics, options, None,
-    )
-}
-
-pub(crate) fn compute_metrics_dyn_with_pricer(
-    instrument: Arc<dyn crate::instruments::Instrument>,
-    curves: Arc<MarketContext>,
-    as_of: Date,
-    base_value: Money,
-    metrics: &[crate::metrics::MetricId],
-    options: MetricBuildOptions,
-    pre_resolved_pricer: Option<&dyn crate::pricer::Pricer>,
-) -> finstack_quant_core::Result<IndexMap<crate::metrics::MetricId, f64>> {
     let MetricBuildOptions {
         pricing,
         pricing_dispatch,
@@ -238,7 +224,7 @@ pub(crate) fn compute_metrics_dyn_with_pricer(
         metrics,
         pricer_measures,
         pricer_seed,
-        pre_resolved_pricer,
+        None,
     )
 }
 
