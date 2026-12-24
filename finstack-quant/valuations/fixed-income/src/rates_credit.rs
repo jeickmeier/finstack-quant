@@ -163,29 +163,6 @@ pub(crate) fn frp_from_integrated_hazard(log_discount: f64, integrated_hazard: f
     integrated_hazard * exponential_average
 }
 
-/// Build conditional targets on the canonical ACT/365F bond exercise grid.
-///
-/// Every calendar day from `origin` through `horizon_date` is represented. If
-/// `minimum_steps` requests a finer grid, one integer number of equal substeps
-/// is placed inside every day so that calendar dates remain exact nodes.
-///
-/// # Arguments
-///
-/// * `discount` - Risk-free discount curve used to produce conditional
-///   `DF(origin, date)` targets.
-/// * `hazard` - Issuer hazard curve used to produce conditional survival
-///   targets and the recovery-rate assumption.
-/// * `origin` - Valuation or settlement date represented by model time zero.
-/// * `horizon_date` - Final adjusted bond payment date represented by the last
-///   grid node.
-/// * `minimum_steps` - Requested minimum grid resolution. Values below one
-///   step per calendar day still produce a daily grid.
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] when the date range is empty, the requested
-/// step count is zero, the resulting grid overflows, or a curve target is not
-/// positive and finite.
 pub(crate) struct DailyGridLayout {
     pub(crate) span_days: usize,
     pub(crate) substeps_per_day: usize,
@@ -225,6 +202,29 @@ pub(crate) fn daily_grid_layout(
     })
 }
 
+/// Build conditional targets on the canonical ACT/365F bond exercise grid.
+///
+/// Every calendar day from `origin` through `horizon_date` is represented. If
+/// `minimum_steps` requests a finer grid, one integer number of equal substeps
+/// is placed inside every day so that calendar dates remain exact nodes.
+///
+/// # Arguments
+///
+/// * `discount` - Risk-free discount curve used to produce conditional
+///   `DF(origin, date)` targets.
+/// * `hazard` - Issuer hazard curve used to produce conditional survival
+///   targets and the recovery-rate assumption.
+/// * `origin` - Valuation or settlement date represented by model time zero.
+/// * `horizon_date` - Final adjusted bond payment date represented by the last
+///   grid node.
+/// * `minimum_steps` - Requested minimum grid resolution. Values below one
+///   step per calendar day still produce a daily grid.
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] when the date range is empty, the requested
+/// step count is zero, the resulting grid overflows, or a curve target is not
+/// positive and finite.
 pub(crate) fn build_daily_bond_rates_credit_targets(
     discount: &dyn Discounting,
     hazard: &HazardCurve,
