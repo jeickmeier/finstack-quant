@@ -43,35 +43,32 @@ impl PyCoverageRules {
         borrowing_base: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let mut inner = CoverageRules::default();
-        if let Some(value) = rating_haircuts {
-            inner.rating_haircuts =
-                crate::bindings::json_bridge::py_to_serde(py, value, "rating_haircuts")?;
+        if let Some(value) =
+            crate::bindings::json_bridge::opt_py_to_serde(py, rating_haircuts, "rating_haircuts")?
+        {
+            inner.rating_haircuts = value;
         }
-        if let Some(value) = defaulted_valuation {
-            inner.defaulted_valuation =
-                crate::bindings::json_bridge::py_to_serde(py, value, "defaulted_valuation")?;
+        if let Some(value) = crate::bindings::json_bridge::opt_py_to_serde(
+            py,
+            defaulted_valuation,
+            "defaulted_valuation",
+        )? {
+            inner.defaulted_valuation = value;
         }
-        if let Some(value) = ccc_bucket {
-            inner.ccc_bucket = Some(crate::bindings::json_bridge::py_to_serde(
-                py,
-                value,
-                "ccc_bucket",
-            )?);
-        }
-        if let Some(value) = discount_obligation {
-            inner.discount_obligation = Some(crate::bindings::json_bridge::py_to_serde(
-                py,
-                value,
-                "discount_obligation",
-            )?);
-        }
-        if let Some(value) = borrowing_base {
-            inner.borrowing_base = Some(extract_typed_or_serde(
-                value,
-                "borrowing_base",
-                |rules: &PyBorrowingBaseRules| rules.inner.clone(),
-            )?);
-        }
+        inner.ccc_bucket =
+            crate::bindings::json_bridge::opt_py_to_serde(py, ccc_bucket, "ccc_bucket")?;
+        inner.discount_obligation = crate::bindings::json_bridge::opt_py_to_serde(
+            py,
+            discount_obligation,
+            "discount_obligation",
+        )?;
+        inner.borrowing_base = borrowing_base
+            .map(|value| {
+                extract_typed_or_serde(value, "borrowing_base", |rules: &PyBorrowingBaseRules| {
+                    rules.inner.clone()
+                })
+            })
+            .transpose()?;
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }

@@ -237,3 +237,25 @@ pub(crate) fn instrument_expiry<'py>(
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     opt_date_to_py(py, instrument.expiry())
 }
+
+/// Combined error returned from a `py.detach` closure that carries both core
+/// errors and pre-existing Python conversion errors.
+pub(crate) enum DetachError {
+    Core(finstack_quant_core::Error),
+    Py(PyErr),
+}
+
+impl From<finstack_quant_core::Error> for DetachError {
+    fn from(err: finstack_quant_core::Error) -> Self {
+        Self::Core(err)
+    }
+}
+
+impl DetachError {
+    pub(crate) fn into_py(self) -> PyErr {
+        match self {
+            Self::Core(err) => core_to_py(err),
+            Self::Py(err) => err,
+        }
+    }
+}

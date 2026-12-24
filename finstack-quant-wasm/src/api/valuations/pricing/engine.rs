@@ -587,53 +587,72 @@ pub fn tranche_solve_field_units() -> Result<JsValue, JsValue> {
     to_js_value(&finstack_quant_valuations::results::tranche_solve_field_units())
 }
 
-/// Units of the scalar `TrancheMetrics` fields, in struct order.
-///
-/// `TrancheMetrics` documents these units in prose and does not state them on
-/// the wire. Values are never rescaled.
-/// @param currency - ISO-4217 code of the result's `TrancheMetrics.currency`, in any ASCII case; it names the unit of `pv`, `accrued` and `cs01`.
-/// @returns One `MetricFieldUnit` per scalar field: the wire field name, its unit text and the Rust field that documents it. `tranche_id`, `currency` and the `metrics` map are not listed.
-/// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
-#[wasm_bindgen(js_name = trancheMetricFieldUnits, unchecked_return_type = "MetricFieldUnit[]")]
-pub fn tranche_metric_field_units(
-    #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-) -> Result<JsValue, JsValue> {
-    let currency = crate::utils::input::js_currency(&currency, "currency")?;
-    to_js_value(&finstack_quant_valuations::results::tranche_metric_field_units(currency))
+macro_rules! currency_field_units {
+    ($($(#[$doc:meta])* $fn_name:ident as $js_name:ident => $ret:literal),+ $(,)?) => {
+        $(
+            #[finstack_quant_wasm_macros::plain_docs]
+            $(#[$doc])*
+            #[wasm_bindgen(js_name = $js_name, unchecked_return_type = $ret)]
+            pub fn $fn_name(
+                #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
+            ) -> Result<JsValue, JsValue> {
+                let currency = crate::utils::input::js_currency(&currency, "currency")?;
+                to_js_value(&finstack_quant_valuations::results::$fn_name(currency))
+            }
+        )+
+    };
 }
 
-/// Units of the `ScenarioCell` fields, the one place a host reads them from.
-///
-/// Rates are decimals, the price is a clean percent of the tranche's current balance and
-/// the writedown is in currency units. Values are never rescaled.
-/// @param currency - ISO-4217 code of the result's `ScenarioTable.currency`, in any ASCII case; it names the unit of `writedown`.
-/// @returns `ScenarioTableFieldUnits`: `axes`, one `MetricFieldUnit` per swept input (`cpr`, `cdr`, `severity`), and `measures`, one per reported measure (`price`, `wal`, `writedown`), each in struct order.
-/// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
-#[wasm_bindgen(js_name = scenarioTableFieldUnits, unchecked_return_type = "ScenarioTableFieldUnits")]
-pub fn scenario_table_field_units(
-    #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-) -> Result<JsValue, JsValue> {
-    let currency = crate::utils::input::js_currency(&currency, "currency")?;
-    to_js_value(&finstack_quant_valuations::results::scenario_table_field_units(currency))
-}
-
-/// Units of a structured-credit simulation's charted series, the one place a host reads them from.
-///
-/// Coverage ratios, triggers and cushions are in times covered, credit enhancement
-/// is a decimal share of the collateral and excess spread an annual decimal of the opening pool
-/// balance. Values are never rescaled.
-/// @param currency - ISO-4217 code of the simulation's deal currency, in any ASCII case; it names the unit of `diverted_cash`.
-/// @returns `SimulationFieldUnits`: `coverage_tests`, one `MetricFieldUnit` per numeric coverage-test field (`ratio`, `trigger_level`, `cushion`) in struct order, and one each for `diverted_cash`, `credit_enhancement` and `excess_spread`.
-/// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
-#[wasm_bindgen(js_name = simulationFieldUnits, unchecked_return_type = "SimulationFieldUnits")]
-pub fn simulation_field_units(
-    #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-) -> Result<JsValue, JsValue> {
-    let currency = crate::utils::input::js_currency(&currency, "currency")?;
-    to_js_value(&finstack_quant_valuations::results::simulation_field_units(
-        currency,
-    ))
-}
+currency_field_units!(
+    /// Units of the scalar `TrancheMetrics` fields, in struct order.
+    ///
+    /// `TrancheMetrics` documents these units in prose and does not state them on
+    /// the wire. Values are never rescaled.
+    /// @param currency - ISO-4217 code of the result's `TrancheMetrics.currency`, in any ASCII case; it names the unit of `pv`, `accrued` and `cs01`.
+    /// @returns One `MetricFieldUnit` per scalar field: the wire field name, its unit text and the Rust field that documents it. `tranche_id`, `currency` and the `metrics` map are not listed.
+    /// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
+    tranche_metric_field_units as trancheMetricFieldUnits => "MetricFieldUnit[]",
+    /// Units of the `ScenarioCell` fields, the one place a host reads them from.
+    ///
+    /// Rates are decimals, the price is a clean percent of the tranche's current balance and
+    /// the writedown is in currency units. Values are never rescaled.
+    /// @param currency - ISO-4217 code of the result's `ScenarioTable.currency`, in any ASCII case; it names the unit of `writedown`.
+    /// @returns `ScenarioTableFieldUnits`: `axes`, one `MetricFieldUnit` per swept input (`cpr`, `cdr`, `severity`), and `measures`, one per reported measure (`price`, `wal`, `writedown`), each in struct order.
+    /// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
+    scenario_table_field_units as scenarioTableFieldUnits => "ScenarioTableFieldUnits",
+    /// Units of a structured-credit simulation's charted series, the one place a host reads them from.
+    ///
+    /// Coverage ratios, triggers and cushions are in times covered, credit enhancement
+    /// is a decimal share of the collateral and excess spread an annual decimal of the opening pool
+    /// balance. Values are never rescaled.
+    /// @param currency - ISO-4217 code of the simulation's deal currency, in any ASCII case; it names the unit of `diverted_cash`.
+    /// @returns `SimulationFieldUnits`: `coverage_tests`, one `MetricFieldUnit` per numeric coverage-test field (`ratio`, `trigger_level`, `cushion`) in struct order, and one each for `diverted_cash`, `credit_enhancement` and `excess_spread`.
+    /// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
+    simulation_field_units as simulationFieldUnits => "SimulationFieldUnits",
+    /// Units of the `EquityMetrics` fields, the one place a host reads them from.
+    ///
+    /// The IRR is an annual decimal, the MOIC a multiple of the invested amount, the NAV a percent of the
+    /// equity's current balance and cash-on-cash a decimal share of the invested amount. Values are never rescaled.
+    /// @param currency - ISO-4217 code of the result's `currency`, in any ASCII case; it names the unit of `invested`.
+    /// @returns `EquityMetricsFieldUnits`: one `MetricFieldUnit` each for `invested`, `irr`, `moic`, `nav_pct` and `cash_on_cash`, and `purchase_price` for the `purchasePricePct` argument of `equityMetrics`: percent of current balance, omitted means par.
+    /// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
+    equity_metrics_field_units as equityMetricsFieldUnits => "EquityMetricsFieldUnits",
+    /// Units of the `BondQuoteSet` fields, in struct order, the one place a host reads them from.
+    ///
+    /// The set mixes currency prices, a percent-of-par price and decimal yields and spreads. Each field with a metric states that metric's unit, and `clean_price_pct`, which has none, states its quote convention. Values are never rescaled.
+    /// @param currency - ISO-4217 code of the bond whose set is being labelled, in any ASCII case; it names the unit of `clean_price_currency` and `dirty_price_currency`.
+    /// @returns One `MetricFieldUnit` per `BondQuoteSet` field in struct order: the wire field name, its unit text and the Rust field the unit is documented on.
+    /// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
+    bond_quote_set_field_units as bondQuoteSetFieldUnits => "MetricFieldUnit[]",
+    /// Units of the `PoolReport` fields, the one place a host reads them from.
+    ///
+    /// `PoolStats` mixes a decimal coupon, a basis-point spread and a percent-point
+    /// defaulted share. Values are never rescaled.
+    /// @param currency - ISO-4217 code of the pool's base currency, in any ASCII case; it names the unit of `total_balance`, `undrawn_commitment` and each row's `balance`.
+    /// @returns `PoolReportFieldUnits`: `total_balance` and `warf`, each one `MetricFieldUnit`; `stats`, one per `PoolStats` field in struct order; and `concentration`, one per numeric `PoolConcentrationEntry` field in struct order.
+    /// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
+    pool_report_field_units as poolReportFieldUnits => "PoolReportFieldUnits",
+);
 
 /// Deal families `StructuredCredit.newStandard` accepts, the one place a host reads them from.
 ///
@@ -642,50 +661,6 @@ pub fn simulation_field_units(
 #[wasm_bindgen(js_name = standardDealFamilies, unchecked_return_type = "StandardDealFamily[]")]
 pub fn standard_deal_families() -> Result<JsValue, JsValue> {
     to_js_value(&finstack_quant_valuations::instruments::fixed_income::structured_credit::standard_deal_families().map_err(crate::utils::to_js_err)?)
-}
-
-/// Units of the `EquityMetrics` fields, the one place a host reads them from.
-///
-/// The IRR is an annual decimal, the MOIC a multiple of the invested amount, the NAV a percent of the
-/// equity's current balance and cash-on-cash a decimal share of the invested amount. Values are never rescaled.
-/// @param currency - ISO-4217 code of the result's `currency`, in any ASCII case; it names the unit of `invested`.
-/// @returns `EquityMetricsFieldUnits`: one `MetricFieldUnit` each for `invested`, `irr`, `moic`, `nav_pct` and `cash_on_cash`, and `purchase_price` for the `purchasePricePct` argument of `equityMetrics`: percent of current balance, omitted means par.
-/// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
-#[wasm_bindgen(js_name = equityMetricsFieldUnits, unchecked_return_type = "EquityMetricsFieldUnits")]
-pub fn equity_metrics_field_units(
-    #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-) -> Result<JsValue, JsValue> {
-    let currency = crate::utils::input::js_currency(&currency, "currency")?;
-    to_js_value(&finstack_quant_valuations::results::equity_metrics_field_units(currency))
-}
-
-/// Units of the `BondQuoteSet` fields, in struct order, the one place a host reads them from.
-///
-/// The set mixes currency prices, a percent-of-par price and decimal yields and spreads. Each field with a metric states that metric's unit, and `clean_price_pct`, which has none, states its quote convention. Values are never rescaled.
-/// @param currency - ISO-4217 code of the bond whose set is being labelled, in any ASCII case; it names the unit of `clean_price_currency` and `dirty_price_currency`.
-/// @returns One `MetricFieldUnit` per `BondQuoteSet` field in struct order: the wire field name, its unit text and the Rust field the unit is documented on.
-/// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
-#[wasm_bindgen(js_name = bondQuoteSetFieldUnits, unchecked_return_type = "MetricFieldUnit[]")]
-pub fn bond_quote_set_field_units(
-    #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-) -> Result<JsValue, JsValue> {
-    let currency = crate::utils::input::js_currency(&currency, "currency")?;
-    to_js_value(&finstack_quant_valuations::results::bond_quote_set_field_units(currency))
-}
-
-/// Units of the `PoolReport` fields, the one place a host reads them from.
-///
-/// `PoolStats` mixes a decimal coupon, a basis-point spread and a percent-point
-/// defaulted share. Values are never rescaled.
-/// @param currency - ISO-4217 code of the pool's base currency, in any ASCII case; it names the unit of `total_balance`, `undrawn_commitment` and each row's `balance`.
-/// @returns `PoolReportFieldUnits`: `total_balance` and `warf`, each one `MetricFieldUnit`; `stats`, one per `PoolStats` field in struct order; and `concentration`, one per numeric `PoolConcentrationEntry` field in struct order.
-/// @throws Error - Throws a `validation` error if `currency` is not a recognized ISO-4217 code.
-#[wasm_bindgen(js_name = poolReportFieldUnits, unchecked_return_type = "PoolReportFieldUnits")]
-pub fn pool_report_field_units(
-    #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-) -> Result<JsValue, JsValue> {
-    let currency = crate::utils::input::js_currency(&currency, "currency")?;
-    to_js_value(&finstack_quant_valuations::results::pool_report_field_units(currency))
 }
 
 /// List every pricing model key registered in the standard pricer registry.

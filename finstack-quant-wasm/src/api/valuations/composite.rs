@@ -6,12 +6,17 @@
 //! at the post-trade financed value. There is no separate `initializeFixed`
 //! export; `initialize` resolves `fixed_quantity` without history.
 
+use super::typed::arg;
+use crate::api::core::market_context::load_market;
 use crate::utils::input::{from_js_json, js_f64, js_string, js_uint, json_text, opt_json_text};
+use crate::utils::wire::{js_date, js_opt_date, js_wire};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::composite::{
-    CompositeInstrument, CompositeMarketObservation, CompositeSpec, history, history_from_spec,
+    CompositeHistoryRow, CompositeInstrument, CompositeLegSpec, CompositeMarketObservation,
+    CompositeSpec, RebalanceRule, WeightingMethod, history, history_from_spec,
 };
+use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
 use finstack_quant_valuations::metrics::MetricId;
 use wasm_bindgen::prelude::*;
 
@@ -293,14 +298,6 @@ pub fn composite_history(
 // `WeightingMethod`, `RebalanceRule`, `CompositeLegSpec` and the history rows
 // cross the boundary as plain objects; their Rust constructors and methods
 // are free functions that take and return the plain object.
-
-use super::typed::arg;
-use crate::api::core::market_context::load_market;
-use crate::utils::wire::{js_date, js_opt_date, js_wire};
-use finstack_quant_valuations::instruments::composite::{
-    CompositeHistoryRow, CompositeLegSpec, RebalanceRule, WeightingMethod,
-};
-use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
 
 /// `WeightingMethod::MetricWeighted`: size the legs by an additive metric.
 /// @param metric - Canonical additive metric identifier, e.g. `"dv01"` or `"delta"`.

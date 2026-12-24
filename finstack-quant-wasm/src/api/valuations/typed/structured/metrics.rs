@@ -110,12 +110,9 @@ pub fn tranche_oas(
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
     let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
-    let config: OasConfig = match config_json.as_ref() {
-        Some(value) if !(value.is_null() || value.is_undefined()) => {
-            from_js_json(value, "OAS config")?
-        }
-        _ => OasConfig::default(),
-    };
+    let config: OasConfig =
+        crate::utils::input::opt_from_js_json(config_json.as_ref(), "OAS config")?
+            .unwrap_or_default();
     let result = sc::tranche_oas(
         &deal.inner,
         tranche_id,

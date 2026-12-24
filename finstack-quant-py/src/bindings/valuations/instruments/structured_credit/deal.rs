@@ -201,6 +201,10 @@ py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valu
 
     effective_principal_covers_senior_interest -> bool =
         s.inner.effective_principal_covers_senior_interest();
+
+    loss_allocation -> PyResult<Option<String>> = s.inner.loss_allocation.as_ref().map(label).transpose();
+
+    loss_recognition -> PyResult<Option<String>> = s.inner.loss_recognition.as_ref().map(label).transpose();
 });
 
 py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module = "finstack_quant.valuations.instruments._structured_credit.deal") |slf| {
@@ -337,11 +341,6 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
     attributes(value: &Bound<'_, PyAny>) {
         let attributes = attributes_from_py(value)?;
     } => |b| b.attributes(attributes);
-});
-
-py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valuations.instruments._structured_credit.deal") |s| {
-    loss_allocation -> PyResult<Option<String>> = s.inner.loss_allocation.as_ref().map(label).transpose();
-    loss_recognition -> PyResult<Option<String>> = s.inner.loss_recognition.as_ref().map(label).transpose();
 });
 
 py_py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valuations.instruments._structured_credit.deal") |s, py, 'py| {

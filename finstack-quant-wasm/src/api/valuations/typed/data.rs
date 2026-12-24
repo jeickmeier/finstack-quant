@@ -11,7 +11,7 @@
 
 use super::structured::JsTrancheBuilder;
 use crate::utils::input::{
-    from_js_json, js_f64, js_int, js_opt_f64, js_opt_string, js_string, js_uint,
+    from_js_json, js_f64, js_int, js_opt_f64, js_opt_string, js_string, js_uint, present,
 };
 use crate::utils::wire::{js_date, js_opt_date, js_wire};
 use crate::utils::{to_js_err, to_js_value};
@@ -827,11 +827,6 @@ pub fn calculate_pool_stats(
         )
         .map_err(to_js_err)?,
     )
-}
-
-/// A present optional argument (`null` and `undefined` mean absent).
-fn present(value: Option<&JsValue>) -> Option<&JsValue> {
-    value.filter(|value| !value.is_null() && !value.is_undefined())
 }
 
 /// Validate a prepayment penalty and return its plain object.
