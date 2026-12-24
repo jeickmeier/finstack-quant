@@ -79,8 +79,11 @@ pub struct LmmBermudanSwap {
 ///   sampling) must not exceed [`MAX_NUM_PATHS`], and the pricer needs at
 ///   least two independent pricing observations (2 estimators in-sample, 4
 ///   with out-of-sample pricing). `min_steps_between_events` is the minimum number
-///   of simulation sub-steps between consecutive exercise dates. Use
-///   [`crate::swaption::lmm_bermudan_mc_config`] for the registry defaults.
+///   of simulation sub-steps between consecutive exercise dates. `basis_degree`
+///   must be at most `3`, selecting `[1, S, A]` (0 or 1), `[1, S, A, S^2, S·A]`
+///   (2; omits `A^2`), or `[1, S, A, S^2, S·A, S^3]` (3; omits `S^2·A`, `S·A^2`,
+///   and `A^3`). Use [`crate::swaption::lmm_bermudan_mc_config`] for the
+///   registry defaults.
 ///
 /// # Returns
 ///
@@ -90,9 +93,11 @@ pub struct LmmBermudanSwap {
 ///
 /// Returns an error if the terminal tenor is not finite and positive, if the
 /// exercise schedule is empty, unordered, duplicated within `1e-10`, or has a
-/// time outside `(0, maturity)`, if the path configuration cannot provide at
-/// least two independent pricing observations, or if the LMM parameters are
-/// inconsistent.
+/// time outside `(0, maturity)`, if `basis_degree > 3`, if the path
+/// configuration cannot provide at least two independent pricing observations,
+/// if any simulated path produces a non-finite or non-positive terminal
+/// numeraire `P(t, T_N)` (for instance when `1 + τ F <= 0`), or if the LMM
+/// parameters are inconsistent.
 pub fn price_bermudan_lmm(
     params: &LmmParams,
     exercise_times: &[f64],
@@ -214,14 +219,21 @@ pub fn price_bermudan_lmm(
     // Split-sample partition (see `Hw1fMcConfig::split`).
     let split = config.split();
 
-    // Polynomial basis: [1, S, A, S^2, S*A, S^3] stored on the stack (max 6 terms)
-    // to avoid per-path heap allocations inside the backward induction loop.
-    let num_basis = if config.basis_degree >= 3 {
-        6
-    } else if config.basis_degree >= 2 {
-        5
-    } else {
-        3
+    // Polynomial basis stored on the stack (max 6 terms) to avoid per-path
+    // heap allocations inside the backward induction loop:
+    // - degree 0 or 1: [1, S, A]
+    // - degree 2:      [1, S, A, S^2, S*A]       (omits A^2)
+    // - degree 3:      [1, S, A, S^2, S*A, S^3]  (omits S^2*A, S*A^2, A^3)
+    // Degrees > 3 are rejected in `validate_path_config`.
+    let num_basis = match config.basis_degree {
+        0 | 1 => 3,
+        2 => 5,
+        3 => 6,
+        other => {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LMM Bermudan regression basis_degree must be <= 3, got {other}"
+            )));
+        }
     };
     let eval_basis =
         |sr: f64, ann: f64| -> [f64; 6] { [1.0, sr, ann, sr * sr, sr * ann, sr * sr * sr] };
@@ -293,11 +305,12 @@ pub fn price_bermudan_lmm(
             // `T_0`-referenced `P(T_0,t)·Swap_t`, leaving a spurious
             // `P(T_0,t)` factor against this `t`-referenced deflator.)
             let numeraire = params.bond_ratio(forwards, first_alive, n);
-            let deflated = if numeraire > 0.0 {
-                intrinsic / numeraire
-            } else {
-                0.0
-            };
+            if !numeraire.is_finite() || numeraire <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LMM Bermudan terminal numeraire P(t, T_N) must be finite and positive at exercise time {t_exercise}, got {numeraire} (a simulated forward violated 1 + tau*F > 0)"
+                )));
+            }
+            let deflated = intrinsic / numeraire;
             exercise_values.push(deflated);
 
             // Regression features are the (un-deflated) state variables:
@@ -576,6 +589,12 @@ fn validate_exercise_schedule(exercise_times: &[f64], maturity: f64) -> Result<(
 }
 
 fn validate_path_config(config: &Hw1fMcConfig) -> Result<()> {
+    if config.basis_degree > 3 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "LMM Bermudan regression basis_degree must be <= 3, got {}",
+            config.basis_degree
+        )));
+    }
     let physical_paths = config.num_paths as u128 * config.split().multiplicity as u128;
     if physical_paths > MAX_NUM_PATHS as u128 {
         return Err(finstack_quant_core::Error::Validation(format!(
