@@ -264,23 +264,31 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
         quote! {}
     } else {
         quote! {
-            let __missing: ::std::vec::Vec<&'static str> =
-                [#((#checked_names, self.#checked_fields.is_none())),*]
-                    .into_iter()
-                    .filter(|(_, unset)| *unset)
-                    .map(|(name, _)| name)
-                    .collect();
+            let __unset = [#(self.#checked_fields.is_none()),*];
             let (#(::core::option::Option::Some(#checked_bindings),)*) = (#(self.#checked_fields,)*)
             else {
-                let mut __names = __missing.iter();
+                const __NAMES: &[&str] = &[#(#checked_names),*];
+                let mut __missing = __NAMES
+                    .iter()
+                    .copied()
+                    .zip(__unset)
+                    .filter_map(|(__name, __is_unset)| __is_unset.then_some(__name));
                 let mut __message = ::std::string::String::from(#missing_prefix);
-                if let ::core::option::Option::Some(__first) = __names.next() {
-                    __message.push_str(&::std::format!(" '{}'", __first));
+                if let ::core::option::Option::Some(__first) = __missing.next() {
+                    __message.push_str(" '");
+                    __message.push_str(__first);
+                    __message.push('\'');
                 }
-                let __others: ::std::vec::Vec<::std::string::String> =
-                    __names.map(|__name| ::std::format!("'{}'", __name)).collect();
-                if !__others.is_empty() {
-                    __message.push_str(&::std::format!(" (also missing: {})", __others.join(", ")));
+                if let ::core::option::Option::Some(__second) = __missing.next() {
+                    __message.push_str(" (also missing: '");
+                    __message.push_str(__second);
+                    __message.push('\'');
+                    for __name in __missing {
+                        __message.push_str(", '");
+                        __message.push_str(__name);
+                        __message.push('\'');
+                    }
+                    __message.push(')');
                 }
                 return ::core::result::Result::Err(finstack_quant_core::Error::Validation(__message));
             };
@@ -383,10 +391,20 @@ fn option_inner(ty: &syn::Type) -> Option<&syn::Type> {
     let syn::Type::Path(path) = ty else {
         return None;
     };
-    let segment = path.path.segments.last()?;
-    if segment.ident != "Option" {
+    let segments: Vec<_> = path.path.segments.iter().collect();
+    let is_std_option = match segments.as_slice() {
+        [only] => path.path.leading_colon.is_none() && only.ident == "Option",
+        [root, module, only] => {
+            (root.ident == "std" || root.ident == "core")
+                && module.ident == "option"
+                && only.ident == "Option"
+        }
+        _ => false,
+    };
+    if !is_std_option {
         return None;
     }
+    let segment = *segments.last()?;
     let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
         return None;
     };

@@ -348,37 +348,19 @@ impl CompositePricing<'_> {
                 if let Some((mut base_result, deps)) =
                     valuation.map_err(|error| PricingError::from_core(error, err_ctx()))?
                 {
-                    base_result.as_of = effective_as_of;
-                    let is_default_cfg = self.options.config.is_none();
-                    let default_cfg;
-                    let effective_cfg = match self.options.config.as_deref() {
-                        Some(c) => c,
-                        None => {
-                            default_cfg = crate::metrics::MetricContext::default_config();
-                            default_cfg.as_ref()
-                        }
-                    };
-                    stamp_results_meta(
-                        effective_cfg,
-                        is_default_cfg,
-                        &deps,
-                        self.market,
+                    finalize_base_result(
                         &mut base_result,
-                    );
-                    base_result.value = lifecycle
-                        .apply_value(base_result.value)
-                        .map_err(|error| PricingError::from_core(error, err_ctx()))?;
-                    base_result.provenance = Some(
-                        valuation_provenance(
-                            instrument,
+                        &lifecycle,
+                        BaseResultContext {
                             model,
+                            market: self.market,
                             requested_as_of,
-                            effective_cfg,
-                            !metrics.is_empty(),
+                            effective_as_of,
+                            cfg: self.options.config.as_deref(),
+                            with_metrics: !metrics.is_empty(),
                             deps,
-                        )
-                        .map_err(|error| PricingError::from_core(error, err_ctx()))?,
-                    );
+                        },
+                    )?;
                     crate::pricer::enrichment::stamp_metric_conventions(
                         &mut base_result,
                         instrument,
@@ -412,40 +394,22 @@ impl CompositePricing<'_> {
                 }
             }
             let pricer_seed = base_result.metric_seed.take();
-            base_result.as_of = effective_as_of;
             let deps = instrument
                 .market_dependencies()
                 .map_err(|error| PricingError::from_core(error, err_ctx()))?;
-            let is_default_cfg = self.options.config.is_none();
-            let default_cfg;
-            let effective_cfg = match self.options.config.as_deref() {
-                Some(c) => c,
-                None => {
-                    default_cfg = crate::metrics::MetricContext::default_config();
-                    default_cfg.as_ref()
-                }
-            };
-            stamp_results_meta(
-                effective_cfg,
-                is_default_cfg,
-                &deps,
-                self.market,
+            finalize_base_result(
                 &mut base_result,
-            );
-            base_result.value = lifecycle
-                .apply_value(base_result.value)
-                .map_err(|error| PricingError::from_core(error, err_ctx()))?;
-            base_result.provenance = Some(
-                valuation_provenance(
-                    instrument,
+                &lifecycle,
+                BaseResultContext {
                     model,
-                    self.as_of,
-                    effective_cfg,
-                    !metrics.is_empty(),
+                    market: self.market,
+                    requested_as_of: self.as_of,
+                    effective_as_of,
+                    cfg: self.options.config.as_deref(),
+                    with_metrics: !metrics.is_empty(),
                     deps,
-                )
-                .map_err(|error| PricingError::from_core(error, err_ctx()))?,
-            );
+                },
+            )?;
             if !metrics.is_empty() {
                 let owner_arc = owner
                     .filter(|o| {
@@ -479,28 +443,14 @@ impl CompositePricing<'_> {
                             self.shared_market
                                 .get_or_insert_with(|| Arc::new(self.market.clone())),
                         );
-                        let finstack_config = self
-                            .options
-                            .config
-                            .clone()
-                            .unwrap_or_else(crate::metrics::MetricContext::default_config);
-                        let overrides = instrument.get_metric_pricing_overrides().cloned();
-                        let mut ctx = crate::metrics::MetricContext::new(
+                        let ctx = crate::instruments::lifecycle::new_metric_context(
                             owner_arc,
                             market,
                             effective_as_of,
                             base_result.value,
-                            finstack_config,
+                            &self.options,
+                            PricingDispatch::registered(model, Arc::clone(&self.registry_arc)),
                         );
-                        if let Some(history) = self.options.market_history.clone() {
-                            ctx = ctx.with_market_history(history);
-                        }
-                        ctx.set_recalibration_provider(self.options.recalibration_provider.clone());
-                        ctx.set_pricer_dispatch(PricingDispatch::registered(
-                            model,
-                            Arc::clone(&self.registry_arc),
-                        ));
-                        ctx.set_metric_pricing_overrides(overrides);
                         &mut reused.insert((model, ctx)).1
                     }
                 };
@@ -1181,53 +1131,25 @@ impl PricerRegistry {
         } else {
             model_price()?
         };
-        // The lifecycle owns date resolution. A model may populate a richer
-        // result envelope, but it must not replace the canonical valuation
-        // date used by downstream metrics and host-language callers.
-        base_result.as_of = effective_as_of;
         let deps = match priced_dependencies {
             Some(deps) => deps,
             None => instrument
                 .market_dependencies()
                 .map_err(|error| PricingError::from_core(error, err_ctx()))?,
         };
-        let is_default_cfg = cfg.is_none();
-        let default_cfg;
-        let effective_cfg = match cfg.as_deref() {
-            Some(c) => c,
-            None => {
-                default_cfg = crate::metrics::MetricContext::default_config();
-                default_cfg.as_ref()
-            }
-        };
-        stamp_results_meta(
-            effective_cfg,
-            is_default_cfg,
-            &deps,
-            market,
+        finalize_base_result(
             &mut base_result,
-        );
-
-        // Scenario price adjustments are a valuation-boundary operation. The
-        // model kernel remains unshocked; every result and metric context sees
-        // this one adjusted value. A pricer whose detail payload restates the
-        // value (the structured-credit stochastic pricer) returns an unshocked
-        // headline and shocks that payload itself, so the two agree here.
-        base_result.value = lifecycle
-            .apply_value(base_result.value)
-            .map_err(|error| PricingError::from_core(error, err_ctx()))?;
-
-        base_result.provenance = Some(
-            valuation_provenance(
-                instrument,
+            lifecycle,
+            BaseResultContext {
                 model,
+                market,
                 requested_as_of,
-                effective_cfg,
-                !metrics.is_empty(),
+                effective_as_of,
+                cfg: cfg.as_deref(),
+                with_metrics: !metrics.is_empty(),
                 deps,
-            )
-            .map_err(|error| PricingError::from_core(error, err_ctx()))?,
-        );
+            },
+        )?;
         if explain.enabled && base_result.explanation.is_none() {
             base_result.explanation = Some(without_capture(|| {
                 crate::instruments::cashflow_export::pricing_trace(
@@ -1289,6 +1211,62 @@ impl PricerRegistry {
                 .map_err(|error| error.with_fallback_context(err_ctx()))?;
         Ok(lifecycle.apply_raw_value(base_value))
     }
+}
+
+struct BaseResultContext<'a> {
+    model: ModelKey,
+    market: &'a MarketContext,
+    requested_as_of: finstack_quant_core::dates::Date,
+    effective_as_of: finstack_quant_core::dates::Date,
+    cfg: Option<&'a FinstackConfig>,
+    with_metrics: bool,
+    deps: crate::instruments::MarketDependencies,
+}
+
+/// Finalize a model-produced base result at the valuation boundary.
+///
+/// The lifecycle owns date resolution and scenario price adjustments; metadata
+/// and provenance are stamped once from the effective request config and
+/// declared market dependencies.
+fn finalize_base_result(
+    base_result: &mut ValuationResult,
+    lifecycle: &ValidatedPricingLifecycle<&dyn Instrument>,
+    ctx: BaseResultContext<'_>,
+) -> std::result::Result<(), PricingError> {
+    let instrument = lifecycle.instrument();
+    let err_ctx = || PricingErrorContext::from_instrument(instrument).model(ctx.model);
+    base_result.as_of = ctx.effective_as_of;
+    let is_default_cfg = ctx.cfg.is_none();
+    let default_cfg;
+    let effective_cfg = match ctx.cfg {
+        Some(c) => c,
+        None => {
+            default_cfg = crate::metrics::MetricContext::default_config();
+            default_cfg.as_ref()
+        }
+    };
+    stamp_results_meta(
+        effective_cfg,
+        is_default_cfg,
+        &ctx.deps,
+        ctx.market,
+        base_result,
+    );
+    base_result.value = lifecycle
+        .apply_value(base_result.value)
+        .map_err(|error| PricingError::from_core(error, err_ctx()))?;
+    base_result.provenance = Some(
+        valuation_provenance(
+            instrument,
+            ctx.model,
+            ctx.requested_as_of,
+            effective_cfg,
+            ctx.with_metrics,
+            ctx.deps,
+        )
+        .map_err(|error| PricingError::from_core(error, err_ctx()))?,
+    );
+    Ok(())
 }
 
 /// Record how a result was produced: model, requested date, declared market
