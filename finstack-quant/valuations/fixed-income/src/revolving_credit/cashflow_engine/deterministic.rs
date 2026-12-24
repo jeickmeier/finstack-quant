@@ -6,8 +6,8 @@ use super::super::types::{DrawRepayEvent, DrawRepaySpec, RevolverTermOutSpec};
 use super::CashflowEngine;
 use super::fees::{FeeAccrual, FeeBalances};
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FloatingCouponSpec, PrincipalEventSpec, PrincipalExchange,
-    RateSpec, RollRule, ScheduleParams, StepUpCouponSpec,
+    CashFlowSchedule, CouponType, PrincipalEventSpec, PrincipalExchange, RateSpec, RollRule,
+    ScheduleParams,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
@@ -466,50 +466,47 @@ impl<'a> CashflowEngine<'a> {
                                 },
                                 Some(&mut projected_fixings),
                             )?
-                        } else if let Some(fixing_rate) =
-                            finstack_quant_cashflows::builder::observed_index_fixing(
-                                fixing_date,
-                                self.fixing_series,
-                                spec.index_id.as_str(),
-                                self.as_of,
-                                self.market.is_some_and(|market| {
-                                    market.get_fixing_published(spec.index_id.as_str(), self.as_of)
-                                }),
-                            )?
-                        {
-                            projected_fixings.push(
-                                finstack_quant_cashflows::fixings::ProjectedFixing {
-                                    series_id: fixing_series_id(spec.index_id.as_str()),
-                                    date: fixing_date,
-                                    value: Some(fixing_rate),
-                                },
-                            );
-                            finstack_quant_cashflows::builder::calculate_floating_rate(
-                                fixing_rate,
-                                &params,
-                            )
                         } else {
-                            let fwd = fwd_curve.as_ref().ok_or_else(|| {
-                                finstack_quant_core::Error::Validation(
-                                    "forward curve required for floating rate".into(),
-                                )
-                            })?;
-                            let index_rate = self.term_index_rate(
+                            self.resolve_fixing_or_forward(
                                 spec,
-                                fwd.as_ref(),
-                                &phase1_periods,
-                                reset_effective,
-                            )?;
-                            projected_fixings.push(
-                                finstack_quant_cashflows::fixings::ProjectedFixing {
-                                    series_id: fixing_series_id(spec.index_id.as_str()),
-                                    date: fixing_date,
-                                    value: Some(index_rate),
+                                fixing_date,
+                                |fixing_rate| {
+                                    projected_fixings.push(
+                                        finstack_quant_cashflows::fixings::ProjectedFixing {
+                                            series_id: fixing_series_id(spec.index_id.as_str()),
+                                            date: fixing_date,
+                                            value: Some(fixing_rate),
+                                        },
+                                    );
+                                    Ok(finstack_quant_cashflows::builder::calculate_floating_rate(
+                                        fixing_rate,
+                                        &params,
+                                    ))
                                 },
-                            );
-                            finstack_quant_cashflows::builder::calculate_floating_rate(
-                                index_rate, &params,
-                            )
+                                || {
+                                    let fwd = fwd_curve.as_ref().ok_or_else(|| {
+                                        finstack_quant_core::Error::Validation(
+                                            "forward curve required for floating rate".into(),
+                                        )
+                                    })?;
+                                    let index_rate = self.term_index_rate(
+                                        spec,
+                                        fwd.as_ref(),
+                                        &phase1_periods,
+                                        reset_effective,
+                                    )?;
+                                    projected_fixings.push(
+                                        finstack_quant_cashflows::fixings::ProjectedFixing {
+                                            series_id: fixing_series_id(spec.index_id.as_str()),
+                                            date: fixing_date,
+                                            value: Some(index_rate),
+                                        },
+                                    );
+                                    Ok(finstack_quant_cashflows::builder::calculate_floating_rate(
+                                        index_rate, &params,
+                                    ))
+                                },
+                            )?
                         };
 
                         let interest = current_balance.checked_mul_f64(coupon_rate * dt)?;
@@ -570,26 +567,22 @@ impl<'a> CashflowEngine<'a> {
                         let interest = total_interest.checked_sub(emitted.0)?;
                         let accrual = total_accrual - emitted.1;
                         let weighted = weighted_interest_rate - emitted.2;
-                        if could_have_earned_interest
-                            || !rc.is_effectively_zero(interest.amount(), ZeroKind::Money(ccy))
-                        {
-                            flows.push(
-                                CashFlowParams::new(
-                                    payment_date,
-                                    reset_date_opt,
-                                    interest,
-                                    interest_kind,
-                                    accrual,
-                                    (accrual > 0.0).then(|| weighted / accrual),
-                                )
-                                .with_accrual(
-                                    original
-                                        .subperiod(stretch_start, sub_end)?
-                                        .with_coupon_period(&original)?,
-                                )
-                                .build()?,
-                            );
-                        }
+                        emit_interest_row(
+                            &mut flows,
+                            InterestRow {
+                                payment_date,
+                                reset_date: reset_date_opt,
+                                interest,
+                                kind: interest_kind,
+                                accrual,
+                                weighted_rate: weighted,
+                                accrual_spec: original
+                                    .subperiod(stretch_start, sub_end)?
+                                    .with_coupon_period(&original)?,
+                                could_have_earned_interest,
+                                rc: &rc,
+                            },
+                        )?;
                         emitted = (total_interest, total_accrual, weighted_interest_rate);
                         could_have_earned_interest = false;
                         stretch_start = sub_end;
@@ -602,26 +595,22 @@ impl<'a> CashflowEngine<'a> {
                 let interest = total_interest.checked_sub(emitted.0)?;
                 let accrual = total_accrual - emitted.1;
                 let weighted = weighted_interest_rate - emitted.2;
-                if could_have_earned_interest
-                    || !rc.is_effectively_zero(interest.amount(), ZeroKind::Money(ccy))
-                {
-                    flows.push(
-                        CashFlowParams::new(
-                            payment_date,
-                            reset_date_opt,
-                            interest,
-                            interest_kind,
-                            accrual,
-                            (accrual > 0.0).then(|| weighted / accrual),
-                        )
-                        .with_accrual(
-                            original
-                                .subperiod(stretch_start, period_end)?
-                                .with_coupon_period(&original)?,
-                        )
-                        .build()?,
-                    );
-                }
+                emit_interest_row(
+                    &mut flows,
+                    InterestRow {
+                        payment_date,
+                        reset_date: reset_date_opt,
+                        interest,
+                        kind: interest_kind,
+                        accrual,
+                        weighted_rate: weighted,
+                        accrual_spec: original
+                            .subperiod(stretch_start, period_end)?
+                            .with_coupon_period(&original)?,
+                        could_have_earned_interest,
+                        rc: &rc,
+                    },
+                )?;
                 fees.emit(&mut flows, payment_date, total_accrual, &rc)?;
                 continue;
             }
@@ -630,31 +619,20 @@ impl<'a> CashflowEngine<'a> {
             // For revolving credit with intra-period events, we use time-weighted average rates
             // The rate_base is the period start balance, so the formula amount = rate_base × rate × accrual
             // is approximate when there are draws/repays during the period
-            let avg_interest_rate = if total_accrual > 0.0 {
-                Some(weighted_interest_rate / total_accrual)
-            } else {
-                None
-            };
-            let money_zero = ZeroKind::Money(ccy);
-            if could_have_earned_interest
-                || !rc.is_effectively_zero(total_interest.amount(), money_zero)
-            {
-                flows.push(
-                    CashFlowParams::new(
-                        payment_date,
-                        reset_date_opt,
-                        total_interest,
-                        match &self.facility.rate {
-                            RateSpec::Fixed { .. } => CFKind::Fixed,
-                            RateSpec::Floating(_) => CFKind::Floating,
-                        },
-                        total_accrual,
-                        avg_interest_rate,
-                    )
-                    .with_accrual(original)
-                    .build()?,
-                );
-            }
+            emit_interest_row(
+                &mut flows,
+                InterestRow {
+                    payment_date,
+                    reset_date: reset_date_opt,
+                    interest: total_interest,
+                    kind: interest_kind,
+                    accrual: total_accrual,
+                    weighted_rate: weighted_interest_rate,
+                    accrual_spec: original,
+                    could_have_earned_interest,
+                    rc: &rc,
+                },
+            )?;
 
             fees.emit(&mut flows, payment_date, total_accrual, &rc)?;
         }
@@ -826,43 +804,14 @@ impl<'a> CashflowEngine<'a> {
             }
         }
 
-        match &self.facility.rate {
-            RateSpec::Fixed { rate } => {
-                let base_rate = finstack_quant_core::decimal::f64_to_decimal(*rate)?
-                    + base_delta_bp / Decimal::from(10_000);
-                let mut running_rate = base_rate;
-                let mut step_schedule = Vec::with_capacity(post_deltas.len());
-                for (date, delta_bp) in post_deltas {
-                    running_rate += delta_bp / Decimal::from(10_000);
-                    step_schedule.push((date, running_rate));
-                }
-                let _ = builder.step_up_cf(StepUpCouponSpec {
-                    coupon_type: CouponType::Cash,
-                    initial_rate: base_rate,
-                    step_schedule,
-                    schedule: schedule_params,
-                });
-            }
-            RateSpec::Floating(spec) => {
-                let base_spread = spec.spread_bp + base_delta_bp;
-                let mut steps = Vec::with_capacity(post_deltas.len());
-                let mut running = base_spread;
-                for (date, delta_bp) in post_deltas {
-                    running += delta_bp;
-                    steps.push((date, running));
-                }
-                let mut rate_spec = spec.clone();
-                rate_spec.spread_bp = base_spread;
-                let _ = builder.floating_step_cf(
-                    FloatingCouponSpec {
-                        coupon_type: CouponType::Cash,
-                        rate_spec,
-                        schedule: schedule_params,
-                    },
-                    steps,
-                );
-            }
-        }
+        crate::loan_terms::apply_rate_and_margin_steps(
+            &mut builder,
+            &self.facility.rate,
+            CouponType::Cash,
+            schedule_params,
+            base_delta_bp,
+            post_deltas,
+        )?;
 
         let term_schedule = builder.build(self.market, Some(self.as_of))?;
         projected_fixings.extend(term_schedule.get_meta().projected_fixings.iter().cloned());
@@ -882,4 +831,42 @@ impl<'a> CashflowEngine<'a> {
         }
         Ok(())
     }
+}
+
+struct InterestRow<'a> {
+    payment_date: Date,
+    reset_date: Option<Date>,
+    interest: Money,
+    kind: CFKind,
+    accrual: f64,
+    weighted_rate: f64,
+    accrual_spec: finstack_quant_core::cashflow::CashFlowAccrual,
+    could_have_earned_interest: bool,
+    rc: &'a RoundingContext,
+}
+
+fn emit_interest_row(
+    flows: &mut Vec<finstack_quant_core::cashflow::CashFlow>,
+    row: InterestRow<'_>,
+) -> Result<()> {
+    let ccy = row.interest.currency();
+    if row.could_have_earned_interest
+        || !row
+            .rc
+            .is_effectively_zero(row.interest.amount(), ZeroKind::Money(ccy))
+    {
+        flows.push(
+            CashFlowParams::new(
+                row.payment_date,
+                row.reset_date,
+                row.interest,
+                row.kind,
+                row.accrual,
+                (row.accrual > 0.0).then(|| row.weighted_rate / row.accrual),
+            )
+            .with_accrual(row.accrual_spec)
+            .build()?,
+        );
+    }
+    Ok(())
 }

@@ -615,6 +615,63 @@ pub(crate) fn settlement_date(
     }
 }
 
+/// Configure a [`finstack_quant_cashflows::builder::CashFlowBuilder`] coupon leg
+/// from a fixed or floating [`finstack_quant_cashflows::builder::RateSpec`] and
+/// cumulative margin-step deltas in basis points.
+pub(crate) fn apply_rate_and_margin_steps(
+    builder: &mut finstack_quant_cashflows::builder::CashFlowBuilder,
+    rate: &finstack_quant_cashflows::builder::RateSpec,
+    coupon_type: finstack_quant_cashflows::builder::CouponType,
+    schedule: finstack_quant_cashflows::builder::ScheduleParams,
+    base_delta_bp: Decimal,
+    margin_deltas: std::collections::BTreeMap<Date, Decimal>,
+) -> finstack_quant_core::Result<()> {
+    use finstack_quant_cashflows::builder::{FloatingCouponSpec, RateSpec, StepUpCouponSpec};
+    match rate {
+        RateSpec::Fixed { rate } => {
+            let initial_rate = finstack_quant_core::decimal::f64_to_decimal(*rate)?
+                + base_delta_bp / Decimal::from(10_000);
+            let mut running_rate = initial_rate;
+            let mut step_schedule = Vec::with_capacity(margin_deltas.len());
+            for (date, delta_bp) in margin_deltas {
+                running_rate += delta_bp / Decimal::from(10_000);
+                step_schedule.push((date, running_rate));
+            }
+            let _ = builder.step_up_cf(StepUpCouponSpec {
+                coupon_type,
+                initial_rate,
+                step_schedule,
+                schedule,
+            });
+        }
+        RateSpec::Floating(spec) => {
+            // LSTA convention: a margin change takes effect from the start of
+            // the next interest period on or after its effective date, never
+            // mid-period. The coupon grid itself does not move.
+            let base_spread = spec.spread_bp + base_delta_bp;
+            let mut running = base_spread;
+            let steps: Vec<(Date, Decimal)> = margin_deltas
+                .into_iter()
+                .map(|(date, delta_bp)| {
+                    running += delta_bp;
+                    (date, running)
+                })
+                .collect();
+            let mut rate_spec = spec.clone();
+            rate_spec.spread_bp = base_spread;
+            let _ = builder.floating_step_cf(
+                FloatingCouponSpec {
+                    coupon_type,
+                    rate_spec,
+                    schedule,
+                },
+                steps,
+            );
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
