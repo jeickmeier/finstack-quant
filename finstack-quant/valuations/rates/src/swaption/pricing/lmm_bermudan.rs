@@ -155,53 +155,67 @@ pub fn price_bermudan_lmm(
 
     // --- Phase 1: Simulate forward rate paths ---
     //
-    // paths[path_idx][step] = Vec<f64> of N forward rates at that step
-    let mut all_paths: Vec<Vec<Vec<f64>>> = Vec::with_capacity(config.simulated_path_count());
+    // Store paths in one flat contiguous buffer `[path][slot][forward]`.
+    // When no capture recorder is attached, retain only exercise-date slots.
+    let total_paths = config.simulated_path_count();
+    let keep_all_steps = recorder.is_some();
+    let stored_steps = if keep_all_steps {
+        num_steps + 1
+    } else {
+        exercise_step_indices.len()
+    };
+    let path_stride = stored_steps.checked_mul(n).ok_or_else(|| {
+        finstack_quant_core::Error::Validation("LMM Bermudan path stride overflow".into())
+    })?;
+    let total_floats = total_paths.checked_mul(path_stride).ok_or_else(|| {
+        finstack_quant_core::Error::Validation("LMM Bermudan path storage overflow".into())
+    })?;
+    let mut flat_paths = Vec::<f64>::with_capacity(total_floats);
     let base_rng = PhiloxRng::new(config.seed);
+    let num_factors = params.num_factors;
+    let mut x = vec![0.0; n];
+    let mut work = vec![0.0; work_size];
+    let mut z_path = vec![0.0; num_steps * num_factors];
+    let legs = if config.antithetic { 2 } else { 1 };
 
     for path_id in 0..raw_paths {
         let mut rng = base_rng.substream(path_id as u64);
-        let mut x = params.initial_forwards.clone();
-        let mut work = vec![0.0; work_size];
-        let mut z = vec![0.0; params.num_factors];
-
-        let mut path_states = Vec::with_capacity(num_steps + 1);
-        path_states.push(x.clone());
-
-        for step in 0..num_steps {
-            let t = time_grid.time(step);
-            let dt = time_grid.dt(step);
-            rng.fill_std_normals(&mut z)?;
-            disc.step(&process, t, dt, &mut x, &z, &mut work)?;
-            path_states.push(x.clone());
+        for block in z_path.chunks_mut(num_factors.max(1)) {
+            rng.fill_std_normals(block)?;
         }
-        all_paths.push(path_states);
-
-        if config.antithetic {
-            // Antithetic path: replay with negated shocks
-            let mut rng2 = base_rng.substream(path_id as u64);
-            let mut x2 = params.initial_forwards.clone();
-            let mut work2 = vec![0.0; work_size];
-            let mut z2 = vec![0.0; params.num_factors];
-
-            let mut path_states2 = Vec::with_capacity(num_steps + 1);
-            path_states2.push(x2.clone());
-
+        for leg in 0..legs {
+            if leg == 1 {
+                for zz in &mut z_path {
+                    *zz = -*zz;
+                }
+            }
+            x.copy_from_slice(&params.initial_forwards);
+            work.fill(0.0);
+            let mut next_ex = 0;
+            if keep_all_steps {
+                flat_paths.extend_from_slice(&x);
+            } else if exercise_step_indices.first() == Some(&0) {
+                flat_paths.extend_from_slice(&x);
+                next_ex = 1;
+            }
             for step in 0..num_steps {
                 let t = time_grid.time(step);
                 let dt = time_grid.dt(step);
-                rng2.fill_std_normals(&mut z2)?;
-                for zz in z2.iter_mut() {
-                    *zz = -*zz; // negate
+                let z = &z_path[step * num_factors..(step + 1) * num_factors];
+                disc.step(&process, t, dt, &mut x, z, &mut work)?;
+                if keep_all_steps {
+                    flat_paths.extend_from_slice(&x);
+                } else if exercise_step_indices.get(next_ex) == Some(&(step + 1)) {
+                    flat_paths.extend_from_slice(&x);
+                    next_ex += 1;
                 }
-                disc.step(&process, t, dt, &mut x2, &z2, &mut work2)?;
-                path_states2.push(x2.clone());
             }
-            all_paths.push(path_states2);
         }
     }
-
-    let total_paths = all_paths.len();
+    let path_slice = |path_idx: usize, slot: usize| -> &[f64] {
+        let start = path_idx * path_stride + slot * n;
+        &flat_paths[start..start + n]
+    };
 
     // --- Phase 2: LSMC backward induction ---
     //
@@ -279,8 +293,9 @@ pub fn price_bermudan_lmm(
         // periods `[T_{first_alive}, T_N]`.
         let first_alive = first_alive_forward(&params.tenors[..n], t_exercise);
 
-        for path in &all_paths {
-            let forwards = &path[step];
+        let slot = if keep_all_steps { step } else { ex_idx };
+        for path_idx in 0..total_paths {
+            let forwards = path_slice(path_idx, slot);
             // Numerator: the *genuine time-`t`* co-terminal swap value.
             //
             // A Bermudan SWAPTION exercised at `T_k` confers the right to
@@ -396,7 +411,7 @@ pub fn price_bermudan_lmm(
     if let (Some(capture), Some(stopping_steps)) = (recorder, stopping_steps) {
         let terms = |i: usize, step: usize| {
             let t = time_grid.time(step);
-            let forwards = &all_paths[i][step];
+            let forwards = path_slice(i, step);
             let alive = first_alive_forward(&params.tenors[..n], t);
             let inputs = compute_swap_rate_and_annuity(forwards, &params.accrual_factors, alive, n);
             let bond = params.bond_ratio(forwards, alive, n);
@@ -418,8 +433,8 @@ pub fn price_bermudan_lmm(
                 }
             },
             |i, path, last| {
-                for (step, state) in all_paths[i].iter().enumerate().take(last + 1) {
-                    path.point(time_grid.time(step), state, None);
+                for step in 0..=last {
+                    path.point(time_grid.time(step), path_slice(i, step), None);
                 }
             },
             |i, step, coefficients| {
@@ -631,21 +646,17 @@ fn compute_swap_rate_and_annuity(
     end_idx: usize,
 ) -> (f64, f64) {
     // Discount factors from T_start: P(T_start, T_j) = Π_{k=start}^{j-1} 1/(1+τ_k F_k)
-    let count = end_idx - start_idx;
-    let mut df = vec![1.0; count + 1];
-    for k in 1..=count {
-        let abs_k = start_idx + k - 1;
-        df[k] = df[k - 1] / (1.0 + accrual_factors[abs_k] * forwards[abs_k]);
-    }
-
+    let mut df = 1.0;
     let mut annuity = 0.0;
-    for j in 0..count {
-        annuity += accrual_factors[start_idx + j] * df[j + 1];
+    for abs_k in start_idx..end_idx {
+        let tau = accrual_factors[abs_k];
+        df /= 1.0 + tau * forwards[abs_k];
+        annuity += tau * df;
     }
 
     // Swap rate: S = (1 - P(T_start, T_end)) / A
     let swap_rate = if annuity.abs() > 1e-15 {
-        (1.0 - df[count]) / annuity
+        (1.0 - df) / annuity
     } else {
         0.0
     };
