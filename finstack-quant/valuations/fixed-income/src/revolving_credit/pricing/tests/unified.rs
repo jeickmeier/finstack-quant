@@ -647,3 +647,166 @@ fn revolver_mc_paths_counts_independent_estimators() {
         assert_eq!(path.antithetic, Some(id % 2 == 1));
     }
 }
+
+#[test]
+fn forward_start_stochastic_revolver_with_credit_curve_is_continuous_at_issue_date() {
+    use crate::loan_terms::UpfrontFee;
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+    use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+    let issue_date = Date::from_calendar_date(2025, Month::July, 1).expect("date");
+    let maturity = Date::from_calendar_date(2026, Month::July, 1).expect("date");
+    let fee_amount = 100_000.0;
+
+    let make_facility = |upfront_fee| {
+        let mut facility = seed_test_facility(
+            InstrumentPricingOverrides::default()
+                .with_mc_paths(8)
+                .with_mc_antithetic(false),
+        )
+        .expect("facility");
+        facility.issue_date = issue_date;
+        facility.maturity = maturity;
+        facility.credit_curve_id = Some("CORP-HZD".into());
+        facility.fees.upfront_fee = upfront_fee;
+        if let DrawRepaySpec::Stochastic(spec) = &mut facility.draw_repay_spec {
+            spec.mc_config = Some(McConfig {
+                credit_spread_process: CreditSpreadProcessSpec::Cir {
+                    kappa: 0.5,
+                    theta: 0.02,
+                    sigma: 0.05,
+                    initial: 0.02,
+                },
+                interest_rate_process: None,
+                correlation_matrix: None,
+                util_credit_corr: None,
+            });
+        }
+        facility
+    };
+
+    let flat_disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (5.0, 1.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let hazard = HazardCurve::builder("CORP-HZD")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(1.0, 0.25), (5.0, 0.25)])
+        .recovery_rate(0.4)
+        .build()
+        .expect("hazard");
+    let market = MarketContext::new()
+        .insert(flat_disc)
+        .expect("insert disc")
+        .insert(hazard)
+        .expect("insert hazard");
+
+    let base_pv = RevolvingCreditPricer::price(&make_facility(None), &market, as_of)
+        .expect("base pv")
+        .amount();
+    let fee_pv = RevolvingCreditPricer::price(
+        &make_facility(Some(UpfrontFee::Amount(Money::from((
+            100_000_i64,
+            Currency::USD,
+        ))))),
+        &market,
+        as_of,
+    )
+    .expect("fee pv")
+    .amount();
+
+    // Pathwise stochastic runs condition every leg (cashflows, default leg, draw
+    // option cost, and upfront fee) on survival to issue_date, so S(as_of->issue) = 1.0.
+    // With flat DF = 1.0, a $100,000 upfront fee paid on issue_date adds exactly $100,000.
+    let expected_delta = fee_amount;
+    assert!(
+        (fee_pv - base_pv - expected_delta).abs() < 1e-6,
+        "upfront fee delta {} must match undiscounted-for-pre-issue-default {} (hazard curve must not apply solely to upfront fee)",
+        fee_pv - base_pv,
+        expected_delta
+    );
+}
+
+#[test]
+fn forward_start_deterministic_revolver_applies_pre_issue_survival_with_curve_context() {
+    use crate::loan_terms::UpfrontFee;
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+    let issue_date = Date::from_calendar_date(2025, Month::July, 1).expect("date");
+    let maturity = Date::from_calendar_date(2026, Month::July, 1).expect("date");
+
+    let make_facility = |upfront_fee| {
+        RevolvingCredit::builder()
+            .id("RC-FWD-DET".into())
+            .commitment(Money::from((10_000_000_i64, Currency::USD)))
+            .drawn(Money::from((5_000_000_i64, Currency::USD)))
+            .issue_date(issue_date)
+            .maturity(maturity)
+            .rate(RateSpec::Fixed { rate: 0.05 })
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .fees(RevolvingCreditFees {
+                upfront_fee,
+                ..RevolvingCreditFees::default()
+            })
+            .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
+            .discount_curve_id("USD-OIS".into())
+            .credit_curve_id("CORP-HZD".into())
+            .recovery_rate(0.4)
+            .build()
+            .expect("facility")
+    };
+
+    let flat_disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (5.0, 1.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let hazard = HazardCurve::builder("CORP-HZD")
+        .base_date(Date::from_calendar_date(2024, Month::January, 1).expect("date"))
+        .day_count(DayCount::Act365F)
+        .knots([(1.0, 0.25), (5.0, 0.25)])
+        .recovery_rate(0.4)
+        .build()
+        .expect("hazard");
+    let market = MarketContext::new()
+        .insert(flat_disc)
+        .expect("insert disc")
+        .insert(hazard)
+        .expect("insert hazard");
+
+    let base_pv = RevolvingCreditPricer::price(&make_facility(None), &market, as_of)
+        .expect("base pv")
+        .amount();
+    let fee_pv = RevolvingCreditPricer::price(
+        &make_facility(Some(UpfrontFee::Amount(Money::from((
+            100_000_i64,
+            Currency::USD,
+        ))))),
+        &market,
+        as_of,
+    )
+    .expect("fee pv")
+    .amount();
+
+    // Offline value: 100_000 * exp(-0.25 * 181 / 365) (181 Act/365F days, flat DF = 1.0).
+    let expected_delta = 88_340.404_340_171_23;
+    assert!(
+        (fee_pv - base_pv - expected_delta).abs() < 1e-6,
+        "deterministic upfront fee delta {} != expected {}",
+        fee_pv - base_pv,
+        expected_delta
+    );
+}

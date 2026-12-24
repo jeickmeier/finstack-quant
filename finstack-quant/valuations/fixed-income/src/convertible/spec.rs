@@ -348,4 +348,27 @@ mod tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn price_trigger_rejects_observation_days_above_limit() {
+        let too_long = PriceTrigger {
+            threshold_pct: 130.0,
+            observation_days: MAX_SOFT_CALL_OBSERVATION_DAYS + 1,
+            required_days_above: 20,
+        };
+        let err = too_long
+            .validate("soft_call_trigger")
+            .expect_err("observation_days above limit must fail");
+        assert!(
+            err.to_string().contains("exceeds maximum supported window"),
+            "unexpected error: {err}"
+        );
+
+        let at_limit = PriceTrigger {
+            threshold_pct: 130.0,
+            observation_days: MAX_SOFT_CALL_OBSERVATION_DAYS,
+            required_days_above: 20,
+        };
+        assert!(at_limit.validate("soft_call_trigger").is_ok());
+    }
 }

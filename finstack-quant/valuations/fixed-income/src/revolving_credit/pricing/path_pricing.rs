@@ -108,7 +108,7 @@ impl RevolvingCreditPricer {
             let t = hazard.day_count().year_fraction(
                 hazard.base_date(),
                 as_of,
-                finstack_quant_core::dates::DayCountContext::default(),
+                hazard.day_count_context(),
             )?;
             hazard.sp(t)?
         } else {
@@ -212,7 +212,7 @@ impl RevolvingCreditPricer {
                             let t = hazard.day_count().year_fraction(
                                 hazard.base_date(),
                                 integration_start,
-                                finstack_quant_core::dates::DayCountContext::default(),
+                                hazard.day_count_context(),
                             )?;
                             hazard.sp(t)?
                         };
@@ -271,29 +271,25 @@ impl RevolvingCreditPricer {
             }
         }
 
-        // Add upfront fee if applicable, weighted by conditional survival to issue_date.
+        // Add upfront fee if applicable.
+        //
+        // Pathwise stochastic runs simulate from `simulation_anchor = as_of.max(issue_date)`
+        // and anchor `compute_dynamic_survival_at_dates` at `issue_date` (`sp_as_of == 1.0`),
+        // so all legs (cashflows, default/recovery, draw option cost, and upfront fee) are
+        // conditioned on survival to `issue_date` with pre-issue survival `1.0`.
+        // Deterministic runs discount from `as_of` using the static hazard curve across all legs.
         let upfront_fee = facility.upfront_fee_amount()?;
         if upfront_fee.amount() != 0.0 && facility.issue_date > as_of {
-            let pre_issue_survival = if let Some(ref hazard_id) = facility.credit_curve_id {
+            let pre_issue_survival = if path_schedule.path_data.is_some() {
+                1.0
+            } else if let Some(ref hazard_id) = facility.credit_curve_id {
                 let hazard = market.get_hazard(hazard_id.as_str())?;
-                let t_as_of = hazard.day_count().year_fraction(
-                    hazard.base_date(),
-                    as_of,
-                    finstack_quant_core::dates::DayCountContext::default(),
-                )?;
                 let t_issue = hazard.day_count().year_fraction(
                     hazard.base_date(),
                     facility.issue_date,
-                    finstack_quant_core::dates::DayCountContext::default(),
+                    hazard.day_count_context(),
                 )?;
-                let sp_start = hazard.sp(t_as_of)?;
-                if !sp_start.is_finite() || sp_start <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "survival probability to valuation date must be positive and finite, \
-                         got {sp_start}"
-                    )));
-                }
-                hazard.sp(t_issue)? / sp_start
+                hazard.sp(t_issue)? / sp_as_of
             } else {
                 1.0
             };

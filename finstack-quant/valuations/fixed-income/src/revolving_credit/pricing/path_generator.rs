@@ -1007,4 +1007,66 @@ mod tests {
             "utilization/rate correlation={correlation}"
         );
     }
+
+    #[test]
+    fn visit_three_factor_paths_rejects_non_increasing_payment_dates() {
+        let mut facility = RevolvingCredit::example().expect("facility");
+        facility.rate = finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 };
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::builder(facility.discount_curve_id.clone())
+                    .base_date(facility.issue_date)
+                    .knots([(0.0, 1.0), (5.0, 0.86)])
+                    .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                    .build()
+                    .expect("discount curve"),
+            )
+            .expect("insert discount curve");
+        let stoch_spec = StochasticUtilizationSpec {
+            utilization_process: UtilizationProcess::MeanReverting {
+                theta: 0.5,
+                kappa: 1.0,
+                sigma: 0.1,
+                spread_sensitivity: 0.0,
+            },
+            mc_config: None,
+        };
+        let mc_config = McConfig {
+            credit_spread_process: CreditSpreadProcessSpec::Constant(0.01),
+            interest_rate_process: None,
+            correlation_matrix: None,
+            util_credit_corr: None,
+        };
+        let run = RevolvingCreditMcRun {
+            num_paths: 4,
+            seed: 42,
+            antithetic: false,
+        };
+
+        for bad_dates in [
+            vec![date!(2025 - 01 - 01), date!(2025 - 01 - 01)],
+            vec![date!(2025 - 04 - 01), date!(2025 - 01 - 01)],
+        ] {
+            let err = visit_three_factor_paths(
+                ThreeFactorRun {
+                    stoch_spec: &stoch_spec,
+                    run: &run,
+                    mc_config: &mc_config,
+                    facility: &facility,
+                    market: &market,
+                    payment_dates: &bad_dates,
+                    as_of: facility.issue_date,
+                },
+                None,
+                |_, _| Ok(()),
+            )
+            .expect_err("non-increasing payment_dates must fail");
+            assert!(
+                err.to_string().contains("strictly increasing"),
+                "unexpected error: {err}"
+            );
+        }
+    }
 }
