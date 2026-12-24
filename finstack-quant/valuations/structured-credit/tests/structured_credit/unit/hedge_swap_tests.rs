@@ -310,3 +310,54 @@ fn swap_payments_rank_as_fees_and_tighten_the_ic_test() {
     assert!((ic(&without) - 1.303_643_803_985_295).abs() < 1e-9);
     assert!((ic(&with) - 1.123_830_865_504_564).abs() < 1e-9);
 }
+
+#[test]
+fn realized_excess_spread_includes_hedge_receipts_and_matches_pay_side() {
+    // Period 2 (2024-02-01 to 2024-03-01, 29 leap-year days, no NYSE holidays)
+    // isolates the realized excess spread without start-date holiday rolls.
+    // The 80M balance-guaranteed swap pays 4% fixed (30/360 = 30/360) and
+    // receives SOFR (ACT/360 = 29/360), canceling the floating index on the
+    // 80M senior note (SOFR + 150 bp, ACT/360 = 29/360).
+    //
+    // Independent hand derivation on the 100M 5% ACT/360 pool:
+    //   pool interest = 100,000,000 * 0.05  * 29 / 360 = 402,777.777778
+    //   note spread   =  80,000,000 * 0.015 * 29 / 360 =  96,666.666667
+    //   swap fixed    =  80,000,000 * 0.04  * 30 / 360 = 266,666.666667
+    //   net excess    = 39,444.444444 -> * 12 / 100M   = 71 / 15000 = 0.004733333333...
+    const EXPECTED_ANNUALIZED_EXCESS_SPREAD: f64 = 0.004_733_333_333_333_333;
+
+    let deal = abs(true);
+    let receive_run = deal
+        .run_simulation(&market(0.06), CLOSE)
+        .expect("SOFR 6% hedged simulation (net receipt)");
+    let pay_run = deal
+        .run_simulation(&market(0.02), CLOSE)
+        .expect("SOFR 2% hedged simulation (net payment)");
+    let pay_date = date!(2024 - 03 - 01);
+
+    let receive_period = receive_run
+        .diagnostics
+        .periods
+        .iter()
+        .find(|p| p.payment_date == pay_date)
+        .expect("2024-03-01 diagnostics (receive)");
+    let pay_period = pay_run
+        .diagnostics
+        .periods
+        .iter()
+        .find(|p| p.payment_date == pay_date)
+        .expect("2024-03-01 diagnostics (pay)");
+
+    // Prior to M3-CR5, omitting hedge_flows.receipts turned the SOFR 6% case
+    // negative (~ -0.0097) instead of matching the 47.3 bp synthetic spread.
+    assert!(
+        (receive_period.excess_spread - EXPECTED_ANNUALIZED_EXCESS_SPREAD).abs() < 1e-6,
+        "receive-side excess_spread={}, expected={EXPECTED_ANNUALIZED_EXCESS_SPREAD}",
+        receive_period.excess_spread
+    );
+    assert!(
+        (pay_period.excess_spread - EXPECTED_ANNUALIZED_EXCESS_SPREAD).abs() < 1e-6,
+        "pay-side excess_spread={}, expected={EXPECTED_ANNUALIZED_EXCESS_SPREAD}",
+        pay_period.excess_spread
+    );
+}

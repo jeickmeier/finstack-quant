@@ -511,8 +511,9 @@ pub(in super::super) fn simulate_period(
         Money::from_model_value(state.pool_state.balances.iter().sum(), state.currency)?;
 
     // Realized excess spread this period, annualized on the opening pool
-    // balance: interest collections less the debt coupons due, the fees paid
-    // and the net charge-off. Feeds the early-amortization excess-spread test.
+    // balance: interest collections plus hedge receipts, less the debt coupons
+    // due, the fees paid (including hedge payments to SwapCounterparty), and
+    // the net charge-off. Feeds the early-amortization excess-spread test.
     let waterfall_fees: f64 = distributions
         .iter()
         .filter(|(recipient, _)| {
@@ -527,7 +528,10 @@ pub(in super::super) fn simulate_period(
     // pool flows, so the collections above are already net of them.
     let fees_paid = waterfall_fees + pool_flows.special_servicing_fees.amount();
     let net_charge_off = (pool_flows.default.amount() - pool_flows.recovery.amount()).max(0.0);
-    let excess = pool_flows.interest.amount() - note_interest_due - waterfall_fees - net_charge_off;
+    let excess = pool_flows.interest.amount() + hedge_flows.receipts.amount()
+        - note_interest_due
+        - waterfall_fees
+        - net_charge_off;
     state
         .excess_spread_history
         .push(if opening_pool_balance > 0.0 {
