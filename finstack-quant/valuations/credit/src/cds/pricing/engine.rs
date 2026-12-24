@@ -1172,10 +1172,12 @@ impl<'a> PlainHazard<'a> {
         };
         if lam != 0.0 {
             let inc = lam * (t - prev_t);
-            if !inc.is_finite() || inc == 0.0 {
+            if inc == f64::INFINITY {
                 return Ok(0.0);
             }
-            acc.add(inc)?;
+            if inc != 0.0 {
+                acc.add(inc)?;
+            }
         }
         Ok((-acc.get_total()?).exp() / sp_asof)
     }
@@ -1206,10 +1208,12 @@ impl<'a> PlainHazard<'a> {
         };
         if lam != 0.0 {
             let inc = lam * (t - prev_t);
-            if !inc.is_finite() || inc == 0.0 {
+            if inc == f64::INFINITY {
                 return Ok(0.0);
             }
-            acc.add(inc)?;
+            if inc != 0.0 {
+                acc.add(inc)?;
+            }
         }
         Ok((-acc.get_total()?).exp())
     }
@@ -2309,6 +2313,57 @@ mod cds_review_regression_tests {
             if start < as_of {
                 assert!(denominators[1] > denominators[0]);
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn plain_hazard_handles_underflow_and_non_finite_increments() -> finstack_quant_core::Result<()>
+    {
+        use finstack_quant_core::math::summation::NeumaierAccumulator;
+
+        fn make_hazard<'a>(knots: &'a [f64], lambdas: &'a [f64]) -> super::PlainHazard<'a> {
+            let mut acc = NeumaierAccumulator::default();
+            acc.add(0.2).expect("finite prior hazard");
+            let mut cum_inline = [NeumaierAccumulator::default(); 32];
+            cum_inline[0] = acc;
+            cum_inline[1] = acc;
+            super::PlainHazard {
+                knots,
+                lambdas,
+                cum_inline,
+                cum_overflow: None,
+            }
+        }
+
+        let knots = [1.0, 2.0];
+
+        // Subnormal underflow: 5e-324 * 0.5 == 0.0, so survival stays exp(-0.2) = 0.8187307530779818.
+        let underflow_lambdas = [0.2, 5e-324];
+        assert_eq!(underflow_lambdas[1] * 0.5, 0.0);
+        let underflow = make_hazard(&knots, &underflow_lambdas);
+        assert!((underflow.sp_cond(1.5, 1.0)? - 0.818_730_753_077_981_8).abs() < 1e-15);
+        assert!((underflow.sp_cond(1.5, 0.5)? - 1.637_461_506_155_963_6).abs() < 1e-15);
+        let mut seg = 0;
+        assert!(
+            (underflow.sp_cond_one_seq(&mut seg, 1.5)? - 0.818_730_753_077_981_8).abs() < 1e-15
+        );
+
+        // Positive infinity overflow: at t=3.5 (prev_t=2.0, dt=1.5), f64::MAX * 1.5 == +inf.
+        let pos_inf_lambdas = [0.2, f64::MAX];
+        assert_eq!(pos_inf_lambdas[1] * 1.5, f64::INFINITY);
+        let pos_inf = make_hazard(&knots, &pos_inf_lambdas);
+        assert_eq!(pos_inf.sp_cond(3.5, 1.0)?, 0.0);
+        let mut seg = 0;
+        assert_eq!(pos_inf.sp_cond_one_seq(&mut seg, 3.5)?, 0.0);
+
+        // Negative infinity and NaN must propagate errors rather than returning Ok(0.0).
+        for bad_lam in [-f64::MAX, f64::NAN] {
+            let bad_lambdas = [0.2, bad_lam];
+            let bad = make_hazard(&knots, &bad_lambdas);
+            assert!(bad.sp_cond(3.5, 1.0).is_err());
+            let mut seg = 0;
+            assert!(bad.sp_cond_one_seq(&mut seg, 3.5).is_err());
         }
         Ok(())
     }
