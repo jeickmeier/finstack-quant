@@ -853,6 +853,7 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
     ...     .term_out(24)
     ...     .discount_curve_id("USD-OIS")
     ...     .quote_compounding("quarterly")
+    ...     .credit_model(AssetBackedFacility.example().credit_model)
     ...     .build()
     ... )
     >>> (facility.id, facility.undrawn.amount, facility.repayment_date)
