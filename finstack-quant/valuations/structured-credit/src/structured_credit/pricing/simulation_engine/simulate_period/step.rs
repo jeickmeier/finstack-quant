@@ -268,21 +268,8 @@ pub(in super::super) fn simulate_period(
     // adjustments so breach outcomes (e.g., `stop_reinvestment`) govern
     // current-period buying. Apply this period's hedge payments and live AFC
     // cap so IC denominators match the waterfall's capped interest claims.
-    let mut trigger_waterfall = std::borrow::Cow::Borrowed(waterfall);
-    if !hedge_flows.payments.is_empty() {
-        insert_hedge_payments(trigger_waterfall.to_mut(), &hedge_flows.payments);
-    }
-    if let Some(afc) = instrument
-        .waterfall_rules
-        .as_ref()
-        .and_then(|rules| rules.afc.as_ref())
-    {
-        crate::structured_credit::pricing::resolve::apply_afc_cap(
-            trigger_waterfall.to_mut(),
-            afc,
-            live_afc_cap,
-        );
-    }
+    let trigger_waterfall =
+        prepare_trigger_waterfall(waterfall, instrument, &hedge_flows.payments, live_afc_cap);
     let trigger_actions = super::super::triggers::advance(
         state,
         &trigger_waterfall,
@@ -353,34 +340,7 @@ pub(in super::super) fn simulate_period(
     let principal_diverted = is_accumulating;
 
     let reinvested_cash = if is_reinvestment_active {
-        let recyclable = pool_principal.checked_add(state.undistributed_principal)?;
-        // Notes listed as amortizing are paid down before anything is
-        // recycled: their whole outstanding balance is owed out of principal
-        // proceeds, so only the excess over it can buy collateral.
-        let (required_paydown, price) = match state.pool.reinvestment_period.as_ref() {
-            Some(period) => {
-                let mut required = Money::zero(state.currency);
-                for id in &period.amortizing_tranches {
-                    if let Some(&bal) = state.tranche_balances.get(id.as_str())
-                        && bal.amount_decimal() > rust_decimal::Decimal::ZERO
-                    {
-                        required = required.checked_add(bal)?;
-                    }
-                }
-                (
-                    required,
-                    period.assumptions.as_ref().map_or(100.0, |a| a.price_pct),
-                )
-            }
-            None => (Money::zero(state.currency), 100.0),
-        };
-        // Exact Decimal cash budget so no rounding drift spends beyond `recyclable`.
-        let budget = if required_paydown.amount_decimal() >= recyclable.amount_decimal() {
-            Money::zero(state.currency)
-        } else {
-            recyclable.checked_sub(required_paydown)?
-        };
-        recycle_reinvestment_principal(state, budget, price / 100.0, pay_date, context)?
+        reinvestment_budget(state, pool_principal, pay_date, context)?
     } else {
         Money::from((0_i64, state.currency))
     };
@@ -600,33 +560,125 @@ pub(in super::super) fn simulate_period(
     )?;
 
     state.has_simulated_period = true;
+    record_period_diagnostics(
+        state,
+        PeriodDiagnosticsInputs {
+            pay_date,
+            pool_flows: &pool_flows,
+            released_recoveries,
+            reinvested_cash,
+            fees_paid,
+            period_waterfall: &period_waterfall,
+            waterfall_result,
+        },
+    )?;
+
+    Ok(())
+}
+
+fn prepare_trigger_waterfall<'a>(
+    waterfall: &'a Waterfall,
+    instrument: &StructuredCredit,
+    hedge_payments: &[(String, Money, crate::structured_credit::types::SwapPriority)],
+    live_afc_cap: f64,
+) -> std::borrow::Cow<'a, Waterfall> {
+    let mut trigger_waterfall = std::borrow::Cow::Borrowed(waterfall);
+    if !hedge_payments.is_empty() {
+        insert_hedge_payments(trigger_waterfall.to_mut(), hedge_payments);
+    }
+    if let Some(afc) = instrument
+        .waterfall_rules
+        .as_ref()
+        .and_then(|rules| rules.afc.as_ref())
+    {
+        crate::structured_credit::pricing::resolve::apply_afc_cap(
+            trigger_waterfall.to_mut(),
+            afc,
+            live_afc_cap,
+        );
+    }
+    trigger_waterfall
+}
+
+fn reinvestment_budget(
+    state: &mut SimulationState,
+    pool_principal: Money,
+    pay_date: Date,
+    context: &MarketContext,
+) -> Result<Money> {
+    let recyclable = pool_principal.checked_add(state.undistributed_principal)?;
+    // Notes listed as amortizing are paid down before anything is
+    // recycled: their whole outstanding balance is owed out of principal
+    // proceeds, so only the excess over it can buy collateral.
+    let (required_paydown, price) = match state.pool.reinvestment_period.as_ref() {
+        Some(period) => {
+            let mut required = Money::zero(state.currency);
+            for id in &period.amortizing_tranches {
+                if let Some(&bal) = state.tranche_balances.get(id.as_str())
+                    && bal.amount_decimal() > rust_decimal::Decimal::ZERO
+                {
+                    required = required.checked_add(bal)?;
+                }
+            }
+            (
+                required,
+                period.assumptions.as_ref().map_or(100.0, |a| a.price_pct),
+            )
+        }
+        None => (Money::zero(state.currency), 100.0),
+    };
+    // Exact Decimal cash budget so no rounding drift spends beyond `recyclable`.
+    let budget = if required_paydown.amount_decimal() >= recyclable.amount_decimal() {
+        Money::zero(state.currency)
+    } else {
+        recyclable.checked_sub(required_paydown)?
+    };
+    recycle_reinvestment_principal(state, budget, price / 100.0, pay_date, context)
+}
+
+struct PeriodDiagnosticsInputs<'a> {
+    pay_date: Date,
+    pool_flows: &'a crate::structured_credit::pricing::simulation_engine::pool_flows::PoolFlows,
+    released_recoveries: Money,
+    reinvested_cash: Money,
+    fees_paid: f64,
+    period_waterfall: &'a Waterfall,
+    waterfall_result: crate::structured_credit::types::WaterfallDistribution,
+}
+
+fn record_period_diagnostics(
+    state: &mut SimulationState,
+    diag: PeriodDiagnosticsInputs<'_>,
+) -> Result<()> {
     if state.collect_diagnostics {
-        let coverage_tests =
-            build_coverage_test_diagnostics(&period_waterfall, &waterfall_result.coverage_tests)?;
+        let coverage_tests = build_coverage_test_diagnostics(
+            diag.period_waterfall,
+            &diag.waterfall_result.coverage_tests,
+        )?;
         let record = super::super::diagnostics::PeriodDiagnostics {
-            interest_collections: pool_flows.interest,
-            principal_collections: pool_flows
+            interest_collections: diag.pool_flows.interest,
+            principal_collections: diag
+                .pool_flows
                 .scheduled_principal
-                .checked_add(pool_flows.prepayment)?,
-            defaults: pool_flows.default,
-            recoveries: released_recoveries,
-            reinvested_par: reinvested_cash,
-            fees_paid: Money::from_model_value(fees_paid, state.currency)?,
+                .checked_add(diag.pool_flows.prepayment)?,
+            defaults: diag.pool_flows.default,
+            recoveries: diag.released_recoveries,
+            reinvested_par: diag.reinvested_cash,
+            fees_paid: Money::from_model_value(diag.fees_paid, state.currency)?,
             excess_spread: state.excess_spread_history.last().copied().unwrap_or(0.0),
             coverage_tests,
-            waterfall: waterfall_result,
+            waterfall: diag.waterfall_result,
             non_waterfall_payments: std::mem::take(&mut state.pending_non_waterfall_payments),
-            ..super::super::diagnostics::PeriodDiagnostics::from_state(state, pay_date)?
+            ..super::super::diagnostics::PeriodDiagnostics::from_state(state, diag.pay_date)?
         };
         state.period_diagnostics.push(record);
 
         state
             .reserve_balance_path
-            .push((pay_date, state.reserve_balance));
+            .push((diag.pay_date, state.reserve_balance));
     } else {
         state.pending_non_waterfall_payments.clear();
     }
-
     Ok(())
 }
 

@@ -19,7 +19,6 @@ use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::generate_cashflows;
@@ -280,8 +279,7 @@ fn create_assumed_collateral(cmo: &AgencyCmo, as_of: Date) -> Result<AgencyMbsPa
     // Standard fee assumptions (annual bp).
     let servicing_fee = defaults.servicing_fee_bp;
     let guarantee_fee = defaults.guarantee_fee_bp;
-    let pass_through =
-        wac - servicing_fee / BASIS_POINTS_PER_UNIT - guarantee_fee / BASIS_POINTS_PER_UNIT;
+    let pass_through = super::types::assumed_pass_through_coupon(wac, servicing_fee, guarantee_fee);
 
     let maturity = as_of.add_months(i32::try_from(wam).map_err(|_| {
         finstack_quant_core::Error::Validation(

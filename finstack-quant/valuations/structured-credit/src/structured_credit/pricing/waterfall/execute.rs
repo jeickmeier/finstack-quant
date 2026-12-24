@@ -167,11 +167,7 @@ pub fn execute_waterfall(
     let mut had_diversions = false;
     let mut diversion_reason = None;
 
-    let mut tranche_index = FxHashMap::default();
-    tranche_index.reserve(tranches.tranches.len());
-    for (i, t) in tranches.tranches.iter().enumerate() {
-        tranche_index.insert(t.id.as_str(), i);
-    }
+    let tranche_index = build_tranche_index(tranches);
 
     let special_serviced_balance = special_serviced_balance(
         pool,
@@ -197,72 +193,36 @@ pub fn execute_waterfall(
         equity_history: context.equity_history,
     };
 
-    let diversion_principal_tier = waterfall
-        .tiers
-        .iter()
-        .filter(|tier| tier.payment_type == PaymentType::Principal)
-        .min_by_key(|tier| tier.priority);
-    let mut payable_principal_tranche_ids = Vec::new();
-    if let Some(tier) = diversion_principal_tier {
-        for recipient in &tier.recipients {
-            if let RecipientType::Tranche(tranche_id) = &recipient.recipient_type
-                && !payable_principal_tranche_ids.contains(&tranche_id.as_str())
-            {
-                payable_principal_tranche_ids.push(tranche_id.as_str());
-            }
-        }
-    }
-
-    // Senior fees rank ahead of every note, so IC uses
-    // `(interest collections − senior fees) / note interest due`.
-    let senior_fees = senior_fee_accrual(
-        waterfall,
-        tranches,
-        allocation_ctx.tranche_index,
-        SeniorFeeInputs {
-            available: context.interest_collections,
-            tranche_balances: context.tranche_balances,
-            deferred_interest: context.deferred_interest,
-            pool_balance: context.pool_balance,
-            special_serviced_balance,
-            period_start: context.period_start,
-            payment_date: context.payment_date,
-            accrual_end: context.accrual_end,
-            valuation_date: context.valuation_date,
-            market: context.market,
-            reserve_balance: context.reserve_balance,
-            floating_rate_shift: context.floating_rate_shift,
-        },
-    )?;
+    let diversion_principal_tier = earliest_principal_tier(waterfall);
 
     // Evaluate every coverage test carried by the waterfall's test tiers on
     // the period's balances and collections. The ratio does not depend on the
     // tier's position; the position decides what cash a failure can divert.
     let specs: Vec<&CoverageTestSpec> = waterfall.coverage_tests().collect();
-    let (claim_caps, coverage_rules) = coverage_inputs(waterfall);
-    let coverage_test_results = evaluate_coverage_tests(
+    let coverage_test_results = evaluate_waterfall_coverage(
+        waterfall,
         &specs,
-        &TestContext {
+        WaterfallCoverageParams {
             pool,
             tranches,
-            as_of: context.payment_date,
+            tranche_index: &tranche_index,
+            special_serviced_balance,
+            payment_date: context.payment_date,
+            accrual_end: context.accrual_end,
+            period_start: context.period_start,
             valuation_date: context.valuation_date,
-            period_start: Some(context.period_start),
-            cash_balance: context.principal_collections,
+            market: context.market,
+            principal_collections: context.principal_collections,
             interest_collections: context.interest_collections,
-            rules: coverage_rules,
-            market: Some(context.market),
+            pool_balance: context.pool_balance,
             tranche_balances: context.tranche_balances,
-            payable_principal_tranche_ids: Some(&payable_principal_tranche_ids),
             asset_balances: context.asset_balances,
             live_collateral: context.live_collateral,
-            current_pool_balance: Some(context.pool_balance),
-            senior_fees,
+            deferred_interest: context.deferred_interest,
+            reserve_balance: context.reserve_balance,
             restricted_cash: context.restricted_cash,
             defaulted_collateral_value: context.defaulted_collateral_value,
-            interest_claim_caps: &claim_caps,
             floating_rate_shift: context.floating_rate_shift,
-            deferred_interest: context.deferred_interest,
         },
     )?;
 
@@ -506,4 +466,113 @@ pub(crate) fn evaluate_coverage_tests(
     context: &TestContext<'_>,
 ) -> Result<Vec<TestResult>> {
     specs.iter().map(|spec| spec.evaluate(context)).collect()
+}
+
+pub(crate) fn build_tranche_index(tranches: &TrancheStructure) -> FxHashMap<&str, usize> {
+    let mut tranche_index = FxHashMap::default();
+    tranche_index.reserve(tranches.tranches.len());
+    for (i, t) in tranches.tranches.iter().enumerate() {
+        tranche_index.insert(t.id.as_str(), i);
+    }
+    tranche_index
+}
+
+pub(crate) struct WaterfallCoverageParams<'a> {
+    pub(crate) pool: &'a AssetPool,
+    pub(crate) tranches: &'a TrancheStructure,
+    pub(crate) tranche_index: &'a FxHashMap<&'a str, usize>,
+    pub(crate) special_serviced_balance: Money,
+    pub(crate) payment_date: Date,
+    pub(crate) accrual_end: Date,
+    pub(crate) period_start: Date,
+    pub(crate) valuation_date: Date,
+    pub(crate) market: &'a MarketContext,
+    pub(crate) principal_collections: Money,
+    pub(crate) interest_collections: Money,
+    pub(crate) pool_balance: Money,
+    pub(crate) tranche_balances: Option<&'a FxHashMap<String, Money>>,
+    pub(crate) asset_balances: Option<&'a [f64]>,
+    pub(crate) live_collateral: Option<LiveCollateral<'a>>,
+    pub(crate) deferred_interest: Option<&'a FxHashMap<String, Money>>,
+    pub(crate) reserve_balance: Money,
+    pub(crate) restricted_cash: Money,
+    pub(crate) defaulted_collateral_value: Money,
+    pub(crate) floating_rate_shift: f64,
+}
+
+fn earliest_principal_tier(
+    waterfall: &Waterfall,
+) -> Option<&crate::structured_credit::types::WaterfallTier> {
+    waterfall
+        .tiers
+        .iter()
+        .filter(|tier| tier.payment_type == PaymentType::Principal)
+        .min_by_key(|tier| tier.priority)
+}
+
+pub(crate) fn evaluate_waterfall_coverage(
+    waterfall: &Waterfall,
+    specs: &[&CoverageTestSpec],
+    params: WaterfallCoverageParams<'_>,
+) -> Result<Vec<TestResult>> {
+    let diversion_principal_tier = earliest_principal_tier(waterfall);
+    let mut payable_principal_tranche_ids = Vec::new();
+    if let Some(tier) = diversion_principal_tier {
+        for recipient in &tier.recipients {
+            if let RecipientType::Tranche(tranche_id) = &recipient.recipient_type
+                && !payable_principal_tranche_ids.contains(&tranche_id.as_str())
+            {
+                payable_principal_tranche_ids.push(tranche_id.as_str());
+            }
+        }
+    }
+
+    // Senior fees rank ahead of every note, so IC uses
+    // `(interest collections − senior fees) / note interest due`.
+    let senior_fees = senior_fee_accrual(
+        waterfall,
+        params.tranches,
+        params.tranche_index,
+        SeniorFeeInputs {
+            available: params.interest_collections,
+            tranche_balances: params.tranche_balances,
+            deferred_interest: params.deferred_interest,
+            pool_balance: params.pool_balance,
+            special_serviced_balance: params.special_serviced_balance,
+            period_start: params.period_start,
+            payment_date: params.payment_date,
+            accrual_end: params.accrual_end,
+            valuation_date: params.valuation_date,
+            market: params.market,
+            reserve_balance: params.reserve_balance,
+            floating_rate_shift: params.floating_rate_shift,
+        },
+    )?;
+
+    let (claim_caps, coverage_rules) = coverage_inputs(waterfall);
+    evaluate_coverage_tests(
+        specs,
+        &TestContext {
+            pool: params.pool,
+            tranches: params.tranches,
+            as_of: params.payment_date,
+            valuation_date: params.valuation_date,
+            period_start: Some(params.period_start),
+            cash_balance: params.principal_collections,
+            interest_collections: params.interest_collections,
+            rules: coverage_rules,
+            market: Some(params.market),
+            tranche_balances: params.tranche_balances,
+            payable_principal_tranche_ids: Some(&payable_principal_tranche_ids),
+            asset_balances: params.asset_balances,
+            live_collateral: params.live_collateral,
+            current_pool_balance: Some(params.pool_balance),
+            senior_fees,
+            restricted_cash: params.restricted_cash,
+            defaulted_collateral_value: params.defaulted_collateral_value,
+            interest_claim_caps: &claim_caps,
+            floating_rate_shift: params.floating_rate_shift,
+            deferred_interest: params.deferred_interest,
+        },
+    )
 }

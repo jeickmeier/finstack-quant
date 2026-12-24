@@ -56,14 +56,10 @@ impl StructuredCredit {
         antithetic: Option<bool>,
         capture: Option<&CaptureRequest>,
     ) -> finstack_quant_core::Result<StochasticPricingResult> {
-        let model_config = &self.instrument_pricing_overrides.model_config;
         self.price_stochastic_with_mode(
             market,
             as_of,
-            StructuredCreditPricingMode::MonteCarlo {
-                num_paths: num_paths.or(model_config.mc_paths).unwrap_or(5_000),
-                antithetic: antithetic.or(model_config.mc_antithetic).unwrap_or(true),
-            },
+            self.resolve_mc_mode(num_paths, antithetic),
             capture,
         )
     }
@@ -97,15 +93,29 @@ impl StructuredCredit {
             })
     }
 
+    fn resolve_mc_mode(
+        &self,
+        num_paths: Option<usize>,
+        antithetic: Option<bool>,
+    ) -> StructuredCreditPricingMode {
+        const DEFAULT_MC_PATHS: usize = 5_000;
+        const DEFAULT_MC_ANTITHETIC: bool = true;
+        let model_config = &self.instrument_pricing_overrides.model_config;
+        StructuredCreditPricingMode::MonteCarlo {
+            num_paths: num_paths
+                .or(model_config.mc_paths)
+                .unwrap_or(DEFAULT_MC_PATHS),
+            antithetic: antithetic
+                .or(model_config.mc_antithetic)
+                .unwrap_or(DEFAULT_MC_ANTITHETIC),
+        }
+    }
+
     /// Monte Carlo with `model_config.mc_paths` independent estimators
     /// (minimum two, default 5,000) and `model_config.mc_antithetic` pairing
     /// (default on). Each antithetic pair counts as one estimator.
     fn default_stochastic_pricing_mode(&self) -> StructuredCreditPricingMode {
-        let model_config = &self.instrument_pricing_overrides.model_config;
-        StructuredCreditPricingMode::MonteCarlo {
-            num_paths: model_config.mc_paths.unwrap_or(5_000),
-            antithetic: model_config.mc_antithetic.unwrap_or(true),
-        }
+        self.resolve_mc_mode(None, None)
     }
 
     pub(crate) fn price_stochastic_base(

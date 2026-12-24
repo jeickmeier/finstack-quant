@@ -220,37 +220,518 @@ pub(super) struct RatedPoolFlowRequest<'a, 's> {
     pub(super) special_servicing: SpecialServicingFees,
 }
 
+struct PoolFlowTotals {
+    currency: Currency,
+    half_minor_unit: f64,
+    interest: Money,
+    scheduled: Money,
+    prepay: Money,
+    default: Money,
+    recovery: Money,
+    workout_claims: Vec<(Date, Money, Money)>,
+    special_servicing_fees: f64,
+    /// Non-recoverable servicer advances to take off the top of this period's
+    /// collections (only under `reimburse_from_collections`).
+    non_recoverable_advances: f64,
+    reimburse_from_collections: bool,
+    special_servicing: SpecialServicingFees,
+}
+
+impl PoolFlowTotals {
+    fn new(
+        currency: Currency,
+        delinquency: Option<&DelinquencyModel>,
+        special_servicing: SpecialServicingFees,
+    ) -> Self {
+        let zero = Money::from((0_i64, currency));
+        Self {
+            currency,
+            half_minor_unit: 0.5 * 10_f64.powi(-i32::from(currency.decimals())),
+            interest: zero,
+            scheduled: zero,
+            prepay: zero,
+            default: zero,
+            recovery: zero,
+            workout_claims: Vec::new(),
+            special_servicing_fees: 0.0,
+            non_recoverable_advances: 0.0,
+            reimburse_from_collections: matches!(
+                delinquency.map(|model| model.advancing),
+                Some(AdvancingPolicy::PrincipalAndInterest {
+                    reimburse_from_collections: true,
+                    ..
+                })
+            ),
+            special_servicing,
+        }
+    }
+
+    fn book_default_and_recovery(&mut self, default_amt: f64, recovery_amt: f64) -> Result<()> {
+        if default_amt != 0.0 {
+            self.default = self
+                .default
+                .checked_add(Money::from_model_value(default_amt, self.currency)?)?;
+        }
+        if recovery_amt != 0.0 {
+            self.recovery = self
+                .recovery
+                .checked_add(Money::from_model_value(recovery_amt, self.currency)?)?;
+        }
+        Ok(())
+    }
+
+    fn into_pool_flows(self) -> Result<PoolFlows> {
+        Ok(PoolFlows {
+            interest: self.interest,
+            scheduled_principal: self.scheduled,
+            prepayment: self.prepay,
+            default: self.default,
+            recovery: self.recovery,
+            workout_claims: self.workout_claims,
+            special_servicing_fees: if self.special_servicing_fees == 0.0 {
+                Money::zero(self.currency)
+            } else {
+                Money::from_model_value(self.special_servicing_fees, self.currency)?
+            },
+            ..PoolFlows::zero(self.currency)
+        })
+    }
+}
+
+struct DelinquencyStep {
+    outcome: super::delinquency::PeriodOutcome,
+    performing_bop: f64,
+    delinquent_bop: f64,
+    performing_after: f64,
+    charged_share: f64,
+}
+
+fn validate_per_name_lengths(
+    state: &SimulationState<'_>,
+    per_name_outcome: Option<(&[bool], &[f64])>,
+    pay_date: Date,
+) -> Result<()> {
+    let Some((mask, recoveries)) = per_name_outcome else {
+        return Ok(());
+    };
+    let performing = (0..state.pool_state.len())
+        .filter(|&i| state.pool_state.balances[i] > 0.0 && !state.pool_state.defaulted[i])
+        .count();
+    if mask.len() != performing {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "per-name copula default mask is misaligned with the asset \
+             loop: mask carries {} entries but {} assets are performing \
+             at period start (pay_date {})",
+            mask.len(),
+            performing,
+            pay_date,
+        )));
+    }
+    // The recovery slice is built name-aligned with the default mask in
+    // the same period; guard the invariant so a future regression cannot
+    // silently mis-pair recoveries with defaults.
+    if recoveries.len() != mask.len() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "per-name recovery slice ({} entries) is misaligned with the \
+             default mask ({} entries) at pay_date {}",
+            recoveries.len(),
+            mask.len(),
+            pay_date,
+        )));
+    }
+    Ok(())
+}
+
+/// Resolve an NPL/RPL loan on or after its liquidation resolution date.
+fn resolve_npl_asset(
+    state: &mut SimulationState<'_>,
+    i: usize,
+    balance: f64,
+    pay_date: Date,
+    totals: &mut PoolFlowTotals,
+) -> Result<()> {
+    let Some(spec) = state.pool_state.liquidation[i] else {
+        return Ok(());
+    };
+    let months = super::period_helpers::months_i32(
+        spec.months_to_resolution,
+        "liquidation resolution months",
+    )?;
+    let anchor = state.pool_state.acquisition_dates[i].unwrap_or(state.closing_date);
+    if pay_date < anchor.add_months(months)? {
+        return Ok(());
+    }
+    state.pool_state.liquidation[i] = None;
+    let liquidated = balance * (1.0 - spec.reperformance_prob.clamp(0.0, 1.0));
+    let proceeds = liquidated * spec.net_proceeds_fraction();
+    totals.book_default_and_recovery(liquidated, proceeds)?;
+    if liquidated > 0.0 {
+        // Dated so the deal's recovery lag lands the release today.
+        let claim_date = pay_date.add_months(-super::period_helpers::months_i32(
+            state.recovery_lag_months,
+            "recovery lag months",
+        )?)?;
+        totals.workout_claims.push((
+            claim_date,
+            Money::from_model_value(proceeds, totals.currency)?,
+            Money::from_model_value(liquidated, totals.currency)?,
+        ));
+    }
+    let reperforming = balance - liquidated;
+    if reperforming <= balance * 1e-10 {
+        state.pool_state.defaulted[i] = true;
+        state.pool_state.balances[i] = 0.0;
+        return Ok(());
+    }
+    state.pool_state.balances[i] = reperforming;
+    state.pool_state.level_payments[i] = None;
+    if let Some(rate) = spec.modified_rate {
+        state.pool_state.rates[i] = rate;
+        state.pool_state.spread_bp[i] = None;
+        state.pool_state.curve_indices[i] = None;
+    }
+    Ok(())
+}
+
+/// Settle a matured asset: charge off remaining delinquent balances, process
+/// balloon workout/extension specs, and book the balloon principal payment.
+fn settle_matured_asset(
+    state: &mut SimulationState<'_>,
+    i: usize,
+    balance_after_default: f64,
+    has_delinquency: bool,
+    asset_recovery_rate: f64,
+    pay_date: Date,
+    totals: &mut PoolFlowTotals,
+) -> Result<()> {
+    // Balances still delinquent at maturity never pay: charge them off
+    // (with recovery) and pay the performing balance as the balloon.
+    let matured_delinquent = if has_delinquency {
+        let buckets = &mut state.pool_state.delinquent[i];
+        let amount = super::delinquency::delinquent_balance(buckets);
+        buckets.iter_mut().for_each(|bucket| *bucket = 0.0);
+        amount.min(balance_after_default)
+    } else {
+        0.0
+    };
+    if matured_delinquent > 0.0 {
+        state.pool_state.special_serviced[i] = true;
+        let (matured_recovery, liquidation_fee) = totals
+            .special_servicing
+            .liquidation_split(matured_delinquent * asset_recovery_rate);
+        totals.special_servicing_fees += liquidation_fee;
+        // Everything still delinquent charges off: its arrears and
+        // the advances on them are written off against the proceeds.
+        let matured_recovery = settle_charged_off_advances(
+            &mut state.pool_state,
+            i,
+            1.0,
+            matured_recovery,
+            totals.reimburse_from_collections,
+            &mut totals.non_recoverable_advances,
+        );
+        totals.book_default_and_recovery(matured_delinquent, matured_recovery)?;
+    }
+    // Balloon: the loss share defaults into a workout, the extension
+    // share is extended at the extension coupon and pays at the
+    // extended maturity, and the rest pays as the balloon.
+    let performing_at_maturity = balance_after_default - matured_delinquent;
+    let (extended, workout) = match state.pool_state.balloon[i].take() {
+        Some(spec) if spec.extension_prob > 0.0 || spec.loss_prob > 0.0 => {
+            let extension_prob = spec.extension_prob.clamp(0.0, 1.0);
+            let workout = performing_at_maturity * spec.loss_prob.clamp(0.0, 1.0);
+            if workout > 0.0 {
+                // A balloon loss enters special servicing; the
+                // liquidation fee comes out of the workout proceeds.
+                state.pool_state.special_serviced[i] = true;
+                let (recovery, liquidation_fee) = totals.special_servicing.liquidation_split(
+                    workout * (1.0 - spec.severity_pct.clamp(0.0, 100.0) / 100.0),
+                );
+                totals.special_servicing_fees += liquidation_fee;
+                // The recovery arrives `workout_months` after maturity:
+                // the claim is dated so the deal's recovery lag lands
+                // it there (the deal lag itself when 0).
+                let shift = if spec.workout_months == 0 {
+                    0
+                } else {
+                    super::period_helpers::months_i32(spec.workout_months, "workout months")?
+                        - super::period_helpers::months_i32(
+                            state.recovery_lag_months,
+                            "recovery lag months",
+                        )?
+                };
+                let claim_date = pay_date.add_months(shift)?;
+                totals.book_default_and_recovery(workout, recovery)?;
+                totals.workout_claims.push((
+                    claim_date,
+                    Money::from_model_value(recovery, totals.currency)?,
+                    Money::from_model_value(workout, totals.currency)?,
+                ));
+            }
+            let extended = performing_at_maturity * extension_prob;
+            if extended > 0.0 {
+                state.pool_state.maturities[i] = state.pool_state.maturities[i].add_months(
+                    super::period_helpers::months_i32(spec.extension_months, "extension months")?,
+                )?;
+                if let Some(extension_rate) = spec.extension_rate {
+                    // An all-in modification rate: the extended
+                    // balance no longer floats.
+                    state.pool_state.rates[i] = extension_rate;
+                    state.pool_state.spread_bp[i] = None;
+                    state.pool_state.curve_indices[i] = None;
+                }
+                // An interest-only loan stays interest-only through the
+                // extension; a level-pay loan keeps its schedule scaled
+                // to the extended slice.
+                if let Some(io) = state.pool_state.io_months[i].as_mut() {
+                    *io = io.saturating_add(spec.extension_months);
+                }
+                state.pool_state.level_payments[i] =
+                    state.pool_state.level_payments[i].map(|payment| payment * extension_prob);
+            }
+            (extended, workout)
+        }
+        _ => (0.0, 0.0),
+    };
+    let balloon =
+        Money::from_model_value(performing_at_maturity - extended - workout, totals.currency)?;
+    if !balloon.amount_decimal().is_zero() {
+        totals.scheduled = totals.scheduled.checked_add(balloon)?;
+    }
+    state.pool_state.balances[i] = extended;
+    Ok(())
+}
+
+struct ScheduledPrincipalCtx<'a> {
+    rate: f64,
+    balance: f64,
+    performing_after: f64,
+    attrition_frac: f64,
+    period_smm: f64,
+    prev_date: Date,
+    accrual_end: Date,
+    months_per_period: f64,
+    half_minor_unit: f64,
+    delinquency_model: Option<&'a DelinquencyModel>,
+    delinquency: Option<&'a DelinquencyStep>,
+}
+
+/// Level-pay scheduled principal for asset `i`, retiring sub-half-minor-unit
+/// floating-point residues.
+fn scheduled_principal_for_asset(
+    state: &mut SimulationState<'_>,
+    i: usize,
+    ctx: ScheduledPrincipalCtx<'_>,
+) -> Result<f64> {
+    let scheduled_principal = if state.pool_state.is_amortizing[i] {
+        if !ctx.rate.is_finite() || ctx.rate <= -1.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "invalid amortization rate for pool asset '{}': {}",
+                state.pool_state.ids[i], ctx.rate
+            )));
+        }
+        // Nominal periodic rate `rate × months/12` (US mortgage convention;
+        // matches mbs_passthrough/pricer.rs `wac / 12.0`).
+        let period_rate = ctx.rate * ctx.months_per_period / 12.0;
+        if !period_rate.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "invalid amortization math for pool asset '{}': rate={}, period_rate={period_rate}",
+                state.pool_state.ids[i], ctx.rate
+            )));
+        }
+
+        // Resolve the frozen contractual level payment, computing it once
+        // on the first period the asset amortizes (period-native math:
+        // level_payment = P * r_p / (1 − (1+r_p)^−n_p)).
+        let months_per_period_u32 = ctx.months_per_period.round().max(1.0) as u32;
+        let origination = state.pool_state.origination_dates[i].unwrap_or(state.closing_date);
+        let age_months = if origination < ctx.prev_date {
+            origination.months_until(ctx.prev_date)?
+        } else {
+            0
+        };
+        let remaining_months = if ctx.accrual_end < state.pool_state.maturities[i] {
+            ctx.accrual_end
+                .months_until(state.pool_state.maturities[i])?
+        } else {
+            0
+        };
+        let remaining_periods_f64 = f64::from(
+            crate::structured_credit::utils::amortization::remaining_schedule_periods(
+                age_months,
+                state.pool_state.amortization_term_months[i],
+                remaining_months,
+                months_per_period_u32,
+            ),
+        );
+        let in_io_window = state.pool_state.io_months[i].is_some_and(|io| age_months < io);
+        if in_io_window {
+            0.0
+        } else {
+            let level_payment = match state.pool_state.level_payments[i] {
+                Some(lp) => lp,
+                None => {
+                    let lp =
+                        ctx.balance * level_payment_per_unit(period_rate, remaining_periods_f64);
+                    if !lp.is_finite() {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "invalid level payment for pool asset '{}': {lp}",
+                            state.pool_state.ids[i]
+                        )));
+                    }
+                    state.pool_state.level_payments[i] = Some(lp);
+                    lp
+                }
+            };
+
+            let mut surviving_payment = level_payment * (1.0 - ctx.attrition_frac);
+            if let (Some(model), Some(dlq)) = (ctx.delinquency_model, ctx.delinquency) {
+                let per_unit = if dlq.performing_bop > 0.0 {
+                    level_payment / dlq.performing_bop
+                } else {
+                    level_payment_per_unit(period_rate, remaining_periods_f64)
+                };
+                surviving_payment += dlq.outcome.cured * per_unit;
+                if let Some(spec) = model.modification {
+                    let reduced_rate = (ctx.rate - spec.rate_reduction_bp / BASIS_POINTS_PER_UNIT)
+                        .max(0.0)
+                        * ctx.months_per_period
+                        / 12.0;
+                    let extended_periods = remaining_periods_f64
+                        + f64::from(spec.term_extension_months) / ctx.months_per_period.max(1.0);
+                    surviving_payment += dlq.outcome.modified
+                        * level_payment_per_unit(reduced_rate, extended_periods);
+                }
+            }
+
+            // `period_smm` scales the payment PERSISTED for future periods, not
+            // the one used for this period's scheduled principal (SIFMA/BMA pool
+            // convention: defaults off BOP balance, prepayments off survivor).
+            state.pool_state.level_payments[i] =
+                Some(surviving_payment * (1.0 - ctx.period_smm).clamp(0.0, 1.0));
+
+            (surviving_payment - ctx.performing_after * period_rate)
+                .max(0.0)
+                .min(ctx.performing_after)
+        }
+    } else {
+        0.0
+    };
+    let residue = ctx.performing_after - scheduled_principal;
+    Ok(
+        if scheduled_principal > 0.0 && residue > 0.0 && residue < ctx.half_minor_unit {
+            ctx.performing_after
+        } else {
+            scheduled_principal
+        },
+    )
+}
+
+struct ArrearsAdvanceCtx<'a> {
+    model: &'a DelinquencyModel,
+    dlq: &'a DelinquencyStep,
+    rate: f64,
+    accrual_factor: f64,
+    scheduled_principal: f64,
+}
+
+/// Apply loan modifications, update P&I arrears on cures/modifications,
+/// reimburse servicer advances, and record new recoverable advances.
+fn settle_delinquency_arrears_and_advances(
+    pool_state: &mut PoolState,
+    i: usize,
+    ctx: ArrearsAdvanceCtx<'_>,
+    totals: &mut PoolFlowTotals,
+) -> Result<f64> {
+    let dlq = ctx.dlq;
+    // Modified loans blend their coupon concession into the line.
+    if let Some(spec) = ctx.model.modification
+        && dlq.outcome.modified > 0.0
+        && dlq.performing_after > 0.0
+    {
+        let weight = (dlq.outcome.modified / dlq.performing_after).min(1.0);
+        if pool_state.curve_indices[i].is_some() {
+            if let Some(spread) = pool_state.spread_bp[i].as_mut() {
+                *spread -= spec.rate_reduction_bp * weight;
+            }
+        } else {
+            pool_state.rates[i] = (pool_state.rates[i]
+                - spec.rate_reduction_bp / BASIS_POINTS_PER_UNIT * weight)
+                .max(0.0);
+        }
+    }
+    let missed_interest = dlq.delinquent_bop * ctx.rate * ctx.accrual_factor;
+    let missed_principal = if dlq.performing_after > 0.0 {
+        ctx.scheduled_principal * dlq.delinquent_bop / dlq.performing_after
+    } else {
+        0.0
+    };
+    let before = dlq.delinquent_bop + dlq.outcome.entered;
+    let survivor = 1.0 - dlq.charged_share;
+    let share_of_survivor = |amount: f64| {
+        if before > 0.0 && survivor > 0.0 {
+            (amount / before / survivor).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    let cured_share = share_of_survivor(dlq.outcome.cured);
+    let modified_share = share_of_survivor(dlq.outcome.modified);
+    pool_state.arrears_interest[i] += missed_interest;
+    pool_state.arrears_principal[i] += missed_principal;
+    let repaid_interest = pool_state.arrears_interest[i] * cured_share;
+    let repaid_principal = pool_state.arrears_principal[i] * cured_share;
+    let kept = (1.0 - cured_share - modified_share).max(0.0);
+    pool_state.arrears_interest[i] *= kept;
+    pool_state.arrears_principal[i] *= kept;
+    let repaid = repaid_interest + repaid_principal;
+    let reimbursed = repaid.min(pool_state.advances[i]);
+    pool_state.advances[i] -= reimbursed;
+    let to_trust = repaid - reimbursed;
+    if to_trust > 0.0 {
+        let interest_part = to_trust * repaid_interest / repaid;
+        totals.interest = totals
+            .interest
+            .checked_add(Money::from_model_value(interest_part, totals.currency)?)?;
+        totals.scheduled = totals.scheduled.checked_add(Money::from_model_value(
+            to_trust - interest_part,
+            totals.currency,
+        )?)?;
+    }
+    if let AdvancingPolicy::PrincipalAndInterest {
+        recoverability_cap_pct,
+        ..
+    } = ctx.model.advancing
+    {
+        let delinquent_after = super::delinquency::delinquent_balance(&pool_state.delinquent[i]);
+        let missed = missed_interest + missed_principal;
+        let room =
+            (recoverability_cap_pct / 100.0 * delinquent_after - pool_state.advances[i]).max(0.0);
+        let advanced = missed.min(room);
+        if advanced > 0.0 && missed > 0.0 {
+            let advanced_interest = advanced * missed_interest / missed;
+            totals.interest = totals
+                .interest
+                .checked_add(Money::from_model_value(advanced_interest, totals.currency)?)?;
+            totals.scheduled = totals.scheduled.checked_add(Money::from_model_value(
+                advanced - advanced_interest,
+                totals.currency,
+            )?)?;
+            pool_state.advances[i] += advanced;
+        }
+    }
+    Ok(repaid_principal)
+}
+
 pub(super) fn calculate_pool_flows_with_rates(
     request: RatedPoolFlowRequest<'_, '_>,
 ) -> Result<PoolFlows> {
     let state = request.state;
     let currency = state.currency;
-    let half_minor_unit = 0.5 * 10_f64.powi(-i32::from(currency.decimals()));
-    let mut total_interest = Money::from((0_i64, currency));
-    let mut total_scheduled = Money::from((0_i64, currency));
-    let mut total_prepay = Money::from((0_i64, currency));
-    let mut total_default = Money::from((0_i64, currency));
-    let mut total_recovery = Money::from((0_i64, currency));
+    let mut totals = PoolFlowTotals::new(currency, request.delinquency, request.special_servicing);
     let mut last_accrual: Option<(finstack_quant_core::dates::DayCount, Date, f64)> = None;
-    let mut workout_claims: Vec<(Date, Money, Money)> = Vec::new();
-    let mut special_servicing_fees = 0.0_f64;
-    // Non-recoverable servicer advances to take off the top of this period's
-    // collections (only under `reimburse_from_collections`).
-    let mut non_recoverable_advances = 0.0_f64;
-    let reimburse_from_collections = matches!(
-        request.delinquency.map(|model| model.advancing),
-        Some(AdvancingPolicy::PrincipalAndInterest {
-            reimburse_from_collections: true,
-            ..
-        })
-    );
 
     // Compound the monthly-equivalent SMM/MDR across the payment period.
-    // For seasoning-ramped curves (PSA/SDA) on non-monthly frequencies, the
-    // deterministic/OAS sources pre-average the per-month rates within the
-    // period (`period_averaged_monthly_rate`), so this compounding recovers
-    // the exact multi-month period rate rather than overstating ramp-phase
-    // speeds from an end-of-period sample.
     let global_period_smm = period_mortality(request.rates.smm, request.months_per_period);
     let global_period_mdr = period_mortality(request.rates.mdr, request.months_per_period);
 
@@ -260,13 +741,6 @@ pub(super) fn calculate_pool_flows_with_rates(
         resolved_curves.push(request.context.get_forward(idx_str)?);
     }
 
-    // Copula default resolution. For `PerName`, `per_name_mask[k]` is the
-    // realized default outcome of the k-th still-performing asset (in pool
-    // order); `alive_idx` advances for every asset that passes the
-    // performing-asset gate below, so the indicator slice stays
-    // index-aligned with the simulator's draw order.
-    // For the LHP fast-path, `lhp_period_rate` is a single period-level rate
-    // applied to every performing asset.
     let (per_name_outcome, lhp_period_rate) = match &request.copula_outcome {
         Some(PeriodDefaultOutcome::PerName {
             defaults,
@@ -282,125 +756,27 @@ pub(super) fn calculate_pool_flows_with_rates(
         None => (None, None),
     };
     let mut alive_idx = 0usize;
-
     let n = state.pool_state.len();
-
-    // The per-name mask and recovery slice are ordered over assets performing
-    // at period start. Validate their lengths before mutating asset state so
-    // each idiosyncratic draw remains aligned with its pool index.
-    if let Some((mask, recoveries)) = per_name_outcome {
-        let performing = (0..n)
-            .filter(|&i| state.pool_state.balances[i] > 0.0 && !state.pool_state.defaulted[i])
-            .count();
-        if mask.len() != performing {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "per-name copula default mask is misaligned with the asset \
-                 loop: mask carries {} entries but {} assets are performing \
-                 at period start (pay_date {})",
-                mask.len(),
-                performing,
-                request.pay_date,
-            )));
-        }
-        // The recovery slice is built name-aligned with the default mask in
-        // the same period; guard the invariant so a future regression cannot
-        // silently mis-pair recoveries with defaults.
-        if recoveries.len() != mask.len() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "per-name recovery slice ({} entries) is misaligned with the \
-                 default mask ({} entries) at pay_date {}",
-                recoveries.len(),
-                mask.len(),
-                request.pay_date,
-            )));
-        }
-    }
+    validate_per_name_lengths(state, per_name_outcome, request.pay_date)?;
 
     for i in 0..n {
         let balance = state.pool_state.balances[i];
         if balance <= 0.0 {
             continue;
         }
-        // Card master trust after the revolving period: the investor's
-        // collections are its fixed allocation of the flows on the level
-        // trust receivables, not a share of its own amortizing interest.
         let card_base = request
             .card
             .and(state.card_flow_base.as_ref())
             .and_then(|base| base.get(i).copied());
 
-        // ── NPL/RPL resolution ────────────────────────────────────────
-        // A non-performing loan pays nothing until its resolution date,
-        // counted from its origination (acquisition date, else closing).
-        // There the liquidated share is booked as a default whose recovery
-        // is the net proceeds, released on the resolution date itself (the
-        // workout already ran through the timeline), and the re-performing
-        // share becomes a performing loan at the modified coupon from the
-        // next period on, its level payment recast on the re-performing
-        // balance.
-        if let Some(spec) = state.pool_state.liquidation[i] {
-            let months = super::period_helpers::months_i32(
-                spec.months_to_resolution,
-                "liquidation resolution months",
-            )?;
-            let anchor = state.pool_state.acquisition_dates[i].unwrap_or(state.closing_date);
-            if request.pay_date < anchor.add_months(months)? {
-                continue;
-            }
-            state.pool_state.liquidation[i] = None;
-            let liquidated = balance * (1.0 - spec.reperformance_prob.clamp(0.0, 1.0));
-            let proceeds = liquidated * spec.net_proceeds_fraction();
-            if liquidated != 0.0 {
-                total_default =
-                    total_default.checked_add(Money::from_model_value(liquidated, currency)?)?;
-            }
-            if proceeds != 0.0 {
-                total_recovery =
-                    total_recovery.checked_add(Money::from_model_value(proceeds, currency)?)?;
-            }
-            if liquidated > 0.0 {
-                // Dated so the deal's recovery lag lands the release today.
-                let claim_date =
-                    request
-                        .pay_date
-                        .add_months(-super::period_helpers::months_i32(
-                            state.recovery_lag_months,
-                            "recovery lag months",
-                        )?)?;
-                workout_claims.push((
-                    claim_date,
-                    Money::from_model_value(proceeds, currency)?,
-                    Money::from_model_value(liquidated, currency)?,
-                ));
-            }
-            let reperforming = balance - liquidated;
-            if reperforming <= balance * 1e-10 {
-                state.pool_state.defaulted[i] = true;
-                state.pool_state.balances[i] = 0.0;
-                continue;
-            }
-            state.pool_state.balances[i] = reperforming;
-            state.pool_state.level_payments[i] = None;
-            if let Some(rate) = spec.modified_rate {
-                state.pool_state.rates[i] = rate;
-                state.pool_state.spread_bp[i] = None;
-                state.pool_state.curve_indices[i] = None;
-            }
+        if state.pool_state.liquidation[i].is_some() {
+            resolve_npl_asset(state, i, balance, request.pay_date, &mut totals)?;
             continue;
         }
-
-        // Skip already-defaulted assets: prevents pre-existing defaulted assets
-        // (e.g. assets that entered the pool in workout) from accruing interest,
-        // defaulting again, or prepaying. Also guards against assets marked as
-        // fully defaulted during simulation.
         if state.pool_state.defaulted[i] {
             continue;
         }
 
-        // This asset is performing at period start; claim its per-name
-        // default indicator and idiosyncratic recovery. The pre-loop length
-        // guard proves `alive_idx` is always in bounds here, so the claim is
-        // exact and order-stable.
         let per_name_claim = per_name_outcome.map(|(mask, recoveries)| {
             let defaulted = mask[alive_idx];
             let recovery = recoveries[alive_idx];
@@ -408,20 +784,6 @@ pub(super) fn calculate_pool_flows_with_rates(
             (defaulted, recovery)
         });
 
-        // Resolve this period's default rate up-front — it is needed both for
-        // the mid-period interest-accrual haircut below and for the principal
-        // default amount further down. The rate depends only on the asset's
-        // MDR override, the per-name copula realization, the LHP period rate,
-        // or the legacy pool-wide MDR — none of which depend on the scheduled
-        // amortization computed later.
-        //
-        // Default-rate precedence:
-        //   1. Per-asset `mdr_override` (explicit user input) — always wins.
-        //   2. Per-name copula realization — full default (1.0) or none (0.0).
-        //   3. LHP fast-path period rate — the closed-form `N → ∞` limit.
-        //   4. The asset's own seasoning on the deal's default curve (dated
-        //      rows under SDA/vector curves).
-        //   5. Pool-wide MDR (`global_period_mdr`).
         let period_mdr = if let Some(mdr) = state.pool_state.mdr_overrides[i] {
             period_mortality(mdr, request.months_per_period)
         } else if let Some((defaulted, _)) = per_name_claim {
@@ -433,8 +795,6 @@ pub(super) fn calculate_pool_flows_with_rates(
         } else {
             global_period_mdr
         };
-        // Card receivables charge off at the portfolio's annual rate; an
-        // explicit per-asset MDR override still wins.
         let period_mdr = match (request.card, state.pool_state.mdr_overrides[i]) {
             (Some(card), None) => period_mortality(
                 card.charge_off_rate.clamp(0.0, 1.0),
@@ -442,10 +802,6 @@ pub(super) fn calculate_pool_flows_with_rates(
             ),
             _ => period_mdr,
         };
-
-        // Special-servicing status at the period's opening: the workout fee
-        // applies to this period's collections on loans already in special
-        // servicing; a loan entering it this period pays from the next.
         let serviced_bop = state.pool_state.special_serviced[i];
 
         // 1. Interest -- computed first so matured assets still pay their final coupon
@@ -462,12 +818,9 @@ pub(super) fn calculate_pool_flows_with_rates(
             state.pool_state.rates[i]
         };
         let rate = state.pool_state.rate_floors[i].map_or(rate, |floor| rate.max(floor));
-        // Card receivables earn the portfolio yield, not a contractual coupon.
         let rate = request.card.map_or(rate, |card| card.portfolio_yield);
 
-        // Mid-period maturities accrue interest only through maturity.
         let interest_end = state.pool_state.maturities[i].min(request.accrual_end);
-
         let day_count = state.pool_state.day_counts[i];
         let accrual_factor = match last_accrual {
             Some((cached_day_count, cached_end, cached_af))
@@ -486,22 +839,9 @@ pub(super) fn calculate_pool_flows_with_rates(
             }
         };
 
-        // Defaults in a period are modeled as a rate `period_mdr` (a fraction
-        // of the balance), with no explicit intra-period default date. Under
-        // the standard market convention defaults are assumed uniformly
-        // distributed over the period, so the defaulting fraction accrues, on
-        // average, HALF the period's interest. The non-defaulting fraction
-        // accrues the full period. Net interest is therefore scaled by
-        // `(1 − 0.5·period_mdr)` rather than accruing the full pre-default
-        // balance for the whole period.
-        // Delinquency buckets: with a model, the default rate is the entry
-        // into 30 days delinquent, balances roll or cure month by month, and
-        // only the roll out of the last bucket is a charge-off. Delinquent
-        // balances stay in the asset's par but pay no interest or scheduled
-        // principal until they cure.
         let mut delinquent_bop = 0.0_f64;
         let mut performing_bop = balance;
-        let delinquency = request.delinquency.map(|model| {
+        let delinquency_roll = request.delinquency.map(|model| {
             let buckets = &mut state.pool_state.delinquent[i];
             if buckets.len() != model.buckets() {
                 buckets.resize(model.buckets(), 0.0);
@@ -521,9 +861,7 @@ pub(super) fn calculate_pool_flows_with_rates(
             );
             (outcome, performing)
         });
-        // Share of the performing balance that stopped paying this period:
-        // the default rate without a model, the bucket entry with one.
-        let attrition_frac = match &delinquency {
+        let attrition_frac = match &delinquency_roll {
             Some((outcome, _)) if performing_bop > 0.0 => {
                 (outcome.entered / performing_bop).clamp(0.0, 1.0)
             }
@@ -531,8 +869,6 @@ pub(super) fn calculate_pool_flows_with_rates(
             None => period_mdr,
         };
         let default_accrual_haircut = 1.0 - 0.5 * attrition_frac.clamp(0.0, 1.0);
-        // Appraisal reduction (ASER): interest is advanced only on the
-        // appraised share of a specially serviced loan.
         let appraisal_haircut = 1.0 - state.pool_state.appraisal_reduction[i].clamp(0.0, 1.0);
         let interest_base = card_base.unwrap_or(performing_bop);
         let interest = Money::from_model_value(
@@ -540,52 +876,32 @@ pub(super) fn calculate_pool_flows_with_rates(
             currency,
         )?;
         if !interest.amount_decimal().is_zero() {
-            total_interest = total_interest.checked_add(interest)?;
+            totals.interest = totals.interest.checked_add(interest)?;
         }
 
-        // ── Default FIRST, on the beginning-of-period balance ────────────
-        //
-        // Market convention (Intex/Moody's Analytics; SIFMA standard MBS
-        // cashflow methodology): the period default rate (MDR) is applied to
-        // the BEGINNING-of-period balance, scheduled principal is then
-        // computed on the surviving (post-default) balance, and the SMM is
-        // applied to the survivor after scheduled principal. This also
-        // reconciles with the mid-period interest-accrual haircut above,
-        // which already assumes the defaulting fraction comes out of the
-        // pre-scheduled (BOP) balance.
-        let default_amt = match &delinquency {
+        // 2. Default on beginning-of-period balance
+        let default_amt = match &delinquency_roll {
             Some((outcome, _)) => outcome.charged_off,
             None => (card_base.unwrap_or(balance) * period_mdr).min(balance),
         };
         let balance_after_default = balance - default_amt;
-        // Performing balance after this period's entries, cures and
-        // modifications; the whole survivor without a delinquency model.
-        let performing_after = match &delinquency {
+        let performing_after = match &delinquency_roll {
             Some((_, performing)) => performing.clamp(0.0, balance_after_default),
             None => balance_after_default,
         };
-
-        // Per-name defaults recover at their own idiosyncratically-dispersed
-        // rate; the LHP and legacy paths use the period systematic recovery.
         let asset_recovery_rate =
             state.pool_state.recovery_rates[i].unwrap_or(match per_name_claim {
                 Some((_, recovery)) => recovery,
                 None => request.rates.recovery_rate,
             });
         if default_amt > 0.0 {
-            // A defaulting loan enters special servicing.
             state.pool_state.special_serviced[i] = true;
         }
-        // The special servicer's liquidation fee comes out of the proceeds.
-        let (recovery_amt, liquidation_fee) = request
+        let (recovery_amt, liquidation_fee) = totals
             .special_servicing
             .liquidation_split(default_amt * asset_recovery_rate);
-        special_servicing_fees += liquidation_fee;
-        // Charged-off delinquent balances take their arrears with them; the
-        // servicer's advances on them are reimbursed from their own
-        // liquidation proceeds and anything left uncovered is
-        // non-recoverable.
-        let charged_share = match &delinquency {
+        totals.special_servicing_fees += liquidation_fee;
+        let charged_share = match &delinquency_roll {
             Some((outcome, _)) => {
                 let before = delinquent_bop + outcome.entered;
                 if before > 0.0 {
@@ -601,22 +917,19 @@ pub(super) fn calculate_pool_flows_with_rates(
             i,
             charged_share,
             recovery_amt,
-            reimburse_from_collections,
-            &mut non_recoverable_advances,
+            totals.reimburse_from_collections,
+            &mut totals.non_recoverable_advances,
         );
-        if default_amt != 0.0 {
-            total_default =
-                total_default.checked_add(Money::from_model_value(default_amt, currency)?)?;
-        }
-        if recovery_amt != 0.0 {
-            total_recovery =
-                total_recovery.checked_add(Money::from_model_value(recovery_amt, currency)?)?;
-        }
+        totals.book_default_and_recovery(default_amt, recovery_amt)?;
 
-        // Mark asset as fully defaulted if default consumed (nearly) all the
-        // BOP balance. Relative tolerance 1 - 1e-10 catches floating-point
-        // imprecision when the MDR is effectively 100% (e.g. a per-name
-        // copula full default) without false positives from small balances.
+        let delinquency = delinquency_roll.map(|(outcome, _)| DelinquencyStep {
+            outcome,
+            performing_bop,
+            delinquent_bop,
+            performing_after,
+            charged_share,
+        });
+
         if default_amt >= balance * (1.0 - 1e-10) {
             state.pool_state.defaulted[i] = true;
             state.pool_state.balances[i] = 0.0;
@@ -631,130 +944,20 @@ pub(super) fn calculate_pool_flows_with_rates(
             continue;
         }
 
-        // Check maturity -- if asset has matured, return the surviving
-        // (post-default) balance as a balloon payment and zero out the asset.
-        // Interest was already computed above (capped at maturity date, with
-        // the default haircut applied).
         if request.accrual_end >= state.pool_state.maturities[i] {
-            // Balances still delinquent at maturity never pay: charge them off
-            // (with recovery) and pay the performing balance as the balloon.
-            let matured_delinquent = if delinquency.is_some() {
-                let buckets = &mut state.pool_state.delinquent[i];
-                let amount = super::delinquency::delinquent_balance(buckets);
-                buckets.iter_mut().for_each(|bucket| *bucket = 0.0);
-                amount.min(balance_after_default)
-            } else {
-                0.0
-            };
-            if matured_delinquent > 0.0 {
-                state.pool_state.special_serviced[i] = true;
-                let (matured_recovery, liquidation_fee) = request
-                    .special_servicing
-                    .liquidation_split(matured_delinquent * asset_recovery_rate);
-                special_servicing_fees += liquidation_fee;
-                // Everything still delinquent charges off: its arrears and
-                // the advances on them are written off against the proceeds.
-                let matured_recovery = settle_charged_off_advances(
-                    &mut state.pool_state,
-                    i,
-                    1.0,
-                    matured_recovery,
-                    reimburse_from_collections,
-                    &mut non_recoverable_advances,
-                );
-                if matured_delinquent != 0.0 {
-                    total_default = total_default
-                        .checked_add(Money::from_model_value(matured_delinquent, currency)?)?;
-                }
-                if matured_recovery != 0.0 {
-                    total_recovery = total_recovery
-                        .checked_add(Money::from_model_value(matured_recovery, currency)?)?;
-                }
-            }
-            // Balloon: the loss share defaults into a workout, the extension
-            // share is extended at the extension coupon and pays at the
-            // extended maturity, and the rest pays as the balloon.
-            let performing_at_maturity = balance_after_default - matured_delinquent;
-            let (extended, workout) = match state.pool_state.balloon[i].take() {
-                Some(spec) if spec.extension_prob > 0.0 || spec.loss_prob > 0.0 => {
-                    let extension_prob = spec.extension_prob.clamp(0.0, 1.0);
-                    let workout = performing_at_maturity * spec.loss_prob.clamp(0.0, 1.0);
-                    if workout > 0.0 {
-                        // A balloon loss enters special servicing; the
-                        // liquidation fee comes out of the workout proceeds.
-                        state.pool_state.special_serviced[i] = true;
-                        let (recovery, liquidation_fee) =
-                            request.special_servicing.liquidation_split(
-                                workout * (1.0 - spec.severity_pct.clamp(0.0, 100.0) / 100.0),
-                            );
-                        special_servicing_fees += liquidation_fee;
-                        // The recovery arrives `workout_months` after maturity:
-                        // the claim is dated so the deal's recovery lag lands
-                        // it there (the deal lag itself when 0).
-                        let shift = if spec.workout_months == 0 {
-                            0
-                        } else {
-                            super::period_helpers::months_i32(
-                                spec.workout_months,
-                                "workout months",
-                            )? - super::period_helpers::months_i32(
-                                state.recovery_lag_months,
-                                "recovery lag months",
-                            )?
-                        };
-                        let claim_date = request.pay_date.add_months(shift)?;
-                        total_default = total_default
-                            .checked_add(Money::from_model_value(workout, currency)?)?;
-                        if recovery != 0.0 {
-                            total_recovery = total_recovery
-                                .checked_add(Money::from_model_value(recovery, currency)?)?;
-                        }
-                        workout_claims.push((
-                            claim_date,
-                            Money::from_model_value(recovery, currency)?,
-                            Money::from_model_value(workout, currency)?,
-                        ));
-                    }
-                    let extended = performing_at_maturity * extension_prob;
-                    if extended > 0.0 {
-                        state.pool_state.maturities[i] = state.pool_state.maturities[i]
-                            .add_months(super::period_helpers::months_i32(
-                                spec.extension_months,
-                                "extension months",
-                            )?)?;
-                        if let Some(extension_rate) = spec.extension_rate {
-                            // An all-in modification rate: the extended
-                            // balance no longer floats.
-                            state.pool_state.rates[i] = extension_rate;
-                            state.pool_state.spread_bp[i] = None;
-                            state.pool_state.curve_indices[i] = None;
-                        }
-                        // An interest-only loan stays interest-only through the
-                        // extension; a level-pay loan keeps its schedule scaled
-                        // to the extended slice.
-                        if let Some(io) = state.pool_state.io_months[i].as_mut() {
-                            *io = io.saturating_add(spec.extension_months);
-                        }
-                        state.pool_state.level_payments[i] = state.pool_state.level_payments[i]
-                            .map(|payment| payment * extension_prob);
-                    }
-                    (extended, workout)
-                }
-                _ => (0.0, 0.0),
-            };
-            let balloon =
-                Money::from_model_value(performing_at_maturity - extended - workout, currency)?;
-            if !balloon.amount_decimal().is_zero() {
-                total_scheduled = total_scheduled.checked_add(balloon)?;
-            }
-            state.pool_state.balances[i] = extended;
+            settle_matured_asset(
+                state,
+                i,
+                balance_after_default,
+                delinquency.is_some(),
+                asset_recovery_rate,
+                request.pay_date,
+                &mut totals,
+            )?;
             continue;
         }
 
-        // This period's prepayment rate, resolved up-front alongside
-        // `period_mdr`: both are attrition channels that retire whole loans
-        // from the (rep-line) asset, and the contractual level payment below
-        // must scale by BOTH survival fractions.
+        // 3. Scheduled principal on post-default survivor
         let period_smm = if let Some(smm) = state.pool_state.smm_overrides[i] {
             period_mortality(smm, request.months_per_period)
         } else if let Some(smm) = request.asset_rates.smm(i) {
@@ -762,287 +965,62 @@ pub(super) fn calculate_pool_flows_with_rates(
         } else {
             global_period_smm
         };
-        // Cardholder payments retire principal at the monthly payment rate;
-        // the revolving period recycles them into new receivables.
         let period_smm = request.card.map_or(period_smm, |card| {
             period_mortality(
                 card.monthly_payment_rate.clamp(0.0, 1.0),
                 request.months_per_period,
             )
         });
+        let scheduled_principal = scheduled_principal_for_asset(
+            state,
+            i,
+            ScheduledPrincipalCtx {
+                rate,
+                balance,
+                performing_after,
+                attrition_frac,
+                period_smm,
+                prev_date: request.prev_date,
+                accrual_end: request.accrual_end,
+                months_per_period: request.months_per_period,
+                half_minor_unit: totals.half_minor_unit,
+                delinquency_model: request.delinquency,
+                delinquency: delinquency.as_ref(),
+            },
+        )?;
 
-        // Level-pay loans retain their contractual payment after prepayment;
-        // prepayment shortens the term rather than recasting the payment.
-        // Defaulted loans stop paying, so scale the frozen aggregate payment by
-        // the period survival fraction `(1 − period_mdr)`.
-        let scheduled_principal = if state.pool_state.is_amortizing[i] {
-            if !rate.is_finite() || rate <= -1.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "invalid amortization rate for pool asset '{}': {rate}",
-                    state.pool_state.ids[i]
-                )));
-            }
-            // Nominal periodic rate `rate × months/12` (US mortgage convention;
-            // matches mbs_passthrough/pricer.rs `wac / 12.0`).
-            let period_rate = rate * request.months_per_period / 12.0;
-            if !period_rate.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "invalid amortization math for pool asset '{}': rate={rate}, period_rate={period_rate}",
-                    state.pool_state.ids[i]
-                )));
-            }
-
-            // Resolve the frozen contractual level payment, computing it once
-            // on the first period the asset amortizes (period-native math:
-            // level_payment = P * r_p / (1 − (1+r_p)^−n_p)).
-            let months_per_period_u32 = request.months_per_period.round().max(1.0) as u32;
-            // Loan age at the period's opening, from origination (else the
-            // acquisition date, else the deal closing).
-            let origination = state.pool_state.origination_dates[i].unwrap_or(state.closing_date);
-            let age_months = if origination < request.prev_date {
-                origination.months_until(request.prev_date)?
-            } else {
-                0
-            };
-            // The schedule runs over the amortization term from origination
-            // (the unamortized balance pays as the balloon at maturity), or
-            // fully amortizes by maturity when no term is given.
-            let remaining_months = if request.accrual_end < state.pool_state.maturities[i] {
-                request
-                    .accrual_end
-                    .months_until(state.pool_state.maturities[i])?
-            } else {
-                0
-            };
-            let remaining_periods_f64 = f64::from(
-                crate::structured_credit::utils::amortization::remaining_schedule_periods(
-                    age_months,
-                    state.pool_state.amortization_term_months[i],
-                    remaining_months,
-                    months_per_period_u32,
-                ),
-            );
-            // No scheduled principal inside the interest-only window; the
-            // level payment is frozen when amortization starts.
-            let in_io_window = state.pool_state.io_months[i].is_some_and(|io| age_months < io);
-            if in_io_window {
-                0.0
-            } else {
-                let level_payment = match state.pool_state.level_payments[i] {
-                    Some(lp) => lp,
-                    None => {
-                        let lp =
-                            balance * level_payment_per_unit(period_rate, remaining_periods_f64);
-                        if !lp.is_finite() {
-                            return Err(finstack_quant_core::Error::Validation(format!(
-                                "invalid level payment for pool asset '{}': {lp}",
-                                state.pool_state.ids[i]
-                            )));
-                        }
-                        state.pool_state.level_payments[i] = Some(lp);
-                        lp
-                    }
-                };
-
-                // Defaulted loans' contractual payments terminate. Defaults are
-                // applied pro-rata across the (rep-line) asset, so the surviving
-                // pool's aggregate level payment scales by this period's survival
-                // fraction.
-                let mut surviving_payment = level_payment * (1.0 - attrition_frac);
-                if let (Some(model), Some((outcome, _))) = (request.delinquency, &delinquency) {
-                    // Cured loans resume their contractual payment; modified loans
-                    // return at the reduced coupon over the extended term.
-                    let per_unit = if performing_bop > 0.0 {
-                        level_payment / performing_bop
-                    } else {
-                        level_payment_per_unit(period_rate, remaining_periods_f64)
-                    };
-                    surviving_payment += outcome.cured * per_unit;
-                    if let Some(spec) = model.modification {
-                        let reduced_rate = (rate - spec.rate_reduction_bp / BASIS_POINTS_PER_UNIT)
-                            .max(0.0)
-                            * request.months_per_period
-                            / 12.0;
-                        let extended_periods = remaining_periods_f64
-                            + f64::from(spec.term_extension_months)
-                                / request.months_per_period.max(1.0);
-                        surviving_payment += outcome.modified
-                            * level_payment_per_unit(reduced_rate, extended_periods);
-                    }
-                }
-
-                // Prepaid loans' contractual payments terminate too. SMM is Single
-                // Monthly *Mortality* — the fraction of the rep-line that pays off
-                // in FULL and leaves the pool — so the aggregate level payment must
-                // scale by the prepayment survival fraction exactly as it does by
-                // the default survival fraction. This is the SIFMA/BMA pool
-                // convention (Fabozzi, "Handbook of Mortgage-Backed Securities"):
-                // scheduled principal is the underlying loan's amortization *rate*
-                // applied to the CURRENT pool balance, which is what scaling the
-                // payment alongside the balance reproduces. It also matches the
-                // reference implementation in `mbs_passthrough/pricer.rs`, which
-                // re-derives the payment from the current balance each period.
-                //
-                // Scaling only by default survival treats the rep-line as a SINGLE
-                // loan receiving perpetual curtailments: the payment stays flat
-                // while the balance shrinks, so the interest component falls faster
-                // than it should and scheduled principal is progressively
-                // overstated. Measured impact before this fix, on a 30y 6% pool at
-                // ~5.8% CPR: WAL 7.007y and full payoff at month 168, versus the
-                // correct 10.750y running to month 360 — a 35% WAL error. The two
-                // channels are applied multiplicatively because they attrit
-                // disjoint slices of the line (defaults off the BOP balance,
-                // prepayments off the post-scheduled remainder).
-                //
-                // `period_smm` scales the payment PERSISTED for future periods, not
-                // the one used for this period's scheduled principal: prepayments
-                // occur after scheduled principal in the period ordering, so the
-                // loans prepaying this period do make their scheduled payment.
-                state.pool_state.level_payments[i] =
-                    Some(surviving_payment * (1.0 - period_smm).clamp(0.0, 1.0));
-
-                // Scheduled principal = survivors' level payment − this period's
-                // interest on the surviving balance (interest + scheduled
-                // principal = level payment under the same nominal-rate
-                // convention). As the balance amortizes the interest portion
-                // shrinks and the principal portion grows — the correct level-pay
-                // profile. Bounded by the surviving balance so the loan never
-                // over-amortizes.
-                (surviving_payment - performing_after * period_rate)
-                    .max(0.0)
-                    .min(performing_after)
-            }
-        } else {
-            0.0
-        };
-        // The level payment and the balance follow different binary paths, so
-        // a payment that retires the loan can leave a residue of about 1e-10.
-        // A performing balance below half a minor unit is not money: the
-        // payment retires it, so no sub-cent balance reaches later periods or
-        // the notes' flows.
-        let residue = performing_after - scheduled_principal;
-        let scheduled_principal =
-            if scheduled_principal > 0.0 && residue > 0.0 && residue < half_minor_unit {
-                performing_after
-            } else {
-                scheduled_principal
-            };
-
-        // Admit each projected balance once. Their differences conserve par over
-        // the life of the asset, including its final balloon payment.
-        // Skip float→ASCII→Decimal round-trips when both scheduled principal and prepay are zero.
         let (open_cached, after_scheduled_cached) = if scheduled_principal != 0.0 {
             let open = Money::from_model_value(balance_after_default, currency)?;
             let after_scheduled =
                 Money::from_model_value(balance_after_default - scheduled_principal, currency)?;
-            total_scheduled = total_scheduled
+            totals.scheduled = totals
+                .scheduled
                 .checked_add(open.checked_sum_exact([after_scheduled.checked_neg()])?)?;
             (Some(open), Some(after_scheduled))
         } else {
             (None, None)
         };
 
-        // Scheduled principal arrears a curing balance repays this period.
-        let mut cured_arrears_principal = 0.0_f64;
-        if let (Some(model), Some((outcome, _))) = (request.delinquency, &delinquency) {
-            // Modified loans blend their coupon concession into the line.
-            if let Some(spec) = model.modification
-                && outcome.modified > 0.0
-                && performing_after > 0.0
-            {
-                let weight = (outcome.modified / performing_after).min(1.0);
-                if state.pool_state.curve_indices[i].is_some() {
-                    if let Some(spread) = state.pool_state.spread_bp[i].as_mut() {
-                        *spread -= spec.rate_reduction_bp * weight;
-                    }
-                } else {
-                    state.pool_state.rates[i] = (state.pool_state.rates[i]
-                        - spec.rate_reduction_bp / BASIS_POINTS_PER_UNIT * weight)
-                        .max(0.0);
-                }
-            }
-            // Arrears: the P&I the delinquent balance missed, owed by the
-            // borrower. The share that cures repays its arrears — the
-            // servicer's advances are reimbursed first and the rest reaches
-            // the trust — and the modified share has them forgiven. The
-            // charged-off share was written off above.
-            let missed_interest = delinquent_bop * rate * accrual_factor;
-            let missed_principal = if performing_after > 0.0 {
-                scheduled_principal * delinquent_bop / performing_after
+        let cured_arrears_principal =
+            if let (Some(model), Some(dlq)) = (request.delinquency, delinquency.as_ref()) {
+                settle_delinquency_arrears_and_advances(
+                    &mut state.pool_state,
+                    i,
+                    ArrearsAdvanceCtx {
+                        model,
+                        dlq,
+                        rate,
+                        accrual_factor,
+                        scheduled_principal,
+                    },
+                    &mut totals,
+                )?
             } else {
                 0.0
             };
-            let before = delinquent_bop + outcome.entered;
-            let survivor = 1.0 - charged_share;
-            let share_of_survivor = |amount: f64| {
-                if before > 0.0 && survivor > 0.0 {
-                    (amount / before / survivor).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                }
-            };
-            let cured_share = share_of_survivor(outcome.cured);
-            let modified_share = share_of_survivor(outcome.modified);
-            let pool_state = &mut state.pool_state;
-            // A cure brings the loan current: this period's missed P&I is
-            // part of what it repays.
-            pool_state.arrears_interest[i] += missed_interest;
-            pool_state.arrears_principal[i] += missed_principal;
-            let repaid_interest = pool_state.arrears_interest[i] * cured_share;
-            let repaid_principal = pool_state.arrears_principal[i] * cured_share;
-            let kept = (1.0 - cured_share - modified_share).max(0.0);
-            pool_state.arrears_interest[i] *= kept;
-            pool_state.arrears_principal[i] *= kept;
-            // Repaid scheduled principal amortizes the loan whether the cash
-            // reimburses the servicer or reaches the trust.
-            cured_arrears_principal = repaid_principal;
-            let repaid = repaid_interest + repaid_principal;
-            let reimbursed = repaid.min(pool_state.advances[i]);
-            pool_state.advances[i] -= reimbursed;
-            let to_trust = repaid - reimbursed;
-            if to_trust > 0.0 {
-                let interest_part = to_trust * repaid_interest / repaid;
-                total_interest = total_interest
-                    .checked_add(Money::from_model_value(interest_part, currency)?)?;
-                total_scheduled = total_scheduled
-                    .checked_add(Money::from_model_value(to_trust - interest_part, currency)?)?;
-            }
-            // Servicer advances of the P&I missed this period, capped by
-            // what the servicer deems recoverable on this loan.
-            if let AdvancingPolicy::PrincipalAndInterest {
-                recoverability_cap_pct,
-                ..
-            } = model.advancing
-            {
-                let delinquent_after =
-                    super::delinquency::delinquent_balance(&pool_state.delinquent[i]);
-                let missed = missed_interest + missed_principal;
-                let room = (recoverability_cap_pct / 100.0 * delinquent_after
-                    - pool_state.advances[i])
-                    .max(0.0);
-                let advanced = missed.min(room);
-                if advanced > 0.0 && missed > 0.0 {
-                    let advanced_interest = advanced * missed_interest / missed;
-                    total_interest = total_interest
-                        .checked_add(Money::from_model_value(advanced_interest, currency)?)?;
-                    total_scheduled = total_scheduled.checked_add(Money::from_model_value(
-                        advanced - advanced_interest,
-                        currency,
-                    )?)?;
-                    pool_state.advances[i] += advanced;
-                }
-            }
-        }
 
-        // Balance after default and scheduled amortization (performing part)
+        // 4. Prepayment on post-scheduled remainder
         let balance_after_sched = performing_after - scheduled_principal;
-
-        // Prepayment LAST: SMM applies to the survivor balance after
-        // scheduled principal (Intex/Moody's Analytics & SIFMA standard
-        // ordering: default on BOP balance → scheduled principal on the
-        // survivor → prepayment on the remainder). `period_smm` was resolved
-        // above so the contractual level payment could scale by it.
-        // A lockout blocks voluntary prepayment on the loan.
         let locked_out = state.pool_state.prepayment_penalty[i]
             .as_ref()
             .is_some_and(|penalty| penalty.locks_out(request.pay_date));
@@ -1064,10 +1042,10 @@ pub(super) fn calculate_pool_flows_with_rates(
                 },
             };
             let after_prepay = Money::from_model_value(balance_after_prepay, currency)?;
-            total_prepay = total_prepay
+            totals.prepay = totals
+                .prepay
                 .checked_add(after_scheduled.checked_sum_exact([after_prepay.checked_neg()])?)?;
         }
-        // Prepayment penalties reach the trust as interest.
         if let Some(penalty) = &state.pool_state.prepayment_penalty[i] {
             let curve = match penalty.discount_curve_id() {
                 Some(id) => Some(request.context.get_discount(id.as_str())?),
@@ -1081,17 +1059,12 @@ pub(super) fn calculate_pool_flows_with_rates(
                 curve.as_deref(),
             )?;
             if premium > 0.0 {
-                total_interest =
-                    total_interest.checked_add(Money::from_model_value(premium, currency)?)?;
+                totals.interest = totals
+                    .interest
+                    .checked_add(Money::from_model_value(premium, currency)?)?;
             }
         }
-
-        // Workout fee: the special servicer's cut of current-period performing
-        // P&I collected on a loan in special servicing at the period's opening
-        // (interest + scheduled principal + prepayment; excludes cured-arrears
-        // repayments routed via `to_trust`), taken from interest first, then
-        // scheduled principal, then prepayment.
-        if serviced_bop && request.special_servicing.workout > 0.0 {
+        if serviced_bop && totals.special_servicing.workout > 0.0 {
             let scheduled_collected = match (open_cached, after_scheduled_cached) {
                 (Some(open), Some(after)) => {
                     open.checked_sum_exact([after.checked_neg()])?.amount()
@@ -1099,18 +1072,21 @@ pub(super) fn calculate_pool_flows_with_rates(
                 _ => scheduled_principal,
             };
             let collected = interest.amount() + scheduled_collected + prepay_amt;
-            let fee = collected.max(0.0) * request.special_servicing.workout.clamp(0.0, 1.0);
+            let fee = collected.max(0.0) * totals.special_servicing.workout.clamp(0.0, 1.0);
             let from_interest = fee.min(interest.amount().max(0.0));
             let rem = fee - from_interest;
             let from_scheduled = rem.min(scheduled_collected.max(0.0));
             let from_prepay = (rem - from_scheduled).min(prepay_amt.max(0.0));
-            total_interest =
-                total_interest.checked_sub(Money::from_model_value(from_interest, currency)?)?;
-            total_scheduled =
-                total_scheduled.checked_sub(Money::from_model_value(from_scheduled, currency)?)?;
-            total_prepay =
-                total_prepay.checked_sub(Money::from_model_value(from_prepay, currency)?)?;
-            special_servicing_fees += fee;
+            totals.interest = totals
+                .interest
+                .checked_sub(Money::from_model_value(from_interest, currency)?)?;
+            totals.scheduled = totals
+                .scheduled
+                .checked_sub(Money::from_model_value(from_scheduled, currency)?)?;
+            totals.prepay = totals
+                .prepay
+                .checked_sub(Money::from_model_value(from_prepay, currency)?)?;
+            totals.special_servicing_fees += fee;
         }
 
         let new_balance = balance_after_prepay - cured_arrears_principal;
@@ -1119,27 +1095,18 @@ pub(super) fn calculate_pool_flows_with_rates(
 
     // Non-recoverable advances come off the top of the period's collections:
     // interest first, then scheduled principal, then prepayments.
-    if non_recoverable_advances > 0.0 {
-        let mut owed = non_recoverable_advances;
-        for total in [&mut total_interest, &mut total_scheduled, &mut total_prepay] {
+    if totals.non_recoverable_advances > 0.0 {
+        let mut owed = totals.non_recoverable_advances;
+        for total in [
+            &mut totals.interest,
+            &mut totals.scheduled,
+            &mut totals.prepay,
+        ] {
             let take = owed.min(total.amount().max(0.0));
             *total = total.checked_sub(Money::from_model_value(take, currency)?)?;
             owed -= take;
         }
     }
 
-    Ok(PoolFlows {
-        interest: total_interest,
-        scheduled_principal: total_scheduled,
-        prepayment: total_prepay,
-        default: total_default,
-        recovery: total_recovery,
-        workout_claims,
-        special_servicing_fees: if special_servicing_fees == 0.0 {
-            Money::zero(currency)
-        } else {
-            Money::from_model_value(special_servicing_fees, currency)?
-        },
-        ..PoolFlows::zero(currency)
-    })
+    totals.into_pool_flows()
 }

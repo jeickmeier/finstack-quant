@@ -718,9 +718,11 @@ impl AgencyCmo {
                 let defaults = crate::structured_credit::assumptions::embedded_registry()?
                     .cmo_collateral_defaults();
                 let wac = cmo.collateral_wac.unwrap_or(defaults.wac);
-                let pass_through = wac
-                    - defaults.servicing_fee_bp / BASIS_POINTS_PER_UNIT
-                    - defaults.guarantee_fee_bp / BASIS_POINTS_PER_UNIT;
+                let pass_through = assumed_pass_through_coupon(
+                    wac,
+                    defaults.servicing_fee_bp,
+                    defaults.guarantee_fee_bp,
+                );
                 (pass_through, cmo.waterfall.total_current_face()?.amount())
             }
         };
@@ -769,6 +771,14 @@ impl AgencyCmo {
         }
         Ok(())
     }
+}
+
+pub(crate) fn assumed_pass_through_coupon(
+    wac: f64,
+    servicing_fee_bp: f64,
+    guarantee_fee_bp: f64,
+) -> f64 {
+    wac - servicing_fee_bp / BASIS_POINTS_PER_UNIT - guarantee_fee_bp / BASIS_POINTS_PER_UNIT
 }
 
 impl finstack_quant_cashflows::CashflowScheduleSource for AgencyCmo {

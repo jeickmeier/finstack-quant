@@ -195,35 +195,27 @@ impl TrancheScenarioStats {
             .sqrt();
         let es = expected_shortfall(&mut self.losses, ES_CONFIDENCE);
 
-        let price_pct = if self.current_balance > f64::EPSILON {
-            mean_pv / self.current_balance * 100.0
-        } else {
-            0.0
-        };
-
-        Ok(TranchePricingResult::new(
-            self.tranche_id,
-            self.seniority,
-            Money::new(mean_pv, currency)?,
-        )
-        .with_price_pct(price_pct)
-        .with_subordination(self.attach_pct, self.detach_pct)
-        .with_risk_metrics(
-            Money::new(mean_loss, currency)?,
-            Money::new(loss_std, currency)?,
-            Money::new(es, currency)?,
-        )
-        .with_wal(if self.paths_with_principal > 0 {
+        let wal = if self.paths_with_principal > 0 {
             self.wal_sum / self.paths_with_principal as f64
         } else {
             0.0
-        })
-        .with_paths_with_principal(self.paths_with_principal)
-        .with_credit_duration(self.duration_sum / paths)
-        .with_draw_option_cost(Money::new(
-            self.option_cost_stats.get_mean()?.unwrap_or(0.0),
+        };
+        build_tranche_pricing_result(TranchePricingBuildArgs {
+            tranche_id: self.tranche_id,
+            seniority: self.seniority,
             currency,
-        )?))
+            current_balance: self.current_balance,
+            mean_pv,
+            attach_pct: self.attach_pct,
+            detach_pct: self.detach_pct,
+            mean_loss,
+            loss_std,
+            es,
+            wal,
+            paths_with_principal: self.paths_with_principal,
+            credit_duration: self.duration_sum / paths,
+            draw_option_cost: self.option_cost_stats.get_mean()?.unwrap_or(0.0),
+        })
     }
 }
 
@@ -348,23 +340,7 @@ impl ScenarioCollector {
             .iter()
             .map(|stats| stats.current_balance)
             .sum();
-        if notional > f64::EPSILON {
-            // `mean_pv` is the present value of all FUTURE cashflows
-            // from the valuation date, which is by definition the DIRTY price —
-            // it already contains the accrued portion of the next coupon.
-            // Assigning it to `clean_price` first and then copying to
-            // `dirty_price` had the labels backwards on the primary quantity.
-            //
-            // Clean = dirty − accrued. The deal-level stochastic result carries
-            // no per-tranche interest flows, so accrued cannot be computed here
-            // (the same constraint the accrued calculator documents). Rather than fabricate one, `clean_price` is set
-            // equal to dirty and flagged as UNADJUSTED: understating accrued by
-            // at most one period's interest, in a known direction, instead of
-            // silently mislabelling which of the two is authoritative. Use
-            // `tranche_metrics` for an accrued-adjusted clean price.
-            result.dirty_price = mean_pv / notional * 100.0;
-            result.clean_price = result.dirty_price;
-        }
+        set_headline_prices(&mut result, mean_pv, notional);
         result.pv_std_error = pv_stats.get_stderr()?.unwrap_or(f64::NAN);
         result.pv_confidence_interval =
             match (pv_stats.get_mean()?, pv_stats.get_ci_half_width(0.05)?) {
@@ -431,10 +407,7 @@ impl ScenarioCollector {
             .iter()
             .map(|t| t.current_balance.amount())
             .sum();
-        if notional > f64::EPSILON {
-            result.dirty_price = pv / notional * 100.0;
-            result.clean_price = result.dirty_price;
-        }
+        set_headline_prices(&mut result, pv, notional);
         result.pv_std_error = 0.0;
         result.pv_confidence_interval = (pv, pv);
         result.unfunded_draw_path_fraction = if output.unfunded_draws { 1.0 } else { 0.0 };
@@ -455,39 +428,84 @@ impl ScenarioCollector {
             .iter()
             .zip(by_idx)
             .map(|(tranche, metrics)| {
-                let current_balance = tranche.current_balance.amount();
-                let price_pct = if current_balance > f64::EPSILON {
-                    metrics.pv / current_balance * 100.0
-                } else {
-                    0.0
-                };
                 let (wal, paths_with_principal) = match metrics.wal {
                     Some(w) => (w, total_paths),
                     None => (0.0, 0),
                 };
-                Ok(TranchePricingResult::new(
-                    tranche.id.to_string(),
-                    tranche.seniority,
-                    Money::new(metrics.pv, currency)?,
-                )
-                .with_price_pct(price_pct)
-                .with_subordination(
-                    tranche.effective_attach_pct(),
-                    tranche.effective_detach_pct(),
-                )
-                .with_risk_metrics(
-                    Money::new(metrics.loss, currency)?,
-                    Money::new(0.0, currency)?,
-                    Money::new(metrics.loss, currency)?,
-                )
-                .with_wal(wal)
-                .with_paths_with_principal(paths_with_principal)
-                .with_credit_duration(metrics.duration)
-                .with_draw_option_cost(Money::new(metrics.option_cost, currency)?))
+                build_tranche_pricing_result(TranchePricingBuildArgs {
+                    tranche_id: tranche.id.to_string(),
+                    seniority: tranche.seniority,
+                    currency,
+                    current_balance: tranche.current_balance.amount(),
+                    mean_pv: metrics.pv,
+                    attach_pct: tranche.effective_attach_pct(),
+                    detach_pct: tranche.effective_detach_pct(),
+                    mean_loss: metrics.loss,
+                    loss_std: 0.0,
+                    es: metrics.loss,
+                    wal,
+                    paths_with_principal,
+                    credit_duration: metrics.duration,
+                    draw_option_cost: metrics.option_cost,
+                })
             })
             .collect::<Result<Vec<_>>>()?;
 
         Ok(result)
+    }
+}
+
+struct TranchePricingBuildArgs {
+    tranche_id: String,
+    seniority: TrancheSeniority,
+    currency: finstack_quant_core::currency::Currency,
+    current_balance: f64,
+    mean_pv: f64,
+    attach_pct: f64,
+    detach_pct: f64,
+    mean_loss: f64,
+    loss_std: f64,
+    es: f64,
+    wal: f64,
+    paths_with_principal: usize,
+    credit_duration: f64,
+    draw_option_cost: f64,
+}
+
+fn build_tranche_pricing_result(args: TranchePricingBuildArgs) -> Result<TranchePricingResult> {
+    let price_pct = if args.current_balance > f64::EPSILON {
+        args.mean_pv / args.current_balance * 100.0
+    } else {
+        0.0
+    };
+    Ok(TranchePricingResult::new(
+        args.tranche_id,
+        args.seniority,
+        Money::new(args.mean_pv, args.currency)?,
+    )
+    .with_price_pct(price_pct)
+    .with_subordination(args.attach_pct, args.detach_pct)
+    .with_risk_metrics(
+        Money::new(args.mean_loss, args.currency)?,
+        Money::new(args.loss_std, args.currency)?,
+        Money::new(args.es, args.currency)?,
+    )
+    .with_wal(args.wal)
+    .with_paths_with_principal(args.paths_with_principal)
+    .with_credit_duration(args.credit_duration)
+    .with_draw_option_cost(Money::new(args.draw_option_cost, args.currency)?))
+}
+
+/// Set deal-level dirty and clean price percentages per current note balance.
+///
+/// `mean_pv` is the present value of all future cashflows from the valuation
+/// date (dirty price). Because deal-level stochastic output carries no
+/// per-tranche interest flows, `clean_price` is set equal to `dirty_price`
+/// (unadjusted; use `tranche_metrics` for accrued-adjusted clean prices).
+fn set_headline_prices(result: &mut StochasticPricingResult, mean_pv: f64, notional: f64) {
+    if notional > f64::EPSILON {
+        result.dirty_price = mean_pv / notional * 100.0;
+        result.clean_price = result.dirty_price;
     }
 }
 
