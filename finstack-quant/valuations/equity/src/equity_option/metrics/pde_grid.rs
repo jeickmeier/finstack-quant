@@ -11,6 +11,8 @@
 //! model, a caller's replacement for the PDE pricer, an observed exercise or a
 //! price known in closed form. The caller then differences reprices.
 
+use std::sync::Arc;
+
 use crate::equity_option::EquityOption;
 use crate::equity_option::pricing::{
     EquityOptionHestonPdePricer, EquityOptionPdePricer, PdeGreeks,
@@ -31,6 +33,20 @@ use finstack_quant_valuations_core::metrics::{
 };
 use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricingDispatch};
 
+struct CachedSpotGreeks {
+    model: ModelKey,
+    curves: Arc<MarketContext>,
+    as_of: Date,
+    greeks: Option<PdeGreeks>,
+}
+
+struct CachedVolatilityGreeks {
+    curves: Arc<MarketContext>,
+    as_of: Date,
+    vol_bump_bits: u64,
+    greeks: Option<VolatilityGreeks>,
+}
+
 /// The selected model, when the registry prices it with the built-in pricer.
 fn built_in_model(context: &MetricContext) -> Option<ModelKey> {
     match context.clone_pricer_dispatch() {
@@ -39,6 +55,29 @@ fn built_in_model(context: &MetricContext) -> Option<ModelKey> {
             .then_some(model),
         PricingDispatch::InstrumentDefault => None,
     }
+}
+
+/// Cached delta and gamma for the context's base instrument, market, and date.
+pub(super) fn spot_greeks_cached(context: &mut MetricContext) -> Result<Option<PdeGreeks>> {
+    let Some(model) = built_in_model(context) else {
+        return Ok(None);
+    };
+    if let Some(cached) = context.ext::<CachedSpotGreeks>()
+        && cached.model == model
+        && Arc::ptr_eq(&cached.curves, &context.curves)
+        && cached.as_of == context.as_of
+    {
+        return Ok(cached.greeks);
+    }
+    let option: &EquityOption = context.instrument_as()?;
+    let greeks = spot_greeks(context, option, &context.curves, context.as_of)?;
+    context.set_ext(CachedSpotGreeks {
+        model,
+        curves: Arc::clone(&context.curves),
+        as_of: context.as_of,
+        greeks,
+    });
+    Ok(greeks)
 }
 
 /// Delta and gamma of `option` in `market` at `as_of`, for the whole trade.
@@ -82,39 +121,59 @@ pub(super) struct VolatilityGreeks {
 ///
 /// The Heston PDE does not read the Black volatility, so its reprices agree
 /// exactly and need no common grid.
-pub(super) fn volatility_greeks(context: &MetricContext) -> Result<Option<VolatilityGreeks>> {
+pub(super) fn volatility_greeks(context: &mut MetricContext) -> Result<Option<VolatilityGreeks>> {
     if built_in_model(context) != Some(ModelKey::PdeCrankNicolson1D) {
         return Ok(None);
+    }
+    let vol_bump = bump_config::resolve_greek_bumps(context)?.vol_bump_decimal;
+    let vol_bump_bits = vol_bump.to_bits();
+    if let Some(cached) = context.ext::<CachedVolatilityGreeks>()
+        && Arc::ptr_eq(&cached.curves, &context.curves)
+        && cached.as_of == context.as_of
+        && cached.vol_bump_bits == vol_bump_bits
+    {
+        return Ok(cached.greeks);
     }
     let option: &EquityOption = context.instrument_as()?;
     let (market, as_of) = (context.curves.as_ref(), context.as_of);
     let surface = &option.vol_surface_id;
     let lowest = active_minimum_vol(option, market, std::slice::from_ref(surface))?;
-    let Some(lowest) = lowest.filter(|volatility| *volatility > 0.0) else {
-        return Ok(None);
+    let greeks = if let Some(lowest) = lowest.filter(|volatility| *volatility > 0.0) {
+        let step = vol_bump.min(0.5 * lowest);
+        let pricer = EquityOptionPdePricer::default();
+        let (up, up_market) = bump_active_volatility(option, market, surface.as_str(), step)?;
+        match pricer.solve_grid(&up, &up_market, as_of, None)? {
+            Some(up) => {
+                let (down, down_market) =
+                    bump_active_volatility(option, market, surface.as_str(), -step)?;
+                match (
+                    pricer.solve_grid(option, market, as_of, Some(up.grid()))?,
+                    pricer.solve_grid(&down, &down_market, as_of, Some(up.grid()))?,
+                ) {
+                    (Some(base), Some(down)) => {
+                        let [up, base, down] = [up.greeks()?, base.greeks()?, down.greeks()?]
+                            .map(|greeks| in_scenario(option, greeks));
+                        let width = step * VOL_POINTS_PER_ABSOLUTE_VOL;
+                        Some(VolatilityGreeks {
+                            vanna: (up.delta - down.delta) / (2.0 * width),
+                            volga: (up.price - 2.0 * base.price + down.price) / (width * width),
+                        })
+                    }
+                    _ => None,
+                }
+            }
+            None => None,
+        }
+    } else {
+        None
     };
-    let step = bump_config::resolve_greek_bumps(context)?
-        .vol_bump_decimal
-        .min(0.5 * lowest);
-    let pricer = EquityOptionPdePricer::default();
-    let (up, up_market) = bump_active_volatility(option, market, surface.as_str(), step)?;
-    let Some(up) = pricer.solve_grid(&up, &up_market, as_of, None)? else {
-        return Ok(None);
-    };
-    let (down, down_market) = bump_active_volatility(option, market, surface.as_str(), -step)?;
-    let (Some(base), Some(down)) = (
-        pricer.solve_grid(option, market, as_of, Some(up.grid()))?,
-        pricer.solve_grid(&down, &down_market, as_of, Some(up.grid()))?,
-    ) else {
-        return Ok(None);
-    };
-    let [up, base, down] =
-        [up.greeks()?, base.greeks()?, down.greeks()?].map(|greeks| in_scenario(option, greeks));
-    let width = step * VOL_POINTS_PER_ABSOLUTE_VOL;
-    Ok(Some(VolatilityGreeks {
-        vanna: (up.delta - down.delta) / (2.0 * width),
-        volga: (up.price - 2.0 * base.price + down.price) / (width * width),
-    }))
+    context.set_ext(CachedVolatilityGreeks {
+        curves: Arc::clone(&context.curves),
+        as_of: context.as_of,
+        vol_bump_bits,
+        greeks,
+    });
+    Ok(greeks)
 }
 
 /// Change in value for a one percent spot move and a one point volatility move.

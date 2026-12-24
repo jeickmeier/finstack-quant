@@ -7,7 +7,7 @@
 //! recalibration. The PDE models read their second-order Greeks from solved
 //! grids (`pde_grid`); every other sensitivity reprices through the context.
 
-use super::pde_grid::{spot_greeks, volatility_greeks};
+use super::pde_grid::{spot_greeks_cached, volatility_greeks};
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::instruments::OptionGreekKind;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -54,7 +54,7 @@ pub(crate) fn selected_equity_greek(
     }
     match kind {
         OptionGreekKind::Delta | OptionGreekKind::Gamma => {
-            let greeks = spot_greeks(context, option, &context.curves, context.as_of)?;
+            let greeks = spot_greeks_cached(context)?;
             match (kind, greeks) {
                 (OptionGreekKind::Delta, Some(greeks)) => Ok(greeks.delta),
                 (_, Some(greeks)) => Ok(greeks.gamma),
