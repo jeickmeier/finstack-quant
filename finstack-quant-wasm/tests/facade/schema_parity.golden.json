@@ -2178,7 +2178,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
             "type_name": "GmmFit",
             "kind": "output",
-            "bytes": 4910
+            "bytes": 4907
           },
           {
             "path": "schemas/econ/1/gmm_spec.schema.json",
@@ -7271,7 +7271,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
             "type_name": "GmmFit",
             "kind": "output",
-            "bytes": 4910
+            "bytes": 4907
           },
           {
             "domain": "econ",

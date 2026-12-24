@@ -749,7 +749,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
-      "bytes": 4910,
+      "bytes": 4907,
       "kind": "output",
       "path": "schemas/econ/1/gmm_fit.schema.json",
       "summary": "Linear moment estimates with covariance and overidentification diagnostics.",
