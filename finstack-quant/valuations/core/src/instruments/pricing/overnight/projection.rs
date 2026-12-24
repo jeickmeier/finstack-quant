@@ -373,8 +373,6 @@ fn project_overnight_coupon_discount_identity(
     projection_from_compound_factor(compound_factor, accrual_year_fraction, fixing_date)
 }
 
-/// The day-count context for one interval of a coupon accruing to
-/// `accrual_end`: only an interval ending there inherits the coupon's
 /// Narrow `end_is_termination_date` to the final interval of `[_, accrual_end)`.
 ///
 /// Only an interval ending on `accrual_end` keeps the coupon's contractual

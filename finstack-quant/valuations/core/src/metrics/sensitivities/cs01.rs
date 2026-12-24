@@ -830,17 +830,6 @@ pub fn require_hazard_replay(
     })
 }
 
-/// Compute parallel quote-space CS01 through an explicit recalibration provider.
-///
-/// This is the common engine for direct pricer APIs and registered metrics. It
-/// owns the symmetric quote bumps, replay requests, error classification, and
-/// one-basis-point normalization; callers own only the bumped-hazard repricing
-/// closure.
-///
-/// # Errors
-///
-/// Returns an error when the hazard is not replayable, the bump is invalid,
-/// recalibration fails, or `revalue_raw` cannot price a bumped hazard curve.
 /// Bump size and CDS bootstrap convention shared by the parallel and
 /// key-rate quote-space CS01 engines.
 pub struct Cs01Request {
@@ -906,6 +895,28 @@ fn validate_bump_bp(bump_bp: f64) -> finstack_quant_core::Result<()> {
     Ok(())
 }
 
+/// Compute parallel quote-space CS01 through an explicit recalibration provider.
+///
+/// This is the common engine for direct pricer APIs and registered metrics. It
+/// owns the symmetric quote bumps, replay requests, error classification, and
+/// one-basis-point normalization; callers own only the bumped-hazard repricing
+/// closure.
+///
+/// # Arguments
+///
+/// * `provider` - Recalibration backend used to rebuild the hazard curve after
+///   symmetric par-spread quote bumps.
+/// * `hazard` - Replayable base hazard curve whose calibration quotes are bumped.
+/// * `source_market` - Market context used as the source for hazard recalibration.
+/// * `target_market` - Market context supplying ancillary curves for the request.
+/// * `request` - Bump size in basis points and CDS bootstrap conventions.
+/// * `revalue_raw` - Callback returning the unrounded instrument PV for a bumped
+///   hazard curve.
+///
+/// # Errors
+///
+/// Returns an error when the hazard is not replayable, the bump is invalid,
+/// recalibration fails, or `revalue_raw` cannot price a bumped hazard curve.
 pub fn compute_parallel_cs01_with_provider_raw<RevalFn>(
     provider: &dyn crate::recalibration::RecalibrationProvider,
     hazard: Arc<HazardCurve>,
@@ -1297,6 +1308,22 @@ fn missing_credit_curve_error(
     ))
 }
 
+/// Resolve an instrument's hazard and optional discount curve identifiers for CS01.
+///
+/// # Arguments
+///
+/// * `instrument` - Instrument whose declared credit and discount curve
+///   dependencies are inspected.
+/// * `empty_credit_curve_zero` - When `true`, returns `Ok(None)` if the
+///   instrument declares no credit curve so callers can report zero; when
+///   `false`, returns a validation error.
+/// * `metric_name` - Metric label embedded in the missing-credit-curve error
+///   message (for example, `"CS01"` or `"bucketed CS01"`).
+///
+/// # Errors
+///
+/// Returns a validation error if dependency extraction fails, or when no credit
+/// curve is declared and `empty_credit_curve_zero` is `false`.
 pub fn resolve_optional_cs01_curves(
     instrument: &dyn Instrument,
     empty_credit_curve_zero: bool,
@@ -1396,14 +1423,13 @@ impl GenericBucketedCs01 {
     where
         RevalFn: FnMut(&MarketContext) -> finstack_quant_core::Result<f64>,
     {
-        let (hazard_id, discount_id) = resolve_optional_cs01_curves(
-            context.instrument.as_ref(),
-            false,
-            "CS01",
-        )?
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation("CS01 requires a credit curve identifier".into())
-        })?;
+        let (hazard_id, discount_id) =
+            resolve_optional_cs01_curves(context.instrument.as_ref(), false, "bucketed CS01")?
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "bucketed CS01 requires a credit curve identifier".into(),
+                    )
+                })?;
 
         let defaults = bump_config::resolve(context)?;
         let bump_bp = defaults.credit_spread_bump_bp;

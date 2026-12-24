@@ -111,7 +111,6 @@ pub struct LeveredRealEstateEquity {
 
     /// Attributes for tagging and scenarios.
     #[builder(default)]
-    /// Attributes for scenario selection and tagging
     pub attributes: Attributes,
 }
 

@@ -959,7 +959,7 @@
       "bytes": 1193664,
       "kind": "input",
       "path": "schemas/instruments/1/instrument.schema.json",
-      "summary": "The seventy-branch union of every instrument type. Prefer the per-type schema beside it: this document is too large to hand to a model.",
+      "summary": "The seventy-nine-branch union of every instrument type. Prefer the per-type schema beside it: this document is too large to hand to a model.",
       "title": "Finstack Quant Instrument",
       "type_name": "InstrumentEnvelope"
     },

@@ -18,7 +18,7 @@
 // Allow expect() in doc tests (they are test code)
 #![doc(test(attr(allow(clippy::expect_used))))]
 
-//! Financial-instrument pricing, risk, calibration, and cashflow analysis.
+//! Financial-instrument pricing, risk, and cashflow analysis.
 //!
 //! Instruments implement [`crate::instruments::Instrument`], consume market data from
 //! [`finstack_quant_core::market_data::context::MarketContext`], and dispatch through registered pricing
