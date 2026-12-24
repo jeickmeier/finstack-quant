@@ -1035,3 +1035,35 @@ fn tree_greeks_avoid_unrequested_stochastic_shocks_and_roll_to_intrinsic() {
     // The one-day 10% ITM call has negligible vega over the first vol point.
     assert!(result.metric(MetricId::Vega).expect("vega").abs() < 1e-8);
 }
+
+#[test]
+fn exercised_thirty360_month_end_greeks_are_finite() {
+    let as_of = date(2025, 1, 30);
+    let jan_31 = date(2025, 1, 31);
+    let feb_15 = date(2025, 2, 15);
+    let curves = market(as_of, 110.0, 0.20, 0.05, 0.0);
+
+    for settlement in [SettlementType::Cash, SettlementType::Physical] {
+        let mut opt = option(as_of, OptionType::Call, ExerciseStyle::European);
+        opt.day_count = DayCount::Thirty360;
+        opt.settlement = settlement;
+        opt.quantity = 10.0;
+        opt.exercise = Some(EquityOptionExercise::new(as_of, 110.0, jan_31, true));
+        let g = compute_greeks(&opt, &curves, as_of).expect("exercised 30/360 greeks");
+        assert!(g.delta.is_finite() && g.gamma.is_finite() && g.vega.is_finite());
+        assert_eq!(g.rho, 0.0);
+        assert_eq!(g.theta, 0.0);
+    }
+
+    // Physical settlement with t > 0 but a discrete dividend on Jan 31 (dt == 0 under Thirty360).
+    let mut opt = option(as_of, OptionType::Call, ExerciseStyle::European);
+    opt.day_count = DayCount::Thirty360;
+    opt.settlement = SettlementType::Physical;
+    opt.quantity = 10.0;
+    opt.discrete_dividends = vec![(jan_31, 1.5)];
+    opt.exercise = Some(EquityOptionExercise::new(as_of, 110.0, feb_15, true));
+    let g = compute_greeks(&opt, &curves, as_of).expect("exercised 30/360 div greeks");
+    assert!(g.delta.is_finite());
+    assert!(g.rho.is_finite());
+    assert!(g.theta.is_finite());
+}
