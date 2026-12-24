@@ -1,6 +1,7 @@
 //! Reusable instrument preparation for the WASM valuation worker.
 
-use super::engine::{PriceRequest, cashflows_prepared, metric_pricing_patch};
+use super::cashflows::cashflows_prepared;
+use super::engine::{PriceRequest, metric_pricing_patch};
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::input::{
     from_js_json, invalid_type, js_set_object_prop, js_string, json_text, opt_from_js_json,
