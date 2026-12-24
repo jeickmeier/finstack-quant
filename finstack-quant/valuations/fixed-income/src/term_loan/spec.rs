@@ -85,16 +85,18 @@ use super::super::loan_terms::{
 ///
 /// # Examples
 ///
-/// ```text
-/// use finstack_quant_valuations_fixed_income::term_loan::OidPolicy;
-/// use finstack_quant_core::money::Money;
+/// ```rust
 /// use finstack_quant_core::currency::Currency;
+/// use finstack_quant_core::money::Money;
+/// use finstack_quant_valuations_fixed_income::term_loan::OidPolicy;
+/// use rust_decimal::Decimal;
 ///
-/// // 2% OID withheld from proceeds
-/// let oid = OidPolicy::WithheldBp(dec!(200));  // 200 bp = 2%
+/// // 2% OID withheld from proceeds (200 bp = 2%).
+/// let oid = OidPolicy::WithheldBp(Decimal::from(200));
 ///
-/// // $50,000 fixed OID
+/// // $50,000 fixed OID.
 /// let oid_fixed = OidPolicy::WithheldAmount(Money::from((50_000_i64, Currency::USD)));
+/// # let _ = (oid, oid_fixed);
 /// ```
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -163,11 +165,12 @@ pub enum CommitmentFeeBase {
 ///
 /// # Examples
 ///
-/// ```text
-/// use finstack_quant_valuations_fixed_income::term_loan::spec::*;
-/// use finstack_quant_core::money::Money;
+/// ```rust
 /// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_core::dates::create_date;
+/// use finstack_quant_core::money::Money;
+/// use finstack_quant_valuations_fixed_income::term_loan::spec::{CommitmentFeeBase, DdtlSpec};
+/// use rust_decimal::Decimal;
 /// use time::Month;
 ///
 /// # fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -177,11 +180,12 @@ pub enum CommitmentFeeBase {
 ///     availability_end: create_date(2026, Month::January, 1)?,
 ///     draws: vec![],
 ///     commitment_steps: vec![],
-///     usage_fee_bp: dec!(50),        // 50 bp usage fee
-///     commitment_fee_bp: dec!(25),   // 25 bp commitment fee
+///     usage_fee_bp: Decimal::from(50),
+///     commitment_fee_bp: Decimal::from(25),
 ///     fee_base: CommitmentFeeBase::Undrawn,
 ///     oid_policy: None,
 /// };
+/// # let _ = ddtl;
 /// # Ok(())
 /// # }
 /// ```
@@ -447,9 +451,9 @@ impl<'de> serde::Deserialize<'de> for LoanCall {
 ///
 /// # Examples
 ///
-/// ```text
-/// use finstack_quant_valuations_fixed_income::term_loan::{LoanCallSchedule, LoanCall};
+/// ```rust
 /// use finstack_quant_core::dates::create_date;
+/// use finstack_quant_valuations_fixed_income::term_loan::{LoanCall, LoanCallSchedule, LoanCallType};
 /// use time::Month;
 ///
 /// # fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -458,17 +462,21 @@ impl<'de> serde::Deserialize<'de> for LoanCall {
 ///         LoanCall {
 ///             date: create_date(2027, Month::January, 15)?,
 ///             price_pct_of_par: 103.0,  // 3% premium in year 2
+///             call_type: LoanCallType::Hard,
 ///         },
 ///         LoanCall {
 ///             date: create_date(2028, Month::January, 15)?,
 ///             price_pct_of_par: 101.5,  // 1.5% premium in year 3
+///             call_type: LoanCallType::Hard,
 ///         },
 ///         LoanCall {
 ///             date: create_date(2029, Month::January, 15)?,
 ///             price_pct_of_par: 100.0,  // At par thereafter
+///             call_type: LoanCallType::Hard,
 ///         },
 ///     ],
 /// };
+/// # let _ = schedule;
 /// # Ok(())
 /// # }
 /// ```

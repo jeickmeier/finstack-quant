@@ -294,8 +294,7 @@ fn test_mc_oas_at_model_price() {
     };
     // Clean points calculated offline from seed 365852817629753305 rate
     // observations with the annuity-ratio method, January 2024 being PSA
-    // month 1 (.plans/notebook-analyst-remediation/psa-references/t_mc_replay.py replays the dumped
-    // Hull-White paths). A zero-spread quote should recover zero within the
+    // month 1. A zero-spread quote should recover zero within the
     // Brent spread tolerance.
     let oas =
         calculate_mc_oas(&mbs, 91.514_922_636_846_12, &market, as_of, &config).expect("mc oas");

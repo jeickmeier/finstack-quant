@@ -140,8 +140,8 @@ pub struct TermLoan {
     pub frequency: Tenor,
 
     /// Quote compounding of the discount margin, z-spread and OAS (pricing,
-    /// quote inversion and CS01), stated independently of `frequency`
-    /// (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
+    /// quote inversion and CS01), stated independently of `frequency`.
+    /// Required: there is no default.
     pub quote_compounding: finstack_quant_core::math::Compounding,
 
     /// Day count convention
@@ -149,8 +149,7 @@ pub struct TermLoan {
 
     /// Annual basis of this loan's yield quotes (yield to maturity, call and
     /// worst) and of its effective-interest-rate accretion, separate from the
-    /// coupon accrual `day_count` (resolution O11, record
-    /// CORE-CONVENTIONS-017 #12). Required: there is no default basis.
+    /// coupon accrual `day_count`. Required: there is no default basis.
     pub yield_basis: finstack_quant_valuations_core::metrics::returns::YieldBasis,
 
     /// Business day convention
@@ -169,7 +168,7 @@ pub struct TermLoan {
     /// Discount curve identifier
     pub discount_curve_id: CurveId,
 
-    /// Optional credit curve identifier (defaults to discount_curve_id if None)
+    /// Optional credit curve identifier (explicit opt-in only; no fallback to `discount_curve_id`)
     pub credit_curve_id: Option<CurveId>,
 
     /// Scheduled principal amortization (the shared cashflows

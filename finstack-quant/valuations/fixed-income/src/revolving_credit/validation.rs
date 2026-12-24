@@ -107,17 +107,6 @@ impl RevolvingCredit {
     /// # Errors
     ///
     /// Returns a validation error describing the first failed check.
-    ///
-    /// # Example
-    ///
-    /// ```text
-    /// let facility = RevolvingCredit::builder()
-    ///     .id("RCF-001".into())
-    ///     // ... other fields ...
-    ///     .recovery_rate(0.40)
-    ///     .build()?;
-    /// facility.validate()?; // Validates all parameters
-    /// ```
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         use super::MAX_RECOVERY_RATE;
 

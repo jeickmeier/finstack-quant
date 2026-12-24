@@ -479,20 +479,6 @@ fn spread_value(
 ///
 /// Option-adjusted spread in decimal (for example, `0.01` for 100 bp) on
 /// `config.oas_compounding`.
-///
-/// # Example
-///
-/// ```text
-/// use finstack_quant_valuations_fixed_income::mbs_passthrough::{
-///     AgencyMbsPassthrough,
-///     metrics::mc_oas::{calculate_mc_oas, McOasConfig},
-/// };
-///
-/// let mbs = AgencyMbsPassthrough::example().unwrap();
-/// let config = McOasConfig { num_paths: 1024, ..McOasConfig::resolve(&mbs)? };
-/// let oas = calculate_mc_oas(&mbs, 98.5, &market, as_of, &config)?;
-/// println!("MC OAS: {:.0} bp", oas * 10_000.0);
-/// ```
 pub(crate) fn calculate_mc_oas(
     mbs: &AgencyMbsPassthrough,
     market_price_pct: f64,
@@ -598,7 +584,7 @@ mod production_mortgage_audit {
             .expect("insert market curve");
         // Offline 12-month annuity-ratio projection at 100 PSA (January
         // 2024 is PSA month 1), flat zero rates and 14 days of 30/360
-        // accrued, in clean price points (.plans/notebook-analyst-remediation/psa-references/t_mc_deterministic.py).
+        // accrued, in clean price points.
         let clean = 102.021_272_042_840_27;
         let config = McOasConfig {
             num_paths: 2,

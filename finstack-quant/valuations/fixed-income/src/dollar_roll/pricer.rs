@@ -145,8 +145,8 @@ mod tests {
 
         // Offline annuity-ratio valuation at 100 PSA on the linear
         // discount-factor curve, each leg's settlement month being PSA
-        // month 1 (.plans/notebook-analyst-remediation/psa-references/t_dollar_roll.py). Opening front and back marks
-        // are $368,646.271358 and $420,582.192510. USD microdollar bound.
+        // month 1. Opening front and back marks are $368,646.271358 and
+        // $420,582.192510. USD microdollar bound.
         let expected = 5.692_231_603_284_157;
         assert!(
             (theta - expected).abs() < 1e-6,

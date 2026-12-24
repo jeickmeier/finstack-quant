@@ -333,8 +333,8 @@ mod tests {
         });
         // Offline annuity-ratio projection for the SIFMA March 2027
         // settlement, linear DF curve and a seven-day forward roll; the
-        // generic pool's settlement month is PSA month 1
-        // (.plans/notebook-analyst-remediation/psa-references/t_tba.py). USD changes use the same rounding allowance.
+        // generic pool's settlement month is PSA month 1. USD changes use
+        // the same rounding allowance.
         let change = 285.048_886_118_456_7;
         for (metric, expected) in [
             (MetricId::Theta, change),
@@ -499,8 +499,8 @@ mod production_mortgage_audit {
         assert_eq!(flows[0].period_start, as_of);
         // Undiscounted annuity-ratio projection on $10m, 4.5% WAC,
         // 4% coupon and 100 PSA (March 2026 is PSA month 1), net of the
-        // 98.5 invoice plus 10 days of 30/360 accrued
-        // (.plans/notebook-analyst-remediation/psa-references/t_tba_owns.py). Tolerance covers USD summation roundoff.
+        // 98.5 invoice plus 10 days of 30/360 accrued. Tolerance covers USD
+        // summation roundoff.
         let expected = 4_516_867.136_391_47;
         let pv = price_tba(&tba, &market, as_of).expect("pv").amount();
         assert!((pv - expected).abs() < 1e-7, "pv={pv}, expected={expected}");

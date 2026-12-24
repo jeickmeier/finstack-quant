@@ -36,8 +36,7 @@ impl ReplayTemplate {
         let floating_spec = bond.cashflow_spec.floating_coupon_spec();
         // One group per accrual interval: a split coupon's cash row and its
         // PIK row share the interval, and the PIK row is dated at its
-        // capitalization rather than the cash payment (record
-        // CORE-CONVENTIONS-015 #6).
+        // capitalization rather than the cash payment.
         let mut dynamic_groups = BTreeMap::<(Date, Date), FloatingBuild>::new();
         let mut dynamic_flow_indices = BTreeSet::new();
         if let Some(spec) = floating_spec {
