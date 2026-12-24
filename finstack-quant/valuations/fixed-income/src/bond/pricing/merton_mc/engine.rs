@@ -1344,7 +1344,16 @@ impl MertonMcEngine {
         reference: &Benchmark,
     ) -> Result<f64> {
         let (notional, maturity_years) = (terms.notional, terms.maturity_years);
+        let rf_pv = reference.pv;
+        if !target_pv.is_finite() || !rf_pv.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Merton effective spread inputs must be finite".into(),
+            ));
+        }
         if target_pv <= 0.0 || maturity_years <= 0.0 {
+            return Ok(0.0);
+        }
+        if target_pv >= rf_pv {
             return Ok(0.0);
         }
         let pv_at = |s: f64| -> Result<f64> {
@@ -1355,31 +1364,63 @@ impl MertonMcEngine {
                     Ok(pv + amount * z_spread_discount_factor(df, t, s, terms.quote_compounding)?)
                 })
         };
-        let rf_pv = reference.pv;
-        if target_pv >= rf_pv {
+        let objective = |s: f64| pv_at(s).map(|pv| pv - target_pv);
+        let f_zero = objective(0.0)?;
+        if !f_zero.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Merton effective spread objective is non-finite at zero spread".into(),
+            ));
+        }
+        if f_zero <= 0.0 {
             return Ok(0.0);
         }
 
-        // Newton-Raphson with ZCB-approximation initial guess
-        let mut s = (rf_pv / target_pv).ln() / maturity_years;
-        let bump = 1e-4;
-        for _ in 0..50 {
-            let pv = pv_at(s)?;
-            let f = pv - target_pv;
-            if f.abs() < 1e-10 * notional {
-                break;
-            }
-            let pv_up = pv_at(s + bump)?;
-            let dpv = (pv_up - pv) / bump;
-            if dpv.abs() < 1e-15 {
-                break;
-            }
-            s -= f / dpv;
-            if s < 0.0 {
-                s = 0.0;
-            }
+        // Start from the ZCB-approximation spread and double until the
+        // objective crosses zero or a finite bound is exhausted.
+        let mut hi = ((rf_pv / target_pv).ln() / maturity_years).max(0.01);
+        if !hi.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Merton effective spread initial upper bound is non-finite".into(),
+            ));
         }
-        Ok(s * 10_000.0)
+        let mut f_hi = objective(hi)?;
+        for _ in 0..32 {
+            if !f_hi.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Merton effective spread objective is non-finite while bracketing".into(),
+                ));
+            }
+            if f_hi <= 0.0 {
+                break;
+            }
+            hi *= 2.0;
+            if !hi.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Merton effective spread could not bracket the target PV".into(),
+                ));
+            }
+            f_hi = objective(hi)?;
+        }
+        if f_hi > 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Merton effective spread could not bracket the target PV".into(),
+            ));
+        }
+
+        let spread = if f_hi == 0.0 {
+            hi
+        } else {
+            finstack_quant_core::math::solver::BrentSolver::new(1e-12, 100)?
+                .solve_in_bracket(objective, 0.0, hi)?
+        };
+        let pv = pv_at(spread)?;
+        let tol = target_pv.abs().max(notional * 1e-12) * 1e-8;
+        if !spread.is_finite() || !pv.is_finite() || (pv - target_pv).abs() > tol {
+            return Err(finstack_quant_core::Error::Validation(
+                "Merton effective spread solve did not converge to the target PV".into(),
+            ));
+        }
+        Ok(spread * 10_000.0)
     }
 }
 

@@ -1555,3 +1555,34 @@ fn workspace_bytes_is_independent_of_host_thread_count() {
         expected_small
     );
 }
+
+#[test]
+fn solve_effective_spread_converges_and_rejects_invalid_or_unbracketable_targets() {
+    let terms = MertonBondTerms {
+        notional: 100.0,
+        maturity_years: 5.0,
+        accrued: 0.0,
+        coupons: Vec::new(),
+        calendar: None,
+        quote_compounding: Compounding::Continuous,
+    };
+    // Single 5Y zero-coupon payment of 100 with flat df=1.0:
+    // target_pv = 100 * exp(-0.15 * 5) = 47.23665527410147 corresponds to exactly 1500 bp.
+    let single = Benchmark {
+        payments: vec![(5.0, 1.0, 100.0)],
+        pv: 100.0,
+    };
+    let spread = MertonMcEngine::solve_effective_spread(&terms, 47.236_655_274_101_47, &single)
+        .expect("distressed continuous zero-coupon spread must converge");
+    assert!((spread - 1_500.0).abs() < 1e-6, "got {spread} bp");
+
+    // Non-finite target must fail instead of returning Ok(NaN).
+    assert!(MertonMcEngine::solve_effective_spread(&terms, f64::NAN, &single).is_err());
+
+    // Target strictly below a t=0 payment cannot be reached by any finite spread.
+    let unbracketable = Benchmark {
+        payments: vec![(0.0, 1.0, 50.0), (5.0, 1.0, 50.0)],
+        pv: 100.0,
+    };
+    assert!(MertonMcEngine::solve_effective_spread(&terms, 40.0, &unbracketable).is_err());
+}
