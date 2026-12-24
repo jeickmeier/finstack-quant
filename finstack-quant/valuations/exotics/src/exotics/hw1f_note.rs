@@ -224,7 +224,8 @@ impl<N: Hw1fNote> Pricer for Hw1fNotePricer<N> {
                 PricingError::from_core(
                     e,
                     PricingErrorContext::from_instrument(instrument)
-                        .model(ModelKey::MonteCarloHullWhite1F),
+                        .model(ModelKey::MonteCarloHullWhite1F)
+                        .curve_ids(note.error_curve_ids()),
                 )
             })
     }
