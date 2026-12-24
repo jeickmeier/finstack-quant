@@ -68,6 +68,20 @@ impl JsAssetBackedFacility {
     /// (mirrors Rust `AssetBackedFacility::synthesized_deal`): facility note
     /// plus residual, borrowing-base test, reinvestment window,
     /// early-amortization rules and the term-out call.
+    /// @returns Typed `StructuredCredit` handle ready for pricing or tranche analytics.
+    /// @throws Error - Throws with kind `validation` if the facility or the synthetic deal fails validation.
+    #[wasm_bindgen(js_name = synthesizedDeal)]
+    pub fn synthesized_deal(
+        &self,
+    ) -> Result<super::super::structured::JsStructuredCredit, JsValue> {
+        let inner = self.inner.synthesized_deal().map_err(to_js_err)?;
+        Ok(super::super::structured::JsStructuredCredit { inner })
+    }
+
+    /// The two-class structured-credit deal the engine runs for this facility
+    /// (mirrors Rust `AssetBackedFacility::synthesized_deal`): facility note
+    /// plus residual, borrowing-base test, reinvestment window,
+    /// early-amortization rules and the term-out call.
     /// @returns Canonical `finstack_quant.instrument/1` envelope JSON of type `structured_credit`, accepted by `priceInstrument`.
     /// @throws Error - Throws with kind `validation` if the facility or the synthetic deal fails validation.
     #[wasm_bindgen(js_name = synthesizedDealJson)]
