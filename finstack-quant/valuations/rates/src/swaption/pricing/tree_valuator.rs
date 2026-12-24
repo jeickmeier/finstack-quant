@@ -63,7 +63,8 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
             ));
         }
 
-        model.validate_reuse(discount_curve, as_of, swaption.time_to_maturity(as_of)?)?;
+        model.validate_curve_match(discount_curve, as_of)?;
+        model.validate_horizon(swaption.time_to_maturity(as_of)?)?;
         let tree = model.tree();
         let exercise_times = swaption.exercise_times(as_of)?;
         let exercise_steps: FxHashSet<usize> = exercise_times
@@ -86,7 +87,7 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
                 crate::swaption::CashSettlementMethod::default(),
                 false,
             )?;
-            model.validate_reuse(discount_curve, as_of, flows.horizon())?;
+            model.validate_horizon(flows.horizon())?;
             exercise_cashflows.insert(step, flows);
         }
         let strike = swaption.strike_f64()?;
