@@ -3,6 +3,7 @@
 import csv
 from datetime import date
 import json
+import math
 import os
 from pathlib import Path
 
@@ -272,5 +273,22 @@ def test_bhccn_callable_bond_uses_archived_quotes() -> None:
     assert expected["embedded_option_value"] == -19_800.0
 
     market = calibrate(fixture["market"]["envelope"]).market
-    result = price_instrument(instrument, market, as_of, model=fixture["model"], metrics=["ytm"])
+    result = price_instrument(instrument, market, as_of, model=fixture["model"], metrics=["ytm", "oas"])
     assert result.metrics["ytm"] == pytest.approx(expected["ytm"], abs=fixture["tolerances"]["ytm"]["abs"], rel=0)
+    oas = result.metrics["oas"]
+    assert math.isfinite(oas), f"non-finite BHCCN OAS: {oas!r}"
+    oas_tol = fixture["tolerances"]["oas"]["abs"]
+    oas_diff = abs(oas - expected["oas"])
+    strict = os.getenv("GOLDEN_IGNORE_NON_EXECUTABLE", "").strip().lower() in {"1", "true", "yes", "on"}
+    if strict:
+        assert oas == pytest.approx(expected["oas"], abs=oas_tol, rel=0)
+    else:
+        ledger_path = BLOOMBERG.parents[2] / "known_non_executable.json"
+        ledger = json.loads(ledger_path.read_text())
+        fixture_rel = "pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json"
+        entry = next(item for item in ledger["fixtures"] if item["path"] == fixture_rel)
+        oas_ceiling = next(m["max_abs_diff"] for m in entry["metrics"] if m["metric"] == "oas")
+        assert oas_diff <= oas_ceiling, f"BHCCN OAS diff {oas_diff} exceeds ledger ceiling {oas_ceiling}"
+        assert oas_diff > oas_tol, (
+            f"BHCCN OAS now passes tolerance ({oas_diff} <= {oas_tol}); remove stale ledger entry"
+        )
