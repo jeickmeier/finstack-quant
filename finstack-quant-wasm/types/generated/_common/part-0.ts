@@ -11331,7 +11331,7 @@ export interface TermLoan {
    */
   covenants?: TermLoanCovenantEvents | null;
   /**
-   * Optional credit curve identifier (defaults to discount_curve_id if None)
+   * Optional credit curve identifier (explicit opt-in only; no fallback to `discount_curve_id`)
    */
   credit_curve_id?: Id | null;
   /**
@@ -11392,8 +11392,8 @@ export interface TermLoan {
   prepayment_application_order?: PrepaymentApplicationOrder;
   /**
    * Quote compounding of the discount margin, z-spread and OAS (pricing,
-   * quote inversion and CS01), stated independently of `frequency`
-   * (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
+   * quote inversion and CS01), stated independently of `frequency`.
+   * Required: there is no default.
    */
   quote_compounding: Compounding;
   /**
@@ -11427,8 +11427,7 @@ export interface TermLoan {
   /**
    * Annual basis of this loan's yield quotes (yield to maturity, call and
    * worst) and of its effective-interest-rate accretion, separate from the
-   * coupon accrual `day_count` (resolution O11, record
-   * CORE-CONVENTIONS-017 #12). Required: there is no default basis.
+   * coupon accrual `day_count`. Required: there is no default basis.
    */
   yield_basis: YieldBasis;
 }

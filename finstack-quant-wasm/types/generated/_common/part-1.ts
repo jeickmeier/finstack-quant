@@ -7475,7 +7475,6 @@ export interface LeveredRealEstateEquity {
   asset: RealEstateAsset;
   /**
    * Attributes for tagging and scenarios.
-   * Attributes for scenario selection and tagging
    */
   attributes: Attributes;
   /**

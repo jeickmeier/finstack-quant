@@ -3898,8 +3898,8 @@ export interface NdfTradeDateParams {
    */
   domestic_discount_curve_id: _common.Id;
   /**
-   * Joint business days from fixing to maturity (typically 2); a negative
-   * value places the fixing after maturity's unadjusted date.
+   * Joint business days from fixing to maturity (typically 2); must be
+   * non-negative (negative values are rejected by validation).
    */
   fixing_offset_days: number;
   /**

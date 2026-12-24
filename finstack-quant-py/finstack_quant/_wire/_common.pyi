@@ -21480,7 +21480,7 @@ class TermLoanDict(TypedDict):
     """
     credit_curve_id: NotRequired[Id | None]
     """
-    Optional credit curve identifier (defaults to discount_curve_id if None)
+    Optional credit curve identifier (explicit opt-in only; no fallback to `discount_curve_id`)
     """
     currency: Currency
     """
@@ -21541,8 +21541,8 @@ class TermLoanDict(TypedDict):
     quote_compounding: Compounding
     """
     Quote compounding of the discount margin, z-spread and OAS (pricing,
-    quote inversion and CS01), stated independently of `frequency`
-    (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
+    quote inversion and CS01), stated independently of `frequency`.
+    Required: there is no default.
     """
     rate: RateSpec
     """
@@ -21576,8 +21576,7 @@ class TermLoanDict(TypedDict):
     """
     Annual basis of this loan's yield quotes (yield to maturity, call and
     worst) and of its effective-interest-rate accretion, separate from the
-    coupon accrual `day_count` (resolution O11, record
-    CORE-CONVENTIONS-017 #12). Required: there is no default basis.
+    coupon accrual `day_count`. Required: there is no default basis.
     """
 
 class TrancheDict(TypedDict):
@@ -30443,7 +30442,6 @@ class LeveredRealEstateEquityDict(TypedDict):
     attributes: Attributes
     """
     Attributes for tagging and scenarios.
-    Attributes for scenario selection and tagging
     """
     currency: Currency
     """

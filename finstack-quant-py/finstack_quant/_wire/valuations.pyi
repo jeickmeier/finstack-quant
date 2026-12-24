@@ -2205,8 +2205,8 @@ class NdfTradeDateParams(TypedDict):
     """
     fixing_offset_days: int
     """
-    Joint business days from fixing to maturity (typically 2); a negative
-    value places the fixing after maturity's unadjusted date.
+    Joint business days from fixing to maturity (typically 2); must be
+    non-negative (negative values are rejected by validation).
     """
     id: Id
     """
