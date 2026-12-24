@@ -980,21 +980,54 @@ impl TermLoan {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for TermLoan {
+    fn metric_basis(
+        &self,
+        registry: &finstack_quant_valuations_core::metrics::MetricRegistry,
+        id: &finstack_quant_valuations_core::metrics::MetricId,
+    ) -> Option<finstack_quant_valuations_core::metrics::MetricBasis> {
+        use finstack_quant_valuations_core::metrics::{MetricId, ShockBasis};
+        use finstack_quant_valuations_core::pricer::ModelKey;
+
+        let mut basis = registry.declared_basis(id, self.key())?;
+        if basis.shock == ShockBasis::ParSpread {
+            if self.default_model() == ModelKey::Tree
+                && self.credit_curve_id.is_none()
+                && (id.base_str() == MetricId::Cs01.as_str()
+                    || id.base_str() == MetricId::BucketedCs01.as_str())
+            {
+                return None;
+            }
+            basis.shock = self.credit_spread_basis(id);
+        }
+        Some(basis)
+    }
+
     fn credit_spread_basis(
         &self,
-        id: &finstack_quant_valuations_core::metrics::MetricId,
+        _id: &finstack_quant_valuations_core::metrics::MetricId,
     ) -> finstack_quant_valuations_core::metrics::ShockBasis {
         use finstack_quant_valuations_core::metrics::ShockBasis;
         let tree = self.default_model() == finstack_quant_valuations_core::pricer::ModelKey::Tree;
         if tree && self.credit_curve_id.is_some() {
             ShockBasis::ParSpread
-        } else if tree
-            && id.base_str() == finstack_quant_valuations_core::metrics::MetricId::Cs01.as_str()
-        {
-            ShockBasis::OptionAdjustedSpread
         } else {
             ShockBasis::ZSpread
         }
+    }
+
+    fn applicable_metrics(
+        &self,
+        menu: &[finstack_quant_valuations_core::metrics::MetricId],
+        registry: &finstack_quant_valuations_core::metrics::MetricRegistry,
+    ) -> Vec<finstack_quant_valuations_core::metrics::MetricId> {
+        use finstack_quant_valuations_core::metrics::MetricId;
+        use finstack_quant_valuations_core::pricer::ModelKey;
+
+        let mut metrics = registry.applicable_subset(menu, self.key());
+        if self.default_model() == ModelKey::Tree && self.credit_curve_id.is_none() {
+            metrics.retain(|metric| *metric != MetricId::Cs01 && *metric != MetricId::BucketedCs01);
+        }
+        metrics
     }
 
     fn includes_valuation_date_cashflows(&self) -> bool {

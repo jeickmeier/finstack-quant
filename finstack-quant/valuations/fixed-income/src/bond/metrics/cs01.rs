@@ -6,9 +6,11 @@
 //! `GenericParallelCs01` / `GenericBucketedCs01`.
 //!
 //! When the active model does not consume a credit curve, no par CDS curve is
-//! available to bump. CS01 therefore bumps the spread used by that same model:
-//! OAS for option-bearing bonds and the market-standard z-spread for vanilla
-//! bonds. Every trial reprices through the request's selected model and pricer
+//! available to bump. Vanilla bonds bump the market-standard z-spread used by
+//! that same model; option-bearing bonds without an active hazard curve have no
+//! no-hazard CS01 under VALUATIONS-BONDS-16 (implicit OAS substitution is not
+//! performed) and return [`finstack_quant_core::Error::MetricNotApplicable`].
+//! Every trial reprices through the request's selected model and pricer
 //! registry.
 //!
 //! ```text
@@ -33,8 +35,7 @@
 //!
 //! For vanilla bonds, the bumped and base PVs retain the settlement
 //! (`quote_date`) and compounding conventions used by [`price_from_z_spread`]
-//! and [`ZSpreadCalculator`]. For option-bearing bonds, both values retain the
-//! model's exercise policy and differ only by a 1 bp OAS bump.
+//! and [`ZSpreadCalculator`].
 //!
 //! Sign convention is identical to the canonical reference:
 //! - Long bond → CS01 negative (wider spreads reduce PV).
@@ -143,47 +144,6 @@ fn validate_spread_pvs(base_npv: f64, bumped_npv: f64) -> finstack_quant_core::R
     Ok(())
 }
 
-fn oas_bumped_pvs(context: &MetricContext) -> finstack_quant_core::Result<(f64, f64)> {
-    let bond: &Bond = context.instrument_as()?;
-    let has_price_driver = bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .has_price_driver();
-    let base_oas = match context.computed.get(&MetricId::Oas).copied() {
-        Some(oas) => oas,
-        None if !has_price_driver => 0.0,
-        None => {
-            return Err(finstack_quant_valuations_core::metrics::metric_not_found(
-                MetricId::Oas,
-            ));
-        }
-    };
-    if !base_oas.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "bond option spread risk requires a finite OAS; got {base_oas}"
-        )));
-    }
-    let base_bond = super::oas_pinned(bond.clone(), base_oas);
-    let base_npv =
-        context.reprice_instrument_raw(&base_bond, context.curves.as_ref(), context.as_of)?;
-
-    let mut bumped_bond = base_bond;
-    bumped_bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_oas = Some(base_oas + ONE_BASIS_POINT);
-    let bumped_npv =
-        context.reprice_instrument_raw(&bumped_bond, context.curves.as_ref(), context.as_of)?;
-
-    if !base_npv.is_finite() || !bumped_npv.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "bond option spread risk requires finite model PVs; base PV={base_npv}, bumped PV={bumped_npv}"
-        )));
-    }
-
-    Ok((base_npv, bumped_npv))
-}
-
 fn resolve_prepared_hazard(
     context: &MetricContext,
 ) -> finstack_quant_core::Result<Option<(Arc<PreparedHazardBond>, f64)>> {
@@ -203,11 +163,12 @@ fn resolve_prepared_hazard(
     Ok(None)
 }
 
-/// Bond parallel CS01 with z-spread fallback.
+/// Bond parallel CS01 with z-spread fallback on vanilla bonds.
 ///
 /// Delegates to `GenericParallelCs01` when the active model consumes a credit
-/// curve; otherwise computes CS01 by bumping the selected model's OAS for an
-/// option-bearing bond or z-spread for a vanilla bond by 1 bp.
+/// curve; otherwise computes CS01 by bumping z-spread by 1 bp for a vanilla
+/// bond. Option-bearing bonds without an active hazard curve return
+/// `Error::MetricNotApplicable` rather than substituting OAS.
 /// The result is keyed by credit curve ID or instrument ID.
 pub(crate) struct BondCs01Calculator;
 
@@ -230,15 +191,21 @@ impl MetricCalculator for BondCs01Calculator {
             });
         }
 
-        let (inst_id, has_options) = {
+        let (inst_id, inst_key, has_options) = {
             let bond = context.instrument_as::<Bond>()?;
-            (bond.id().to_string(), bond.has_exercise_rights())
+            (
+                bond.id().to_string(),
+                bond.key().to_string(),
+                bond.has_exercise_rights(),
+            )
         };
-        let (base_npv, bumped_npv) = if has_options {
-            oas_bumped_pvs(context)?
-        } else {
-            model_z_spread_bumped_pvs(context)?
-        };
+        if has_options {
+            return Err(finstack_quant_core::Error::MetricNotApplicable {
+                metric_id: MetricId::Cs01.as_str().to_owned(),
+                instrument_type: inst_key,
+            });
+        }
+        let (base_npv, bumped_npv) = model_z_spread_bumped_pvs(context)?;
         let cs01 = bumped_npv - base_npv;
         if !cs01.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -261,18 +228,8 @@ impl MetricCalculator for BondCs01Calculator {
         let Ok(bond) = context.instrument_as::<Bond>() else {
             return Cow::Borrowed(self.dependencies());
         };
-        if active_model_consumes_credit(context, bond) {
+        if active_model_consumes_credit(context, bond) || bond.has_exercise_rights() {
             Cow::Borrowed(&[])
-        } else if bond.has_exercise_rights() {
-            if bond
-                .instrument_pricing_overrides
-                .market_quotes
-                .has_price_driver()
-            {
-                Cow::Borrowed(&[MetricId::Oas])
-            } else {
-                Cow::Borrowed(&[])
-            }
         } else {
             Cow::Borrowed(self.dependencies())
         }
@@ -333,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn option_spread_cs01_reprices_through_selected_custom_registry() {
+    fn option_bearing_bond_without_hazard_rejects_cs01() {
         let as_of = date!(2025 - 01 - 15);
         let mut bond = Bond::fixed(
             "CS01-DISPATCH",
@@ -371,9 +328,15 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
-        let direct = bond
+        let expected = "Metric 'cs01' is not applicable to instrument type 'bond'";
+        let direct_err = bond
             .price_with_metrics(&market, as_of, &[MetricId::Cs01], PricingOptions::default())
-            .unwrap();
+            .expect_err("option-bearing bond without hazard must not substitute OAS for CS01");
+        assert!(
+            direct_err.to_string().contains(expected),
+            "expected '{expected}'; got {direct_err}"
+        );
+
         let pricer_calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut pricers = PricerRegistry::new();
         pricers
@@ -402,7 +365,7 @@ mod tests {
             )
             .expect("unique custom CS01 metric");
 
-        let result = bond
+        let custom_err = bond
             .price_with_metrics(
                 &market,
                 as_of,
@@ -412,21 +375,16 @@ mod tests {
                     .with_registry(Arc::new(pricers))
                     .with_metric_registry(Arc::new(metrics)),
             )
-            .expect("selected-model option spread CS01");
-        assert!(result.measures["cs01"] < 0.0);
-        // Offline QuantLib 800-step Hull-White OAS +1 bp one-sided CS01 reference (-0.375071 USD),
-        // allowing 0.01 USD for default bond-tree step discretization.
+            .expect_err("custom tree registry must not substitute OAS for CS01");
         assert!(
-            (result.measures["cs01"] - (-0.375_070_878)).abs() < 0.01,
-            "callable OAS CS01 {} vs QuantLib reference -0.375071",
-            result.measures["cs01"]
+            custom_err.to_string().contains(expected),
+            "expected '{expected}'; got {custom_err}"
         );
-        assert!((result.measures["cs01"] - direct.measures["cs01"]).abs() < 1e-12);
-        assert_eq!(oas_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(oas_calls.load(Ordering::SeqCst), 0);
         assert_eq!(
             pricer_calls.lock().unwrap().len(),
-            3,
-            "base PV plus OAS base and bumped OAS must use the selected pricer"
+            1,
+            "only the base PV should run when CS01 is inapplicable"
         );
     }
 
@@ -515,8 +473,8 @@ mod tests {
         );
     }
 
-    /// A hazard curve built from rates has no recipe to replay, so quote-space
-    /// CS01 fails the same way it always has, but before the risk view's OAS
+    /// On the active-hazard path, a hazard curve built from rates has no
+    /// recipe to replay, so quote-space CS01 fails before the risk view's OAS
     /// solve reprices the tree: the base PV is the only pricer call.
     #[test]
     fn unreplayable_hazard_fails_cs01_before_the_oas_pin() {

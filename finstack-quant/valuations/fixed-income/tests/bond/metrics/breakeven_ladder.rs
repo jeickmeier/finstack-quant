@@ -346,15 +346,17 @@ fn ladder_rejects_invalid_horizons_and_target_combinations() {
 }
 
 #[test]
-fn linear_oas_ladder_prices_option_bearing_bonds() {
+fn linear_oas_ladder_rejects_retired_cs01_oas_substitution() {
     let mut bond = callable("BE-OAS");
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_mean_reversion(0.03)
         .with_hw1f_sigma(0.01);
-    let result =
-        ladder(&bond, config(BreakevenTarget::Oas, BreakevenMode::Linear)).expect("OAS ladder");
-    assert_eq!(result.rows.len(), 3);
-    check_scalar_routing(&bond, &result, MetricId::Cs01);
+    let err = ladder(&bond, config(BreakevenTarget::Oas, BreakevenMode::Linear))
+        .expect_err("OAS ladder must not rely on retired CS01 OAS substitution");
+    assert!(
+        err.to_string().contains("dedicated OAS sensitivity metric"),
+        "{err}"
+    );
 }
 
 /// 5% of January 2035 on a flat 4% continuous curve, T+1, with an optional
