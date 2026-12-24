@@ -3,7 +3,7 @@
 use crate::exotics::callable_range_accrual::CallableRangeAccrual;
 use crate::exotics::hw1f_note::{Hw1fNote, Hw1fNotePricer, zero_estimate};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 #[cfg(test)]
 use finstack_quant_core::market_data::traits::Discounting;
@@ -414,15 +414,13 @@ fn build_schedule(
             ))
         })?;
 
-    let index_tenor = range
-        .index_tenor
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "CallableRangeAccrual requires index_tenor".to_string(),
-            )
-        })?
-        .to_years_approx();
-    if !index_tenor.is_finite() || index_tenor <= 0.0 {
+    let index_tenor = range.index_tenor.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "CallableRangeAccrual requires index_tenor".to_string(),
+        )
+    })?;
+    let approx_tenor = index_tenor.to_years_approx();
+    if !approx_tenor.is_finite() || approx_tenor <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "CallableRangeAccrual '{}' index_tenor must be positive",
             inst.id
@@ -473,8 +471,23 @@ fn build_schedule(
         let t = model_time(as_of, date);
         if t > 0.0 {
             if event.is_observation {
-                // Term reference rate over [t, t + index_tenor].
-                event.forward_coeffs = term_forward.period_coeffs(t, index_tenor, index_tenor)?;
+                // Term reference rate over [date, date + index_tenor]:
+                // bond reconstruction uses ACT/365F model_tau, while the
+                // simple-forward denominator uses range.day_count accrual_tau.
+                let index_end =
+                    index_tenor.add_to_date(date, None, BusinessDayConvention::Unadjusted)?;
+                let model_tau = model_time(as_of, index_end) - t;
+                let accrual_tau =
+                    range
+                        .day_count
+                        .year_fraction(date, index_end, DayCountContext::default())?;
+                if model_tau <= 0.0 || accrual_tau <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CallableRangeAccrual '{}' index_tenor must produce a positive forward period at {date}",
+                        inst.id
+                    )));
+                }
+                event.forward_coeffs = term_forward.period_coeffs(t, model_tau, accrual_tau)?;
             }
             events.push(event);
             event_times.push(t);
