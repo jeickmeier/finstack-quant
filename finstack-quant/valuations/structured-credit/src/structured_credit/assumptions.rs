@@ -13,94 +13,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
-// These constants and helper functions back infallible `Default`, `serde(default)`,
-// and `pub fn DealFees::*_standard -> Self` entry points (this crate forbids
-// `unwrap`/`expect`/`panic`). They stay parity-checked against
-// `structured_credit_assumptions.v1.json` until B12 removes generic defaults
-// per ADR-01 Decision #3.
-pub(crate) const DEFAULT_REFI_RATE: f64 = 0.04;
-const DEFAULT_PREPAYMENT_CPR: f64 = 0.2;
-const DEFAULT_CDR: f64 = 0.02;
-const DEFAULT_RECOVERY_RATE: f64 = 0.6;
-const DEFAULT_RECOVERY_LAG_MONTHS: u32 = 12;
-
-pub(crate) fn default_prepayment_spec() -> PrepaymentModelSpec {
-    PrepaymentModelSpec::Constant {
-        cpr: DEFAULT_PREPAYMENT_CPR,
-    }
-}
-
-pub(crate) fn default_default_spec() -> DefaultModelSpec {
-    DefaultModelSpec::Constant { cdr: DEFAULT_CDR }
-}
-
-pub(crate) fn default_recovery_spec() -> RecoveryModelSpec {
-    RecoveryModelSpec {
-        rate: DEFAULT_RECOVERY_RATE,
-        recovery_lag: DEFAULT_RECOVERY_LAG_MONTHS,
-        severity_vector: None,
-    }
-}
-
-pub(crate) fn clo_standard_fees(currency: Currency) -> DealFees {
-    DealFees {
-        trustee_fee: Money::from((50_000_i64, currency)),
-        senior_mgmt_fee_bp: 15.0,
-        subordinated_mgmt_fee_bp: 35.0,
-        servicing_fee_bp: 0.0,
-        master_servicer_fee_bp: None,
-        special_servicer_fee_bp: None,
-        workout_fee_pct: None,
-        liquidation_fee_pct: None,
-        incentive_fee: Some(IncentiveFeeSpec {
-            hurdle_irr: 0.12,
-            share: 0.2,
-        }),
-    }
-}
-
-pub(crate) fn abs_standard_fees(currency: Currency) -> DealFees {
-    DealFees {
-        trustee_fee: Money::from((25_000_i64, currency)),
-        senior_mgmt_fee_bp: 0.0,
-        subordinated_mgmt_fee_bp: 0.0,
-        servicing_fee_bp: 50.0,
-        master_servicer_fee_bp: None,
-        special_servicer_fee_bp: None,
-        workout_fee_pct: None,
-        liquidation_fee_pct: None,
-        incentive_fee: None,
-    }
-}
-
-pub(crate) fn cmbs_standard_fees(currency: Currency) -> DealFees {
-    DealFees {
-        trustee_fee: Money::from((75_000_i64, currency)),
-        senior_mgmt_fee_bp: 0.0,
-        subordinated_mgmt_fee_bp: 0.0,
-        servicing_fee_bp: 0.0,
-        master_servicer_fee_bp: Some(25.0),
-        special_servicer_fee_bp: Some(25.0),
-        workout_fee_pct: None,
-        liquidation_fee_pct: None,
-        incentive_fee: None,
-    }
-}
-
-pub(crate) fn rmbs_standard_fees(currency: Currency) -> DealFees {
-    DealFees {
-        trustee_fee: Money::from((30_000_i64, currency)),
-        senior_mgmt_fee_bp: 0.0,
-        subordinated_mgmt_fee_bp: 0.0,
-        servicing_fee_bp: 25.0,
-        master_servicer_fee_bp: None,
-        special_servicer_fee_bp: None,
-        workout_fee_pct: None,
-        liquidation_fee_pct: None,
-        incentive_fee: None,
-    }
-}
-
 static EMBEDDED_REGISTRY: EmbeddedJsonRegistry<StructuredCreditAssumptionRegistry> =
     EmbeddedJsonRegistry::new(
         include_str!("../../data/assumptions/structured_credit_assumptions.v1.json"),
@@ -120,31 +32,6 @@ pub(crate) struct StructuredCreditAssumptionRegistry {
 }
 
 impl StructuredCreditAssumptionRegistry {
-    #[cfg(test)]
-    pub(crate) fn market_conditions(&self) -> f64 {
-        self.market_conditions.refi_rate
-    }
-
-    #[cfg(test)]
-    pub(crate) fn default_prepayment_spec(&self) -> PrepaymentModelSpec {
-        PrepaymentModelSpec::constant_cpr(self.credit_model_defaults.prepayment_cpr)
-            .expect("valid model")
-    }
-
-    #[cfg(test)]
-    pub(crate) fn default_default_spec(&self) -> DefaultModelSpec {
-        DefaultModelSpec::constant_cdr(self.credit_model_defaults.default_cdr).expect("valid model")
-    }
-
-    #[cfg(test)]
-    pub(crate) fn default_recovery_spec(&self) -> RecoveryModelSpec {
-        RecoveryModelSpec::with_lag(
-            self.credit_model_defaults.recovery_rate,
-            self.credit_model_defaults.recovery_lag_months,
-        )
-        .expect("valid model")
-    }
-
     pub(crate) fn cmo_collateral_defaults(&self) -> CmoCollateralDefaults {
         CmoCollateralDefaults {
             wac: self.cmo_collateral_defaults.wac,
@@ -209,7 +96,6 @@ impl StructuredCreditAssumptionRegistry {
         })
     }
 
-    #[cfg(test)]
     pub(crate) fn deal_fees(&self, id: &str, currency: Currency) -> Result<DealFees> {
         let fees = &self.deal_profile(id)?.fees;
         Ok(DealFees {
@@ -765,59 +651,5 @@ mod tests {
     fn default_factor_loading_outside_unit_range_is_rejected() {
         assert!(super::validate_factor_loading(0.8, "default factor loading").is_ok());
         assert!(super::validate_factor_loading(1.5, "default factor loading").is_err());
-    }
-
-    #[test]
-    fn typed_defaults_match_embedded_json_asset() {
-        use finstack_quant_core::currency::Currency;
-
-        let registry = super::embedded_registry().expect("embedded assumptions registry");
-
-        assert_eq!(super::DEFAULT_REFI_RATE, registry.market_conditions());
-        assert_eq!(
-            super::default_prepayment_spec(),
-            registry.default_prepayment_spec()
-        );
-        assert_eq!(
-            super::default_default_spec(),
-            registry.default_default_spec()
-        );
-        assert_eq!(
-            super::default_recovery_spec(),
-            registry.default_recovery_spec()
-        );
-
-        let assert_fees_eq = |actual: super::DealFees, expected: super::DealFees| {
-            assert_eq!(actual.trustee_fee, expected.trustee_fee);
-            assert_eq!(actual.senior_mgmt_fee_bp, expected.senior_mgmt_fee_bp);
-            assert_eq!(
-                actual.subordinated_mgmt_fee_bp,
-                expected.subordinated_mgmt_fee_bp
-            );
-            assert_eq!(actual.servicing_fee_bp, expected.servicing_fee_bp);
-            assert_eq!(
-                actual.master_servicer_fee_bp,
-                expected.master_servicer_fee_bp
-            );
-            assert_eq!(
-                actual.special_servicer_fee_bp,
-                expected.special_servicer_fee_bp
-            );
-            assert_eq!(actual.workout_fee_pct, expected.workout_fee_pct);
-            assert_eq!(actual.liquidation_fee_pct, expected.liquidation_fee_pct);
-            assert_eq!(actual.incentive_fee, expected.incentive_fee);
-        };
-
-        for (actual, id) in [
-            (super::clo_standard_fees(Currency::USD), "clo_standard"),
-            (super::abs_standard_fees(Currency::USD), "abs_auto_standard"),
-            (super::cmbs_standard_fees(Currency::USD), "cmbs_standard"),
-            (super::rmbs_standard_fees(Currency::USD), "rmbs_standard"),
-        ] {
-            let expected = registry
-                .deal_fees(id, Currency::USD)
-                .expect("standard deal fees");
-            assert_fees_eq(actual, expected);
-        }
     }
 }

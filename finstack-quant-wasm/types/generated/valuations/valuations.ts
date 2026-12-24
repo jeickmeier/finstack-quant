@@ -2534,9 +2534,9 @@ export interface CreditModelConfig {
    */
   correlation_structure?: _common.CorrelationStructure | null;
   /**
-   * Default model specification.
+   * Required deterministic default model specification.
    */
-  default_spec?: _common.DefaultModelSpec;
+  default_spec: _common.DefaultModelSpec;
   /**
    * Optional roll-rate delinquency model with servicer advancing and loan
    * modification. Asset and rep-line pools only: the default model then
@@ -2545,13 +2545,13 @@ export interface CreditModelConfig {
    */
   delinquency?: _common.DelinquencyModel | null;
   /**
-   * Prepayment model specification.
+   * Required deterministic prepayment model specification.
    */
-  prepayment_spec?: _common.PrepaymentModelSpec;
+  prepayment_spec: _common.PrepaymentModelSpec;
   /**
-   * Recovery model specification.
+   * Required deterministic recovery model specification.
    */
-  recovery_spec?: _common.RecoveryModelSpec;
+  recovery_spec: _common.RecoveryModelSpec;
   /**
    * Optional stochastic default model specification.
    */

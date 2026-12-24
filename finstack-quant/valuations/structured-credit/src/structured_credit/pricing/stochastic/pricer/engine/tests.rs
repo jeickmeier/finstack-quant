@@ -1312,6 +1312,7 @@ mod per_name_copula_tests {
         let mut cfg = copula_config(0.06, 0.20, 36, PoolGranularity::PerName, 16);
         // Richard-Roll with a live burnout rate.
         cfg.tree_config.prepay_spec = rmbs_prepay_spec(0.06).expect("rmbs prepay spec");
+        cfg.tree_config.market_refi_rate = Some(0.045);
         let pricer = StochasticPricer::new(cfg);
 
         // Drive a strongly-prepaying path so realized runs above expected.

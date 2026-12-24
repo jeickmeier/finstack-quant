@@ -29168,9 +29168,9 @@ class AssetBackedFacilityDict(TypedDict):
     """
     Accrual convention of the facility interest and commitment fee.
     """
-    default_spec: NotRequired[DefaultModelSpec]
+    default_spec: DefaultModelSpec
     """
-    Default model specification.
+    Required deterministic default model specification.
     """
     delinquency: NotRequired[DelinquencyModel | None]
     """
@@ -29226,9 +29226,9 @@ class AssetBackedFacilityDict(TypedDict):
     """
     Metric-time pricing configuration.
     """
-    prepayment_spec: NotRequired[PrepaymentModelSpec]
+    prepayment_spec: PrepaymentModelSpec
     """
-    Prepayment model specification.
+    Required deterministic prepayment model specification.
     """
     quote_compounding: Compounding
     """
@@ -29245,9 +29245,9 @@ class AssetBackedFacilityDict(TypedDict):
     Re-advance the facility each revolving period up to the commitment
     and the borrowing base; needs asset or rep-line collateral.
     """
-    recovery_spec: NotRequired[RecoveryModelSpec]
+    recovery_spec: RecoveryModelSpec
     """
-    Recovery model specification.
+    Required deterministic recovery model specification.
     """
     revolving_end: DateWire
     """
@@ -30727,9 +30727,9 @@ class StructuredCreditDict(TypedDict):
     """
     Deal classification (ABS/CLO/CMBS/RMBS).
     """
-    default_spec: NotRequired[DefaultModelSpec]
+    default_spec: DefaultModelSpec
     """
-    Default model specification.
+    Required deterministic default model specification.
     """
     delinquency: NotRequired[DelinquencyModel | None]
     """
@@ -30797,9 +30797,10 @@ class StructuredCreditDict(TypedDict):
     CMBS, at default for CLO/CBO/ABS/cards. Set explicitly to override;
     see [`Self::effective_loss_recognition`].
     """
-    market_conditions: MarketConditions
+    market_conditions: NotRequired[MarketConditions | None]
     """
-    Market conditions impacting behavior.
+    Optional market conditions; required for routes consuming `refi_rate`
+    (Richard-Roll stochastic prepayment).
     """
     maturity: DateWire
     """
@@ -30813,9 +30814,9 @@ class StructuredCreditDict(TypedDict):
     """
     Asset pool definition.
     """
-    prepayment_spec: NotRequired[PrepaymentModelSpec]
+    prepayment_spec: PrepaymentModelSpec
     """
-    Prepayment model specification.
+    Required deterministic prepayment model specification.
     """
     principal_covers_senior_interest: NotRequired[bool | None]
     """
@@ -30843,9 +30844,9 @@ class StructuredCreditDict(TypedDict):
     `None` uses the valuation date. Cashflows payable on or before settlement
     belong to the seller; model PV remains measured on the valuation date.
     """
-    recovery_spec: NotRequired[RecoveryModelSpec]
+    recovery_spec: RecoveryModelSpec
     """
-    Recovery model specification.
+    Required deterministic recovery model specification.
     """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """

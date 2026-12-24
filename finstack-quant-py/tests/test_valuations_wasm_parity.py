@@ -488,7 +488,7 @@ def build_cases() -> dict[str, Any]:
     deal = sc_cases._clo()
     sc_market = sc_cases._market()
     close = sc_cases.CLOSE.isoformat()
-    stochastic = deal.enable_stochastic("per_name")
+    stochastic = sc_cases._with_clo_stochastic(deal)
     stochastic_result = stochastic.price_stochastic(sc_market, close, num_paths=8)
     assert [t["tranche_id"] for t in stochastic_result.tranche_results] == ["A", "B", "E"]
     assert stochastic_result.npv.amount == pytest.approx(sc_cases.CLO_REFERENCE["per_name"]["npv"], rel=0, abs=1e-5)
@@ -506,7 +506,7 @@ def build_cases() -> dict[str, Any]:
         "diagnostics": _json(simulation.diagnostics),
         "create_waterfall": _json(deal.create_waterfall()),
         "with_standard_fees": deal.with_standard_fees().to_json(),
-        "enable_stochastic": stochastic.to_json(),
+        "stochastic_deal": stochastic.to_json(),
         "stochastic_npv": stochastic_result.npv.amount,
         "stochastic_paths": stochastic_result.num_paths,
         "coverage_tests": deal.create_waterfall().coverage_tests(),

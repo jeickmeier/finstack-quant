@@ -59,13 +59,13 @@ class StructuredCredit(_FactoryOnly):
         """
         Create a fluent builder (mirrors Rust ``StructuredCredit::builder()``).
 
-        The builder pre-seeds ``market_conditions``, ``deal_metadata`` and
+        The builder pre-seeds ``deal_metadata`` and
         ``hedge_swaps`` with their Rust ``Default`` values (the Rust
         builder fields have no default), which the corresponding setters
         (``market_conditions``, ``waterfall_rules``, ``fees``,
         ``credit_model``, ``hedge_swaps`` ...) can override with typed
         objects or dicts. Prefer :meth:`new_standard` for registry-calibrated deal-type
-        defaults; use this builder for full manual control.
+        starter profiles; use this builder for full manual control.
 
         Returns
         -------
@@ -361,9 +361,11 @@ class StructuredCredit(_FactoryOnly):
             A new deal with ``fees`` set to the CLO / CMBS / RMBS / ABS
             standard (this deal is unchanged).
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            If the embedded assumptions registry fails to load, fails
+            validation, or rejects the trustee fee in the pool currency.
 
         Examples
         --------
@@ -372,37 +374,6 @@ class StructuredCredit(_FactoryOnly):
         >>> deal.fees is None
         True
         >>> deal.with_standard_fees().fees is not None
-        True
-        """
-        ...
-
-    def enable_stochastic(self, granularity: Literal["per_name", "conditional_fraction"]) -> StructuredCredit:
-        """
-        Return a copy with the deal-type stochastic prepayment, default and
-        correlation specifications enabled for :meth:`price_stochastic`.
-
-        Parameters
-        ----------
-        granularity : str
-            ``"per_name"`` realizes individual indicators. ``"conditional_fraction"``
-            applies each conditional default probability as a fraction.
-
-        Returns
-        -------
-        StructuredCredit
-            A new deal with the stochastic specs attached.
-
-        Raises
-        ------
-        ValueError
-            If the granularity is unsupported or the defaults cannot be built (for example an empty
-            pool for the RMBS coupon-driven incentive).
-
-        Examples
-        --------
-        >>> from finstack_quant.valuations.instruments import StructuredCredit
-        >>> deal = StructuredCredit.example().enable_stochastic("conditional_fraction")
-        >>> deal.stochastic_default_spec is not None
         True
         """
         ...
@@ -541,14 +512,14 @@ class StructuredCredit(_FactoryOnly):
         ...
 
     @property
-    def market_conditions(self) -> dict[str, Any]:
+    def market_conditions(self) -> dict[str, Any] | None:
         """
-        Market conditions as their serde ``dict``.
+        Market conditions as their serde ``dict``, or ``None`` when unset.
 
         Returns
         -------
-        dict[str, Any]
-            ``MarketConditions`` fields.
+        dict[str, Any] | None
+            ``MarketConditions`` fields, or ``None`` when not specified.
 
         Raises
         ------
@@ -1180,8 +1151,8 @@ class StructuredCredit(_FactoryOnly):
         """
         Return a copy with the stochastic prepayment, default, recovery and correlation specs cleared.
 
-        Mirrors Rust ``StructuredCredit::disable_stochastic``, the inverse of
-        ``enable_stochastic``; this also clears ``stochastic_recovery_spec``.
+        Mirrors Rust ``StructuredCredit::disable_stochastic``; this also clears
+        ``stochastic_recovery_spec``.
 
         Returns
         -------
@@ -1619,7 +1590,8 @@ class StructuredCreditBuilder(_FactoryOnly):
         value : MarketConditions
             ``MarketConditions`` object with finite annual decimal ``refi_rate``
             for Richard-Roll refinancing incentives. Negative rates are accepted.
-            This replaces the registry default; unknown macro-factor fields fail.
+            Required when running Richard-Roll stochastic prepayment; unknown
+            macro-factor fields fail.
 
         Returns
         -------
@@ -1690,11 +1662,12 @@ class StructuredCreditBuilder(_FactoryOnly):
         Parameters
         ----------
         value : CreditModelConfig
-            Rust ``CreditModelConfig`` in serde form (a ``dict``). Every key is
-            optional and an absent one takes its default, so ``{}`` is the
-            default model; a key the model does not have is refused. A key
-            holds the typed spec or its serde form, e.g.
-            ``{"prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12)}``.
+            Rust ``CreditModelConfig`` in serde form (a ``dict``).
+            ``prepayment_spec``, ``default_spec``, and ``recovery_spec`` are
+            required (there are no generic defaults); the remaining six keys
+            are optional, and an unknown key is refused. A key holds the typed
+            spec or its serde form, e.g.
+            ``{"prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12), "default_spec": DefaultModelSpec.constant_cdr(0.02), "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12)}``.
             Later per-field setters (:meth:`prepayment_spec` ...) modify this
             model.
         Returns
@@ -1705,9 +1678,10 @@ class StructuredCreditBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``value`` has a key ``CreditModelConfig`` does not have, a
-            key's value does not match its shape, or this builder was already
-            consumed by :meth:`StructuredCreditBuilder.build`.
+            If ``value`` omits a required deterministic spec, has a key
+            ``CreditModelConfig`` does not have, a key's value does not match
+            its shape, or this builder was already consumed by
+            :meth:`StructuredCreditBuilder.build`.
         """
         ...
 

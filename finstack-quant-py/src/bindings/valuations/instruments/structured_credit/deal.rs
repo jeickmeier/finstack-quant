@@ -96,19 +96,12 @@ impl PyStructuredCredit {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.with_standard_fees")]
     #[pyo3(text_signature = "($self)")]
-    fn with_standard_fees(&self) -> Self {
-        Self {
-            inner: self.inner.clone().with_standard_fees(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.enable_stochastic")]
-    #[pyo3(text_signature = "($self, granularity)")]
-    fn enable_stochastic(&self, granularity: &str) -> PyResult<Self> {
-        let mut deal = self.inner.clone();
-        deal.enable_stochastic(parse_label(granularity, "pool granularity")?)
-            .map_err(core_to_py)?;
-        Ok(Self { inner: deal })
+    fn with_standard_fees(&self) -> PyResult<Self> {
+        self.inner
+            .clone()
+            .with_standard_fees()
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.create_waterfall")]
@@ -388,7 +381,9 @@ py_py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.v
             .card
             .as_ref())
     };
-    market_conditions -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.market_conditions);
+    market_conditions -> PyResult<Option<Bound<'py, PyAny>>> = {
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.market_conditions.as_ref())
+    };
     deal_metadata -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.deal_metadata);
     fees -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::json_bridge::opt_serde_to_py(py, s.inner

@@ -9509,7 +9509,6 @@
     "methods": [
       "createWaterfall",
       "disableStochastic",
-      "enableStochastic",
       "equityMetrics",
       "free",
       "marketDependencies",

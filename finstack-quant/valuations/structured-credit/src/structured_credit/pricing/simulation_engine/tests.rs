@@ -1827,7 +1827,7 @@ mod cases {
             ..Default::default()
         });
         if with_fees {
-            deal = deal.with_standard_fees();
+            deal = deal.with_standard_fees().expect("CLO starter fees");
         }
         deal
     }
@@ -2397,7 +2397,9 @@ mod cases {
     #[test]
     fn attached_fees_are_built_and_paid_ahead_of_the_notes() {
         let without = reserve_account_deal(0.0);
-        let with_fees = reserve_account_deal(0.0).with_standard_fees();
+        let with_fees = reserve_account_deal(0.0)
+            .with_standard_fees()
+            .expect("starter fees");
 
         assert!(
             with_fees.fees.is_some(),
@@ -3046,7 +3048,7 @@ mod cases {
             after_early_amortization_months: None,
         });
         deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-        let mut fees = DealFees::clo_standard(Currency::USD);
+        let mut fees = DealFees::clo_standard(Currency::USD).expect("CLO starter fees");
         fees.incentive_fee = Some(IncentiveFeeSpec {
             hurdle_irr: 0.0,
             share: 0.5,

@@ -444,22 +444,26 @@ def call_bond_settlement_convention_with_all_some_and_no_keys() -> None:
     Bond.builder().settlement_convention({})
 
 
-def call_credit_model_setters_with_no_keys_wire_values_and_host_values() -> None:
+def call_credit_model_setters_with_wire_values_and_host_values() -> None:
     deal = StructuredCredit.builder()
-    assert deal.credit_model({}) is deal
-    deal.credit_model({
-        "prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12),
-        "default_spec": DefaultModelSpec.constant_cdr(0.03),
-        "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12),
-        "card": None,
-    })
+    assert (
+        deal.credit_model({
+            "prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12),
+            "default_spec": DefaultModelSpec.constant_cdr(0.03),
+            "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12),
+            "card": None,
+        })
+        is deal
+    )
     facility = AssetBackedFacility.builder()
-    assert facility.credit_model({}) is facility
-    facility.credit_model({
-        "prepayment_spec": {"curve": "constant", "cpr": 0.12},
-        "default_spec": {"curve": "constant", "cdr": 0.03},
-        "recovery_spec": {"rate": 0.4, "recovery_lag": 12},
-    })
+    assert (
+        facility.credit_model({
+            "prepayment_spec": {"curve": "constant", "cpr": 0.12},
+            "default_spec": {"curve": "constant", "cdr": 0.03},
+            "recovery_spec": {"rate": 0.4, "recovery_lag": 12},
+        })
+        is facility
+    )
 
 
 def call_attribute_portfolio_pnl_with_a_config_and_its_dict() -> None:

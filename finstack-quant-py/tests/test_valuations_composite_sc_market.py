@@ -337,9 +337,10 @@ def test_structured_credit_getters_and_dict_inputs() -> None:
         .frequency(Tenor.quarterly())
         .quote_compounding("semi_annual")
         .discount_curve_id(deal.discount_curve_id)
-        .market_conditions(deal.to_dict()["market_conditions"])
+        .credit_model(deal.credit_model)
         .build()
     )
+    assert deal.market_conditions is None
     assert rebuilt.id == deal.id
     assert "consumed=" in repr(StructuredCredit.builder())
 

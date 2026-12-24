@@ -108,7 +108,8 @@ pub(crate) struct ScenarioTreeConfig {
 
     /// Prevailing market refinancing rate for the Richard-Roll incentive,
     /// sourced from `StructuredCredit::market_conditions.refi_rate`.
-    pub market_refi_rate: f64,
+    /// Required only when a refinancing-sensitive prepayment model runs.
+    pub market_refi_rate: Option<f64>,
 }
 
 impl ScenarioTreeConfig {
@@ -123,7 +124,7 @@ impl ScenarioTreeConfig {
             recovery_spec: RecoverySpec::default(),
             seed: 42,
             seasoning_months: 0,
-            market_refi_rate: 0.045,
+            market_refi_rate: None,
             asset_correlation_override: None,
         }
     }

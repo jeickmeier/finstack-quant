@@ -857,7 +857,12 @@ pub(super) fn credit_model_config() -> Result<Vec<Value>> {
         prepayment_spec: PrepaymentModelSpec::constant_cpr(0.12)?,
         default_spec: DefaultModelSpec::constant_cdr(0.03)?,
         recovery_spec: RecoveryModelSpec::with_lag(0.4, 12)?,
-        ..structured_credit::CreditModelConfig::default()
+        stochastic_prepay_spec: None,
+        stochastic_default_spec: None,
+        stochastic_recovery_spec: None,
+        correlation_structure: None,
+        delinquency: None,
+        card: None,
     })
 }
 

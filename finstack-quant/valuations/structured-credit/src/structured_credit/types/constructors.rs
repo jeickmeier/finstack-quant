@@ -4,8 +4,8 @@
 //! appropriate defaults for ABS, CLO, CMBS, and RMBS instruments.
 
 use super::{
-    AssetPool, CreditModelConfig, DealType, MarketConditions, Metadata, PoolAsset,
-    StructuredCredit, Tranche, TrancheSeniority, TrancheStructure,
+    AssetPool, CreditModelConfig, DealType, Metadata, PoolAsset, StructuredCredit, Tranche,
+    TrancheSeniority, TrancheStructure,
 };
 use crate::structured_credit::assumptions::embedded_registry;
 use finstack_quant_cashflows::builder::RateSpec;
@@ -240,7 +240,7 @@ impl StructuredCredit {
                 delinquency: None,
                 card: None,
             },
-            market_conditions: MarketConditions::default(),
+            market_conditions: None,
             deal_metadata: config.deal_metadata,
             // Hedge swaps default to empty
             hedge_swaps: Vec::new(),

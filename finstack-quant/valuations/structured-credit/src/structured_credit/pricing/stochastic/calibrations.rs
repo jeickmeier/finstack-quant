@@ -17,10 +17,10 @@
 //! - Basel IRB correlation formulas `docs/REFERENCES.md#basel-ii-2006`
 
 use crate::structured_credit::assumptions::embedded_registry;
-use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_core::Result;
-use finstack_quant_models::credit::pool::StochasticPrepaySpec;
-use finstack_quant_models::credit::pool::{CorrelationStructure, StochasticDefaultSpec};
+use finstack_quant_models::credit::pool::CorrelationStructure;
+#[cfg(test)]
+use finstack_quant_models::credit::pool::{StochasticDefaultSpec, StochasticPrepaySpec};
 
 /// RMBS standard calibration parameters.
 ///
@@ -108,6 +108,7 @@ pub(crate) fn cmbs_standard() -> Result<CmbsCalibration> {
     embedded_registry()?.cmbs_stochastic_calibration("cmbs_standard")
 }
 
+#[cfg(test)]
 pub(crate) fn rmbs_default_spec() -> Result<StochasticDefaultSpec> {
     let calibration = rmbs_standard()?;
     Ok(StochasticDefaultSpec::gaussian_copula(
@@ -116,6 +117,7 @@ pub(crate) fn rmbs_default_spec() -> Result<StochasticDefaultSpec> {
     ))
 }
 
+#[cfg(test)]
 pub(crate) fn clo_default_spec() -> Result<StochasticDefaultSpec> {
     let calibration = clo_standard()?;
     Ok(StochasticDefaultSpec::gaussian_copula(
@@ -124,6 +126,7 @@ pub(crate) fn clo_default_spec() -> Result<StochasticDefaultSpec> {
     ))
 }
 
+#[cfg(test)]
 pub(crate) fn rmbs_prepay_spec(pool_coupon: f64) -> Result<StochasticPrepaySpec> {
     let calibration = rmbs_standard()?;
     Ok(StochasticPrepaySpec::RichardRoll {
@@ -134,17 +137,6 @@ pub(crate) fn rmbs_prepay_spec(pool_coupon: f64) -> Result<StochasticPrepaySpec>
         factor_loading: calibration.prepay_factor_loading,
         cpr_volatility: calibration.cpr_volatility,
     })
-}
-
-pub(crate) fn clo_prepay_spec() -> Result<StochasticPrepaySpec> {
-    let calibration = clo_standard()?;
-    Ok(StochasticPrepaySpec::factor_correlated(
-        PrepaymentModelSpec::Constant {
-            cpr: calibration.base_cpr,
-        },
-        calibration.prepay_factor_loading,
-        calibration.cpr_volatility,
-    ))
 }
 
 pub(crate) fn rmbs_correlation_structure() -> Result<CorrelationStructure> {

@@ -350,10 +350,11 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
     deal.credit_model.default_spec = DefaultModelSpec::sda(125.0).expect("valid model");
     deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.55, 10).expect("valid model");
 
-    deal.market_conditions =
+    deal.market_conditions = Some(
         finstack_quant_valuations::instruments::fixed_income::structured_credit::MarketConditions {
             refi_rate: 0.035,
-        };
+        },
+    );
 
     deal.deal_metadata =
         finstack_quant_valuations::instruments::fixed_income::structured_credit::Metadata {
@@ -465,8 +466,8 @@ fn test_structured_credit_full_feature_json_roundtrip() {
 
     // Market and credit factors
     assert_eq!(
-        original.market_conditions.refi_rate,
-        parsed.market_conditions.refi_rate
+        original.market_conditions.as_ref().map(|m| m.refi_rate),
+        parsed.market_conditions.as_ref().map(|m| m.refi_rate)
     );
 
     // Instrument tags
@@ -779,7 +780,9 @@ fn retired_behavior_and_credit_factor_channels_are_rejected() {
 #[test]
 // schema-rejection-test: fees.trustee_fee_annual (now fees.trustee_fee)
 fn retired_trustee_fee_annual_key_is_rejected() {
-    let deal = build_full_feature_structured_credit().with_standard_fees();
+    let deal = build_full_feature_structured_credit()
+        .with_standard_fees()
+        .expect("starter fees");
     let mut v = serde_json::to_value(InstrumentEnvelope {
         schema: finstack_quant_valuations::instruments::envelope::InstrumentSchema::CURRENT,
         instrument: InstrumentJson::StructuredCredit(Box::new(deal)),

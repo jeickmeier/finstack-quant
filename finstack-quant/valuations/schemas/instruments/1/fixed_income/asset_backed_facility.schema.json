@@ -646,11 +646,7 @@
         },
         "default_spec": {
           "$ref": "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json",
-          "default": {
-            "cdr": 0.02,
-            "curve": "constant"
-          },
-          "description": "Default model specification."
+          "description": "Required deterministic default model specification."
         },
         "delinquency": {
           "anyOf": [
@@ -719,11 +715,7 @@
         },
         "prepayment_spec": {
           "$ref": "https://finstack_quant.dev/schemas/cashflow/1/prepayment_model_spec.schema.json",
-          "default": {
-            "cpr": 0.2,
-            "curve": "constant"
-          },
-          "description": "Prepayment model specification."
+          "description": "Required deterministic prepayment model specification."
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
@@ -740,11 +732,7 @@
         },
         "recovery_spec": {
           "$ref": "https://finstack_quant.dev/schemas/cashflow/1/recovery_model_spec.schema.json",
-          "default": {
-            "rate": 0.6,
-            "recovery_lag": 12
-          },
-          "description": "Recovery model specification."
+          "description": "Required deterministic recovery model specification."
         },
         "revolving_end": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
@@ -811,7 +799,10 @@
         "maturity",
         "frequency",
         "quote_compounding",
-        "discount_curve_id"
+        "discount_curve_id",
+        "prepayment_spec",
+        "default_spec",
+        "recovery_spec"
       ],
       "type": "object"
     },

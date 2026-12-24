@@ -1313,11 +1313,7 @@
         },
         "default_spec": {
           "$ref": "#/$defs/DefaultModelSpec",
-          "default": {
-            "cdr": 0.02,
-            "curve": "constant"
-          },
-          "description": "Default model specification."
+          "description": "Required deterministic default model specification."
         },
         "delinquency": {
           "anyOf": [
@@ -1386,11 +1382,7 @@
         },
         "prepayment_spec": {
           "$ref": "#/$defs/PrepaymentModelSpec",
-          "default": {
-            "cpr": 0.2,
-            "curve": "constant"
-          },
-          "description": "Prepayment model specification."
+          "description": "Required deterministic prepayment model specification."
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
@@ -1407,11 +1399,7 @@
         },
         "recovery_spec": {
           "$ref": "#/$defs/RecoveryModelSpec",
-          "default": {
-            "rate": 0.6,
-            "recovery_lag": 12
-          },
-          "description": "Recovery model specification."
+          "description": "Required deterministic recovery model specification."
         },
         "revolving_end": {
           "$ref": "#/$defs/DateWire",
@@ -1478,7 +1466,10 @@
         "maturity",
         "frequency",
         "quote_compounding",
-        "discount_curve_id"
+        "discount_curve_id",
+        "prepayment_spec",
+        "default_spec",
+        "recovery_spec"
       ],
       "type": "object"
     },
@@ -30522,11 +30513,7 @@
         },
         "default_spec": {
           "$ref": "#/$defs/DefaultModelSpec",
-          "default": {
-            "cdr": 0.02,
-            "curve": "constant"
-          },
-          "description": "Default model specification."
+          "description": "Required deterministic default model specification."
         },
         "delinquency": {
           "anyOf": [
@@ -30609,8 +30596,15 @@
           "description": "When a collateral loss is booked: at default or when the defaulted\nloan liquidates after the recovery lag.\n\n`None` (the default) selects the market convention for the deal type\nvia [`LossRecognition::default_for`]: at liquidation for RMBS and\nCMBS, at default for CLO/CBO/ABS/cards. Set explicitly to override;\nsee [`Self::effective_loss_recognition`]."
         },
         "market_conditions": {
-          "$ref": "#/$defs/MarketConditions",
-          "description": "Market conditions impacting behavior."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MarketConditions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional market conditions; required for routes consuming `refi_rate`\n(Richard-Roll stochastic prepayment)."
         },
         "maturity": {
           "$ref": "#/$defs/DateWire",
@@ -30626,11 +30620,7 @@
         },
         "prepayment_spec": {
           "$ref": "#/$defs/PrepaymentModelSpec",
-          "default": {
-            "cpr": 0.2,
-            "curve": "constant"
-          },
-          "description": "Prepayment model specification."
+          "description": "Required deterministic prepayment model specification."
         },
         "principal_covers_senior_interest": {
           "description": "Whether the template waterfall pays senior fees and senior note\ninterest shortfalls from principal proceeds before any note is\nredeemed (the CLO principal-waterfall convention).\n\n`None` (the default) follows the deal type: `true` for CLO/CBO,\n`false` otherwise. Ignored by a custom [`Self::waterfall`], whose tiers\ncarry their own [`FundingSource`]; see\n[`Waterfall::fund_senior_interest_from_principal`] and\n[`Self::effective_principal_covers_senior_interest`].",
@@ -30656,11 +30646,7 @@
         },
         "recovery_spec": {
           "$ref": "#/$defs/RecoveryModelSpec",
-          "default": {
-            "rate": 0.6,
-            "recovery_lag": 12
-          },
-          "description": "Recovery model specification."
+          "description": "Required deterministic recovery model specification."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -30756,7 +30742,9 @@
         "frequency",
         "discount_curve_id",
         "attributes",
-        "market_conditions"
+        "prepayment_spec",
+        "default_spec",
+        "recovery_spec"
       ],
       "type": "object"
     },

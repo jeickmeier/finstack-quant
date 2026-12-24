@@ -28,10 +28,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::Str
 
 let mut clo = StructuredCredit::example().expect("example");
 
-// Applies valuation-owned, registry-backed presets for the deal type.
-clo.enable_stochastic(PoolGranularity::PerName).expect("valid built-in stochastic defaults");
-
-// Or supply explicit models-owned specifications.
+// Supply explicit models-owned specifications.
 clo.instrument_pricing_overrides.model_config.structured_credit_pool_granularity =
     Some(PoolGranularity::PerName);
 clo.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(

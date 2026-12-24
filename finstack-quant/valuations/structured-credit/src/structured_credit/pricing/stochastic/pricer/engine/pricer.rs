@@ -156,6 +156,20 @@ impl StochasticPricer {
                         .unwrap_or_default()
                 ))
             })?;
+        if matches!(
+            &self.config.tree_config.prepay_spec,
+            finstack_quant_models::credit::pool::StochasticPrepaySpec::RichardRoll { .. }
+        ) && !self
+            .config
+            .tree_config
+            .market_refi_rate
+            .is_some_and(f64::is_finite)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "Richard-Roll stochastic prepayment requires an explicit finite market_refi_rate"
+                    .into(),
+            ));
+        }
         let prepay_model = PreparedPrepayment::new(&self.config.tree_config.prepay_spec)?;
         let copula_rho = self.copula_rho();
         let (default_stream_ids, recovery_stream_ids) = if copula_rho.is_some()

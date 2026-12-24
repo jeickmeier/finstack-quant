@@ -108,8 +108,8 @@ getters!(JsStructuredCredit, "StructuredCredit", |i| {
         /// @returns Prepayment, default, recovery, stochastic, delinquency and card specs.
         credit_model as creditModel: "CreditModelConfig" => json(i.credit_model),
         /// Market conditions as their serde plain object.
-        /// @returns `MarketConditions` fields.
-        market_conditions as marketConditions: "generated.valuations.StructuredCredit['market_conditions']" => json(i.market_conditions),
+        /// @returns `MarketConditions` fields, or `null` when unset.
+        market_conditions as marketConditions: "NonNullable<generated.valuations.StructuredCredit['market_conditions']> | null" => json(i.market_conditions),
         /// Deal metadata as its serde plain object.
         /// @returns `Metadata` fields.
         deal_metadata as dealMetadata: "NonNullable<generated.valuations.StructuredCredit['deal_metadata']>" => json(i.deal_metadata),
@@ -168,16 +168,16 @@ getters!(JsStructuredCredit, "StructuredCredit", |i| {
         /// @returns A typed copy of the spec.
         recovery_spec as recoverySpec: "NonNullable<generated.valuations.StructuredCredit['recovery_spec']>" => json(i.credit_model.recovery_spec),
         /// Stochastic prepayment specification as its serde plain object.
-        /// @returns `null` until set or enabled.
+        /// @returns `null` until set.
         stochastic_prepay_spec as stochasticPrepaySpec: "NonNullable< generated.valuations.StructuredCredit['stochastic_prepay_spec'] > | null" => json(i.credit_model.stochastic_prepay_spec),
         /// Stochastic default specification as its serde plain object.
-        /// @returns `null` until set or enabled.
+        /// @returns `null` until set.
         stochastic_default_spec as stochasticDefaultSpec: "NonNullable< generated.valuations.StructuredCredit['stochastic_default_spec'] > | null" => json(i.credit_model.stochastic_default_spec),
         /// Stochastic recovery specification as its `RecoverySpec` serde plain object.
         /// @returns `{"type": "constant", "rate": ...}` or `{"type": "market_correlated", "mean_recovery": ..., "recovery_volatility": ..., "factor_correlation": ...}`; `null` for constant recoveries at the deterministic rate.
         stochastic_recovery_spec as stochasticRecoverySpec: "NonNullable< generated.valuations.StructuredCredit['stochastic_recovery_spec'] > | null" => json(i.credit_model.stochastic_recovery_spec),
         /// Default correlation structure as its serde plain object.
-        /// @returns `null` until set or enabled.
+        /// @returns `null` until set.
         correlation_structure as correlationStructure: "NonNullable< generated.valuations.StructuredCredit['correlation_structure'] > | null" => json(i.credit_model.correlation_structure),
         /// Delinquency model as its `DelinquencyModel` serde plain object.
         /// @returns `null` when no roll-rate model is set.
@@ -272,10 +272,10 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         discount_curve_id as discountCurveId: "string" => id,
         /// Set market conditions from a JSON object.
-        /// @param value - `MarketConditions` object with finite annual decimal `refi_rate` for Richard-Roll refinancing incentives. Negative rates are accepted. This replaces the registry default; unknown macro-factor fields fail.
+        /// @param value - `MarketConditions` object with finite annual decimal `refi_rate` for Richard-Roll refinancing incentives. Negative rates are accepted. Required when running Richard-Roll stochastic prepayment; unknown macro-factor fields fail.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        market_conditions as marketConditions: "generated.valuations.StructuredCredit['market_conditions']" => from_js_json,
+        market_conditions as marketConditions: "NonNullable<generated.valuations.StructuredCredit['market_conditions']>" => from_js_json,
         /// Set declarative waterfall rules from a JSON object.
         /// @param value - JSON-encoded `WaterfallRules` object (available-funds caps, step-down, shifting interest, controlled accumulation), layered onto the base waterfall.
         /// @returns The builder, for chaining.
@@ -287,9 +287,9 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         fees as fees: "NonNullable<generated.valuations.StructuredCredit['fees']>" => from_js_json,
         /// Replace the whole credit model (prepayment, default, recovery, stochastic and correlation specs, delinquency and card models).
-        /// @param value - `CreditModelConfig` serde object: every key is optional and an absent one takes its default, so `{}` is the default model. Later per-field setters (`prepayment_spec` ...) modify this model.
+        /// @param value - `CreditModelConfig` serde object: `prepayment_spec`, `default_spec`, and `recovery_spec` are required (no generic defaults are applied); the remaining six keys are optional. Later per-field setters (`prepayment_spec` ...) modify this model.
         /// @returns The builder, for chaining.
-        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it has a key `CreditModelConfig` does not have, a key's value cannot be converted or the builder was already consumed by `build()`.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it omits a required deterministic spec, has a key `CreditModelConfig` does not have, a key's value cannot be converted or the builder was already consumed by `build()`.
         credit_model as creditModel: "CreditModelConfig" => from_js_json,
         /// Set the deterministic prepayment model.
         /// @param value - Typed spec (`PrepaymentModelSpec.constant_cpr` / `psa` / `abs` / `vector` / `cmbs_with_lockout`) or its serde form.
@@ -464,40 +464,21 @@ impl JsStructuredCredit {
     ///
     /// Mirrors Rust `StructuredCredit::with_standard_fees`; the receiver is not modified.
     /// @returns A new deal carrying the standard trustee, servicing and management fees.
+    /// @throws Error - Throws with kind `validation` if the embedded assumptions registry fails to load, fails validation, or rejects the trustee fee in the pool currency.
     #[wasm_bindgen(js_name = withStandardFees)]
-    pub fn with_standard_fees(&self) -> JsStructuredCredit {
-        Self {
-            inner: self.inner.clone().with_standard_fees(),
-        }
-    }
-
-    /// Return a copy of this deal with the default stochastic specifications.
-    ///
-    /// Mirrors Rust `StructuredCredit::enable_stochastic`: fills the
-    /// stochastic prepayment, default and correlation specs for the deal
-    /// type. The receiver is not modified.
-    /// @param granularity - Use per_name for indicators or conditional_fraction for conditional probabilities.
-    /// @returns A new deal ready for `priceStochastic`.
-    /// @throws Error - Throws with kind `validation` if the deal type has no stochastic defaults or the deal is invalid.
-    #[wasm_bindgen(js_name = enableStochastic)]
-    pub fn enable_stochastic(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "'per_name' | 'conditional_fraction'")]
-        granularity: JsValue,
-    ) -> Result<JsStructuredCredit, JsValue> {
-        let mut inner = self.inner.clone();
-        inner
-            .enable_stochastic(js_wire(&granularity, "granularity")?)
-            .map_err(to_js_err)?;
-        Ok(Self { inner })
+    pub fn with_standard_fees(&self) -> Result<JsStructuredCredit, JsValue> {
+        self.inner
+            .clone()
+            .with_standard_fees()
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
     }
 
     /// Return a copy of this deal with every stochastic specification cleared.
     ///
-    /// Mirrors Rust `StructuredCredit::disable_stochastic`, the inverse of
-    /// `enableStochastic`: clears the stochastic prepayment, default, recovery
-    /// and correlation specs. The receiver
-    /// is not modified.
+    /// Mirrors Rust `StructuredCredit::disable_stochastic`: clears the
+    /// stochastic prepayment, default, recovery and correlation specs. The
+    /// receiver is not modified.
     /// @returns A new deal priced deterministically.
     #[wasm_bindgen(js_name = disableStochastic)]
     pub fn disable_stochastic(&self) -> JsStructuredCredit {
@@ -549,8 +530,8 @@ impl JsStructuredCredit {
 
     /// Monte Carlo stochastic price of the deal.
     ///
-    /// Mirrors Rust `StructuredCredit::price_stochastic`. Call
-    /// `enableStochastic("per_name")` first when the deal carries no stochastic specs.
+    /// Mirrors Rust `StructuredCredit::price_stochastic`. Configure explicit
+    /// stochastic specs on the deal when stochastic behavior is desired.
     /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount and forward curves.
     /// @param asOf - ISO-8601 valuation date.
     /// @param numPaths - Optional number of independent estimators; omit to use `model_config.mc_paths` (default 5,000).

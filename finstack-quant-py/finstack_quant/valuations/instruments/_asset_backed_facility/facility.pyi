@@ -1329,11 +1329,12 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
         Parameters
         ----------
         value : CreditModelConfig
-            Rust ``CreditModelConfig`` in serde form (a ``dict``). Every key is
-            optional and an absent one takes its default, so ``{}`` is the
-            default model; a key the model does not have is refused. A key
-            holds the typed spec or its serde form, e.g.
-            ``{"recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12)}``.
+            Rust ``CreditModelConfig`` in serde form (a ``dict``).
+            ``prepayment_spec``, ``default_spec``, and ``recovery_spec`` are
+            required (there are no generic defaults); the remaining six keys
+            are optional, and an unknown key is refused. A key holds the typed
+            spec or its serde form, e.g.
+            ``{"prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12), "default_spec": DefaultModelSpec.constant_cdr(0.02), "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12)}``.
             The per-field setters (:meth:`prepayment_spec` ...) then modify it.
 
         Returns
@@ -1344,9 +1345,9 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``value`` has a key ``CreditModelConfig`` does not have, a
-            key's value does not match its shape, or the builder was already
-            consumed.
+            If ``value`` omits a required deterministic spec, has a key
+            ``CreditModelConfig`` does not have, a key's value does not match
+            its shape, or the builder was already consumed.
         """
         ...
     def prepayment_spec(self, value: PrepaymentModelSpec | dict[str, Any]) -> AssetBackedFacilityBuilder:

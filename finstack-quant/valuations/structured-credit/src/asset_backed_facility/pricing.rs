@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use super::types::{AmortizationEvent, AssetBackedFacility};
 use crate::structured_credit::{
     CallAssumption, CoverageRules, CoverageTestSpec, EarlyAmortizationSpec, LossAllocationPolicy,
-    MarketConditions, Metadata, ReinvestmentCriteria, ReinvestmentPeriod, SimulationDiagnostics,
-    StructuredCredit, Tranche, TrancheCashflows, TrancheStructure, WaterfallRules,
+    Metadata, ReinvestmentCriteria, ReinvestmentPeriod, SimulationDiagnostics, StructuredCredit,
+    Tranche, TrancheCashflows, TrancheStructure, WaterfallRules,
 };
 use crate::structured_credit::{TrancheDraw, TrancheReadvance};
 use finstack_quant_cashflows::builder::RateSpec;
@@ -195,7 +195,6 @@ impl AssetBackedFacility {
             .quote_compounding(self.quote_compounding)
             .discount_curve_id(self.discount_curve_id.clone())
             .credit_model(self.credit_model.clone())
-            .market_conditions(MarketConditions::default())
             .deal_metadata(Metadata::default())
             .hedge_swaps(Vec::new())
             .attributes(self.attributes.clone())

@@ -225,11 +225,24 @@ test('typed builders set and read the three pricing-override bags', () => {
   quoted.free();
 });
 
-test('creditModel takes any subset of its keys and refuses a key the model does not have', () => {
+test('creditModel requires deterministic keys and refuses a key the model does not have', () => {
   for (const cls of [instruments.StructuredCredit, instruments.AssetBackedFacility]) {
     const builder = cls.builder();
-    builder.creditModel({});
-    builder.creditModel({ recovery_spec: { rate: 0.5, recovery_lag: 6 } });
+    assert.throws(
+      () => builder.creditModel({}),
+      (error) =>
+        error.kind === 'validation' && /missing field `prepayment_spec`/.test(error.message)
+    );
+    assert.throws(
+      () => builder.creditModel({ recovery_spec: { rate: 0.5, recovery_lag: 6 } }),
+      (error) =>
+        error.kind === 'validation' && /missing field `prepayment_spec`/.test(error.message)
+    );
+    builder.creditModel({
+      prepayment_spec: { curve: 'constant', cpr: 0.1 },
+      default_spec: { curve: 'constant', cdr: 0.02 },
+      recovery_spec: { rate: 0.5, recovery_lag: 6 },
+    });
     assert.throws(
       () => builder.creditModel({ prepayment_spce: { curve: 'constant', cpr: 0.05 } }),
       (error) =>
@@ -246,7 +259,13 @@ test('creditModel rejects invalid copula probabilities on input', () => {
     [0.02, 1.1],
   ]) {
     assert.throws(
-      () => builder.creditModel({ stochastic_default_spec: { ...copula, base_cdr, correlation } }),
+      () =>
+        builder.creditModel({
+          prepayment_spec: { curve: 'constant', cpr: 0.1 },
+          default_spec: { curve: 'constant', cdr: 0.02 },
+          recovery_spec: { rate: 0.4, recovery_lag: 12 },
+          stochastic_default_spec: { ...copula, base_cdr, correlation },
+        }),
       (error) => error.kind === 'validation' && error.message.includes('finite number in [0, 1]')
     );
   }
@@ -574,8 +593,26 @@ test('structured-credit deal analytics match Python', () => {
   same(plain(waterfall), sc.create_waterfall, 'waterfall');
   same(plain(instruments.waterfallCoverageTests(waterfall)), sc.coverage_tests, 'coverage tests');
   assert.equal(deal.withStandardFees().toJson(), sc.with_standard_fees);
-  const stochastic = deal.enableStochastic('per_name');
-  assert.equal(stochastic.toJson(), sc.enable_stochastic);
+  const stochastic = deal
+    .toBuilder()
+    .instrumentPricingOverrides({
+      model_config: { structured_credit_pool_granularity: 'per_name' },
+    })
+    .stochasticPrepaySpec({
+      model: 'factor_correlated',
+      base_spec: { curve: 'constant', cpr: 0.2 },
+      factor_loading: 0.25,
+      cpr_volatility: 0.15,
+    })
+    .stochasticDefaultSpec({
+      model: 'copula',
+      copula_spec: { type: 'gaussian' },
+      base_cdr: 0.02,
+      correlation: 0.2,
+    })
+    .correlationStructure({ structure: 'sectored', intra_sector: 0.3, inter_sector: 0.1 })
+    .build();
+  assert.equal(stochastic.toJson(), sc.stochastic_deal);
   const priced = stochastic.priceStochastic(sc.market, sc.as_of, 8);
   assert.equal(priced.num_paths, sc.stochastic_paths);
   assert.deepEqual(

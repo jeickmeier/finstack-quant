@@ -1415,9 +1415,9 @@ class CreditModelConfig(TypedDict):
     """
     Optional correlation structure for stochastic modeling.
     """
-    default_spec: NotRequired[DefaultModelSpec]
+    default_spec: DefaultModelSpec
     """
-    Default model specification.
+    Required deterministic default model specification.
     """
     delinquency: NotRequired[DelinquencyModel | None]
     """
@@ -1426,13 +1426,13 @@ class CreditModelConfig(TypedDict):
     feeds the first delinquency bucket and only the roll out of the last
     bucket charges off. See [`DelinquencyModel`].
     """
-    prepayment_spec: NotRequired[PrepaymentModelSpec]
+    prepayment_spec: PrepaymentModelSpec
     """
-    Prepayment model specification.
+    Required deterministic prepayment model specification.
     """
-    recovery_spec: NotRequired[RecoveryModelSpec]
+    recovery_spec: RecoveryModelSpec
     """
-    Recovery model specification.
+    Required deterministic recovery model specification.
     """
     stochastic_default_spec: NotRequired[StochasticDefaultSpec | None]
     """

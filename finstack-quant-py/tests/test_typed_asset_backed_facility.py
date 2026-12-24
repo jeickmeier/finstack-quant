@@ -62,6 +62,7 @@ def _facility(drawn: float = 60_000_000.0) -> AssetBackedFacility:
         .calendar_id("nyse")
         .term_out(24)
         .discount_curve_id("USD-OIS")
+        .credit_model(AssetBackedFacility.example().credit_model)
         .build()
     )
 
@@ -117,7 +118,8 @@ def test_builder_exposes_every_field_and_rejects_an_overdrawn_line() -> None:
 def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key() -> None:
     builder = AssetBackedFacility.builder()
     assert builder.credit_model(AssetBackedFacility.example().credit_model) is builder
-    assert builder.credit_model({}) is builder
+    with pytest.raises(ValueError, match="missing field `prepayment_spec`"):
+        builder.credit_model({})
     with pytest.raises(ValueError, match="unknown field `recovery_spce`"):
         builder.credit_model({"recovery_spce": {"rate": 0.5, "recovery_lag": 6}})
 
@@ -143,6 +145,7 @@ def test_amortization_events_pull_the_revolving_end_forward() -> None:
             {"kind": "cumulative_loss", "max_cumulative_loss": 0.05},
         ])
         .discount_curve_id("USD-OIS")
+        .credit_model(AssetBackedFacility.example().credit_model)
         .build()
     )
     assert facility.effective_revolving_end == datetime.date(2025, 1, 15)
@@ -293,6 +296,7 @@ def test_every_amortization_event_kind_projects_with_documented_units() -> None:
             .term_out(24)
             .amortization_events(events)
             .discount_curve_id("USD-OIS")
+            .credit_model(base.credit_model)
             .build()
         )
         projection = facility.project(_market(), CLOSE)
@@ -324,6 +328,7 @@ def test_draws_fees_and_readvance_round_trip_and_project() -> None:
         .draws([{"date": "2025-01-15", "amount": {"amount": "5000000", "currency": "USD"}}])
         .readvance_to_borrowing_base(False)
         .discount_curve_id("USD-OIS")
+        .credit_model(base.credit_model)
         .build()
     )
     assert facility.draws[0]["amount"] == {"amount": "5000000", "currency": "USD"}

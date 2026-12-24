@@ -288,12 +288,29 @@ impl StructuredCredit {
                 };
         }
 
-        if !self.market_conditions.refi_rate.is_finite() {
+        if matches!(
+            &tree_config.prepay_spec,
+            StochasticPrepaySpec::RichardRoll { .. }
+        ) {
+            let mc = self.market_conditions.as_ref().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "Richard-Roll stochastic prepayment requires explicit market_conditions.refi_rate"
+                        .into(),
+                )
+            })?;
+            if !mc.refi_rate.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "refinancing rate must be finite".into(),
+                ));
+            }
+        } else if let Some(mc) = &self.market_conditions
+            && !mc.refi_rate.is_finite()
+        {
             return Err(finstack_quant_core::Error::Validation(
                 "refinancing rate must be finite".into(),
             ));
         }
-        tree_config.market_refi_rate = self.market_conditions.refi_rate;
+        tree_config.market_refi_rate = self.market_conditions.as_ref().map(|mc| mc.refi_rate);
         tree_config.seasoning_months = self.pool.seasoning_months(as_of, self.closing_date);
         tree_config.seed = self.derive_seed(as_of);
         Ok(tree_config)

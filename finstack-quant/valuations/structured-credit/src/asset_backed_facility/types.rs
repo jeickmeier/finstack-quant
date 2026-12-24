@@ -256,8 +256,8 @@ pub struct AssetBackedFacility {
     /// (`credit_curve_id`) defaults along that curve at its recovery rate, and
     /// the default and recovery specs here
     /// apply only to instruments without one; prepayment applies to all.
-    #[builder(default)]
-    #[serde(default, flatten)]
+    #[builder(staged = crate::structured_credit::types::CreditModelDraft)]
+    #[serde(flatten)]
     pub credit_model: CreditModelConfig,
     /// Free-form attributes (tags and metadata).
     #[builder(default)]
@@ -296,12 +296,11 @@ fn default_day_count() -> DayCount {
 /// Setters for single fields of the staged [`CreditModelConfig`].
 ///
 /// `credit_model(...)` replaces the whole configuration; these setters change
-/// one field of the staged configuration (starting from
-/// [`CreditModelConfig::default`] when none was staged) and leave the rest.
+/// one field of the staged draft (starting with every field unset — no generic
+/// defaults are supplied) and leave the rest.
 impl AssetBackedFacilityBuilder {
-    fn staged_credit_model(&mut self) -> &mut CreditModelConfig {
-        self.credit_model
-            .get_or_insert_with(CreditModelConfig::default)
+    fn staged_credit_model(&mut self) -> &mut crate::structured_credit::types::CreditModelDraft {
+        &mut self.credit_model
     }
 
     /// Set the deterministic prepayment model of the staged credit model.
@@ -314,7 +313,7 @@ impl AssetBackedFacilityBuilder {
         mut self,
         value: finstack_quant_cashflows::builder::PrepaymentModelSpec,
     ) -> Self {
-        self.staged_credit_model().prepayment_spec = value;
+        self.staged_credit_model().prepayment_spec = Some(value);
         self
     }
 
@@ -328,7 +327,7 @@ impl AssetBackedFacilityBuilder {
         mut self,
         value: finstack_quant_cashflows::builder::DefaultModelSpec,
     ) -> Self {
-        self.staged_credit_model().default_spec = value;
+        self.staged_credit_model().default_spec = Some(value);
         self
     }
 
@@ -342,7 +341,7 @@ impl AssetBackedFacilityBuilder {
         mut self,
         value: finstack_quant_cashflows::builder::RecoveryModelSpec,
     ) -> Self {
-        self.staged_credit_model().recovery_spec = value;
+        self.staged_credit_model().recovery_spec = Some(value);
         self
     }
 }

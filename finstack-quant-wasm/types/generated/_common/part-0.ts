@@ -8676,9 +8676,9 @@ export interface AssetBackedFacility {
    */
   day_count?: DayCount;
   /**
-   * Default model specification.
+   * Required deterministic default model specification.
    */
-  default_spec?: DefaultModelSpec;
+  default_spec: DefaultModelSpec;
   /**
    * Optional roll-rate delinquency model with servicer advancing and loan
    * modification. Asset and rep-line pools only: the default model then
@@ -8734,9 +8734,9 @@ export interface AssetBackedFacility {
    */
   metric_pricing_overrides?: MetricPricingOverrides;
   /**
-   * Prepayment model specification.
+   * Required deterministic prepayment model specification.
    */
-  prepayment_spec?: PrepaymentModelSpec;
+  prepayment_spec: PrepaymentModelSpec;
   /**
    * Quote compounding of the facility's spread (z-spread CS01), stated
    * independently of `frequency` (record CORE-CONVENTIONS-007 #9, O6).
@@ -8753,9 +8753,9 @@ export interface AssetBackedFacility {
    */
   readvance_to_borrowing_base?: boolean;
   /**
-   * Recovery model specification.
+   * Required deterministic recovery model specification.
    */
-  recovery_spec?: RecoveryModelSpec;
+  recovery_spec: RecoveryModelSpec;
   /**
    * Scheduled end of the revolving period.
    */
