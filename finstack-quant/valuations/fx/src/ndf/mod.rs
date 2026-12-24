@@ -93,6 +93,9 @@
 //! - [`crate::fx_swap::FxSwap`] for FX swap instruments
 
 pub(crate) mod conventions;
+mod pricer;
+#[cfg(test)]
+mod tests;
 mod types;
 
 pub use types::{Ndf, NdfBuilder, NdfFixingSource, NdfTradeDateParams};

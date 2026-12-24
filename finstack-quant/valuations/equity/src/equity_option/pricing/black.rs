@@ -622,14 +622,7 @@ pub(crate) fn compute_european_fd_second_order(
     bumps: finstack_quant_valuations_core::instruments::GreekBumps,
     kind: OptionGreekKind,
 ) -> Result<Option<f64>> {
-    use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
     use finstack_quant_core::market_data::surfaces::VolInterpolationMode;
-    use finstack_quant_models::volatility::VolSource;
-    use finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df;
-    use finstack_quant_valuations_core::instruments::pricing::market_inputs::{
-        resolve_optional_dividend_yield, scalar_price_amount,
-    };
-    use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
 
     if inst.exercise_style != ExerciseStyle::European {
         return Ok(None);
@@ -646,94 +639,36 @@ pub(crate) fn compute_european_fd_second_order(
         return Ok(Some(0.0));
     }
 
-    let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
-    let df = disc_curve.df_between_dates(as_of, inst.expiry)?;
-    let model_clock = VolatilityClock::new(as_of, inst.day_count, DayCountContextState::default())?;
-    let t_vol = model_clock.expiry_time(inst.expiry)?;
-    if !t_vol.is_finite() || t_vol <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "live equity option requires positive model time from {as_of} to {}",
-            inst.expiry
-        )));
-    }
-    let r = zero_rate_from_df(df, t_vol, "EquityOption discount curve")?;
-
-    let spot_scalar = curves.get_price(&inst.spot_id)?;
-    let raw_spot = scalar_price_amount(spot_scalar, inst.currency)?;
+    let detailed = super::inputs::collect_detailed_inputs(inst, curves, as_of)?;
     finstack_quant_core::validation::validate_f64_positive(
-        raw_spot,
+        detailed.raw_spot,
         "spot price for equity second-order greek",
     )?;
-
-    let future_divs = if inst.discrete_dividends.is_empty() {
-        Vec::new()
-    } else {
-        future_dividends(inst, disc_curve.as_ref(), as_of)?
-    };
-    let has_divs = !future_divs.is_empty();
-    let div_pv: f64 = if has_divs {
-        future_divs
-            .iter()
-            .filter(|(t, _)| *t > 0.0)
-            .map(|(_, d)| *d)
-            .sum()
-    } else {
-        0.0
-    };
-    let q = if has_divs {
-        0.0
-    } else {
-        resolve_optional_dividend_yield(curves, inst.div_yield_id.as_ref())?
-    };
-
-    let (source_sigma, scale, min_vol) = if let Some(sigma) = inst
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility
-    {
-        let sigma = validate_sigma(sigma)?;
-        (sigma, 1.0, sigma)
-    } else {
-        let surface = curves.get_surface(inst.vol_surface_id.as_str())?;
-        if !surface.is_flat() && surface.interpolation_mode() != VolInterpolationMode::Vol {
-            return Ok(None);
-        }
-        let clock = super::inputs::equity_surface_clock(&surface, inst, as_of, has_divs)?;
-        let source_time = clock.expiry_time(inst.expiry)?;
-        if source_time <= 0.0 || !source_time.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "equity volatility expiry_clock gives invalid time {source_time} to {}",
-                inst.expiry
-            )));
-        }
-        let min_vol =
-            finstack_quant_valuations_core::metrics::min_grid_vol(&surface)?.ok_or_else(|| {
+    let min_vol = match detailed.surface.as_ref() {
+        None => detailed.source_sigma,
+        Some(surface) => {
+            if !surface.is_flat() && surface.interpolation_mode() != VolInterpolationMode::Vol {
+                return Ok(None);
+            }
+            finstack_quant_valuations_core::metrics::min_grid_vol(surface)?.ok_or_else(|| {
                 finstack_quant_core::Error::Validation(format!(
                     "volatility grid '{}' has no values",
                     inst.vol_surface_id
                 ))
-            })?;
-        let source_sigma =
-            validate_sigma(VolSource::Surface(Arc::clone(&surface)).get_vol_clamped(
-                source_time,
-                0.0,
-                inst.strike,
-            )?)?;
-        let scale = source_time.sqrt() / t_vol.sqrt();
-        let _ = validate_sigma(source_sigma * scale)?;
-        (source_sigma, scale, min_vol)
+            })?
+        }
     };
 
     eval_european_fd_second_order(
         inst,
         EuropeanFdInputs {
-            raw_spot,
-            div_pv,
-            r,
-            q,
-            t_vol,
-            source_sigma,
-            scale,
+            raw_spot: detailed.raw_spot,
+            div_pv: detailed.div_pv,
+            r: detailed.inputs.r,
+            q: detailed.inputs.q,
+            t_vol: detailed.inputs.t_vol,
+            source_sigma: detailed.source_sigma,
+            scale: detailed.inputs.quote_to_model_scale,
             min_vol,
             unit_base_pv: None,
         },
