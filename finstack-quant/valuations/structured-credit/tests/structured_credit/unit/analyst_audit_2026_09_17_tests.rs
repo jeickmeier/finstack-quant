@@ -2,8 +2,7 @@
 //! (plan `2026-09-17-structured-credit-analyst-remediation.md`, Task 0).
 //!
 //! Every test asserts the economically correct behaviour the audit expected.
-//! Tests start `#[ignore]`d with the task that fixes them; each task removes
-//! its ignore attribute. Fixture conventions: flat 5% continuously
+//! Fixture conventions: flat 5% continuously
 //! compounded USD-OIS curve, `with_calendar_id("nyse")`, fees `None`,
 //! `constant_cpr(0)`, `constant_cdr(0)`, `RecoveryModelSpec::with_lag(0.40, 0).unwrap()`
 //! unless a test says otherwise.

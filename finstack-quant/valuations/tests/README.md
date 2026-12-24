@@ -107,8 +107,8 @@ use finstack_quant_valuations_test_support::{assert_parity, parity::ParityConfig
 ```
 
 Tolerances come from one module, `tolerances`, whose tiers run from `TIGHT`
-through `ANALYTICAL`, `NUMERICAL`, `CURVE_PRICING`, `RELATIVE` and
-`BUMP_VS_ANALYTICAL` to `STATISTICAL`.
+through `ANALYTICAL`, `NUMERICAL`, `CURVE_PRICING`, and `RELATIVE` to
+`BUMP_VS_ANALYTICAL`.
 
 **`support/`** holds the instrument builders that stay with this crate because
 they build instruments across families or need `finstack-quant-calibration`
@@ -120,19 +120,16 @@ them through `crate::instruments::test_support::*` or re-exports in `metrics/mod
 
 ## Tolerance policy
 
-`test-support/src/tolerances.rs` — used by `metrics` and `core_framework`:
+`test-support/src/tolerances.rs`:
 
 | Constant | Value | Use case |
 |----------|-------|----------|
-| `TIGHT` | 1e-10 | Analytical solutions, round-trip identity |
-| `STANDARD` | 1e-6 | Finite-difference vs analytical |
-| `LOOSE` | 1e-3 | Monte Carlo, cross-methodology |
-| `PERCENT_001` / `PERCENT_01` / `PERCENT_1` / `PERCENT_5` | 1e-4 / 1e-3 / 1e-2 / 5e-2 | Relative bands |
-| `NEAR_ZERO` | 1e-8 | Near-zero guard for relative-tolerance fallback |
-
-`test-support/src/test_helpers.rs` (`tolerances` submodule) — used by `instruments`:
-`ANALYTICAL` (1e-6), `NUMERICAL` (1e-4), `CURVE_PRICING` (5e-3), `RELATIVE`
-(1e-2), `BUMP_VS_ANALYTICAL` (1.5e-2), `STATISTICAL` (2e-2).
+| `TIGHT` | 1e-10 | Bit-near identities, roundtrips, exact analytical checks |
+| `ANALYTICAL` | 1e-6 | Closed-form solutions (put-call parity, zero-coupon YTM) |
+| `NUMERICAL` | 1e-4 | Iterative methods (Newton-Raphson, tree pricing) |
+| `CURVE_PRICING` | 5e-3 | Curve-based valuations with convention differences |
+| `RELATIVE` | 1e-2 | Proportional comparisons, textbook benchmarks |
+| `BUMP_VS_ANALYTICAL` | 1.5e-2 | Bump-and-reprice vs analytical approximations |
 
 Per [`.agents/rules/rust/testing-standards.md`](../../../.agents/rules/rust/testing-standards.md),
 a failing test is fixed at the root cause, not by widening a tolerance. A
@@ -143,9 +140,7 @@ methodology difference that justifies it.
 
 - No test derives a date from the system clock. Dates come from
   `time::macros::date!`, from `fixtures::base_date()`, or from
-  `test_helpers::dates::TODAY` (both in the test-support crate). The one
-  `SystemTime::now()` call in the tree (`instruments/registry_coverage.rs`)
-  only names a scratch directory.
+  `test_helpers::dates::TODAY` (both in the test-support crate).
 - Monte Carlo and stochastic paths take explicit seeds for bit-identical repeats.
 - No test reaches the network or an external service.
 

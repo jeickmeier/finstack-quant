@@ -1,4 +1,4 @@
-"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/instruments/var.rs``."""
+"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/var.rs``."""
 
 from __future__ import annotations
 
