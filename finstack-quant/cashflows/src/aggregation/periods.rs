@@ -413,7 +413,13 @@ pub struct CalendarYearCash {
 /// let usd = |amount: i64| Money::from((amount, Currency::USD));
 /// let row = |year, amount, kind| -> finstack_quant_core::Result<CashFlow> {
 ///     let date = Date::from_calendar_date(year, Month::March, 15).expect("valid");
-///     CashFlowParams::new(date, None, usd(amount), kind, 0.0, None).build()
+///     let params = CashFlowParams::new(date, None, usd(amount), kind, 0.0, None);
+///     let params = if kind.is_principal_like() {
+///         params.with_principal(usd(amount).checked_neg(), date)
+///     } else {
+///         params
+///     };
+///     params.build()
 /// };
 /// let rows = calendar_year_ladder(&[
 ///     row(2027, 100, CFKind::Fixed)?,
