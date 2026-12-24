@@ -9,11 +9,18 @@ use finstack_quant_core::dates::{Date, DayCount, DayCountContext, HolidayCalenda
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::ZERO_TOLERANCE;
-use finstack_quant_core::{FxHashMap, Result};
+use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::{Error, FxHashMap, Result};
 use std::sync::{Arc, Mutex};
 
 const MAX_INLINE_U64: usize = 32;
 const PROTECTION_LEG_SUB_STEPS_PER_YEAR: f64 = 25.0;
+
+#[inline]
+fn aod_window_index(len: usize) -> Result<u32> {
+    u32::try_from(len)
+        .map_err(|_| Error::Validation(format!("CDS AoD window count {len} exceeds u32::MAX")))
+}
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct SmallU64List {
@@ -113,10 +120,10 @@ pub(super) struct CachedPrefixEval {
     pub(super) prefix_rates: SmallU64List,
     pub(super) sp_asof_bits: u64,
     pub(super) prot_window_start: usize,
-    pub(super) prot_integral: f64,
+    pub(super) prot_integral: NeumaierAccumulator,
     pub(super) prot_sp_start: f64,
     pub(super) period_start: usize,
-    pub(super) premium_pv: f64,
+    pub(super) premium_pv: NeumaierAccumulator,
 }
 
 impl CachedTopology {
@@ -225,7 +232,7 @@ fn cached_boundary_df(
     calendar: Option<&dyn HolidayCalendar>,
     df_by_settle: &mut FxHashMap<Date, Result<f64>>,
 ) -> Result<f64> {
-    let settle = settlement_date(date_from_hazard_time(surv, t), settlement_delay, calendar)?;
+    let settle = settlement_date(date_from_hazard_time(surv, t)?, settlement_delay, calendar)?;
     if let Some(existing) = df_by_settle.get(&settle) {
         return existing.clone();
     }
@@ -260,7 +267,7 @@ fn build_discounts_per_boundary(
             for &t in boundaries {
                 let df_res = (|| {
                     let settle = settlement_date(
-                        date_from_hazard_time(surv, t),
+                        date_from_hazard_time(surv, t)?,
                         settlement_delay,
                         calendar,
                     )?;
@@ -622,7 +629,7 @@ impl IsdaWindowCache {
                 && let GridDiscounts::AllOk(ok_wins) = &pg.discounts
                 && all_aod_ok
             {
-                let win_start = flat_aod_windows.len() as u32;
+                let win_start = aod_window_index(flat_aod_windows.len())?;
                 for (w, win) in pg.boundaries.windows(2).zip(ok_wins.iter()) {
                     flat_aod_windows.push(FlatWindow {
                         t1: w[0],
@@ -634,7 +641,7 @@ impl IsdaWindowCache {
                         has_pos_dfs: win.has_pos_dfs,
                     });
                 }
-                let win_end = flat_aod_windows.len() as u32;
+                let win_end = aod_window_index(flat_aod_windows.len())?;
                 flat_periods.push(FlatPeriodEntry {
                     accrual,
                     df,
@@ -683,7 +690,7 @@ impl IsdaWindowCache {
                 boundaries_buf.len().saturating_sub(1)
             });
 
-            let win_start = flat_aod_windows.len() as u32;
+            let win_start = aod_window_index(flat_aod_windows.len())?;
             if this_all_ok && all_aod_ok && !need_fallback_grids {
                 for (idx, w) in boundaries_buf.windows(2).enumerate() {
                     if let (Ok(df1), Ok(df2)) = (&dfs_buf[idx], &dfs_buf[idx + 1]) {
@@ -706,7 +713,7 @@ impl IsdaWindowCache {
                         });
                     }
                 }
-                let win_end = flat_aod_windows.len() as u32;
+                let win_end = aod_window_index(flat_aod_windows.len())?;
                 flat_periods.push(FlatPeriodEntry {
                     accrual,
                     df,
@@ -830,7 +837,7 @@ impl IsdaWindowCache {
                     });
                 }
             }
-            let win_end = flat_aod_windows.len() as u32;
+            let win_end = aod_window_index(flat_aod_windows.len())?;
             flat_periods.push(FlatPeriodEntry {
                 accrual,
                 df,

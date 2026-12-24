@@ -687,12 +687,17 @@ fn test_time_and_settlement_helpers_match_curve_and_calendar_conventions() {
     );
 
     assert_eq!(
-        date_from_hazard_time(&credit, -1.0),
+        date_from_hazard_time(&credit, -1.0).expect("finite negative time clamps"),
         credit.base_date(),
         "negative hazard times should clamp to the curve base date"
     );
     // ACT/365F maps 1.25 years to 456 whole calendar days.
-    assert_eq!(date_from_hazard_time(&credit, 1.25), date!(2026 - 04 - 02));
+    assert_eq!(
+        date_from_hazard_time(&credit, 1.25).expect("valid hazard time"),
+        date!(2026 - 04 - 02)
+    );
+    assert!(date_from_hazard_time(&credit, f64::NAN).is_err());
+    assert!(date_from_hazard_time(&credit, f64::INFINITY).is_err());
 
     // 3 business days at 252 bdays/year ≈ 4.35 calendar days → rounds to 4.
     // base_date is 2025-01-01 (Wednesday), so +4 calendar days lands on

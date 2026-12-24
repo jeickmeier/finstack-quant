@@ -74,18 +74,23 @@ pub(crate) fn haz_t(surv: &HazardCurve, date: Date) -> Result<f64> {
 /// terminates in 1-2 iterations; capped at 30 to bound worst-case cost on
 /// non-monotone day-counts (none of the supported conventions exhibit this).
 #[inline]
-pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Date {
+pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Result<Date> {
+    if !t.is_finite() {
+        return Err(Error::Validation(format!(
+            "hazard-curve time must be finite, got {t}"
+        )));
+    }
     let t = t.max(0.0);
     if t == 0.0 {
-        return surv.base_date();
+        return Ok(surv.base_date());
     }
     let day_count = surv.day_count();
     let base = surv.base_date();
 
     // Fast paths: Act/360 and Act/365F have exact closed-form inverses.
     match day_count {
-        DayCount::Act360 => return base + Duration::days((t * 360.0).round() as i64),
-        DayCount::Act365F => return base + Duration::days((t * 365.0).round() as i64),
+        DayCount::Act360 => return Ok(base + Duration::days((t * 360.0).round() as i64)),
+        DayCount::Act365F => return Ok(base + Duration::days((t * 365.0).round() as i64)),
         _ => {}
     }
 
@@ -97,7 +102,7 @@ pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Date {
     let ctx = surv.day_count_context();
     for _ in 0..30 {
         let Ok(yf) = day_count.year_fraction(base, date, ctx) else {
-            return date;
+            return Ok(date);
         };
         let err_days = ((t - yf) * 365.25).round() as i64;
         if err_days == 0 {
@@ -105,7 +110,7 @@ pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Date {
         }
         date += Duration::days(err_days);
     }
-    date
+    Ok(date)
 }
 
 /// Resolve settlement date for a default occurring on `default_date`.

@@ -26,6 +26,7 @@ use finstack_quant_core::dates::{Date, DateExt};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
@@ -166,14 +167,15 @@ impl CdsIndex {
     /// Returns an error when the index fails validation, a curve is missing, or
     /// the risky-annuity denominator is near zero.
     pub fn par_spread(&self, curves: &MarketContext, as_of: Date) -> Result<f64> {
-        let mut numerator_protection_pv = 0.0;
-        let mut denominator = 0.0;
+        let mut numerator_protection_pv = NeumaierAccumulator::new();
+        let mut denominator = NeumaierAccumulator::new();
         visit_positions(self, curves, as_of, |_, cds, disc, surv| {
             let (protection, annuity) = par_legs(cds, disc, surv, as_of)?;
-            numerator_protection_pv += protection;
-            denominator += annuity * cds.notional.amount();
+            numerator_protection_pv.add(protection)?;
+            denominator.add(annuity * cds.notional.amount())?;
             Ok(())
         })?;
+        let denominator = denominator.get_total()?;
         if denominator <= credit::PAR_SPREAD_DENOM_TOLERANCE {
             return Err(Error::Validation(
                 "CDS Index par spread denominator near zero (risky annuity sum ≈ 0). \
@@ -181,7 +183,7 @@ impl CdsIndex {
                     .to_string(),
             ));
         }
-        Ok(numerator_protection_pv / denominator * BASIS_POINTS_PER_UNIT)
+        Ok(numerator_protection_pv.get_total()? / denominator * BASIS_POINTS_PER_UNIT)
     }
 
     /// Risky PV01 aggregated by pricing mode.
@@ -375,12 +377,12 @@ fn sum_f64(
     as_of: Date,
     f: impl Fn(&CreditDefaultSwap, &DiscountCurve, &Arc<HazardCurve>) -> Result<f64>,
 ) -> Result<f64> {
-    let mut total = 0.0;
+    let mut total = NeumaierAccumulator::new();
     visit_positions(index, curves, as_of, |_, cds, disc, surv| {
-        total += f(cds, disc, surv)?;
+        total.add(f(cds, disc, surv)?)?;
         Ok(())
     })?;
-    Ok(total)
+    total.get_total()
 }
 
 /// Split a per-CDS default measure over the surviving names.
@@ -501,11 +503,12 @@ fn for_each_constituent<'a>(
             )));
         }
     }
-    let sum_w: f64 = index
-        .constituents
-        .iter()
-        .map(|constituent| constituent.weight)
-        .sum();
+    let sum_w = neumaier_sum(
+        index
+            .constituents
+            .iter()
+            .map(|constituent| constituent.weight),
+    )?;
     if (sum_w - 1.0).abs() > WEIGHT_SUM_TOL {
         return Err(Error::Validation(format!(
             "CDS Index '{}' constituent weights sum to {} (expected 1.0 \
@@ -513,12 +516,13 @@ fn for_each_constituent<'a>(
             index.id, sum_w, WEIGHT_SUM_TOL
         )));
     }
-    let defaulted_sum_w: f64 = index
-        .constituents
-        .iter()
-        .filter(|constituent| constituent.defaulted)
-        .map(|constituent| constituent.weight)
-        .sum();
+    let defaulted_sum_w = neumaier_sum(
+        index
+            .constituents
+            .iter()
+            .filter(|constituent| constituent.defaulted)
+            .map(|constituent| constituent.weight),
+    )?;
     let expected_factor_max = 1.0 - defaulted_sum_w;
     if index.index_factor > expected_factor_max + INDEX_FACTOR_CONSISTENCY_TOL {
         return Err(Error::Validation(format!(
@@ -552,12 +556,13 @@ fn for_each_constituent<'a>(
     if active_count == 0 {
         return Ok(0);
     }
-    let active_sum_w: f64 = index
-        .constituents
-        .iter()
-        .filter(|constituent| !constituent.defaulted)
-        .map(|constituent| constituent.weight)
-        .sum();
+    let active_sum_w = neumaier_sum(
+        index
+            .constituents
+            .iter()
+            .filter(|constituent| !constituent.defaulted)
+            .map(|constituent| constituent.weight),
+    )?;
     let norm = if active_count != index.constituents.len() && active_sum_w > 0.0 {
         active_sum_w
     } else {
@@ -660,7 +665,7 @@ fn project_cds_flows(
 fn midpoint_default_date(survival: &HazardCurve, start_date: Date, end_date: Date) -> Result<Date> {
     let t_start = haz_t(survival, start_date)?;
     let t_end = haz_t(survival, end_date)?;
-    Ok(date_from_hazard_time(survival, 0.5 * (t_start + t_end)))
+    date_from_hazard_time(survival, 0.5 * (t_start + t_end))
 }
 
 /// Resolve the cash-settlement date for a default occurring on
