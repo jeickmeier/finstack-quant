@@ -8,7 +8,7 @@
 //! decomposition.
 
 use std::marker::PhantomData;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
@@ -143,8 +143,8 @@ where
 }
 
 struct RequestPreparedCds {
-    cds_ptr: usize,
-    curves_ptr: usize,
+    instrument: Weak<dyn Instrument>,
+    curves: Weak<MarketContext>,
     as_of: finstack_quant_core::dates::Date,
     prepared: Arc<crate::cds::pricing::PreparedCds>,
 }
@@ -155,12 +155,12 @@ fn get_or_build_request_prepared_cds(
     let Ok(cds) = context.instrument_as::<crate::cds::CreditDefaultSwap>() else {
         return Ok(None);
     };
-    let cds_ptr = std::ptr::from_ref(cds) as usize;
-    let curves_ptr = Arc::as_ptr(&context.curves) as usize;
+    let instrument = Arc::downgrade(&context.instrument);
+    let curves = Arc::downgrade(&context.curves);
     let as_of = context.as_of;
     if let Some(existing) = context.ext::<RequestPreparedCds>()
-        && existing.cds_ptr == cds_ptr
-        && existing.curves_ptr == curves_ptr
+        && existing.instrument.ptr_eq(&instrument)
+        && existing.curves.ptr_eq(&curves)
         && existing.as_of == as_of
     {
         return Ok(Some(Arc::clone(&existing.prepared)));
@@ -171,8 +171,8 @@ fn get_or_build_request_prepared_cds(
         as_of,
     )?);
     context.set_ext(RequestPreparedCds {
-        cds_ptr,
-        curves_ptr,
+        instrument,
+        curves,
         as_of,
         prepared: Arc::clone(&prepared),
     });
@@ -302,5 +302,76 @@ where
                 )
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cds::{CdsTradeParams, CreditDefaultSwap};
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::InstrumentId;
+    use finstack_quant_valuations_core::instruments::PayReceive;
+    use finstack_quant_valuations_core::market::conventions::CdsConvention;
+    use rust_decimal::Decimal;
+    use time::macros::date;
+
+    #[test]
+    fn request_prepared_cds_reuses_same_arc_and_invalidates_on_replacement()
+    -> finstack_quant_core::Result<()> {
+        let as_of = date!(2025 - 01 - 15);
+        let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F)?;
+        let market = Arc::new(MarketContext::new().insert(disc)?);
+        let cds = Arc::new(CreditDefaultSwap::from_convention(
+            CdsConvention::IsdaNa,
+            Decimal::from(100),
+            CdsTradeParams {
+                id: InstrumentId::new("CDS-CACHE"),
+                notional: Money::from((10_000_000_i64, Currency::USD)),
+                side: PayReceive::Pay,
+                include_valuation_date_cashflows: false,
+                start: date!(2025 - 03 - 20),
+                end: date!(2030 - 03 - 20),
+                recovery_rate: 0.4,
+                discount_curve_id: CurveId::new("USD-OIS"),
+                credit_curve_id: CurveId::new("CREDIT"),
+            },
+        )?);
+        let mut context = MetricContext::new(
+            Arc::clone(&cds) as Arc<dyn Instrument>,
+            Arc::clone(&market),
+            as_of,
+            Money::new(0.0, Currency::USD)?,
+            MetricContext::default_config(),
+        );
+
+        let first = get_or_build_request_prepared_cds(&mut context)?.expect("prepared cds");
+        let second = get_or_build_request_prepared_cds(&mut context)?.expect("cached cds");
+        assert!(Arc::ptr_eq(&first, &second));
+
+        let cached_entry = context.ext::<RequestPreparedCds>().expect("entry present");
+        let old_curves_weak = Weak::clone(&cached_entry.curves);
+        let old_inst_weak = Weak::clone(&cached_entry.instrument);
+        assert!(old_inst_weak.ptr_eq(&Arc::downgrade(&context.instrument)));
+
+        // Replacing the instrument clears extensions and produces a fresh cache entry.
+        context.set_instrument(Arc::new((*cds).clone()));
+        let third = get_or_build_request_prepared_cds(&mut context)?.expect("rebuilt cds");
+        assert!(!Arc::ptr_eq(&first, &third));
+
+        // Dropping every strong reference while Weak keys stay alive must leave
+        // the old allocation identity distinct from a newly allocated market.
+        drop(cds);
+        drop(market);
+        drop(context);
+        assert_eq!(old_curves_weak.strong_count(), 0);
+        assert_eq!(old_inst_weak.strong_count(), 0);
+        let replacement_disc = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F)?;
+        let replacement_market = Arc::new(MarketContext::new().insert(replacement_disc)?);
+        assert!(!old_curves_weak.ptr_eq(&Arc::downgrade(&replacement_market)));
+        Ok(())
     }
 }
