@@ -550,7 +550,7 @@ pub fn totals_by_kind(
 ) -> Result<JsValue, JsValue> {
     let envelope: finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope =
         crate::utils::input::from_js_json(&envelope, "envelope")?;
-    to_js_value(&envelope.totals_by_kind().map_err(to_js_err)?)
+    crate::utils::to_js_table_numeric(&envelope.totals_by_kind().map_err(to_js_err)?)
 }
 
 /// Calendar-year ladders of a cashflow envelope, one per row currency.

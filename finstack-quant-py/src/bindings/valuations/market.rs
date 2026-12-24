@@ -385,9 +385,7 @@ crate::bindings::macros::py_getters!(PyIrFutureConventions("IrFutureConventions"
 pub struct PyConventionRegistry;
 
 fn global_registry() -> PyResult<&'static ConventionRegistry> {
-    ConventionRegistry::try_global().map_err(|err| {
-        crate::errors::runtime_error(format!("ConventionRegistry failed to initialize: {err}"))
-    })
+    ConventionRegistry::try_global().map_err(core_to_py)
 }
 
 #[pymethods]

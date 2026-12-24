@@ -67,7 +67,7 @@ pub fn bond_breakeven_ladder_table(
 #[wasm_bindgen(js_name = bondWorkoutLadder, unchecked_return_type = "generated.valuations.BondWorkoutLadder")]
 pub fn bond_workout_ladder(
     bond: &JsBond,
-    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "string")] market_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")] market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
 ) -> Result<JsValue, JsValue> {
     let market = load_market(&market_json, "marketJson")?;
@@ -126,7 +126,7 @@ pub fn bond_quote_set_table(
 #[wasm_bindgen(js_name = computeQuotes, unchecked_return_type = "generated.valuations.BondQuoteSet")]
 pub fn compute_quotes(
     bond: &JsBond,
-    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "string")] market_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")] market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(
         js_name = "quoteInput",

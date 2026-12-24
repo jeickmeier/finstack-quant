@@ -102,7 +102,7 @@ pub fn tranche_oas(
     market_price_pct: JsValue,
     #[wasm_bindgen(
         js_name = "configJson",
-        unchecked_optional_param_type = "string | null"
+        unchecked_optional_param_type = "generated.valuations.OasConfig | string | null"
     )]
     config_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -151,7 +151,11 @@ pub fn tranche_scenario_table(
     #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
     market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    #[wasm_bindgen(js_name = "gridJson", unchecked_param_type = "string")] grid_json: JsValue,
+    #[wasm_bindgen(
+        js_name = "gridJson",
+        unchecked_param_type = "generated.valuations.ScenarioGrid | string"
+    )]
+    grid_json: JsValue,
 ) -> Result<JsValue, JsValue> {
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
     let market = load_market(&market_json, "marketJson")?;

@@ -56,7 +56,7 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     quote_currency as quoteCurrency: "string" => text(i.quote_currency),
     /// Read the contract's spot id.
     /// @returns Live scalar identifier when there is no FX matrix. Defaults to the base-quote pair, e.g. EURUSD.
-    spot_id as spotId: "string | null" => json(i.spot_id),
+    spot_id as spotId: "string | null" => opt_text(i.spot_id),
     /// Read the contract's notional.
     /// @returns Amount in quote currency per 1.0 of annualized decimal variance.
     notional as notional: "Money" => money(i.notional),
@@ -104,16 +104,16 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     trading_days_per_year as tradingDaysPerYear: "number" => json(i.trading_days_per_year),
     /// Read the contract's open series id.
     /// @returns Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
-    open_series_id as openSeriesId: "string | null" => json(i.open_series_id),
+    open_series_id as openSeriesId: "string | null" => opt_text(i.open_series_id),
     /// Read the contract's high series id.
     /// @returns Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
-    high_series_id as highSeriesId: "string | null" => json(i.high_series_id),
+    high_series_id as highSeriesId: "string | null" => opt_text(i.high_series_id),
     /// Read the contract's low series id.
     /// @returns Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
-    low_series_id as lowSeriesId: "string | null" => json(i.low_series_id),
+    low_series_id as lowSeriesId: "string | null" => opt_text(i.low_series_id),
     /// Read the contract's close series id.
     /// @returns Exact closing series ID, defaulting to the spot identifier or base-quote pair. Each eligible close needs matching authority.
-    close_series_id as closeSeriesId: "string | null" => json(i.close_series_id),
+    close_series_id as closeSeriesId: "string | null" => opt_text(i.close_series_id),
     /// Read the contract's previous close date.
     /// @returns Contractual closing fixing immediately before the first Yang–Zhang target bar. Resolved exactly in the same close series as the target bars.
     previous_close_date as previousCloseDate: "string | null" => opt_date(i.previous_close_date),
@@ -122,13 +122,13 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     side as side: "generated.valuations.FxVarianceSwap['side']" => json(i.side),
     /// Read the contract's domestic discount curve id.
     /// @returns Domestic currency discount curve ID
-    domestic_discount_curve_id as domesticDiscountCurveId: "string" => json(i.domestic_discount_curve_id),
+    domestic_discount_curve_id as domesticDiscountCurveId: "string" => text(i.domestic_discount_curve_id),
     /// Read the contract's foreign discount curve id.
     /// @returns Foreign currency discount curve ID
-    foreign_discount_curve_id as foreignDiscountCurveId: "string" => json(i.foreign_discount_curve_id),
+    foreign_discount_curve_id as foreignDiscountCurveId: "string" => text(i.foreign_discount_curve_id),
     /// Read the contract's vol surface id.
     /// @returns FX volatility surface ID
-    vol_surface_id as volSurfaceId: "string" => json(i.vol_surface_id),
+    vol_surface_id as volSurfaceId: "string" => text(i.vol_surface_id),
     /// Read the contract's day count.
     /// @returns Day count convention for time calculations (defaults to ACT/365F).
     day_count as dayCount: "DayCount" => day_count(i.day_count),

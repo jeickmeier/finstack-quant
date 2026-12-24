@@ -3129,7 +3129,7 @@ poolReportTable = "twin of Python PoolReport.to_arrow / to_pandas (WASM reports 
 excluded = { dates = "literal", row = "literal" }
 
 [parity.members."finstack_quant.valuations.composite.CompositeInstrument"]
-# attributes reads the required nested spec.attributes field on the wire value.
+# id and attributes read the required spec.id and spec.attributes fields on the wire value.
 excluded = { id = "literal", attributes = "literal", execution_trades_table = "arrow" }
 renames = { rebalance = { js = "valuations.composite.rebalance", reason = "WASM composite values are plain objects; the Rust method is the free function taking the object" }, primitive_exposures = { js = "valuations.composite.primitiveExposures", reason = "WASM composite values are plain objects; the Rust method is the free function taking the object" }, execution_trades = { js = "valuations.composite.executionTrades", reason = "WASM composite values are plain objects; the Rust method is the free function taking the object" }, market_dependencies = { js = "valuations.composite.marketDependencies", reason = "The WASM function merges dependencies across the resolved composite via the Rust Instrument trait" }, default_model = { js = "valuations.composite.defaultModel", reason = "The WASM function returns the canonical Rust Instrument default model for the resolved composite" } }
 
@@ -3201,6 +3201,7 @@ renames = { split = { js = "valuations.instruments.pikModeSplit", reason = "Chec
 excluded = { cash = "literal", pik = "literal" }
 
 [parity.members."finstack_quant.valuations.ValuationResult"]
+# metrics copies the wire measures field on ValuationResult.
 excluded = { currency = "literal", metrics = "literal", price = "literal", concat = "arrow", metric_series_table = "arrow", to_long_table = "arrow" }
 renames = { estimates = { js = "valuations.valuationResultEstimates", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, metric_series = { js = "valuations.valuationResultMetricSeries", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, get_metric = { js = "valuations.valuationResultGetMetric", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, metric_units = { js = "valuations.valuationResultMetricUnits", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" } }
 

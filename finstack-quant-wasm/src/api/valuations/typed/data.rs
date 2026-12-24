@@ -425,7 +425,7 @@ pub fn facility_projection_totals(
     projection: JsValue,
 ) -> Result<JsValue, JsValue> {
     let projection: FacilityProjection = from_js_json(&projection, "projection")?;
-    to_js_value(&projection.totals().map_err(to_js_err)?)
+    crate::utils::to_js_table_numeric(&projection.totals().map_err(to_js_err)?)
 }
 
 /// Create a fixed-rate bond pool asset (mirrors Rust `PoolAsset::fixed_rate_bond`).

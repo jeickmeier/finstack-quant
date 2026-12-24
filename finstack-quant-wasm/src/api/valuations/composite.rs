@@ -54,7 +54,7 @@ pub fn initialize_composite(
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(
         js_name = "historyJson",
-        unchecked_optional_param_type = "Record<string, unknown>[] | string"
+        unchecked_optional_param_type = "Record<string, unknown>[] | string | null"
     )]
     history_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -121,7 +121,7 @@ pub fn rebalance_composite(
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(
         js_name = "historyJson",
-        unchecked_optional_param_type = "Record<string, unknown>[] | string"
+        unchecked_optional_param_type = "Record<string, unknown>[] | string | null"
     )]
     history_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -187,7 +187,7 @@ pub fn composite_execution_trades(
     #[wasm_bindgen(js_name = "instrumentJson", unchecked_param_type = "JsonInput")] instrument_json: JsValue,
     #[wasm_bindgen(
         js_name = "previousInstrumentJson",
-        unchecked_optional_param_type = "JsonInput"
+        unchecked_optional_param_type = "JsonInput | null"
     )]
     previous_instrument_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -228,7 +228,7 @@ pub fn composite_history_from_spec(
     observations_json: JsValue,
     #[wasm_bindgen(
         js_name = "warmupJson",
-        unchecked_optional_param_type = "Record<string, unknown>[] | string"
+        unchecked_optional_param_type = "Record<string, unknown>[] | string | null"
     )]
     warmup_json: Option<JsValue>,
     #[wasm_bindgen(unchecked_optional_param_type = "string[]")] metrics: Option<JsValue>,
@@ -443,7 +443,7 @@ pub fn rebalance_rule_calendar(
 /// @param leg - `CompositeLegSpec` plain object or JSON string.
 /// @returns The leg's `finstack_quant.instrument/1` envelope as a plain object.
 /// @throws Error - Throws with kind `validation` if `leg` does not match the `CompositeLegSpec` schema.
-#[wasm_bindgen(js_name = compositeLegSpecInstrumentDict, unchecked_return_type = "Record<string, unknown>")]
+#[wasm_bindgen(js_name = compositeLegSpecInstrumentDict, unchecked_return_type = "generated.valuations.InstrumentEnvelope")]
 pub fn composite_leg_spec_instrument_dict(
     #[wasm_bindgen(unchecked_param_type = "generated.valuations.CompositeLegSpec | string")]
     leg: JsValue,
