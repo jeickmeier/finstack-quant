@@ -283,6 +283,16 @@ fn check_target_moves_price(
         context.reprice_raw(&market, context.as_of)
     };
     let response = if target == BreakevenTarget::ImpliedVol {
+        if crate::metrics::finite_difference::volatility_override(context.instrument.as_ref())
+            .is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "BreakevenMode::Iterative cannot move {target:?} for '{}': the instrument \
+                 carries an implied-volatility override that surface bumps do not reach. Use \
+                 BreakevenMode::Linear.",
+                context.instrument.id(),
+            )));
+        }
         let vol_surface_ids = context
             .instrument
             .market_dependencies()?
@@ -293,11 +303,25 @@ fn check_target_moves_price(
             }
             .into());
         }
-        let min_vol = crate::metrics::finite_difference::active_minimum_vol(
-            context.instrument.as_ref(),
-            &context.curves,
-            &vol_surface_ids,
-        )?;
+        let price_abs = |bump_abs: f64| -> Result<f64> {
+            let market = crate::metrics::finite_difference::bump_surfaces_vol_absolute(
+                &context.curves,
+                &vol_surface_ids,
+                bump_abs,
+            )?;
+            context.reprice_raw(&market, context.as_of)
+        };
+        let mut min_vol: Option<f64> = None;
+        for id in &vol_surface_ids {
+            let surface = context.curves.get_surface(id.as_str())?;
+            let vol =
+                crate::metrics::finite_difference::min_grid_vol(&surface)?.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "volatility grid '{id}' has no values"
+                    ))
+                })?;
+            min_vol = Some(min_vol.map_or(vol, |current| current.min(vol)));
+        }
         if let Some(minimum) = min_vol {
             if !minimum.is_finite() || minimum < 0.0 {
                 return Err(finstack_quant_core::Error::Validation(
@@ -305,13 +329,15 @@ fn check_target_moves_price(
                 ));
             }
             if minimum == 0.0 {
-                price(1.0)? - context.reprice_raw(&context.curves, context.as_of)?
+                price_abs(0.01)? - context.reprice_raw(&context.curves, context.as_of)?
             } else {
-                let shift = (minimum / 0.01).min(1.0);
-                (price(shift)? - price(-shift)?) / (2.0 * shift)
+                // Clamp directly in absolute decimal-vol units to avoid the
+                // `/ 0.01 * 0.01` round-trip overshooting `minimum` below zero.
+                let bump_abs = minimum.min(0.01);
+                (price_abs(bump_abs)? - price_abs(-bump_abs)?) / (2.0 * (bump_abs / 0.01))
             }
         } else {
-            (price(1.0)? - price(-1.0)?) / 2.0
+            (price_abs(0.01)? - price_abs(-0.01)?) / 2.0
         }
     } else {
         (price(1.0)? - price(-1.0)?) / 2.0
@@ -444,6 +470,8 @@ mod tests {
         surface_id: CurveId,
         expiry: Date,
         reprices: Arc<AtomicUsize>,
+        pricing_overrides:
+            Option<crate::instruments::pricing_overrides::InstrumentPricingOverrides>,
     }
 
     crate::impl_empty_cashflow_provider!(
@@ -478,6 +506,12 @@ mod tests {
 
         fn attributes_mut(&mut self) -> &mut Attributes {
             &mut self.attrs
+        }
+
+        fn get_instrument_pricing_overrides(
+            &self,
+        ) -> Option<&crate::instruments::pricing_overrides::InstrumentPricingOverrides> {
+            self.pricing_overrides.as_ref()
         }
 
         fn market_dependencies(&self) -> Result<MarketDependencies> {
@@ -522,19 +556,32 @@ mod tests {
     }
 
     fn vol_context(vol: f64, expiry: Date) -> (MetricContext, Arc<AtomicUsize>) {
+        vol_context_with_override(vol, expiry, None)
+    }
+
+    fn vol_context_with_override(
+        vol: f64,
+        expiry: Date,
+        override_vol: Option<f64>,
+    ) -> (MetricContext, Arc<AtomicUsize>) {
         let reprices = Arc::new(AtomicUsize::new(0));
+        let pricing_overrides = override_vol.map(|v| {
+            crate::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_implied_volatility(v)
+        });
         let inst = Arc::new(VolProbeInstrument {
             attrs: Attributes::default(),
             surface_id: CurveId::new("VOL"),
             expiry,
             reprices: Arc::clone(&reprices),
+            pricing_overrides,
         });
         let market = Arc::new(MarketContext::new().insert_surface(flat_vol_surface("VOL", vol)));
         let context = MetricContext::new(
             inst,
             market,
             date!(2025 - 01 - 01),
-            Money::new(1_000.0 * vol, Currency::USD).expect("money"),
+            Money::new(1_000.0 * override_vol.unwrap_or(vol), Currency::USD).expect("money"),
             MetricContext::default_config(),
         );
         (context, reprices)
@@ -542,12 +589,27 @@ mod tests {
 
     #[test]
     fn check_target_moves_price_clamps_low_and_zero_vol_probes() -> Result<()> {
-        for vol in [0.005, 0.0] {
+        for vol in [0.005, 0.0033, 0.0013, 0.0] {
             let (context, reprices) = vol_context(vol, date!(2026 - 01 - 01));
             check_target_moves_price(&context, 10.0, BreakevenTarget::ImpliedVol)?;
             assert_eq!(reprices.load(Ordering::Relaxed), 2);
         }
         Ok(())
+    }
+
+    #[test]
+    fn check_target_moves_price_rejects_volatility_override_with_low_vol_surface() {
+        let (context, reprices) =
+            vol_context_with_override(0.005, date!(2026 - 01 - 01), Some(0.20));
+        let err = check_target_moves_price(&context, 10.0, BreakevenTarget::ImpliedVol)
+            .expect_err("volatility override must fail upfront");
+        let msg = err.to_string();
+        assert!(msg.contains("cannot move ImpliedVol"), "unexpected: {msg}");
+        assert!(
+            msg.contains("Use BreakevenMode::Linear"),
+            "unexpected: {msg}"
+        );
+        assert_eq!(reprices.load(Ordering::Relaxed), 0);
     }
 
     #[test]
