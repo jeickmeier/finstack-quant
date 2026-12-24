@@ -1046,11 +1046,11 @@ impl MertonMcEngine {
             // per-stream simulation and ordered reduction run in both modes.
             serial(recorder.as_mut())?
         } else {
-            use rayon::prelude::*;
-            (0..n_base)
-                .into_par_iter()
-                .map_init(init_bufs, |bufs, id| simulate_base(bufs, id, None))
-                .collect::<Result<Vec<_>>>()?
+            finstack_quant_core::parallel::try_map_ordered_init(
+                0..n_base,
+                init_bufs,
+                |bufs, id| simulate_base(bufs, id, None),
+            )?
         };
 
         // Serial, order-preserving fold into the running accumulators. This
