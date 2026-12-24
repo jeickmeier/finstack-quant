@@ -684,9 +684,8 @@ pub(crate) fn compute_mc_fd_greeks(
     use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
     use finstack_quant_models::types::OptionType;
     use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
+    use finstack_quant_valuations_core::metrics::VOL_POINTS_PER_ABSOLUTE_VOL;
     use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::MIN_ABSOLUTE_BUMP;
-
-    const VOL_POINTS_PER_ABSOLUTE_VOL: f64 = 100.0;
 
     if inst.averaging_method != AveragingMethod::Arithmetic
         || inst
@@ -749,24 +748,9 @@ pub(crate) fn compute_mc_fd_greeks(
         if !surface.is_flat() && surface.interpolation_mode() != VolInterpolationMode::Vol {
             return Ok(None);
         }
-        let expiries = surface.expiries();
-        let strikes = surface.secondary_values();
-        if expiries.is_empty() || strikes.is_empty() {
+        let Some(mv) = finstack_quant_valuations_core::metrics::min_grid_vol(&surface)? else {
             return Ok(None);
-        }
-        let vols = surface.vols();
-        if vols.len() != expiries.len().saturating_mul(strikes.len()) {
-            return Ok(None);
-        }
-        let mut mv = f64::INFINITY;
-        for &v in vols {
-            if !v.is_finite() || v < 0.0 {
-                return Ok(None);
-            }
-            if v < mv {
-                mv = v;
-            }
-        }
+        };
         let sig = match seed {
             Some(s) => s.sigma,
             None => match &owned_live {

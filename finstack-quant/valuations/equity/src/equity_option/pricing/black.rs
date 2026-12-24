@@ -199,19 +199,10 @@ pub(crate) fn compute_greeks(
                 let carry = if has_discrete_dividend {
                     1.0
                 } else {
-                    let q = if let Some(dividend_yield_id) = &inst.div_yield_id {
-                        curves
-                            .get_price(dividend_yield_id.as_str())?
-                            .get_unitless()
-                            .ok_or_else(|| {
-                                finstack_quant_core::Error::Validation(format!(
-                                    "Dividend yield '{}' must be unitless",
-                                    dividend_yield_id
-                                ))
-                            })?
-                    } else {
-                        0.0
-                    };
+                    let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
+                        curves,
+                        inst.div_yield_id.as_ref(),
+                    )?;
                     let t = inst.day_count.year_fraction(
                         as_of,
                         exercise.settlement_date,
@@ -393,30 +384,6 @@ pub(crate) fn compute_european_greeks_from_inputs(
     })
 }
 
-fn surface_min_vol(
-    surface: &finstack_quant_core::market_data::surfaces::VolSurface,
-) -> Option<f64> {
-    let expiries = surface.expiries();
-    let strikes = surface.secondary_values();
-    if expiries.is_empty() || strikes.is_empty() {
-        return None;
-    }
-    let vols = surface.vols();
-    if vols.len() != expiries.len().saturating_mul(strikes.len()) {
-        return None;
-    }
-    let mut m = f64::INFINITY;
-    for &v in vols {
-        if !v.is_finite() || v < 0.0 {
-            return None;
-        }
-        if v < m {
-            m = v;
-        }
-    }
-    Some(m)
-}
-
 #[derive(Clone, Copy)]
 struct EuropeanFdSecondOrderCache {
     spot_bump_bits: u64,
@@ -446,8 +413,8 @@ fn eval_european_fd_second_order(
 ) -> Result<Option<f64>> {
     use finstack_quant_models::closed_form::checked_closed_form_value;
     use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
+    use finstack_quant_valuations_core::metrics::VOL_POINTS_PER_ABSOLUTE_VOL;
     use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::MIN_ABSOLUTE_BUMP;
-    const VOL_POINTS_PER_ABSOLUTE_VOL: f64 = 100.0;
 
     let EuropeanFdInputs {
         raw_spot,
@@ -595,12 +562,13 @@ pub(crate) fn compute_european_fd_second_order_ctx(
             return Ok(None);
         }
         let min_vol = match seed.surface.as_ref() {
-            Some(surface) => surface_min_vol(surface).ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "volatility grid '{}' has no values",
-                    inst.vol_surface_id
-                ))
-            })?,
+            Some(surface) => finstack_quant_valuations_core::metrics::min_grid_vol(surface)?
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "volatility grid '{}' has no values",
+                        inst.vol_surface_id
+                    ))
+                })?,
             None => seed.source_sigma,
         };
         Some(EuropeanFdInputs {
@@ -738,12 +706,13 @@ pub(crate) fn compute_european_fd_second_order(
                 inst.expiry
             )));
         }
-        let min_vol = surface_min_vol(&surface).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "volatility grid '{}' has no values",
-                inst.vol_surface_id
-            ))
-        })?;
+        let min_vol =
+            finstack_quant_valuations_core::metrics::min_grid_vol(&surface)?.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "volatility grid '{}' has no values",
+                    inst.vol_surface_id
+                ))
+            })?;
         let source_sigma =
             validate_sigma(VolSource::Surface(Arc::clone(&surface)).get_vol_clamped(
                 source_time,

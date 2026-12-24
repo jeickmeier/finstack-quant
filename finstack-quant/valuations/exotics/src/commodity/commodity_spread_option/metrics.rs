@@ -88,36 +88,19 @@ impl MetricCalculator for SpreadVegaCalculator {
             )),
         };
         let pv_up = inst.value(&bump_market(vol_bump)?, context.as_of)?.amount();
+        let surface_is_low = |id: &str| -> finstack_quant_core::Result<bool> {
+            let surface = context.curves.get_surface(id)?;
+            Ok(
+                finstack_quant_valuations_core::metrics::min_grid_vol(&surface)?
+                    .is_some_and(|v| v <= vol_bump),
+            )
+        };
         let low_vol = match self.leg {
-            Some(1) => context
-                .curves
-                .get_surface(inst.leg1_vol_surface_id.as_str())?
-                .vols()
-                .iter()
-                .copied()
-                .any(|v| v <= vol_bump),
-            Some(2) => context
-                .curves
-                .get_surface(inst.leg2_vol_surface_id.as_str())?
-                .vols()
-                .iter()
-                .copied()
-                .any(|v| v <= vol_bump),
+            Some(1) => surface_is_low(inst.leg1_vol_surface_id.as_str())?,
+            Some(2) => surface_is_low(inst.leg2_vol_surface_id.as_str())?,
             None => {
-                context
-                    .curves
-                    .get_surface(inst.leg1_vol_surface_id.as_str())?
-                    .vols()
-                    .iter()
-                    .copied()
-                    .any(|v| v <= vol_bump)
-                    || context
-                        .curves
-                        .get_surface(inst.leg2_vol_surface_id.as_str())?
-                        .vols()
-                        .iter()
-                        .copied()
-                        .any(|v| v <= vol_bump)
+                surface_is_low(inst.leg1_vol_surface_id.as_str())?
+                    || surface_is_low(inst.leg2_vol_surface_id.as_str())?
             }
             Some(_) => {
                 return Err(finstack_quant_core::Error::Validation(

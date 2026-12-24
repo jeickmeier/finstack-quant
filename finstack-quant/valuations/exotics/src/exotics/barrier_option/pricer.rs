@@ -460,27 +460,10 @@ impl Pricer for BarrierOptionAnalyticalPricer {
                 Some(sig)
             } else if let Ok(surface) = market.get_surface(barrier_opt.vol_surface_id.as_str()) {
                 use finstack_quant_core::market_data::surfaces::VolInterpolationMode;
-                if (surface.is_flat() || surface.interpolation_mode() == VolInterpolationMode::Vol)
-                    && !surface.expiries().is_empty()
-                    && !surface.secondary_values().is_empty()
-                    && surface.vols().len()
-                        == surface
-                            .expiries()
-                            .len()
-                            .saturating_mul(surface.secondary_values().len())
-                {
-                    let mut mv = f64::INFINITY;
-                    let mut valid = true;
-                    for &v in surface.vols() {
-                        if !v.is_finite() || v < 0.0 {
-                            valid = false;
-                            break;
-                        }
-                        if v < mv {
-                            mv = v;
-                        }
-                    }
-                    valid.then_some(mv)
+                if surface.is_flat() || surface.interpolation_mode() == VolInterpolationMode::Vol {
+                    finstack_quant_valuations_core::metrics::min_grid_vol(&surface)
+                        .ok()
+                        .flatten()
                 } else {
                     None
                 }
@@ -521,9 +504,8 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
     use finstack_quant_valuations_core::instruments::pricing::volatility::{
         resolve_sigma_at, validate_sigma,
     };
+    use finstack_quant_valuations_core::metrics::VOL_POINTS_PER_ABSOLUTE_VOL;
     use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::MIN_ABSOLUTE_BUMP;
-
-    const VOL_POINTS_PER_ABSOLUTE_VOL: f64 = 100.0;
 
     if !matches!(inst.monitoring, Monitoring::Continuous)
         || inst.observed_barrier_breached == Some(true)
@@ -579,24 +561,9 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
         if !surface.is_flat() && surface.interpolation_mode() != VolInterpolationMode::Vol {
             return Ok(None);
         }
-        let expiries = surface.expiries();
-        let strikes = surface.secondary_values();
-        if expiries.is_empty() || strikes.is_empty() {
+        let Some(mv) = finstack_quant_valuations_core::metrics::min_grid_vol(&surface)? else {
             return Ok(None);
-        }
-        let vols = surface.vols();
-        if vols.len() != expiries.len().saturating_mul(strikes.len()) {
-            return Ok(None);
-        }
-        let mut mv = f64::INFINITY;
-        for &v in vols {
-            if !v.is_finite() || v < 0.0 {
-                return Ok(None);
-            }
-            if v < mv {
-                mv = v;
-            }
-        }
+        };
         let sig = match seed {
             Some(s) => s.sigma,
             None => resolve_sigma_at(
