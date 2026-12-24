@@ -124,7 +124,7 @@ fn market(case: &Case) -> MarketContext {
     ] {
         market = market
             .insert(if id == "CL-FORWARD" && case.flat_forward {
-                flat_price_curve(id, base, spot, 5.0)
+                flat_price_curve(id, base, spot, DayCount::Act365F)
             } else {
                 contango_price_curve(id, base, spot, far_price, 5.0)
             })

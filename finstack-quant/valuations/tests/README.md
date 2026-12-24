@@ -102,7 +102,8 @@ module or `#[cfg(test)]` block:
 use finstack_quant_valuations_test_support::fixtures::{base_date, usd_discount_curve};
 use finstack_quant_valuations_test_support::builders::TestMarketBuilder;
 use finstack_quant_valuations_test_support::tolerances::{ANALYTICAL, NUMERICAL, TIGHT};
-use finstack_quant_valuations_test_support::test_helpers::{dates, flat_discount_curve};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::dates;
 use finstack_quant_valuations_test_support::{assert_parity, parity::ParityConfig};
 ```
 

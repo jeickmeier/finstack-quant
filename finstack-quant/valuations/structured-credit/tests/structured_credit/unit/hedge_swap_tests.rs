@@ -25,9 +25,8 @@ use finstack_quant_valuations_structured_credit::structured_credit::{
 use time::macros::date;
 
 use crate::support::rates::usd_irs_swap;
-use finstack_quant_valuations_test_support::test_helpers::{
-    flat_discount_curve, flat_forward_curve,
-};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::flat_forward_curve;
 
 const CLOSE: Date = date!(2024 - 01 - 01);
 const MATURITY: Date = date!(2032 - 01 - 01);
@@ -44,7 +43,7 @@ fn market(forward: f64) -> MarketContext {
         .map(|days| (CLOSE - time::Duration::days(days), forward))
         .collect();
     MarketContext::new()
-        .insert(flat_discount_curve(0.03, CLOSE, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", CLOSE, 0.03, DayCount::Act360))
         .expect("insert market curve")
         .insert(flat_forward_curve(forward, CLOSE, INDEX))
         .expect("insert market curve")

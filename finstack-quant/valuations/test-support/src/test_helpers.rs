@@ -11,12 +11,13 @@
 //!
 //! ```rust
 //! use finstack_quant_core::dates::DayCount;
+//! use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 //! use finstack_quant_valuations_test_support::test_helpers::*;
 //! use finstack_quant_valuations_test_support::tolerances;
 //!
 //! let as_of = dates::TODAY;
 //! let maturity = dates::five_years_hence();
-//! let curve = flat_discount_curve_with_day_count(0.05, as_of, "USD-OIS", DayCount::Act365F);
+//! let curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act365F);
 //!
 //! // ACT/365F includes the leap days in 2024 and 2028.
 //! let expected = 0.778_587_442_219_959_7;
@@ -24,10 +25,11 @@
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 
+use crate::discount_forward_curves::flat_discount;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve, HazardCurve};
+use finstack_quant_core::market_data::term_structures::{ForwardCurve, HazardCurve};
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
@@ -101,92 +103,17 @@ pub fn scaled_tolerance(base_tol: f64, value: f64, min_abs: f64) -> f64 {
 
 // Assertion Helpers
 
-// Curve Builders - Discount Curves
-
-/// Create a flat discount curve with custom rate and base date.
-///
-/// Uses ACT/360 day count by default; see
-/// [`flat_discount_curve_with_day_count`] for the curve representation.
-///
-/// # Arguments
-///
-/// * `rate` - Continuously compounded zero rate, as a decimal, applied at every knot.
-/// * `base_date` - Curve base date; knot times are measured from it.
-/// * `curve_id` - Identifier the market context is keyed by.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::dates::DayCount;
-/// use finstack_quant_valuations_test_support::test_helpers::{dates, flat_discount_curve};
-///
-/// let curve = flat_discount_curve(0.05, dates::TODAY, "USD-OIS");
-/// assert_eq!(curve.day_count(), DayCount::Act360);
-/// ```
-pub fn flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    flat_discount_curve_with_day_count(rate, base_date, curve_id, DayCount::Act360)
-}
-
-/// Create a flat discount curve with custom day count convention.
-///
-/// This is the most flexible discount curve builder for tests. Knots at 0, 1,
-/// 5, 10 and 30 years hold `exp(-rate * t)`; log-linear interpolation with
-/// [`ExtrapolationPolicy::Extend`] reproduces that flat continuous rate at
-/// every time, including zero and negative rates (increasing DFs).
-///
-/// # Arguments
-///
-/// * `rate` - Continuously compounded zero rate, as a decimal, applied at every knot.
-/// * `base_date` - Curve base date; knot times are measured from it.
-/// * `curve_id` - Identifier the market context is keyed by.
-/// * `day_count` - Day count convention the curve converts dates to year fractions with.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::dates::DayCount;
-/// use finstack_quant_valuations_test_support::test_helpers::{dates, flat_discount_curve_with_day_count};
-///
-/// let as_of = dates::TODAY;
-/// let end = dates::one_year_hence();
-/// let act360 = flat_discount_curve_with_day_count(0.05, as_of, "USD-OIS", DayCount::Act360);
-/// let act365 = flat_discount_curve_with_day_count(0.05, as_of, "USD-OIS", DayCount::Act365F);
-/// assert!(act360.df_on_date(end)? < act365.df_on_date(end)?);
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-pub fn flat_discount_curve_with_day_count(
-    rate: f64,
-    base_date: Date,
-    curve_id: &str,
-    day_count: DayCount,
-) -> DiscountCurve {
-    DiscountCurve::from_zero_rates(
-        curve_id,
-        base_date,
-        &[
-            (0.0, rate),
-            (1.0, rate),
-            (5.0, rate),
-            (10.0, rate),
-            (30.0, rate),
-        ],
-        Compounding::Continuous,
-        day_count,
-        InterpStyle::LogLinear,
-        ExtrapolationPolicy::Extend,
-    )
-    .expect("valid flat discount curve")
-}
-
 // Curve Builders - Forward Curves
 
-/// Create a flat forward curve for testing.
+/// Create a flat simple-rate forward curve for testing.
 ///
-/// Uses ACT/360 day count and 3M (0.25Y) tenor by default.
+/// Uses ACT/360 day count and 3M (`Tenor::quarterly()`) index tenor. For a
+/// continuously compounded forward curve with configurable tenor, use
+/// [`crate::discount_forward_curves::flat_forward_with_tenor`].
 ///
 /// # Arguments
 ///
-/// * `rate` - Simple forward rate, as a decimal, written at every knot.
+/// * `rate` - Simple 3M forward rate, as a decimal.
 /// * `base_date` - Curve base date; knot times are measured from it.
 /// * `curve_id` - Identifier the market context is keyed by.
 ///
@@ -200,43 +127,7 @@ pub fn flat_discount_curve_with_day_count(
 /// assert_eq!(fwd_curve.index_tenor(), Some(Tenor::quarterly()));
 /// ```
 pub fn flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> ForwardCurve {
-    flat_forward_curve_with_tenor(
-        rate,
-        base_date,
-        curve_id,
-        Tenor::quarterly(),
-        DayCount::Act360,
-    )
-}
-
-/// Create a flat forward curve with custom tenor and day count.
-///
-/// # Arguments
-///
-/// * `rate` - Simple forward rate, as a decimal, written at every knot.
-/// * `base_date` - Curve base date; knot times are measured from it.
-/// * `curve_id` - Identifier the market context is keyed by.
-/// * `tenor` - Index tenor used to convert the simple rate to a continuous quote.
-/// * `day_count` - Day count convention the curve converts dates to year fractions with.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::dates::{DayCount, Tenor};
-/// use finstack_quant_valuations_test_support::test_helpers::{approx_eq, dates, flat_forward_curve_with_tenor};
-/// use finstack_quant_valuations_test_support::tolerances;
-///
-/// let euribor = flat_forward_curve_with_tenor(0.03, dates::TODAY, "EUR-EURIBOR-6M", Tenor::semi_annual(), DayCount::Act360);
-/// approx_eq(euribor.rate_between(1.0, 1.5, 0.5)?, 0.03, tolerances::TIGHT, "six-month rate");
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-pub fn flat_forward_curve_with_tenor(
-    rate: f64,
-    base_date: Date,
-    curve_id: &str,
-    tenor: Tenor,
-    day_count: DayCount,
-) -> ForwardCurve {
+    let tenor = Tenor::quarterly();
     let cont_rate = Compounding::Simple
         .convert_rate(rate, tenor.to_years_approx(), &Compounding::Continuous)
         .expect("valid tenor quote");
@@ -246,7 +137,7 @@ pub fn flat_forward_curve_with_tenor(
         .expect("valid forward factor");
     ForwardCurve::builder(curve_id)
         .base_date(base_date)
-        .day_count(day_count)
+        .day_count(DayCount::Act360)
         .index_tenor(tenor)
         .knots([(0.0, 1.0), (far, df_far)])
         .interp(InterpStyle::LogLinear)
@@ -257,7 +148,7 @@ pub fn flat_forward_curve_with_tenor(
 
 // Curve Builders - Hazard Curves
 
-/// Create a flat hazard curve with recovery rate.
+/// Create a flat hazard curve via [`HazardCurve::flat`].
 ///
 /// # Arguments
 ///
@@ -265,14 +156,16 @@ pub fn flat_forward_curve_with_tenor(
 /// * `recovery` - Recovery rate on default as a decimal fraction of notional (e.g., 0.40 for 40%).
 /// * `base_date` - Curve base date; knot times are measured from it.
 /// * `curve_id` - Identifier the market context is keyed by.
+/// * `day_count` - Explicit supported curve day-count convention.
 ///
 /// # Examples
 ///
 /// ```rust
+/// use finstack_quant_core::dates::DayCount;
 /// use finstack_quant_valuations_test_support::test_helpers::{approx_eq, dates, flat_hazard_curve};
 /// use finstack_quant_valuations_test_support::tolerances;
 ///
-/// let hazard = flat_hazard_curve(0.01, 0.40, dates::TODAY, "CREDIT");
+/// let hazard = flat_hazard_curve(0.01, 0.40, dates::TODAY, "CREDIT", DayCount::Act365F);
 /// approx_eq(hazard.sp(5.0)?, 0.951_229_424_500_714, tolerances::TIGHT, "five-year survival");
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
@@ -281,41 +174,10 @@ pub fn flat_hazard_curve(
     recovery: f64,
     base_date: Date,
     curve_id: &str,
+    day_count: DayCount,
 ) -> HazardCurve {
-    flat_hazard_curve_with_knots(
-        hazard_rate,
-        recovery,
-        base_date,
-        curve_id,
-        &[1.0, 5.0, 10.0],
-    )
-}
-
-/// Create a flat hazard curve with custom knot points.
-///
-/// # Arguments
-///
-/// * `hazard_rate` - Flat annual default intensity, as a decimal, applied at every knot.
-/// * `recovery` - Recovery rate on default as a decimal fraction of notional.
-/// * `base_date` - Curve base date; knot times are measured from it.
-/// * `curve_id` - Identifier the market context is keyed by.
-/// * `knot_times` - Knot times in years from `base_date`, ascending.
-pub fn flat_hazard_curve_with_knots(
-    hazard_rate: f64,
-    recovery: f64,
-    base_date: Date,
-    curve_id: &str,
-    knot_times: &[f64],
-) -> HazardCurve {
-    let knots: Vec<(f64, f64)> = knot_times.iter().map(|&t| (t, hazard_rate)).collect();
-
-    HazardCurve::builder(curve_id)
-        .base_date(base_date)
-        .recovery_rate(recovery)
-        .day_count(DayCount::Act365F)
-        .knots(knots)
-        .build()
-        .unwrap()
+    HazardCurve::flat(curve_id, base_date, hazard_rate, recovery, day_count)
+        .expect("valid flat hazard curve")
 }
 
 // Standard Market Context Builders
@@ -329,7 +191,7 @@ pub fn flat_hazard_curve_with_knots(
 /// * `base_date` - Valuation date of the context and base date of both curves.
 /// * `rate` - Continuously compounded rate, as a decimal, used for the discount and the forward curve (simplifies par swap construction).
 pub fn usd_swap_market(base_date: Date, rate: f64) -> MarketContext {
-    let disc = flat_discount_curve(rate, base_date, "USD-OIS");
+    let disc = flat_discount("USD-OIS", base_date, rate, DayCount::Act360);
     let fwd = flat_forward_curve(rate, base_date, "USD-SOFR-3M");
 
     MarketContext::new()
@@ -349,7 +211,7 @@ pub fn usd_swap_market(base_date: Date, rate: f64) -> MarketContext {
 /// * `disc_rate` - Continuously compounded zero rate, as a decimal, of the `USD-OIS` discount curve.
 /// * `fwd_rate` - Simple forward rate, as a decimal, of the `USD-SOFR-3M` projection curve.
 pub fn usd_swap_market_split(base_date: Date, disc_rate: f64, fwd_rate: f64) -> MarketContext {
-    let disc = flat_discount_curve(disc_rate, base_date, "USD-OIS");
+    let disc = flat_discount("USD-OIS", base_date, disc_rate, DayCount::Act360);
     let fwd = flat_forward_curve(fwd_rate, base_date, "USD-SOFR-3M");
 
     MarketContext::new()
@@ -375,8 +237,14 @@ pub fn credit_market(
     hazard_rate: f64,
     recovery: f64,
 ) -> MarketContext {
-    let disc = flat_discount_curve(disc_rate, base_date, "USD_DISC");
-    let hazard = flat_hazard_curve(hazard_rate, recovery, base_date, "CREDIT");
+    let disc = flat_discount("USD_DISC", base_date, disc_rate, DayCount::Act360);
+    let hazard = flat_hazard_curve(
+        hazard_rate,
+        recovery,
+        base_date,
+        "CREDIT",
+        DayCount::Act365F,
+    );
 
     MarketContext::new()
         .insert(disc)
@@ -462,9 +330,8 @@ mod tests {
     // Curve Builder Tests
 
     #[test]
-    fn test_flat_discount_curve_with_day_count() {
-        let curve =
-            flat_discount_curve_with_day_count(0.05, dates::TODAY, "TEST", DayCount::Act365F);
+    fn test_flat_discount_with_day_count() {
+        let curve = flat_discount("TEST", dates::TODAY, 0.05, DayCount::Act365F);
         assert_eq!(curve.id().as_str(), "TEST");
         assert_eq!(curve.base_date(), dates::TODAY);
 
@@ -477,9 +344,9 @@ mod tests {
     }
 
     #[test]
-    fn test_flat_discount_curve_negative_rate() {
+    fn test_flat_discount_negative_rate() {
         // Should handle negative rates without panicking
-        let curve = flat_discount_curve(-0.01, dates::TODAY, "NEG-RATE");
+        let curve = flat_discount("NEG-RATE", dates::TODAY, -0.01, DayCount::Act360);
         assert!(
             curve.df(1.0).unwrap() > 1.0,
             "DF should be > 1 for negative rates"
@@ -499,7 +366,7 @@ mod tests {
 
     #[test]
     fn test_flat_hazard_curve() {
-        let curve = flat_hazard_curve(0.01, 0.40, dates::TODAY, "CREDIT");
+        let curve = flat_hazard_curve(0.01, 0.40, dates::TODAY, "CREDIT", DayCount::Act365F);
         assert_eq!(curve.id().as_str(), "CREDIT");
         assert!((curve.recovery_rate() - 0.40).abs() < 1e-10);
 

@@ -32,7 +32,12 @@ fn atm_asian_option(option_type: OptionType) -> (CommodityAsianOption, MarketCon
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.03, 2.0);
     // Asian's `forward_curve_id` resolves a PriceCurve (flat forward == strike).
-    let price_curve = flat_price_curve("CL-FORWARD", as_of, strike, 2.0);
+    let price_curve = flat_price_curve(
+        "CL-FORWARD",
+        as_of,
+        strike,
+        finstack_quant_core::dates::DayCount::Act365F,
+    );
     let vol_surface = flat_vol_surface("CL-VOL", &[0.25, 0.5, 1.0, 2.0], &[60.0, 75.0, 90.0], 0.25);
 
     let market = MarketContext::new()

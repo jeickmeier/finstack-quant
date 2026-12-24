@@ -125,7 +125,7 @@ fn test_commodity_spot_option_equity_dependencies_complete() {
                     id.as_str(),
                     as_of,
                     100.0,
-                    2.0,
+                    DayCount::Act365F,
                 ),
             )
             .expect("insert market curve");

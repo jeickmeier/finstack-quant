@@ -25,7 +25,12 @@ fn test_commodity_spot_option_core_greeks_registered() -> finstack_quant_core::R
     let expiry = date(2026, 1, 1);
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.03, 2.0);
-    let forward_curve = flat_price_curve("CL-FWD", as_of, 100.0, 2.0);
+    let forward_curve = flat_price_curve(
+        "CL-FWD",
+        as_of,
+        100.0,
+        finstack_quant_core::dates::DayCount::Act365F,
+    );
     let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20);
 
     let market = MarketContext::new()
@@ -130,7 +135,12 @@ fn test_forward_based_greeks_with_both_spot_and_price_curve() -> finstack_quant_
     // Forward price from PriceCurve: 100
     // Spot price (different): 95 (backwardation scenario)
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.03, 2.0);
-    let price_curve = flat_price_curve("CL-FWD", as_of, 100.0, 2.0);
+    let price_curve = flat_price_curve(
+        "CL-FWD",
+        as_of,
+        100.0,
+        finstack_quant_core::dates::DayCount::Act365F,
+    );
     let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20);
 
     let market = MarketContext::new()
@@ -231,7 +241,12 @@ fn atm_commodity_spot_option(
     let expiry = date(2026, 1, 1);
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.03, 2.0);
-    let forward_curve = flat_price_curve("CL-FWD", as_of, 100.0, 2.0);
+    let forward_curve = flat_price_curve(
+        "CL-FWD",
+        as_of,
+        100.0,
+        finstack_quant_core::dates::DayCount::Act365F,
+    );
     let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20);
     let market = MarketContext::new()
         .insert(discount_curve)
@@ -391,7 +406,12 @@ fn commodity_spot_option_zero_vol_payoff_and_smooth_delta_limit() -> finstack_qu
                 .implied_volatility = Some(0.0);
             option.quoted_forward = explicit_quote.then_some(f);
             let market = base_market
-                .insert(flat_price_curve("CL-FWD", as_of, f, 2.0))
+                .insert(flat_price_curve(
+                    "CL-FWD",
+                    as_of,
+                    f,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                ))
                 .expect("insert market curve");
             let request = finstack_quant_valuations::instruments::OptionGreeksRequest {
                 greek: finstack_quant_valuations::instruments::OptionGreekKind::Delta,
@@ -491,7 +511,12 @@ fn composite_resolved_claims_preserve_value_and_risk_through_snapshot_replay() {
     physical.id = "PHYSICAL-CLAIM".into();
     physical.settlement = SettlementType::Physical;
     let market = market
-        .insert(flat_price_curve("CL-FWD", as_of, 90.0, 2.0))
+        .insert(flat_price_curve(
+            "CL-FWD",
+            as_of,
+            90.0,
+            finstack_quant_core::dates::DayCount::Act365F,
+        ))
         .expect("insert market curve");
     // The signed cash and physical claims settle USD 25.00 and USD 24.50
     // at forwards 90 and 91 respectively. Offline PVs use 10 ACT/365F days
@@ -531,7 +556,12 @@ fn composite_resolved_claims_preserve_value_and_risk_through_snapshot_replay() {
         // underlyings. Reprice this shared forward coordinate explicitly.
         let bumped = market
             .clone()
-            .insert(flat_price_curve("CL-FWD", as_of, 91.0, 2.0))
+            .insert(flat_price_curve(
+                "CL-FWD",
+                as_of,
+                91.0,
+                finstack_quant_core::dates::DayCount::Act365F,
+            ))
             .expect("insert market curve");
         let bumped_value = instrument.value(&bumped, as_of).unwrap().amount();
         assert!((bumped_value - expected_at_91).abs() < 1e-10);

@@ -14,9 +14,8 @@ use finstack_quant_valuations_fixed_income::term_loan::{
 use rust_decimal::Decimal;
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::{
-    flat_discount_curve, flat_forward_curve,
-};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::flat_forward_curve;
 
 fn build_callable_loan(as_of: Date) -> TermLoan {
     let maturity = date!(2030 - 01 - 01);
@@ -56,7 +55,7 @@ fn build_callable_loan(as_of: Date) -> TermLoan {
 }
 
 fn base_market(as_of: Date) -> MarketContext {
-    let disc = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     MarketContext::new()
         .insert(disc)
         .expect("insert market curve")
@@ -289,7 +288,7 @@ fn credit_tree_higher_hazard_lowers_price() {
 
     let as_of = date!(2025 - 01 - 01);
 
-    let disc = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
 
     let low_hazard = HazardCurve::builder("USD-HAZ")
         .base_date(as_of)
@@ -553,7 +552,7 @@ fn floating_callable_deterministic_short_rate_still_prices() {
     let mut loan = build_floating_callable(as_of);
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve")
         .insert(flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
         .expect("insert market curve");
@@ -570,7 +569,7 @@ fn floating_callable_defaults_to_frozen_projection() {
     let as_of = date!(2025 - 01 - 01);
     let loan = build_floating_callable(as_of);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve")
         .insert(flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
         .expect("insert market curve");

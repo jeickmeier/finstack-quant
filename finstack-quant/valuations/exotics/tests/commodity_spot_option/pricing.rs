@@ -24,7 +24,7 @@ fn test_black76_futures_based_pricing() {
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0);
     // Use PriceCurve with flat forward price of 100
-    let price_curve = flat_price_curve("CL-FWD", as_of, 100.0, 1.0);
+    let price_curve = flat_price_curve("CL-FWD", as_of, 100.0, DayCount::Act365F);
     let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20);
 
     let market = MarketContext::new()
@@ -88,7 +88,7 @@ fn test_flat_forward_spot_american_close_to_european() {
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.02, 1.0);
     // Use PriceCurve with flat forward price of 100
-    let price_curve = flat_price_curve("CL-FWD", as_of, 100.0, 1.0);
+    let price_curve = flat_price_curve("CL-FWD", as_of, 100.0, DayCount::Act365F);
     let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[90.0, 100.0, 110.0], 0.25);
 
     let market = MarketContext::new()
@@ -152,7 +152,7 @@ fn test_spot_bermudan_prices_between_european_and_american() {
     let expiry = date(2026, 1, 1);
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.02, 1.0);
-    let price_curve = flat_price_curve("CL-FWD", as_of, 100.0, 1.0);
+    let price_curve = flat_price_curve("CL-FWD", as_of, 100.0, DayCount::Act365F);
     let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[90.0, 100.0, 110.0], 0.25);
 
     let market = MarketContext::new()
@@ -236,7 +236,12 @@ fn bermudan_put_prices_on_an_even_event_grid() {
         )
         .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.05, 1.0))
         .expect("insert market curve")
-        .insert(flat_price_curve("CL-FWD", as_of, 97.885135041379, 1.0))
+        .insert(flat_price_curve(
+            "CL-FWD",
+            as_of,
+            97.885135041379,
+            DayCount::Act365F,
+        ))
         .expect("insert market curve")
         .insert_surface(flat_vol_surface(
             "CL-VOL",
@@ -285,7 +290,7 @@ fn test_spot_based_american_put_above_european() {
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.05, 1.0);
     // Price curve shows forward at 90 * exp(0.02 * 1) ≈ 91.8 (contango)
-    let price_curve = flat_price_curve("CL-FWD", as_of, 91.8, 1.0);
+    let price_curve = flat_price_curve("CL-FWD", as_of, 91.8, DayCount::Act365F);
     let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.30);
 
     let market = MarketContext::new()
@@ -347,7 +352,7 @@ fn test_post_expiry_returns_zero() {
     let as_of_after_expiry = date(2025, 6, 16); // 1 day after expiry
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of_after_expiry, 0.03, 1.0);
-    let price_curve = flat_price_curve("CL-FWD", as_of_after_expiry, 100.0, 1.0);
+    let price_curve = flat_price_curve("CL-FWD", as_of_after_expiry, 100.0, DayCount::Act365F);
     let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20);
 
     let market = MarketContext::new()
@@ -458,7 +463,7 @@ fn test_at_expiry_returns_intrinsic() {
     let as_of_at_expiry = expiry; // Exactly at expiry
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of_at_expiry, 0.03, 1.0);
-    let price_curve = flat_price_curve("CL-FWD", as_of_at_expiry, 100.0, 1.0);
+    let price_curve = flat_price_curve("CL-FWD", as_of_at_expiry, 100.0, DayCount::Act365F);
     let vol_surface = flat_vol_surface("CL-VOL", &[1.0], &[80.0, 100.0, 120.0], 0.20);
 
     let market = MarketContext::new()
@@ -555,7 +560,7 @@ fn test_put_call_parity_european() {
     let expiry = date(2025, 7, 1);
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.05, 1.0);
-    let price_curve = flat_price_curve("CL-FWD", as_of, 80.0, 1.0);
+    let price_curve = flat_price_curve("CL-FWD", as_of, 80.0, DayCount::Act365F);
     let vol_surface = flat_vol_surface(
         "CL-VOL",
         &[0.25, 0.5, 1.0],
@@ -673,7 +678,7 @@ fn test_non_flat_vol_surface_skew() {
         )
         .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
         .expect("insert market curve")
-        .insert(flat_price_curve("CL-FWD", as_of, 80.0, 1.0))
+        .insert(flat_price_curve("CL-FWD", as_of, 80.0, DayCount::Act365F))
         .expect("insert market curve")
         .insert_surface(skewed_surface);
 
@@ -685,7 +690,7 @@ fn test_non_flat_vol_surface_skew() {
         )
         .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
         .expect("insert market curve")
-        .insert(flat_price_curve("CL-FWD", as_of, 80.0, 1.0))
+        .insert(flat_price_curve("CL-FWD", as_of, 80.0, DayCount::Act365F))
         .expect("insert market curve")
         .insert_surface(flat_surface);
 

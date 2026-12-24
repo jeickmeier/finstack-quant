@@ -14,9 +14,8 @@ use finstack_quant_valuations_core::pricer::PricingError;
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
 };
-use finstack_quant_valuations_test_support::test_helpers::{
-    flat_discount_curve_with_day_count, flat_forward_curve,
-};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::flat_forward_curve;
 use rust_decimal::Decimal;
 use time::macros::date;
 
@@ -99,12 +98,7 @@ pub(super) fn market(hazard: f64, recovery: f64, discount_day_count: DayCount) -
     let hazard = HazardCurve::flat("USD-HAZ", AS_OF, hazard, recovery, DayCount::Act365F)
         .expect("hazard curve");
     MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            0.05,
-            AS_OF,
-            "USD-OIS",
-            discount_day_count,
-        ))
+        .insert(flat_discount("USD-OIS", AS_OF, 0.05, discount_day_count))
         .and_then(|m| m.insert(flat_forward_curve(0.0, AS_OF, "USD-SOFR-3M")))
         .and_then(|m| m.insert(hazard))
         .expect("market")

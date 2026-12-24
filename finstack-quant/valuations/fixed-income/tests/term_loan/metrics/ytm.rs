@@ -13,7 +13,7 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 #[test]
 fn test_ytm_discount_loan() {
@@ -43,7 +43,7 @@ fn test_ytm_discount_loan() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.06, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.06, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -92,7 +92,7 @@ fn test_ytm_uses_quoted_clean_price_pct_when_present() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -177,7 +177,7 @@ fn test_ytm_quoted_price_applies_to_outstanding_not_commitment() {
     loan.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(99.0);
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -264,7 +264,7 @@ fn test_ytm_current_period_coupon_uses_fixing() {
     };
 
     let market_with_fixing = |rate: f64| {
-        let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+        let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
         let fwd_curve = ForwardCurve::flat("USD-SOFR-3M", issue, 0.05, DayCount::Act360).unwrap();
         let fixings = ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",

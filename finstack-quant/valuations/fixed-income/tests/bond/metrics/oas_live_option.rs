@@ -18,7 +18,7 @@ use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::{ModelKey, PricingError};
 use finstack_quant_valuations_fixed_income::bond::{Bond, CallPut, CallPutSchedule, CashflowSpec};
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve_with_day_count;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use time::macros::date;
 
 /// Monday; the coupon dates fall on weekdays one and two 365-day years later.
@@ -66,12 +66,7 @@ fn market() -> MarketContext {
         .build()
         .expect("hazard curve");
     MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            0.05,
-            AS_OF,
-            "USD-OIS",
-            DayCount::Act365F,
-        ))
+        .insert(flat_discount("USD-OIS", AS_OF, 0.05, DayCount::Act365F))
         .expect("discount curve")
         .insert(hazard)
         .expect("hazard curve")

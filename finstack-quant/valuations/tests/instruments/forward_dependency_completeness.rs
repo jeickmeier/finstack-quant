@@ -41,7 +41,12 @@ fn build_market_from_deps(
     // Use PriceCurve for commodity forward prices (not ForwardCurve which is for rates)
     for curve_id in deps.curves.forward_curves.iter() {
         market = market
-            .insert(flat_price_curve(curve_id.as_str(), as_of, 80.0, 5.0))
+            .insert(flat_price_curve(
+                curve_id.as_str(),
+                as_of,
+                80.0,
+                finstack_quant_core::dates::DayCount::Act365F,
+            ))
             .expect("insert market curve");
     }
     for dependency in &deps.volatility_dependencies {

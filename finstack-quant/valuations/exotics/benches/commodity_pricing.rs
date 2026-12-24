@@ -765,7 +765,7 @@ fn matrix_market(volatility: f64, flat_forward: bool) -> MarketContext {
                 "CL-FORWARD",
                 base_date(),
                 75.0,
-                5.0,
+                DayCount::Act365F,
             ))
             .expect("insert market curve")
     } else {

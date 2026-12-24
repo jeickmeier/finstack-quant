@@ -7,14 +7,19 @@ use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::pricer::ModelKey;
 use finstack_quant_valuations::pricer::STANDARD;
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use time::macros::date;
 
 fn credit_loan_and_market() -> (TermLoan, MarketContext) {
     let as_of = date!(2024 - 01 - 01);
     let mut loan = TermLoan::example().expect("term loan");
     loan.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
-    let discount = flat_discount_curve(0.04, as_of, "USD-OIS");
+    let discount = flat_discount(
+        "USD-OIS",
+        as_of,
+        0.04,
+        finstack_quant_core::dates::DayCount::Act360,
+    );
     let source = MarketContext::new()
         .insert(discount)
         .expect("insert market curve");
@@ -78,7 +83,12 @@ fn quoted_z_spread_cs01_matches_settlement_price_bumps() {
     let as_of = date!(2024 - 01 - 15);
     let mut loan = TermLoan::example().expect("term loan");
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.04, as_of, "USD-OIS"))
+        .insert(flat_discount(
+            "USD-OIS",
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act360,
+        ))
         .expect("insert market curve");
     let spread = 0.05;
     loan.instrument_pricing_overrides
@@ -135,7 +145,12 @@ fn quoted_z_spread_cs01_matches_settlement_price_bumps() {
 fn quoted_clean_price_changes_term_loan_cs01() {
     let as_of = date!(2024 - 01 - 15);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.04, as_of, "USD-OIS"))
+        .insert(flat_discount(
+            "USD-OIS",
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act360,
+        ))
         .expect("insert market curve");
     let registry = STANDARD.pricers();
     let mut sensitivities = Vec::with_capacity(3);
@@ -164,7 +179,12 @@ fn quoted_clean_price_changes_term_loan_cs01() {
 fn impossible_clean_price_does_not_return_model_anchored_risk() {
     let as_of = date!(2024 - 01 - 15);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.04, as_of, "USD-OIS"))
+        .insert(flat_discount(
+            "USD-OIS",
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act360,
+        ))
         .expect("insert market curve");
     let mut loan = TermLoan::example().expect("term loan");
     loan.instrument_pricing_overrides

@@ -23,7 +23,7 @@ use finstack_quant_valuations_structured_credit::structured_credit::{
     AssetType, CallAssumption, DelinquencyModel, InstrumentCollateral, OasConfig,
     PeriodDiagnostics, PoolAsset, RepLine, StructuredCredit, tranche_metrics, tranche_oas,
 };
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use time::macros::date;
 
 use super::instrument_pool_tests::{DealSpec, deal_with, fixed_revolver, usd};
@@ -88,7 +88,7 @@ fn line_deal(closing: Date, first_payment: Date, maturity: Date, months: u32) ->
 
 fn discount_market(base: Date) -> MarketContext {
     MarketContext::new()
-        .insert(flat_discount_curve(0.03, base, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", base, 0.03, DayCount::Act360))
         .expect("insert market curve")
 }
 

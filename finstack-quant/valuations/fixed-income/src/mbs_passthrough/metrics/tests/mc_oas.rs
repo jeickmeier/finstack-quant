@@ -88,6 +88,7 @@ fn flat_path(steps: &McStepSchedule, rate: f64) -> RatePath {
         "USD-OIS",
         time::macros::date!(2024 - 01 - 01),
         rate,
+        DayCount::Act365F,
     );
     RatePath {
         rates: vec![rate; steps.len()],

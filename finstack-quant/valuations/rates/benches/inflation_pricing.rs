@@ -40,7 +40,8 @@ fn base_date() -> Date {
 /// Nominal discount (USD-OIS), CPI curve, CPI index, and inflation vol surface.
 fn create_inflation_market() -> MarketContext {
     let as_of = base_date();
-    let disc_ois = discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.04);
+    let disc_ois =
+        discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.04, DayCount::Act365F);
     let infl_curve = flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.02).expect("CPI quotes");
     let index = inflation::index(as_of);
     let vol = volatility_support::flat_vol_surface(

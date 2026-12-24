@@ -27,7 +27,7 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
     StochasticUtilizationSpec, UtilizationProcess,
 };
 use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve_with_day_count;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use time::macros::date;
 
 const ISSUE: Date = date!(2024 - 01 - 15);
@@ -86,12 +86,7 @@ fn months(count: u32) -> Tenor {
 /// Forwards rise by about 1% a year; every published fixing is 4%.
 fn market() -> MarketContext {
     let mut market = MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            0.05,
-            AS_OF,
-            "USD-OIS",
-            DayCount::Act365F,
-        ))
+        .insert(flat_discount("USD-OIS", AS_OF, 0.05, DayCount::Act365F))
         .expect("discount curve");
     for index in [TERM_SOFR, COST_OF_FUNDS] {
         market = market

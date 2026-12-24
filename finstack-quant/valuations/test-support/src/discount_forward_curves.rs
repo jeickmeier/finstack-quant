@@ -3,15 +3,16 @@ use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCu
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 
-/// Build a flat discount curve with two knots: (0, 1.0) and (1y, exp(-rate)).
+/// Build a flat discount curve via [`DiscountCurve::flat`].
 ///
 /// # Arguments
 ///
 /// * `id` - Curve identifier the market context is keyed by.
 /// * `as_of` - Curve base date.
-/// * `rate` - Continuously compounded zero rate, as a decimal, applied over the one-year knot.
-pub fn flat_discount(id: &str, as_of: Date, rate: f64) -> DiscountCurve {
-    flat_discount_with_tenor(id, as_of, rate, 1.0)
+/// * `rate` - Continuously compounded zero rate, as a decimal.
+/// * `day_count` - Explicit supported curve day-count convention.
+pub fn flat_discount(id: &str, as_of: Date, rate: f64, day_count: DayCount) -> DiscountCurve {
+    DiscountCurve::flat(id, as_of, rate, day_count).expect("discount curve should build in tests")
 }
 
 /// Build a flat discount curve with a configurable far-tenor knot.

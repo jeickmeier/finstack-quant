@@ -25,7 +25,12 @@ fn ng_swaption() -> (CommoditySwaption, MarketContext, Date) {
     let as_of = date(2025, 1, 1);
 
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.03, 2.0);
-    let price_curve = flat_price_curve("NG-FORWARD", as_of, 3.50, 2.0);
+    let price_curve = flat_price_curve(
+        "NG-FORWARD",
+        as_of,
+        3.50,
+        finstack_quant_core::dates::DayCount::Act365F,
+    );
     let vol_surface = flat_vol_surface("NG-VOL", &[0.25, 0.5, 1.0, 2.0], &[2.0, 3.5, 5.0], 0.30);
 
     let market = MarketContext::new()
@@ -137,7 +142,12 @@ fn commodity_swaption_zero_vol_greeks_are_unavailable_and_regular_limit_matches_
                 .market_quotes
                 .implied_volatility = quote_vol.then_some(0.0);
             let market = base_market
-                .insert(flat_price_curve("NG-FORWARD", as_of, f, 2.0))
+                .insert(flat_price_curve(
+                    "NG-FORWARD",
+                    as_of,
+                    f,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                ))
                 .expect("insert market curve")
                 .insert_surface(flat_vol_surface(
                     "NG-VOL",

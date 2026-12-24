@@ -15,7 +15,7 @@ use finstack_quant_valuations_fixed_income::term_loan::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 #[test]
 fn test_ytc_uses_quoted_clean_price_pct_when_present() {
@@ -52,7 +52,7 @@ fn test_ytc_uses_quoted_clean_price_pct_when_present() {
         }],
     });
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");

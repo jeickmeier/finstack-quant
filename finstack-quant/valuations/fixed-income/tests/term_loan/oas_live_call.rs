@@ -10,7 +10,7 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan, TermLoanTreePricer,
 };
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve_with_day_count;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use time::macros::date;
 
 const AS_OF: Date = date!(2025 - 06 - 02);
@@ -63,12 +63,7 @@ fn call(date: Date, price_pct_of_par: f64) -> LoanCall {
 
 fn market(rate: f64, hazard: f64, recovery: f64) -> MarketContext {
     MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            rate,
-            AS_OF,
-            "USD-OIS",
-            DayCount::Act365F,
-        ))
+        .insert(flat_discount("USD-OIS", AS_OF, rate, DayCount::Act365F))
         .expect("discount curve")
         .insert(
             HazardCurve::builder("USD-HAZ")
