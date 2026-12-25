@@ -645,7 +645,15 @@ impl FxOption {
                 up,
                 down,
             } => Ok(Some((half_width, up, down))),
-            crate::market_inputs::VolScenarios::Forward { .. } => Ok(None),
+            crate::market_inputs::VolScenarios::Forward { step, up } => {
+                let down = finstack_quant_valuations_core::metrics::bump_active_volatility(
+                    self,
+                    market,
+                    self.vol_surface_id.as_str(),
+                    -step,
+                )?;
+                Ok(Some((step, up, down)))
+            }
         }
     }
 
