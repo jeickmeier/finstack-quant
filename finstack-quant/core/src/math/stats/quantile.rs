@@ -103,9 +103,9 @@ fn dyadic_fraction_rational(frac_num: u128, frac_shift: u32) -> BigRational {
     }
 }
 
-/// Certified double-double R-7 interpolation bit-identical to exact rational evaluation.
+/// Double-double R-7 interpolation proven bit-identical to exact rational evaluation.
 #[inline]
-fn try_certified_interpolate_r7(
+fn try_double_double_interpolate_r7(
     v_lo: f64,
     v_hi: f64,
     frac_num: u128,
@@ -153,8 +153,8 @@ fn exact_interpolate_r7_f64(
     rational_to_f64(&interpolate_r7(v_lo, v_hi, &frac)?)
 }
 
-/// Certified double-double empirical tail mean bit-identical to exact rational evaluation.
-fn try_certified_tail_mean(
+/// Double-double empirical tail mean proven bit-identical to exact rational evaluation.
+fn try_double_double_tail_mean(
     whole_vals: &[f64],
     extra: Option<f64>,
     frac_num: u128,
@@ -204,11 +204,11 @@ fn try_certified_tail_mean(
     } else {
         two_sum(sum_hi, sum_lo)
     };
-    finish_certified_tail_mean(sum_hi, sum_lo, abs_sum, mass_hi, mass_lo, whole_vals.len())
+    finish_double_double_tail_mean(sum_hi, sum_lo, abs_sum, mass_hi, mass_lo, whole_vals.len())
 }
 
 #[inline]
-fn finish_certified_tail_mean(
+fn finish_double_double_tail_mean(
     sum_hi: f64,
     sum_lo: f64,
     abs_sum: f64,
@@ -283,7 +283,7 @@ fn tail_mean_from_parts(
     frac_num: u128,
     frac_shift: u32,
 ) -> crate::Result<f64> {
-    if let Some(val) = try_certified_tail_mean(whole_vals, extra, frac_num, frac_shift) {
+    if let Some(val) = try_double_double_tail_mean(whole_vals, extra, frac_num, frac_shift) {
         return Ok(normalize_zero(val));
     }
     let boundary = extra.map(|x| (x, frac_num, frac_shift));
@@ -307,7 +307,7 @@ fn quantile_validated(data: &mut [f64], p: f64) -> crate::Result<Option<f64>> {
     if exact_f64_eq(v_lo, v_hi) {
         return Ok(Some(normalize_zero(v_lo)));
     }
-    let val = match try_certified_interpolate_r7(v_lo, v_hi, frac_num, frac_shift) {
+    let val = match try_double_double_interpolate_r7(v_lo, v_hi, frac_num, frac_shift) {
         Some(v) => v,
         None => exact_interpolate_r7_f64(v_lo, v_hi, frac_num, frac_shift)?,
     };
@@ -412,7 +412,7 @@ pub fn quantile_copy(data: &[f64], p: f64) -> crate::Result<Option<f64>> {
     if exact_f64_eq(v_lo, v_hi) {
         return Ok(Some(normalize_zero(v_lo)));
     }
-    let val = match try_certified_interpolate_r7(v_lo, v_hi, frac_num, frac_shift) {
+    let val = match try_double_double_interpolate_r7(v_lo, v_hi, frac_num, frac_shift) {
         Some(v) => v,
         None => exact_interpolate_r7_f64(v_lo, v_hi, frac_num, frac_shift)?,
     };
@@ -482,7 +482,7 @@ fn quantile_sorted_unchecked(sorted: &[f64], p: f64) -> crate::Result<f64> {
     if exact_f64_eq(v_lo, v_hi) {
         return Ok(normalize_zero(v_lo));
     }
-    let val = match try_certified_interpolate_r7(v_lo, v_hi, frac_num, frac_shift) {
+    let val = match try_double_double_interpolate_r7(v_lo, v_hi, frac_num, frac_shift) {
         Some(v) => v,
         None => exact_interpolate_r7_f64(v_lo, v_hi, frac_num, frac_shift)?,
     };
