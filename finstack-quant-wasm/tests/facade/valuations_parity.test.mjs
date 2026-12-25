@@ -336,7 +336,7 @@ test('credit instruments match Python', () => {
   close(Number(result.value.amount), credit.cds_price, LOOSE, 'cds price');
   close(result.measures.par_spread, credit.cds_par_spread, LOOSE, 'par spread');
 
-  const conventionCds = instruments.CreditDefaultSwap.fromConvention('isda_eu', 100, {
+  const cdsTradeParams = {
     include_valuation_date_cashflows: false,
     id: 'CDS-EU-5Y',
     notional: { amount: '10000000', currency: 'EUR' },
@@ -346,7 +346,16 @@ test('credit instruments match Python', () => {
     recovery_rate: 0.4,
     discount_curve_id: 'EUR-OIS',
     credit_curve_id: 'CORP-HAZARD',
-  });
+  };
+  assert.throws(
+    () => instruments.CreditDefaultSwap.fromConvention('isda_eu', 100, cdsTradeParams),
+    { name: 'TypeError', kind: 'invalid_type' }
+  );
+  const conventionCds = instruments.CreditDefaultSwap.fromConvention(
+    'isda_eu',
+    '100',
+    cdsTradeParams
+  );
   assert.equal(conventionCds.toJson(), credit.cds_from_convention);
   assert.equal(conventionCds.protectionLeg.settlement_delay, 0);
 
