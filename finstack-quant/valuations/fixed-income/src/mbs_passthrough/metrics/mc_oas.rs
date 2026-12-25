@@ -52,7 +52,7 @@ use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_models::rates::hull_white::HullWhiteParams;
-use finstack_quant_models::rates::hw1f::FittedHullWhite;
+use finstack_quant_models::rates::hw1f::{FittedHullWhite, FittedHullWhiteStep};
 
 /// Default number of Monte Carlo paths when `model_config.mc_paths` is unset.
 const DEFAULT_NUM_PATHS: usize = 512;
@@ -135,22 +135,26 @@ impl McOasConfig {
     }
 }
 
-/// Path observations at the pool's contractual dates.
-#[cfg(test)]
-struct RatePath {
-    /// Short rate at each projected accrual start (time zero for in-flight periods).
-    rates: Vec<f64>,
-    /// Inverse pathwise money-market account at each actual payment date.
-    payment_discounts: Vec<f64>,
+/// Maximum number of contiguous path blocks for bounded scratch storage.
+const MAX_BLOCKS: usize = 32;
+
+/// Precomputed Hull-White simulation grid and index lookups shared across paths.
+struct PreparedHwGrid {
+    intervals: Vec<FittedHullWhiteStep>,
+    resets: Vec<usize>,
+    payments: Vec<usize>,
+    initial_rate: f64,
 }
 
-#[cfg(test)]
-fn simulate_rate_paths(
-    model: &FittedHullWhite,
-    steps: &McStepSchedule,
-    num_paths: usize,
-    seed: u64,
-) -> Result<Vec<RatePath>> {
+/// Reusable per-worker scratch buffers for single-path Hull-White simulation.
+struct PathScratch<'a> {
+    rates: &'a mut [f64],
+    discounts: &'a mut [f64],
+    path_rates: &'a mut [f64],
+    path_discounts: &'a mut [f64],
+}
+
+fn prepare_hw_grid(model: &FittedHullWhite, steps: &McStepSchedule) -> Result<PreparedHwGrid> {
     let mut times = vec![0.0];
     times.extend_from_slice(&steps.reset_times);
     times.extend_from_slice(&steps.payment_times);
@@ -167,32 +171,100 @@ fn simulate_rate_paths(
     let resets = indices(&steps.reset_times)?;
     let payments = indices(&steps.payment_times)?;
     let initial_rate = model.get_initial_rate()?;
-    let mut rates = vec![initial_rate; intervals.len() + 1];
-    let mut discounts = vec![1.0; intervals.len() + 1];
+    Ok(PreparedHwGrid {
+        intervals,
+        resets,
+        payments,
+        initial_rate,
+    })
+}
+
+fn simulate_single_path(
+    prepared: &PreparedHwGrid,
+    base_rng: &PhiloxRng,
+    path_id: usize,
+    scratch: &mut PathScratch<'_>,
+) -> Result<()> {
+    let mut rng = base_rng.substream(path_id as u64);
+    let mut x = 0.0;
+    let mut log_bank = 0.0;
+    scratch.rates[0] = prepared.initial_rate;
+    scratch.discounts[0] = 1.0;
+    for (i, step) in prepared.intervals.iter().enumerate() {
+        let mut z = [0.0; 2];
+        rng.fill_std_normals(&mut z)?;
+        let (next, increment) = step.advance(x, z[0], z[1])?;
+        x = next;
+        log_bank += increment;
+        scratch.rates[i + 1] = step.short_rate(x);
+        scratch.discounts[i + 1] = (-log_bank).exp();
+        if !scratch.rates[i + 1].is_finite()
+            || !scratch.discounts[i + 1].is_finite()
+            || scratch.discounts[i + 1] <= 0.0
+        {
+            return Err(Error::Internal(
+                "MBS Hull–White path output out of range".into(),
+            ));
+        }
+    }
+    for (dst, &idx) in scratch.path_rates.iter_mut().zip(&prepared.resets) {
+        *dst = scratch.rates[idx];
+    }
+    for (dst, &idx) in scratch.path_discounts.iter_mut().zip(&prepared.payments) {
+        *dst = scratch.discounts[idx];
+    }
+    Ok(())
+}
+
+fn merge_block_coefficients(blocks: Vec<Vec<f64>>, num_steps: usize, num_paths: usize) -> Vec<f64> {
+    let mut coefficients = vec![0.0; num_steps];
+    for block in blocks {
+        for (coefficient, contribution) in coefficients.iter_mut().zip(block) {
+            *coefficient += contribution;
+        }
+    }
+    if num_paths > 0 {
+        for coefficient in &mut coefficients {
+            *coefficient /= num_paths as f64;
+        }
+    }
+    coefficients
+}
+
+/// Path observations at the pool's contractual dates.
+#[cfg(test)]
+struct RatePath {
+    /// Short rate at each projected accrual start (time zero for in-flight periods).
+    rates: Vec<f64>,
+    /// Inverse pathwise money-market account at each actual payment date.
+    payment_discounts: Vec<f64>,
+}
+
+#[cfg(test)]
+fn simulate_rate_paths(
+    model: &FittedHullWhite,
+    steps: &McStepSchedule,
+    num_paths: usize,
+    seed: u64,
+) -> Result<Vec<RatePath>> {
+    let prepared = prepare_hw_grid(model, steps)?;
+    let mut rates = vec![prepared.initial_rate; prepared.intervals.len() + 1];
+    let mut discounts = vec![1.0; prepared.intervals.len() + 1];
+    let mut path_rates = vec![0.0; prepared.resets.len()];
+    let mut path_discounts = vec![0.0; prepared.payments.len()];
     let mut paths = Vec::with_capacity(num_paths);
     let base_rng = PhiloxRng::new(seed);
     for path_id in 0..num_paths {
-        let mut rng = base_rng.substream(path_id as u64);
-        let mut x = 0.0;
-        let mut log_bank = 0.0;
-        for (i, step) in intervals.iter().enumerate() {
-            let mut z = [0.0; 2];
-            rng.fill_std_normals(&mut z)?;
-            let (next, increment) = step.advance(x, z[0], z[1])?;
-            x = next;
-            log_bank += increment;
-            rates[i + 1] = step.short_rate(x);
-            discounts[i + 1] = (-log_bank).exp();
-            if !rates[i + 1].is_finite() || !discounts[i + 1].is_finite() || discounts[i + 1] <= 0.0
-            {
-                return Err(Error::Internal(
-                    "MBS Hull–White path output out of range".into(),
-                ));
-            }
-        }
+        let mut scratch = PathScratch {
+            rates: &mut rates,
+            discounts: &mut discounts,
+            path_rates: &mut path_rates,
+            path_discounts: &mut path_discounts,
+        };
+        simulate_single_path(&prepared, &base_rng, path_id, &mut scratch)?;
         paths.push(RatePath {
-            rates: resets.iter().map(|&i| rates[i]).collect(),
-            payment_discounts: payments.iter().map(|&i| discounts[i]).collect(),
+            rates: path_rates.clone(),
+            payment_discounts: path_discounts.clone(),
         });
     }
     Ok(paths)
@@ -405,24 +477,8 @@ fn mean_zero_oas_cashflows_fused(
     steps: &McStepSchedule,
     config: &McOasConfig,
 ) -> Result<Vec<f64>> {
-    const MAX_BLOCKS: usize = 32;
     let num_paths = config.num_paths;
-    let mut times = vec![0.0];
-    times.extend_from_slice(&steps.reset_times);
-    times.extend_from_slice(&steps.payment_times);
-    times.sort_unstable_by(f64::total_cmp);
-    times.dedup();
-    let grid = TimeGrid::from_times(times)?;
-    let intervals = model.prepare_grid(&grid)?;
-    let indices = |times: &[f64]| {
-        times
-            .iter()
-            .map(|&t| grid.get_index(t))
-            .collect::<Result<Vec<_>>>()
-    };
-    let resets = indices(&steps.reset_times)?;
-    let payments = indices(&steps.payment_times)?;
-    let initial_rate = model.get_initial_rate()?;
+    let prepared = prepare_hw_grid(model, steps)?;
     let base_rng = PhiloxRng::new(config.seed);
     let block_len = num_paths.div_ceil(MAX_BLOCKS).max(1);
     let num_blocks = num_paths.div_ceil(block_len);
@@ -432,38 +488,19 @@ fn mean_zero_oas_cashflows_fused(
         |block_idx| -> Result<Vec<f64>> {
             let start = block_idx * block_len;
             let end = (start + block_len).min(num_paths);
-            let mut rates = vec![initial_rate; intervals.len() + 1];
-            let mut discounts = vec![1.0; intervals.len() + 1];
-            let mut path_rates = vec![0.0; resets.len()];
-            let mut path_discounts = vec![0.0; payments.len()];
+            let mut rates = vec![prepared.initial_rate; prepared.intervals.len() + 1];
+            let mut discounts = vec![1.0; prepared.intervals.len() + 1];
+            let mut path_rates = vec![0.0; prepared.resets.len()];
+            let mut path_discounts = vec![0.0; prepared.payments.len()];
             let mut coefficients = vec![0.0; steps.len()];
             for path_id in start..end {
-                let mut rng = base_rng.substream(path_id as u64);
-                let mut x = 0.0;
-                let mut log_bank = 0.0;
-                for (i, step) in intervals.iter().enumerate() {
-                    let mut z = [0.0; 2];
-                    rng.fill_std_normals(&mut z)?;
-                    let (next, increment) = step.advance(x, z[0], z[1])?;
-                    x = next;
-                    log_bank += increment;
-                    rates[i + 1] = step.short_rate(x);
-                    discounts[i + 1] = (-log_bank).exp();
-                    if !rates[i + 1].is_finite()
-                        || !discounts[i + 1].is_finite()
-                        || discounts[i + 1] <= 0.0
-                    {
-                        return Err(Error::Internal(
-                            "MBS Hull–White path output out of range".into(),
-                        ));
-                    }
-                }
-                for (dst, &idx) in path_rates.iter_mut().zip(&resets) {
-                    *dst = rates[idx];
-                }
-                for (dst, &idx) in path_discounts.iter_mut().zip(&payments) {
-                    *dst = discounts[idx];
-                }
+                let mut scratch = PathScratch {
+                    rates: &mut rates,
+                    discounts: &mut discounts,
+                    path_rates: &mut path_rates,
+                    path_discounts: &mut path_discounts,
+                };
+                simulate_single_path(&prepared, &base_rng, path_id, &mut scratch)?;
                 accumulate_zero_oas_cashflows_slices(
                     mbs,
                     &path_rates,
@@ -478,16 +515,7 @@ fn mean_zero_oas_cashflows_fused(
         },
     )?;
 
-    let mut coefficients = vec![0.0; steps.len()];
-    for block in blocks {
-        for (coefficient, contribution) in coefficients.iter_mut().zip(block) {
-            *coefficient += contribution;
-        }
-    }
-    for coefficient in &mut coefficients {
-        *coefficient /= num_paths as f64;
-    }
-    Ok(coefficients)
+    Ok(merge_block_coefficients(blocks, steps.len(), num_paths))
 }
 
 /// Mean monthly zero-OAS discounted cashflows, prepared once per valuation.
@@ -503,41 +531,30 @@ fn mean_zero_oas_cashflows(
     prepay_sensitivity: f64,
     steps: &McStepSchedule,
 ) -> Vec<f64> {
-    const MAX_BLOCKS: usize = 32;
     let block_len = paths.len().div_ceil(MAX_BLOCKS).max(1);
-    let project_block = |block: &[RatePath]| {
-        let mut coefficients = vec![0.0; steps.len()];
-        for path in block {
-            accumulate_zero_oas_cashflows(
-                mbs,
-                path,
-                base_rate,
-                prepay_sensitivity,
-                steps,
-                &mut coefficients,
-            );
-        }
-        coefficients
-    };
+    let num_blocks = paths.len().div_ceil(block_len);
+    let blocks = finstack_quant_core::parallel::try_map_ordered(
+        0..num_blocks,
+        |block_idx| -> Result<Vec<f64>> {
+            let start = block_idx * block_len;
+            let end = (start + block_len).min(paths.len());
+            let mut coefficients = vec![0.0; steps.len()];
+            for path in &paths[start..end] {
+                accumulate_zero_oas_cashflows(
+                    mbs,
+                    path,
+                    base_rate,
+                    prepay_sensitivity,
+                    steps,
+                    &mut coefficients,
+                );
+            }
+            Ok(coefficients)
+        },
+    )
+    .expect("infallible block projection");
 
-    #[cfg(not(target_arch = "wasm32"))]
-    let blocks: Vec<Vec<f64>> = {
-        use rayon::prelude::*;
-        paths.par_chunks(block_len).map(project_block).collect()
-    };
-    #[cfg(target_arch = "wasm32")]
-    let blocks: Vec<Vec<f64>> = paths.chunks(block_len).map(project_block).collect();
-
-    let mut coefficients = vec![0.0; steps.len()];
-    for block in blocks {
-        for (coefficient, contribution) in coefficients.iter_mut().zip(block) {
-            *coefficient += contribution;
-        }
-    }
-    for coefficient in &mut coefficients {
-        *coefficient /= paths.len() as f64;
-    }
-    coefficients
+    merge_block_coefficients(blocks, steps.len(), paths.len())
 }
 
 /// Continuously compounded zero rate of the discount curve from `as_of` to each

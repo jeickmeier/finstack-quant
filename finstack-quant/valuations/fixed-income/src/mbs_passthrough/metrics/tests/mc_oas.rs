@@ -664,3 +664,47 @@ fn test_mc_oas_deterministic_with_seed() {
         "Same seed should give identical OAS"
     );
 }
+
+#[test]
+fn fused_cashflows_match_pathwise_simulation_bit_for_bit() {
+    let mut mbs = create_test_mbs();
+    mbs.wam_months = 24;
+    mbs.maturity = Date::from_calendar_date(2026, Month::January, 1).expect("valid");
+    let model = fitted_test_model(&mbs);
+    let initial_rate = model.get_initial_rate().expect("initial rate");
+    let steps = mc_step_schedule(
+        &mbs,
+        mbs.issue_date,
+        24,
+        DayCount::Act365F,
+        DayCountContext::default(),
+    )
+    .expect("steps");
+    let config = McOasConfig {
+        num_paths: 65,
+        seed: 77,
+        ..McOasConfig::resolve(&mbs).expect("config")
+    };
+    let paths =
+        simulate_rate_paths(&model, &steps, config.num_paths, config.seed).expect("pathwise sim");
+    let pathwise = mean_zero_oas_cashflows(
+        &mbs,
+        &paths,
+        initial_rate,
+        super::super::PREPAY_RATE_SENSITIVITY,
+        &steps,
+    );
+    let fused = mean_zero_oas_cashflows_fused(
+        &mbs,
+        &model,
+        initial_rate,
+        super::super::PREPAY_RATE_SENSITIVITY,
+        &steps,
+        &config,
+    )
+    .expect("fused sim");
+    assert_eq!(fused.len(), pathwise.len());
+    for (left, right) in fused.iter().zip(&pathwise) {
+        assert_eq!(left.to_bits(), right.to_bits());
+    }
+}
