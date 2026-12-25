@@ -582,6 +582,39 @@ impl CompositeInstrument {
         common
     }
 
+    fn uses_default_valuation(options: &PricingOptions) -> bool {
+        options.registry.is_none()
+            && options.config.is_none()
+            && options.model.is_none()
+            && options.recalibration_provider.is_none()
+            && options.market_history.is_none()
+            && !options.explain.enabled
+            && options.capture.is_none()
+    }
+
+    pub(super) fn value_with_options(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        options: PricingOptions,
+    ) -> Result<Money> {
+        if Self::uses_default_valuation(&options) {
+            return self.value(market, as_of);
+        }
+        Ok(self
+            .price_with_metrics(
+                market,
+                as_of,
+                &[],
+                PricingOptions {
+                    instrument_owner: None,
+                    retain_base_on_metric_failure: false,
+                    ..options
+                },
+            )?
+            .value)
+    }
+
     /// Price path-level primitives and return net and gross aggregates.
     ///
     /// Only additive metrics can be requested because a top-level value for
@@ -613,12 +646,7 @@ impl CompositeInstrument {
         options: PricingOptions,
     ) -> Result<CompositeExposureReport> {
         if metrics.is_empty()
-            && options.registry.is_none()
-            && options.config.is_none()
-            && options.model.is_none()
-            && options.recalibration_provider.is_none()
-            && options.market_history.is_none()
-            && !options.explain.enabled
+            && Self::uses_default_valuation(&options)
             && self.supports_direct_primitive_exposures(self.spec.reporting_currency)
         {
             return self.primitive_exposures_fast(market, as_of);
@@ -634,6 +662,14 @@ impl CompositeInstrument {
         metrics: &[MetricId],
         options: PricingOptions,
     ) -> Result<(Money, CompositeExposureReport)> {
+        if metrics.is_empty()
+            && Self::uses_default_valuation(&options)
+            && self.supports_direct_primitive_exposures(self.spec.reporting_currency)
+        {
+            let value = self.value(market, as_of)?;
+            let exposures = self.primitive_exposures_fast(market, as_of)?;
+            return Ok((value, exposures));
+        }
         if let Some(id) = metrics
             .iter()
             .find(|id| joint_metric(id) || **id == MetricId::ThetaPeriodDays)
@@ -647,6 +683,7 @@ impl CompositeInstrument {
             as_of,
             metrics,
             PricingOptions {
+                instrument_owner: None,
                 retain_base_on_metric_failure: false,
                 ..options
             },
