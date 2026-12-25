@@ -335,7 +335,7 @@ impl IrsRateView {
                         disc_ref,
                         t,
                         disc_df_0,
-                        format_args!("on 'to' date ({date})"),
+                        format_args!("from {as_of} to {date}"),
                     )?;
                     unique_disc_times.push(t);
                     rel
