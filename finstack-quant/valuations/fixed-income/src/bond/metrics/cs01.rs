@@ -27,9 +27,11 @@
 //! 1. The shock is applied to the bond's z-spread rather than to par CDS
 //!    spreads (no hazard curve exists to re-bootstrap).
 //! 2. A forward difference is used in place of the canonical central
-//!    difference `(PV(z+1bp) − PV(z−1bp)) / 2`. The two agree to
-//!    `O(bump²) ≈ 10⁻⁸` of CS01 magnitude for a 1 bp shock; the forward
-//!    form is preserved for deterministic golden parity.
+//!    difference `(PV(z+1bp) − PV(z−1bp)) / 2`. For a smooth price with
+//!    `h = 1 bp`, the absolute difference from the symmetric 1 bp P&L is
+//!    `O(h²)`, while the relative difference to a nonzero first-order CS01 is
+//!    `O(h)` (convexity-dependent); the fixed forward form is retained under
+//!    VALUATIONS-BONDS-16 §6.
 //!
 //! # Settlement-anchored repricing
 //!
