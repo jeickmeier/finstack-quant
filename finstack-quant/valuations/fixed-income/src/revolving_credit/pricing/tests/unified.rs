@@ -810,3 +810,82 @@ fn forward_start_deterministic_revolver_applies_pre_issue_survival_with_curve_co
         expected_delta
     );
 }
+
+#[test]
+fn forward_start_deterministic_revolver_applies_pre_issue_survival_on_bus252_curve() {
+    use crate::loan_terms::UpfrontFee;
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+    let issue_date = Date::from_calendar_date(2025, Month::July, 1).expect("date");
+    let maturity = Date::from_calendar_date(2026, Month::July, 1).expect("date");
+
+    let make_facility = |upfront_fee| {
+        RevolvingCredit::builder()
+            .id("RC-FWD-BUS252".into())
+            .commitment(Money::from((10_000_000_i64, Currency::USD)))
+            .drawn(Money::from((5_000_000_i64, Currency::USD)))
+            .issue_date(issue_date)
+            .maturity(maturity)
+            .rate(RateSpec::Fixed { rate: 0.05 })
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .fees(RevolvingCreditFees {
+                upfront_fee,
+                ..RevolvingCreditFees::default()
+            })
+            .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
+            .discount_curve_id("USD-OIS".into())
+            .credit_curve_id("CORP-HZD".into())
+            .recovery_rate(0.4)
+            .build()
+            .expect("facility")
+    };
+
+    let flat_disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (5.0, 1.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let hazard = HazardCurve::builder("CORP-HZD")
+        .base_date(Date::from_calendar_date(2024, Month::January, 1).expect("date"))
+        .day_count(DayCount::Bus252)
+        .calendar_id("weekends_only")
+        .knots([(1.0, 0.25), (5.0, 0.25)])
+        .recovery_rate(0.4)
+        .build()
+        .expect("hazard");
+    let market = MarketContext::new()
+        .insert(flat_disc)
+        .expect("insert disc")
+        .insert(hazard)
+        .expect("insert hazard");
+
+    let base_pv = RevolvingCreditPricer::price(&make_facility(None), &market, as_of)
+        .expect("base pv")
+        .amount();
+    let fee_pv = RevolvingCreditPricer::price(
+        &make_facility(Some(UpfrontFee::Amount(Money::from((
+            100_000_i64,
+            Currency::USD,
+        ))))),
+        &market,
+        as_of,
+    )
+    .expect("fee pv")
+    .amount();
+
+    // Offline value: 100_000 * exp(-0.25 * 129 / 252) (129 weekdays, weekends_only, flat DF = 1.0).
+    let expected_delta = 87_987.432_828_401_7;
+    assert!(
+        (fee_pv - base_pv - expected_delta).abs() < 1e-6,
+        "Bus/252 deterministic upfront fee delta {} != expected {}",
+        fee_pv - base_pv,
+        expected_delta
+    );
+}

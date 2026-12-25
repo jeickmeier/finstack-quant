@@ -273,12 +273,12 @@ impl RevolvingCredit {
         &self,
         lc: &crate::loan_terms::LetterOfCreditSpec,
     ) -> finstack_quant_core::Result<()> {
-        validation::validate_money_gt(lc.sublimit, 0.0, "RevolvingCredit lc.sublimit")?;
         validation::validate_money_currency(
             lc.sublimit,
             self.commitment.currency(),
             "RevolvingCredit lc.sublimit currency",
         )?;
+        validation::validate_money_gt(lc.sublimit, 0.0, "RevolvingCredit lc.sublimit")?;
         validation::validate_money_currency(
             lc.outstanding,
             self.commitment.currency(),
