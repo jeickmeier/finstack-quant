@@ -52,10 +52,11 @@ jobs:
           - { os: macos-arm64, runner: macos-15,       target: aarch64, python: "3.14", timeout: 90, lto: thin, codegen_units: 16 }
           # ── Windows x86_64 (MSVC fat LTO — larger timeout) ──
           # Release #155 cancelled py3.12 at the 90-minute cap while rustc was
-          # still compiling finstack-quant-py. py3.14 finished at 89 minutes.
+          # still compiling finstack-quant-py. The Dec 25 nightly hit the
+          # 120-minute cap on py3.14 while compiling finstack-quant-arrow.
           - { os: windows-x64, runner: windows-latest, target: x64,     python: "3.12", timeout: 120, lto: fat,  codegen_units: 1 }
           - { os: windows-x64, runner: windows-latest, target: x64,     python: "3.13", timeout: 120, lto: fat,  codegen_units: 1 }
-          - { os: windows-x64, runner: windows-latest, target: x64,     python: "3.14", timeout: 120, lto: fat,  codegen_units: 1 }
+          - { os: windows-x64, runner: windows-latest, target: x64,     python: "3.14", timeout: 180, lto: fat,  codegen_units: 1 }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
