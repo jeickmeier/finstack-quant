@@ -633,20 +633,28 @@ impl FxOption {
         if sigma <= 0.0 {
             return Ok(None);
         }
-        let delta_sigma = requested_bump_abs.min(sigma * 0.5);
-        let up = finstack_quant_valuations_core::metrics::bump_active_volatility(
+        match crate::market_inputs::active_vol_scenarios(
             self,
+            &self.instrument_pricing_overrides,
             market,
             self.vol_surface_id.as_str(),
-            delta_sigma,
-        )?;
-        let down = finstack_quant_valuations_core::metrics::bump_active_volatility(
-            self,
-            market,
-            self.vol_surface_id.as_str(),
-            -delta_sigma,
-        )?;
-        Ok(Some((delta_sigma, up, down)))
+            requested_bump_abs.min(sigma * 0.5),
+        )? {
+            crate::market_inputs::VolScenarios::Central {
+                half_width,
+                up,
+                down,
+            } => Ok(Some((half_width, up, down))),
+            crate::market_inputs::VolScenarios::Forward { step, up } => {
+                let down = finstack_quant_valuations_core::metrics::bump_active_volatility(
+                    self,
+                    market,
+                    self.vol_surface_id.as_str(),
+                    -step,
+                )?;
+                Ok(Some((step, up, down)))
+            }
+        }
     }
 
     fn option_vanna(

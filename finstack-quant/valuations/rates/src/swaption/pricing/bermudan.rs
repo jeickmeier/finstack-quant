@@ -94,17 +94,23 @@ impl PreparedHullWhiteModel {
         })
     }
 
-    pub(crate) fn validate_reuse(
+    pub(crate) fn validate_curve_match(
         &self,
         disc: &DiscountCurve,
         as_of: Date,
-        horizon: f64,
     ) -> finstack_quant_core::Result<()> {
         let snapshot = serde_json::to_value(disc)
             .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
         if as_of != self.as_of || snapshot != self.curve_snapshot {
-            return Err(finstack_quant_core::Error::Validation("prepared Hull-White model valuation date or curve content differs from the pricing request".into()));
+            return Err(finstack_quant_core::Error::Validation(
+                "prepared Hull-White model valuation date or curve content differs from the pricing request"
+                    .into(),
+            ));
         }
+        Ok(())
+    }
+
+    pub(crate) fn validate_horizon(&self, horizon: f64) -> finstack_quant_core::Result<()> {
         if horizon > self.tree.time_at_step(self.tree.num_steps()) + 1e-9 {
             return Err(finstack_quant_core::Error::Validation(
                 "prepared Hull-White model horizon does not cover contractual cashflows".into(),
@@ -150,18 +156,6 @@ impl PreparedHullWhiteModel {
 /// # let _ = pricer;
 /// # Ok(())
 /// # }
-/// ```
-///
-/// # Example
-///
-/// ```text
-/// use finstack_quant_valuations_rates::swaption::BermudanSwaptionPricer;
-///
-/// // Create tree-based pricer with default parameters
-/// let pricer = BermudanSwaptionPricer::tree();
-///
-/// // Create LSMC pricer
-/// let lsmc_pricer = BermudanSwaptionPricer::lsmc();
 /// ```
 pub struct BermudanSwaptionPricer {
     /// Pricing method
@@ -290,10 +284,11 @@ impl BermudanSwaptionPricer {
 
     /// Create an LSMC pricer with explicit configuration.
     ///
-    /// The default config uses 100,000 paths. For 10M notional Bermudan
-    /// swaptions, this typically produces standard errors of ~0.1-0.5% of the
-    /// option value. Increase to 500,000 paths for production-grade accuracy
-    /// (<0.05% SE).
+    /// The default config uses 50,000 independent estimators (100,000 simulated
+    /// antithetic paths). For 10M notional Bermudan swaptions, this typically
+    /// produces standard errors of ~0.1-0.5% of the option value. Increase to
+    /// 250,000 estimators (500,000 simulated paths) for production-grade
+    /// accuracy (<0.05% SE).
     pub fn lsmc_with_config(config: BermudanSwaptionPricerConfig) -> Self {
         Self {
             method: BermudanPricingMethod::Lsmc,

@@ -535,12 +535,12 @@ mod core_tests {
     #[test]
     fn mc_engine_defaults_and_recoveries_co_move_negatively() {
         let mut rmbs = ScenarioTreeConfig::new(24);
-        rmbs.default_spec = rmbs_default_spec();
+        rmbs.default_spec = rmbs_default_spec().expect("rmbs default spec");
         rmbs.recovery_spec =
             RecoverySpec::market_standard_stochastic().expect("valid model inputs");
 
         let mut clo = ScenarioTreeConfig::new(24);
-        clo.default_spec = clo_default_spec();
+        clo.default_spec = clo_default_spec().expect("clo default spec");
         clo.recovery_spec = RecoverySpec::MarketCorrelated {
             mean_recovery: 0.40,
             recovery_volatility: 0.30,
@@ -1311,7 +1311,8 @@ mod per_name_copula_tests {
         let deal = clo_deal(60, 1_666_666.666_666_666_7);
         let mut cfg = copula_config(0.06, 0.20, 36, PoolGranularity::PerName, 16);
         // Richard-Roll with a live burnout rate.
-        cfg.tree_config.prepay_spec = rmbs_prepay_spec(0.06);
+        cfg.tree_config.prepay_spec = rmbs_prepay_spec(0.06).expect("rmbs prepay spec");
+        cfg.tree_config.market_refi_rate = Some(0.045);
         let pricer = StochasticPricer::new(cfg);
 
         // Drive a strongly-prepaying path so realized runs above expected.

@@ -132,12 +132,24 @@ pub fn bond_breakeven_ladder(
             "Use OAS for option-bearing bonds and Z-spread for vanilla bonds".into(),
         ));
     }
+    if config.target == BreakevenTarget::Oas {
+        return Err(Error::Validation(
+            "Linear OAS breakeven is unavailable because CS01 no longer substitutes an OAS shock \
+             (VALUATIONS-BONDS-16); a dedicated OAS sensitivity metric is required"
+                .into(),
+        ));
+    }
     let mut instrument = bond.clone();
     let template = instrument
         .metric_pricing_overrides
         .clone()
         .with_breakeven_config(config);
-    let sensitivity = config.target.sensitivity_metric();
+    let sensitivity = config.target.sensitivity_metric().ok_or_else(|| {
+        Error::Validation(format!(
+            "Breakeven target {:?} has no dedicated sensitivity metric",
+            config.target
+        ))
+    })?;
     let metrics = [
         MetricId::CarryTotal,
         sensitivity.clone(),

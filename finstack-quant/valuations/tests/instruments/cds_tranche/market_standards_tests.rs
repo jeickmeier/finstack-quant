@@ -198,7 +198,7 @@ fn test_equity_tranche_parameters() {
             finstack_quant_core::currency::Currency::USD,
         )
         .expect("valid money fixture"),
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         1000.0,
     )
     .expect("valid tranche parameters");
@@ -219,7 +219,7 @@ fn test_mezzanine_tranche_parameters() {
             finstack_quant_core::currency::Currency::USD,
         )
         .expect("valid money fixture"),
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         500.0,
     )
     .expect("valid tranche parameters");

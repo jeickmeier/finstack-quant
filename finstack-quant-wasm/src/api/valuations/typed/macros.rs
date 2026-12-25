@@ -40,7 +40,7 @@ macro_rules! instrument_class {
             /// `to_json()` of the same instrument; pass it to
             /// `valuations.instruments.priceInstrument` or `fromJson`.
             /// @returns Canonical instrument envelope JSON.
-            /// @throws Error - Throws if the instrument cannot be serialized.
+            /// @throws Error - Throws with kind `internal` if the instrument cannot be serialized.
             #[wasm_bindgen(js_name = toJson)]
             pub fn to_json(&self) -> Result<String, JsValue> {
                 $crate::api::valuations::typed::envelope_json(self.inner.clone())
@@ -467,7 +467,7 @@ macro_rules! wasm_future_option {
         factories!($ty, $js, $rust_ty, {
             /// Construct the native option-on-future example.
             /// @returns Example with an explicit pricing model and reference price units.
-            /// @throws FinstackError if the example terms are invalid.
+            /// @throws Error - Throws with kind `validation` if the example terms are invalid.
             example as example,
         });
         getters!($ty, $js, |i| {
@@ -508,12 +508,12 @@ macro_rules! wasm_future_option {
             /// Set the stable contract identifier.
             /// @param value - Identifier used for scenario selection and metrics.
             /// @returns The active builder.
-            /// @throws FinstackError for invalid inputs or an inactive builder.
+            /// @throws Error - Throws with kind `invalid_type` for a wrong JavaScript type, or kind `validation` for invalid inputs or an inactive builder.
             id as id: "string" => id,
             /// Set the contract's terms.
             /// @param value - Option strike, futures mark, contract count, model and exercise and settlement terms.
             /// @returns The active builder.
-            /// @throws FinstackError for invalid inputs or an inactive builder.
+            /// @throws Error - Throws with kind `invalid_type` for a wrong JavaScript type, or kind `validation` for invalid inputs or an inactive builder.
             terms as terms: "generated.valuations.FutureOptionTerms" => js_wire,
         });
         common_setters!($bty, $bjs);

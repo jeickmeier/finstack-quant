@@ -47,16 +47,12 @@ pub fn tranche_discount_margin(
 /// Break-even constant default rate (CDR, decimal) for a tranche — the highest
 /// CDR at which the tranche takes no principal writedown.
 ///
-/// # Errors
-///
-/// Throws a JavaScript exception if the market JSON is
-/// malformed; the instrument fails pricing validation; `as_of` is invalid; the tranche or required market
-/// data is missing; or the break-even calculation fails.
 /// @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
 /// @param trancheId - Stable tranche identifier used to select the required domain object.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
 /// @returns Break-even constant default rate as a decimal, such as `0.02` for 2% CDR.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, or kind `computation` if the break-even calculation fails.
 #[wasm_bindgen(js_name = trancheBreakevenCdr)]
 pub fn tranche_breakeven_cdr(
     deal: &JsStructuredCredit,
@@ -87,21 +83,14 @@ pub fn tranche_breakeven_cdr(
 /// is added exactly once; payments on or before settlement belong to the seller.
 /// `configJson`, when present, is a JSON `OasConfig`; the default is used
 /// otherwise.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if the market or optional
-/// configuration JSON is malformed; the instrument fails pricing validation;
-/// `as_of` is invalid; the tranche or discount curve is missing; the OAS solve
-/// fails or produces a non-finite result; or the result cannot be converted to
-/// a JavaScript value.
 /// @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
 /// @param trancheId - Stable tranche identifier used to select the required domain object.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
 /// @param marketPricePct - Clean settlement quote as a percentage of CURRENT balance; accrued interest is added once.
-/// @param configJson - Optional OasConfig JSON; omit to use the default OAS solver configuration.
+/// @param configJson - Optional OasConfig object or JSON; omit to use the default OAS solver configuration.
 /// @returns Typed `OasResult` object for the tranche.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market or configuration payload or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or discount curve is missing, kind `computation` if the OAS solve fails or produces a non-finite result, or kind `internal` if serialization fails.
 #[wasm_bindgen(js_name = trancheOas, unchecked_return_type = "OasResult")]
 pub fn tranche_oas(
     deal: &JsStructuredCredit,
@@ -113,7 +102,7 @@ pub fn tranche_oas(
     market_price_pct: JsValue,
     #[wasm_bindgen(
         js_name = "configJson",
-        unchecked_optional_param_type = "string | null"
+        unchecked_optional_param_type = "generated.valuations.OasConfig | string | null"
     )]
     config_json: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -121,12 +110,9 @@ pub fn tranche_oas(
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
     let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
-    let config: OasConfig = match config_json.as_ref() {
-        Some(value) if !(value.is_null() || value.is_undefined()) => {
-            from_js_json(value, "OAS config")?
-        }
-        _ => OasConfig::default(),
-    };
+    let config: OasConfig =
+        crate::utils::input::opt_from_js_json(config_json.as_ref(), "OAS config")?
+            .unwrap_or_default();
     let result = sc::tranche_oas(
         &deal.inner,
         tranche_id,
@@ -148,20 +134,13 @@ pub fn tranche_oas(
 /// `price`, `wal`, `writedown`) — the same shape Python exposes through its
 /// typed `ScenarioTable` wrapper. Pass it to `JSON.stringify` if a wire
 /// string is needed.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if the market or scenario-grid
-/// JSON is malformed; the instrument fails pricing validation; `as_of` is
-/// invalid; the tranche or required market data is missing; a scenario fails
-/// or produces a non-finite result; or the table cannot be converted to a
-/// JavaScript value.
 /// @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
 /// @param trancheId - Stable tranche identifier used to select the required domain object.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-/// @param gridJson - ScenarioGrid JSON containing the CPR, CDR, and severity axes for the table.
+/// @param gridJson - ScenarioGrid object or JSON containing the CPR, CDR, and severity axes for the table.
 /// @returns Typed `ScenarioTable` object over the CPR/CDR/severity grid.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market or scenario-grid payload or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, kind `computation` if a scenario fails or produces a non-finite result, or kind `internal` if serialization fails.
 #[wasm_bindgen(js_name = trancheScenarioTable, unchecked_return_type = "ScenarioTable")]
 pub fn tranche_scenario_table(
     deal: &JsStructuredCredit,
@@ -169,7 +148,11 @@ pub fn tranche_scenario_table(
     #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
     market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    #[wasm_bindgen(js_name = "gridJson", unchecked_param_type = "string")] grid_json: JsValue,
+    #[wasm_bindgen(
+        js_name = "gridJson",
+        unchecked_param_type = "generated.valuations.ScenarioGrid | string"
+    )]
+    grid_json: JsValue,
 ) -> Result<JsValue, JsValue> {
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
     let market = load_market(&market_json, "marketJson")?;
@@ -196,14 +179,6 @@ pub fn tranche_scenario_table(
 /// `effective_duration`, `effective_convexity`, `target_price_pct`, `dm_bp`
 /// for floaters, `metrics`) Python exposes through its typed `TrancheMetrics`
 /// wrapper. Pass it to `JSON.stringify` if a wire string is needed.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if the market JSON is
-/// malformed; a metric id is unknown; the instrument fails pricing
-/// validation; `as_of` is invalid; the tranche or discount curve is missing;
-/// a metric fails or is non-finite; or the result cannot be converted to a
-/// JavaScript value.
 /// @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
 /// @param trancheId - Stable tranche identifier used to select the required domain object.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
@@ -211,6 +186,7 @@ pub fn tranche_scenario_table(
 /// @param marketPricePct - Optional clean settlement quote as a percentage of CURRENT balance; omit to use the deal quote, or its model clean price when no quote is supplied.
 /// @param metrics - Optional registry metric ids to value on this note; omit or pass an empty array for none.
 /// @returns Typed `TrancheMetrics` with native PV, accrued, WAL, yield, spreads, risk and registry metrics. Per-100 clean and dirty quotes are null without positive current face. The target quote is null when no solve was performed.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON or `asOf` is malformed, a metric id is unknown, or the deal fails pricing validation, kind `not_found` if the tranche or discount curve is missing, kind `computation` if a metric fails or is non-finite, or kind `internal` if serialization fails.
 #[wasm_bindgen(js_name = trancheMetrics, unchecked_return_type = "TrancheMetrics")]
 pub fn tranche_metrics(
     deal: &JsStructuredCredit,

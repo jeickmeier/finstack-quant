@@ -1301,3 +1301,163 @@ fn retired_real_estate_sensitivity_keys_are_not_registered() {
         assert!(result.is_err(), "{retired} must not be a registered metric");
     }
 }
+
+#[test]
+fn levered_exit_date_prepayment_sweep_is_not_double_counted() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::{
+        CashSweepEvent, TermLoanCovenantEvents,
+    };
+
+    let as_of = date(2025, 1, 1);
+    let exit = date(2027, 1, 1);
+    let (mut levered, market) = financed_property();
+    let RealEstateFinancing::TermLoan(ref mut loan) = levered.financing[0] else {
+        panic!("expected term loan financing");
+    };
+    loan.covenants = Some(TermLoanCovenantEvents {
+        cash_sweeps: vec![CashSweepEvent {
+            date: exit,
+            amount: Money::new(200.0, Currency::USD).expect("valid money fixture"),
+        }],
+        ..Default::default()
+    });
+
+    // Confirm the underlying loan actually emits a CFKind::PrePayment on exit.
+    let loan_schedule = loan
+        .cashflow_schedule(&market, as_of)
+        .expect("loan schedule");
+    assert!(
+        loan_schedule
+            .get_flows()
+            .iter()
+            .any(|cf| cf.get_date() == exit && cf.get_kind() == CFKind::PrePayment),
+        "expected exit-date PrePayment cashflow from loan sweep"
+    );
+
+    let payoff = levered
+        .financing_payoff_at_exit(&market, as_of)
+        .expect("payoff at exit");
+    assert_eq!(payoff.amount(), 700.0);
+
+    let equity_schedule = levered
+        .cashflow_schedule(&market, as_of)
+        .expect("equity schedule");
+    let exit_total: f64 = equity_schedule
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_date() == exit)
+        .map(|cf| cf.get_amount().amount())
+        .sum();
+    // Offline reference: NOI 120 + sale 1200 - coupon (700 * 0.06 * 365/360) - opening payoff 700.
+    // Before the fix, the USD 200 exit-date sweep reduced this to 377.41666666666674.
+    let expected_exit = 577.416_666_666_666_7;
+    assert!(
+        (exit_total - expected_exit).abs() < 0.01,
+        "exit cashflow {exit_total} vs expected {expected_exit}"
+    );
+}
+
+#[test]
+fn levered_exit_date_revolver_draw_and_repayment_do_not_distort_exit_flow() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_valuations::instruments::fixed_income::revolving_credit::{
+        DrawRepayEvent, DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
+    };
+
+    let as_of = date(2025, 1, 1);
+    let noi1 = date(2026, 1, 1);
+    let exit = date(2027, 1, 1);
+
+    let asset = RealEstateAsset::builder()
+        .id(InstrumentId::new("RE-ASSET-REV-EXIT"))
+        .currency(Currency::USD)
+        .valuation_method(RealEstateValuationMethod::Dcf)
+        .noi_schedule(vec![(noi1, 120.0), (exit, 120.0)])
+        .purchase_price_opt(Some(
+            Money::new(1_000.0, Currency::USD).expect("valid money fixture"),
+        ))
+        .discount_rate_opt(Some(0.10))
+        .terminal_cap_rate_opt(Some(0.10))
+        .day_count(DayCount::Act365F)
+        .attributes(Attributes::new())
+        .build()
+        .expect("asset build");
+    let market = MarketContext::new()
+        .insert(build_flat_discount_curve("USD-OIS", as_of, 0.05))
+        .expect("insert market curve");
+
+    for (is_draw, amount, expected_signed_amount) in [(false, 200.0, 200.0), (true, 150.0, -150.0)]
+    {
+        let facility = RevolvingCredit::builder()
+            .id("RC-RE-EXIT".into())
+            .commitment(Money::new(1_000.0, Currency::USD).expect("valid money fixture"))
+            .drawn(Money::new(500.0, Currency::USD).expect("valid money fixture"))
+            .issue_date(as_of)
+            .maturity(exit)
+            .rate(RateSpec::Fixed { rate: 0.06 })
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .frequency(Tenor::annual())
+            .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
+                std::num::NonZeroU32::MIN,
+            ))
+            .stub(StubKind::None)
+            .business_day_convention(BusinessDayConvention::Unadjusted)
+            .calendar_id_opt(None)
+            .fees(RevolvingCreditFees::flat(0.0, 0.0, 0.0).expect("zero fees"))
+            .draw_repay_spec(DrawRepaySpec::Deterministic(vec![DrawRepayEvent {
+                date: exit,
+                amount: Money::new(amount, Currency::USD).expect("valid money fixture"),
+                is_draw,
+            }]))
+            .discount_curve_id("USD-OIS".into())
+            .recovery_rate(0.0)
+            .build()
+            .expect("revolver build");
+
+        let rev_schedule = facility
+            .cashflow_schedule(&market, as_of)
+            .expect("revolver schedule");
+        assert!(
+            rev_schedule.get_flows().iter().any(|cf| {
+                cf.get_date() == exit
+                    && cf.get_kind() == CFKind::Notional
+                    && (cf.get_amount().amount() - expected_signed_amount).abs() < 1e-9
+            }),
+            "expected exit-date notional flow {expected_signed_amount} from revolver"
+        );
+
+        let levered = LeveredRealEstateEquity::builder()
+            .id(InstrumentId::new("RE-EQ-REV-EXIT"))
+            .currency(Currency::USD)
+            .asset(asset.clone())
+            .financing(vec![RealEstateFinancing::RevolvingCredit(facility)])
+            .attributes(Attributes::new())
+            .build()
+            .expect("levered build");
+
+        let payoff = levered
+            .financing_payoff_at_exit(&market, as_of)
+            .expect("payoff at exit");
+        assert_eq!(payoff.amount(), 500.0);
+
+        let equity_schedule = levered
+            .cashflow_schedule(&market, as_of)
+            .expect("equity schedule");
+        let exit_total: f64 = equity_schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_date() == exit)
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        // Offline reference: NOI 120 + sale 1200 - coupon (500 * 0.06 * 365/360) - opening payoff 500.
+        let expected_exit = 789.583_333_333_333_3;
+        assert!(
+            (exit_total - expected_exit).abs() < 0.01,
+            "event {expected_signed_amount}: exit cashflow {exit_total} vs expected {expected_exit}"
+        );
+    }
+}

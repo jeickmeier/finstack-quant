@@ -195,7 +195,7 @@ def test_allowlist_never_suppresses_execution_errors(monkeypatch: pytest.MonkeyP
 
 
 def test_missing_allowlisted_fixture_fails_stale(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    allowlist_path = tmp_path / "known_non_executable.json"
+    allowlist_path = tmp_path / "known_benchmark_discrepancies.json"
     allowlist_path.write_text(
         json.dumps({
             "description": "test",

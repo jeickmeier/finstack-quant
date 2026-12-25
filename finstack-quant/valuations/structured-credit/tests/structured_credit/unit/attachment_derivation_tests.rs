@@ -319,14 +319,30 @@ fn derived_structure_prices_like_the_declared_one() {
         num_paths: 8,
         antithetic: true,
     };
+    let configure_stochastic = |deal: &mut StructuredCredit| {
+        deal.instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity =
+            Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+        deal.credit_model.stochastic_prepay_spec = Some(
+            finstack_quant_models::credit::pool::StochasticPrepaySpec::factor_correlated(
+                PrepaymentModelSpec::constant_cpr(0.20).expect("valid CPR"),
+                0.25,
+                0.15,
+            ),
+        );
+        deal.credit_model.stochastic_default_spec = Some(
+            finstack_quant_models::credit::pool::StochasticDefaultSpec::gaussian_copula(0.02, 0.20),
+        );
+        deal.credit_model.correlation_structure = Some(
+            finstack_quant_models::credit::pool::CorrelationStructure::sectored(0.30, 0.10)
+                .expect("valid correlation"),
+        );
+    };
     let mut declared_deal = deal(declared_structure);
-    declared_deal
-        .enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
-        .expect("stochastic");
+    configure_stochastic(&mut declared_deal);
     let mut derived_deal = deal(derived_structure);
-    derived_deal
-        .enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
-        .expect("stochastic");
+    configure_stochastic(&mut derived_deal);
     let declared_result = declared_deal
         .price_stochastic_with_mode(&market, as_of, mode.clone(), None)
         .expect("price");
@@ -426,8 +442,24 @@ fn senior_first_validation_rejects_gaps_and_overlaps_at_construction_and_pricing
         .expect("valid structure");
         let mut changed = deal(structure);
         changed
-            .enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
-            .expect("stochastic");
+            .instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity =
+            Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+        changed.credit_model.stochastic_prepay_spec = Some(
+            finstack_quant_models::credit::pool::StochasticPrepaySpec::factor_correlated(
+                PrepaymentModelSpec::constant_cpr(0.20).expect("valid CPR"),
+                0.25,
+                0.15,
+            ),
+        );
+        changed.credit_model.stochastic_default_spec = Some(
+            finstack_quant_models::credit::pool::StochasticDefaultSpec::gaussian_copula(0.02, 0.20),
+        );
+        changed.credit_model.correlation_structure = Some(
+            finstack_quant_models::credit::pool::CorrelationStructure::sectored(0.30, 0.10)
+                .expect("valid correlation"),
+        );
         changed.tranches.tranches[0].attach_pct = Some(attachment);
         let error = changed
             .price_stochastic_with_mode(

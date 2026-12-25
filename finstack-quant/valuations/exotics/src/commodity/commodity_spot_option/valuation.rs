@@ -335,15 +335,26 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
             .max(0.0);
         let forward = self.forward_price(market, as_of)?;
         if t <= 0.0 {
-            return crate::commodity::black76_greeks::black76_option_greeks(
-                forward,
-                self.strike,
-                1.0,
-                0.0,
-                0.0,
-                self.option_type,
-                self.quantity * self.multiplier,
-            );
+            let sign = if self.option_type == OptionType::Call {
+                1.0
+            } else {
+                -1.0
+            };
+            let delta = if sign * (forward - self.strike) > 0.0 {
+                sign * self.quantity * self.multiplier
+            } else {
+                0.0
+            };
+            return Ok(finstack_quant_valuations_core::instruments::OptionGreeks {
+                delta: Some(delta),
+                gamma: Some(0.0),
+                vega: Some(0.0),
+                theta: None,
+                rho_bp: None,
+                foreign_rho_bp: None,
+                vanna: Some(0.0),
+                volga: Some(0.0),
+            });
         }
 
         let sigma =

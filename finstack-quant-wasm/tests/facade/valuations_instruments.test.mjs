@@ -723,10 +723,10 @@ test('CdsOption is a typed class matching the Python wrapper', () => {
     .underlyingIsIndex(true)
     .indexFactor(0.98)
     .strikeIndexFactor(1.0)
-    .couponBp(500)
+    .couponBp('500')
     .protectionStartConvention('forward')
     .build();
-  assert.equal(built.couponBp, 500);
+  assert.equal(built.couponBp, '500');
   assert.equal(built.protectionStartConvention, 'forward');
   assert.equal(built.spreadModel, 'cdx_market');
   const spread = built.toBuilder().strike({ spread: '0.01' }).build();
@@ -735,6 +735,10 @@ test('CdsOption is a typed class matching the Python wrapper', () => {
   assert.equal(CdsOption.fromJson(dated.toJson()).spreadModel, 'dated');
   const market = dated.toBuilder().spreadModel('cdx_market').build();
   assert.equal(JSON.parse(market.toJson()).instrument.spec.spread_model, 'cdx_market');
+  assert.throws(
+    () => CdsOption.builder().couponBp(500),
+    (error) => error.name === 'TypeError' && error.kind === 'invalid_type'
+  );
   assert.throws(
     () => CdsOption.builder().spreadModel('unknown'),
     (error) => error.kind === 'validation'

@@ -124,7 +124,7 @@ fn market(case: &Case) -> MarketContext {
     ] {
         market = market
             .insert(if id == "CL-FORWARD" && case.flat_forward {
-                flat_price_curve(id, base, spot, 5.0)
+                flat_price_curve(id, base, spot, DayCount::Act365F)
             } else {
                 contango_price_curve(id, base, spot, far_price, 5.0)
             })
@@ -141,7 +141,7 @@ fn market(case: &Case) -> MarketContext {
         } else {
             &[0.25, 0.5, 1.0, 2.0]
         };
-        market = market.insert_surface(flat_vol_surface(id, expiries, &strikes, sigma));
+        market = market.insert_surface(flat_vol_surface(id, expiries, &strikes, sigma, None));
     }
     market
 }
@@ -570,6 +570,7 @@ fn adjacent_forward_option_market(volatility: f64) -> (CommodityAsianOption, Mar
             &[1.0, 3.0],
             &[0.5, 1.5],
             volatility,
+            None,
         ));
     let mut option = CommodityAsianOption::example().expect("adjacent forwards option");
     option.averaging_method = AveragingMethod::Arithmetic;

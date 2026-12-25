@@ -33,7 +33,13 @@ fn vanna_is_reported_per_vol_point() -> finstack_quant_core::Result<()> {
         .expect("insert market curve")
         .insert(flat_discount_with_tenor("EUR-OIS", as_of, 0.01, 5.0))
         .expect("insert market curve")
-        .insert_surface(flat_vol_surface("EURUSD-VOL", &expiries, &strikes, 0.15))
+        .insert_surface(flat_vol_surface(
+            "EURUSD-VOL",
+            &expiries,
+            &strikes,
+            0.15,
+            None,
+        ))
         .insert_price(
             "EURUSD-SPOT",
             MarketScalar::unitless(spot).expect("valid scalar"),

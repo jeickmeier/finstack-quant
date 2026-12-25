@@ -6,9 +6,7 @@ use crate::cds::metrics::dv01::{
 use crate::cds_option::CdsOption;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
-use finstack_quant_valuations_core::metrics::{
-    MetricCalculator, MetricContext, central_diff_by_width,
-};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 use finstack_quant_valuations_core::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest,
 };
@@ -83,7 +81,10 @@ impl MetricCalculator for CdsOptionDv01Calculator {
             // valuation at both endpoints, including for clean-price curves.
             let center = context.curves.as_ref().clone().insert(hazard)?;
             let base = exercise.reprice(&option, &cds, &center, context.as_of)?;
-            return central_diff_by_width(up, base, bp);
+            if !bp.is_finite() || bp.abs() <= 1e-12 {
+                return Err(finstack_quant_core::InputError::NonPositiveValue.into());
+            }
+            return Ok((up - base) / bp);
         }
         calculate_credit_dv01(context, &discount_id, self.0, reprice)
     }

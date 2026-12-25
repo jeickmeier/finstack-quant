@@ -360,7 +360,7 @@ impl StochasticPricer {
                     .sample_smm(
                         seasoning,
                         factors,
-                        self.config.tree_config.market_refi_rate,
+                        self.config.tree_config.market_refi_rate.unwrap_or(f64::NAN),
                         prepayment.burnout,
                         &mut prepayment.model_state,
                         uniform,

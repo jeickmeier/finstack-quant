@@ -27,8 +27,6 @@ py_getters!(PyBasket("Basket", module = "finstack_quant.valuations.instruments._
     reporting_currency -> String = s.inner.reporting_currency.to_string();
 
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
-
-    discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 });
 
 py_builder_setters!(PyBasketBuilder("BasketBuilder", module = "finstack_quant.valuations.instruments._basket") |slf| {
@@ -46,9 +44,6 @@ py_builder_setters!(PyBasketBuilder("BasketBuilder", module = "finstack_quant.va
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.reporting_currency(value);
     notional(value: &PyMoney) => |b| b.notional(value.inner);
-    discount_curve_id(value: &str) {
-        let value = value.into();
-    } => |b| b.discount_curve_id(value);
     pricing_config(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "pricing_config")?;
     } => |b| b.pricing_config(value);

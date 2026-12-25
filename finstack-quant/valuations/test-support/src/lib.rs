@@ -24,6 +24,8 @@
 //!   [`commodity_curves`]: one-line curve and surface constructors.
 //! - [`inflation`]: inflation curves, CPI index series and the standard
 //!   inflation markets of the inflation-swap and cap/floor tests.
+//! - [`trs_market`]: shared TRS market context and date helpers across
+//!   `fixed-income`, `equity`, and umbrella TRS suites.
 //!
 //! # Example
 //!
@@ -52,6 +54,8 @@ pub mod inflation;
 pub mod parity;
 pub mod test_helpers;
 pub mod tolerances;
+/// Shared TRS market context, fixing series and date helpers.
+pub mod trs_market;
 /// Constant volatility surfaces.
 pub mod volatility;
 

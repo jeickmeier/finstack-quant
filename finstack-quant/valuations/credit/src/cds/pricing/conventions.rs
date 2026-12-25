@@ -7,7 +7,6 @@ use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR;
 use time::Duration;
 
 /// Tolerance for recovery-rate consistency between the CDS instrument and the
@@ -49,7 +48,7 @@ pub(in crate::cds) fn validate_recovery_consistency(
 
 /// Compute time from hazard curve's base date using its day-count and calendar context.
 #[inline]
-pub(super) fn haz_t(surv: &HazardCurve, date: Date) -> Result<f64> {
+pub(crate) fn haz_t(surv: &HazardCurve, date: Date) -> Result<f64> {
     surv.day_count()
         .year_fraction(surv.base_date(), date, surv.day_count_context())
 }
@@ -74,18 +73,23 @@ pub(super) fn haz_t(surv: &HazardCurve, date: Date) -> Result<f64> {
 /// terminates in 1-2 iterations; capped at 30 to bound worst-case cost on
 /// non-monotone day-counts (none of the supported conventions exhibit this).
 #[inline]
-pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Date {
+pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Result<Date> {
+    if !t.is_finite() {
+        return Err(Error::Validation(format!(
+            "hazard-curve time must be finite, got {t}"
+        )));
+    }
     let t = t.max(0.0);
     if t == 0.0 {
-        return surv.base_date();
+        return Ok(surv.base_date());
     }
     let day_count = surv.day_count();
     let base = surv.base_date();
 
     // Fast paths: Act/360 and Act/365F have exact closed-form inverses.
     match day_count {
-        DayCount::Act360 => return base + Duration::days((t * 360.0).round() as i64),
-        DayCount::Act365F => return base + Duration::days((t * 365.0).round() as i64),
+        DayCount::Act360 => return Ok(base + Duration::days((t * 360.0).round() as i64)),
+        DayCount::Act365F => return Ok(base + Duration::days((t * 365.0).round() as i64)),
         _ => {}
     }
 
@@ -97,7 +101,7 @@ pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Date {
     let ctx = surv.day_count_context();
     for _ in 0..30 {
         let Ok(yf) = day_count.year_fraction(base, date, ctx) else {
-            return date;
+            return Ok(date);
         };
         let err_days = ((t - yf) * 365.25).round() as i64;
         if err_days == 0 {
@@ -105,21 +109,17 @@ pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Date {
         }
         date += Duration::days(err_days);
     }
-    date
+    Ok(date)
 }
 
 /// Resolve settlement date for a default occurring on `default_date`.
 ///
-/// With a holiday calendar the `settlement_delay` business days are applied
-/// exactly via [`DateExt::add_business_days`]. Without a calendar the delay
-/// is approximated as calendar days (`settlement_delay · 365 / 252`, the US
-/// business-day year); the raw calendar-day jump can land on a weekend, so
-/// the result is then rolled forward to the next weekday
-/// (`BusinessDayConvention::Following`, weekends only). A settlement date is
-/// by definition a business day — the previous implementation could return
-/// a Saturday or Sunday.
+/// Zero lag returns `default_date` unchanged (contemporaneous settlement).
+/// A positive `settlement_delay` requires an explicit holiday calendar (use
+/// `"weekends_only"` for weekday-only settlement) and advances strictly after
+/// `default_date` via [`DateExt::add_business_days`].
 #[inline]
-pub(super) fn settlement_date(
+pub(crate) fn settlement_date(
     default_date: Date,
     settlement_delay: u16,
     calendar: Option<&dyn HolidayCalendar>,
@@ -128,21 +128,14 @@ pub(super) fn settlement_date(
         return Ok(default_date);
     }
 
-    if let Some(cal) = calendar {
-        return default_date.add_business_days(settlement_delay as i32, cal);
-    }
-
-    // Fallback: approximate business days into calendar days, then roll the
-    // result forward off any weekend so settlement always lands on a weekday.
-    let delay_days = ((settlement_delay as f64)
-        * finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR
-        / TRADING_DAYS_PER_YEAR)
-        .round() as i64;
-    let mut settle = default_date + Duration::days(delay_days);
-    while settle.is_weekend() {
-        settle += Duration::days(1);
-    }
-    Ok(settle)
+    let cal = calendar.ok_or_else(|| {
+        Error::Validation(format!(
+            "CDS default settlement_delay={settlement_delay} requires an explicit settlement \
+             calendar on premium_leg.calendar_id (use \"weekends_only\" for a weekday-only \
+             calendar, or set settlement_delay=0 for payment at default)"
+        ))
+    })?;
+    default_date.add_business_days(settlement_delay as i32, cal)
 }
 
 /// Bloomberg DOCS 2057273 §3 protection-leg integration spec: "the

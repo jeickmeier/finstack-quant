@@ -13,9 +13,8 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::{
-    flat_discount_curve, flat_forward_curve,
-};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::flat_forward_curve;
 
 #[test]
 fn test_dv01_sensitivity() {
@@ -39,7 +38,7 @@ fn test_dv01_sensitivity() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.04, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.04, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -121,7 +120,7 @@ fn floating_dv01_reflects_forward_reprojection() {
     let fixed = build("RC-DV01-FIXED", RateSpec::Fixed { rate });
 
     let market = MarketContext::new()
-        .insert(flat_discount_curve(rate, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, rate, DayCount::Act360))
         .expect("insert market curve")
         .insert(flat_forward_curve(rate, as_of, "USD-SOFR-3M"))
         .expect("insert market curve");

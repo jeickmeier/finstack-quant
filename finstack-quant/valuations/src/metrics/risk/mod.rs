@@ -13,5 +13,5 @@ pub use finstack_quant_valuations_core::metrics::risk::{
     VarConfig, VarMethod,
 };
 pub(crate) use hvar::register_risk_metrics;
-pub(crate) use market_history::same_grid_coordinate;
+pub(crate) use market_history::lookup_historical_vol_node;
 pub use market_history::{apply_market_scenario, market_history_to_table};

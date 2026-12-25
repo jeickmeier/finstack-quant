@@ -2,7 +2,7 @@
 
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::money::Money;
@@ -13,15 +13,7 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
-
-fn build_flat_discount_curve(
-    rate: f64,
-    base_date: Date,
-    curve_id: &str,
-) -> finstack_quant_core::market_data::term_structures::DiscountCurve {
-    flat_discount_curve(rate, base_date, curve_id)
-}
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 #[test]
 fn test_mc_pricer_stochastic_utilization() {
@@ -60,7 +52,7 @@ fn test_mc_pricer_stochastic_utilization() {
         .unwrap();
 
     // Create a flat discount curve at 3%
-    let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", val_date, 0.03, DayCount::Act360);
 
     // Build market context
     let market = MarketContext::new()
@@ -96,7 +88,7 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
     let maturity_date = date!(2028 - 01 - 01); // 3 years
 
     // Flat discount at 3%
-    let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", val_date, 0.03, DayCount::Act360);
 
     // Simple hazard curve with constant hazard 2% (implies ~1.2% spread at R=40%)
     let hazard = HazardCurve::builder("BORROWER-HZD")
@@ -262,7 +254,7 @@ fn test_mc_pricer_deterministic_reproducibility() {
         .build()
         .unwrap();
 
-    let disc_curve = build_flat_discount_curve(0.02, val_date, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", val_date, 0.02, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -286,7 +278,7 @@ fn test_mc_pricer_convergence() {
     let issue_date = date!(2025 - 01 - 01);
     let maturity_date = date!(2026 - 01 - 01);
 
-    let disc_curve = build_flat_discount_curve(0.04, val_date, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", val_date, 0.04, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -371,7 +363,7 @@ fn test_mc_utilization_mean_reversion() {
         .build()
         .unwrap();
 
-    let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", val_date, 0.03, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -444,7 +436,7 @@ fn test_mc_stochastic_floating_rate_index_cap() {
     // Flat forward curve at 8% — well above the 3% cap
     let fwd_curve = ForwardCurve::flat("USD-SOFR-3M", val_date, 0.08, DayCount::Act360).unwrap();
 
-    let disc_curve = build_flat_discount_curve(0.03, val_date, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", val_date, 0.03, DayCount::Act360);
 
     let market = MarketContext::new()
         .insert(disc_curve)
@@ -570,7 +562,7 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
     let fwd = ForwardCurve::flat("USD-SOFR-OIS", val_date, 0.04, DayCount::Act360)
         .expect("sofr ois forward");
     let market = MarketContext::new()
-        .insert(build_flat_discount_curve(0.03, val_date, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", val_date, 0.03, DayCount::Act360))
         .expect("insert market curve")
         .insert(fwd)
         .expect("insert market curve");
@@ -637,7 +629,7 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
     let start = date!(2025 - 01 - 01);
     let end = date!(2026 - 01 - 01);
     let market = MarketContext::new()
-        .insert(build_flat_discount_curve(0.0, start, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", start, 0.0, DayCount::Act360))
         .expect("insert market curve");
     let commitment = 1_000_000.0;
     // With zero discount/default and E[u(t)] = u(0) = theta = 0.5,

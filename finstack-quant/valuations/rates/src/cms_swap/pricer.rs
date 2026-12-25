@@ -22,6 +22,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::{
@@ -116,15 +117,18 @@ impl CmsSwapPricer {
             finstack_quant_valuations_core::instruments::PayReceive::Pay => 1.0,
             finstack_quant_valuations_core::instruments::PayReceive::Receive => -1.0,
         };
-        inst.funding_leg_flows(market, as_of, false)?
+        let mut pv = NeumaierAccumulator::new();
+        for flow in inst
+            .funding_leg_flows(market, as_of, false)?
             .iter()
             .filter(|flow| flow.get_date() > as_of)
-            .try_fold(0.0, |pv, flow| {
-                let df = discount_curve
-                    .as_ref()
-                    .df_between_dates(as_of, flow.get_date())?;
-                Ok(pv + direction * flow.get_amount().amount() * df)
-            })
+        {
+            let df = discount_curve
+                .as_ref()
+                .df_between_dates(as_of, flow.get_date())?;
+            pv.add(direction * flow.get_amount().amount() * df)?;
+        }
+        pv.get_total()
     }
 }
 
@@ -419,7 +423,7 @@ pub(super) fn cms_coupon_rate(
         }
     }
     let adj = if time_to_fixing > 0.0 {
-        crate::cms_option::pricer::convexity_adjustment_with_frequency(
+        crate::cms_option::pricer::convexity_adjustment(
             finstack_quant_models::volatility::get_surface_vol_clamped(
                 &vol_surface,
                 time_to_fixing.max(0.0),

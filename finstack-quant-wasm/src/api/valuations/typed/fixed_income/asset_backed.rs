@@ -68,6 +68,20 @@ impl JsAssetBackedFacility {
     /// (mirrors Rust `AssetBackedFacility::synthesized_deal`): facility note
     /// plus residual, borrowing-base test, reinvestment window,
     /// early-amortization rules and the term-out call.
+    /// @returns Typed `StructuredCredit` handle ready for pricing or tranche analytics.
+    /// @throws Error - Throws with kind `validation` if the facility or the synthetic deal fails validation.
+    #[wasm_bindgen(js_name = synthesizedDeal)]
+    pub fn synthesized_deal(
+        &self,
+    ) -> Result<super::super::structured::JsStructuredCredit, JsValue> {
+        let inner = self.inner.synthesized_deal().map_err(to_js_err)?;
+        Ok(super::super::structured::JsStructuredCredit { inner })
+    }
+
+    /// The two-class structured-credit deal the engine runs for this facility
+    /// (mirrors Rust `AssetBackedFacility::synthesized_deal`): facility note
+    /// plus residual, borrowing-base test, reinvestment window,
+    /// early-amortization rules and the term-out call.
     /// @returns Canonical `finstack_quant.instrument/1` envelope JSON of type `structured_credit`, accepted by `priceInstrument`.
     /// @throws Error - Throws with kind `validation` if the facility or the synthetic deal fails validation.
     #[wasm_bindgen(js_name = synthesizedDealJson)]
@@ -78,7 +92,7 @@ impl JsAssetBackedFacility {
     /// Borrowing base on the closing collateral: eligible collateral,
     /// concentration excess and the advance-rate-weighted base.
     /// @returns Plain `BorrowingBaseReport` object with `eligible_collateral`, `concentration_excess` and `borrowing_base` Money values.
-    /// @throws If the borrowing-base rules are malformed.
+    /// @throws Error - Throws with kind `validation` if the borrowing-base rules are malformed.
     #[wasm_bindgen(js_name = borrowingBase, unchecked_return_type = "BorrowingBaseReport")]
     pub fn borrowing_base(&self) -> Result<JsValue, JsValue> {
         let report = self.inner.borrowing_base().map_err(to_js_err)?;
@@ -90,7 +104,7 @@ factories!(JsAssetBackedFacility, "AssetBackedFacility", finstack_quant_valuatio
         /// The canonical example facility: the example CLO pool financed by a
         /// USD 80M commitment drawn USD 70M.
         /// @returns The example facility.
-        /// @throws If construction fails (should not occur).
+        /// @throws Error - Throws with kind `validation` if construction fails (should not occur).
         example as example,
 });
 
@@ -315,9 +329,9 @@ setters!(JsAssetBackedFacilityBuilder, "AssetBackedFacilityBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         discount_curve_id as discountCurveId: "string" => id,
         /// Replace the whole collateral behavior model.
-        /// @param value - `CreditModelConfig` serde object: every key is optional and an absent one takes its default, so `{}` is the default model. The per-field setters (`prepayment_spec` ...) then modify it.
+        /// @param value - `CreditModelConfig` serde object: `prepayment_spec`, `default_spec`, and `recovery_spec` are required (no generic defaults are applied); the remaining six keys are optional. The per-field setters (`prepayment_spec` ...) then modify it.
         /// @returns The builder, for chaining.
-        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it has a key `CreditModelConfig` does not have, a key's value cannot be converted or the builder was already consumed by `build()`.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it omits a required deterministic spec, has a key `CreditModelConfig` does not have, a key's value cannot be converted or the builder was already consumed by `build()`.
         credit_model as creditModel: "CreditModelConfig" => from_js_json,
         /// Set the deterministic prepayment model of the collateral.
         /// @param value - Typed spec or its serde form.

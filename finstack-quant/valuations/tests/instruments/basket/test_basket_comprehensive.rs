@@ -135,7 +135,6 @@ fn simple_equity_basket() -> Basket {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -166,7 +165,6 @@ fn test_basket_creation_with_minimal_fields() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -189,7 +187,6 @@ fn test_basket_builder_pattern() {
         .id("BUILDER_BASKET".into())
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .expense_ratio(0.0025)
         .expense(BasketExpense::None)
         .pricing_config(BasketPricingConfig::default())
@@ -253,7 +250,6 @@ fn test_basket_validation_empty_constituents() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -303,7 +299,6 @@ fn test_custom_pricing_config() {
         .id("TEST".into())
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .expense_ratio(0.001)
         .expense(BasketExpense::None)
         .pricing_config(config)
@@ -359,7 +354,6 @@ fn test_pricing_with_explicit_units() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -424,7 +418,6 @@ fn test_fx_conversion_eur_to_usd() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -487,7 +480,6 @@ fn test_fx_conversion_multiple_currencies() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -528,7 +520,6 @@ fn test_fx_conversion_error_without_fx_provider() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -546,8 +537,13 @@ fn test_fx_conversion_error_without_fx_provider() {
 
     // Assert
     assert!(
-        result.is_err(),
-        "Should fail when FX conversion needed but no FX provider available"
+        matches!(
+            result,
+            Err(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::NotFound { ref id }
+            )) if id == "fx_matrix"
+        ),
+        "expected NotFound(fx_matrix) when FX conversion needed without FX matrix, got {result:?}"
     );
 }
 
@@ -584,7 +580,6 @@ fn test_mixed_units_and_weights() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -638,7 +633,6 @@ fn test_constituent_reference_with_bond_instrument() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -703,7 +697,6 @@ fn test_basket_with_multiple_asset_types() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -800,7 +793,6 @@ fn test_single_constituent_basket() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -833,7 +825,6 @@ fn test_unitless_scalar_defaults_to_basket_currency() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -936,7 +927,6 @@ fn test_basket_with_mixed_constituents_serialization() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -1059,7 +1049,6 @@ fn test_basket_envelope_roundtrip_with_instruments() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -1124,7 +1113,6 @@ fn test_full_pricing_workflow_units_based() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -1206,7 +1194,6 @@ fn test_real_world_etf_scenario() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1_000_000.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -1300,7 +1287,6 @@ fn basket_mark_shock_is_pv_change_per_one_percent_move() {
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
         .notional(usd(1.0))
-        .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())

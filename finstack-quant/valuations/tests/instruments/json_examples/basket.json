@@ -30,7 +30,6 @@
           "weight": 0.4
         }
       ],
-      "discount_curve_id": "USD-OIS",
       "expense": {
         "type": "none"
       },

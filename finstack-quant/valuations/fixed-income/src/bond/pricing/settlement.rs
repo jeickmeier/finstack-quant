@@ -124,7 +124,11 @@ impl QuoteDateContext {
         Self::from_schedule(bond, &bond.full_cashflow_schedule(curves, as_of)?, as_of)
     }
 
-    fn from_schedule(bond: &Bond, schedule: &CashFlowSchedule, as_of: Date) -> Result<Self> {
+    pub(crate) fn from_schedule(
+        bond: &Bond,
+        schedule: &CashFlowSchedule,
+        as_of: Date,
+    ) -> Result<Self> {
         let quote_date = settlement_date(bond, as_of)?;
         let accrued_at_quote_date = finstack_quant_cashflows::accrual::accrued_interest_amount(
             schedule,

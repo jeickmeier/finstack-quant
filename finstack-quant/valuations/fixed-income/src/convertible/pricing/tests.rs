@@ -2019,3 +2019,32 @@ fn soft_call_needing_more_days_above_the_trigger_is_worth_more_to_the_holder() {
     assert!(prices[0] < prices[1] && prices[1] < prices[2], "{prices:?}");
     assert!(prices[2] <= no_call + 1e-9, "{prices:?} vs {no_call}");
 }
+
+#[test]
+fn convertible_valuator_rejects_non_positive_step_survival() {
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+
+    let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let mut bond = with_tree_steps(&create_test_bond(), 4);
+    bond.credit_curve_id = Some("HUGE-HZD".into());
+    bond.recovery_rate = Some(0.4);
+    let hazard = HazardCurve::builder("HUGE-HZD")
+        .base_date(issue)
+        .day_count(DayCount::Act365F)
+        .knots([(1.0, 5_000.0), (10.0, 5_000.0)])
+        .recovery_rate(0.4)
+        .build()
+        .expect("hazard curve");
+    let market = create_test_market_context()
+        .insert(hazard)
+        .expect("insert hazard");
+    let err = match price_convertible_bond(&bond, &market, issue) {
+        Ok(val) => panic!("expected survival <= 0 validation error, got {val:?}"),
+        Err(err) => err,
+    };
+    assert!(
+        err.to_string()
+            .contains("positive finite survival probability"),
+        "unexpected error: {err}"
+    );
+}

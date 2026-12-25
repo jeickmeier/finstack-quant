@@ -21,8 +21,42 @@ struct VolPointShift {
 
 // Coordinates use exact numeric equality: signed zeros coincide, adjacent
 // floating-point values remain distinct, and NaN never matches a grid node.
-pub(crate) fn same_grid_coordinate(left: f64, right: f64) -> bool {
+fn same_grid_coordinate(left: f64, right: f64) -> bool {
     left.partial_cmp(&right) == Some(Ordering::Equal)
+}
+
+/// Resolve an exact historical/Taylor volatility grid node and reject flat or
+/// off-grid surfaces.
+pub(crate) fn lookup_historical_vol_node(
+    surface: &finstack_quant_core::market_data::surfaces::VolSurface,
+    surface_id: &CurveId,
+    expiry: f64,
+    strike: f64,
+    context: &str,
+) -> Result<f64> {
+    // A history point names a grid node. The one stored node of a flat
+    // surface is its whole level, so a point that happened to share its
+    // coordinates would move every expiry and strike.
+    if surface.is_flat() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{context} volatility points cannot be applied to flat surface '{surface_id}': \
+             it has one level and no grid nodes"
+        )));
+    }
+    let row = surface
+        .expiries()
+        .iter()
+        .position(|value| same_grid_coordinate(*value, expiry));
+    let column = surface
+        .secondary_values()
+        .iter()
+        .position(|value| same_grid_coordinate(*value, strike));
+    let (Some(row), Some(column)) = (row, column) else {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{context} volatility point ({expiry}, {strike}) must exactly match a grid node on '{surface_id}'"
+        )));
+    };
+    Ok(surface.vols()[row * surface.secondary_values().len() + column])
 }
 
 /// Apply `scenario` to a base market context.
@@ -177,35 +211,15 @@ pub fn apply_market_scenario(
 
     for (surface_id, shifts) in vol_shifts_by_surface {
         let mut surface = base_market.get_surface(&surface_id)?.as_ref().clone();
-        // A history point names a grid node. The one stored node of a flat
-        // surface is its whole level, so a point that happened to share its
-        // coordinates would move every expiry and strike.
-        if surface.is_flat() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "historical volatility points cannot be applied to flat surface '{surface_id}': \
-                 it has one level and no grid nodes"
-            )));
-        }
         for VolPointShift {
             expiry,
             strike,
             amount,
         } in shifts
         {
-            let row = surface
-                .expiries()
-                .iter()
-                .position(|value| same_grid_coordinate(*value, expiry));
-            let column = surface
-                .secondary_values()
-                .iter()
-                .position(|value| same_grid_coordinate(*value, strike));
-            let (Some(row), Some(column)) = (row, column) else {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "historical volatility point ({expiry}, {strike}) must exactly match a grid node on '{surface_id}'"
-                )));
-            };
-            let new_vol = surface.vols()[row * surface.secondary_values().len() + column] + amount;
+            let base_vol =
+                lookup_historical_vol_node(&surface, &surface_id, expiry, strike, "historical")?;
+            let new_vol = base_vol + amount;
             if !new_vol.is_finite() || new_vol < 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "historical volatility point ({expiry}, {strike}) on '{surface_id}' must remain finite and nonnegative"

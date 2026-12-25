@@ -12,7 +12,7 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
-use crate::errors::core_to_py;
+use crate::bindings::valuations::convert::DetachError;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     self as sc, OasConfig, OasResult, ScenarioGrid, ScenarioTable, StructuredCredit, TrancheMetrics,
 };
@@ -21,18 +21,29 @@ use pyo3::prelude::*;
 use pyo3::types::PyModule;
 use std::collections::BTreeMap;
 
-enum TrancheCallError {
-    Core(finstack_quant_core::Error),
-    Py(PyErr),
-}
-
-impl TrancheCallError {
-    fn into_py(self) -> PyErr {
-        match self {
-            Self::Core(err) => core_to_py(err),
-            Self::Py(err) => err,
-        }
-    }
+fn with_deal<T, F>(
+    py: Python<'_>,
+    instrument: &Bound<'_, PyAny>,
+    as_of: &Bound<'_, PyAny>,
+    f: F,
+) -> PyResult<T>
+where
+    T: Send,
+    F: FnOnce(&StructuredCredit, finstack_quant_core::dates::Date) -> Result<T, DetachError> + Send,
+{
+    let instrument = extract_instrument(instrument)?;
+    let as_of = crate::bindings::date_utils::py_to_date(as_of);
+    py.detach(|| {
+        let deal = StructuredCredit::try_from(
+            instrument
+                .into_instrument_json()
+                .map_err(DetachError::Core)?,
+        )
+        .map_err(DetachError::Core)?;
+        let as_of = as_of.map_err(DetachError::Py)?;
+        f(&deal, as_of)
+    })
+    .map_err(DetachError::into_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "tranche_discount_margin")]
@@ -49,21 +60,11 @@ fn tranche_discount_margin(
     as_of: &Bound<'_, PyAny>,
     market_price_pct: f64,
 ) -> PyResult<f64> {
-    let instrument = extract_instrument(instrument)?;
     let market = &market.inner;
-    let as_of = crate::bindings::date_utils::py_to_date(as_of);
-    py.detach(|| {
-        let deal = StructuredCredit::try_from(
-            instrument
-                .into_instrument_json()
-                .map_err(TrancheCallError::Core)?,
-        )
-        .map_err(TrancheCallError::Core)?;
-        let as_of = as_of.map_err(TrancheCallError::Py)?;
-        sc::tranche_discount_margin(&deal, tranche_id, market, as_of, market_price_pct)
-            .map_err(TrancheCallError::Core)
+    with_deal(py, instrument, as_of, |deal, as_of| {
+        sc::tranche_discount_margin(deal, tranche_id, market, as_of, market_price_pct)
+            .map_err(DetachError::Core)
     })
-    .map_err(TrancheCallError::into_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "tranche_breakeven_cdr")]
@@ -79,20 +80,10 @@ fn tranche_breakeven_cdr(
     market: PyRef<'_, PyMarketContext>,
     as_of: &Bound<'_, PyAny>,
 ) -> PyResult<f64> {
-    let instrument = extract_instrument(instrument)?;
     let market = &market.inner;
-    let as_of = crate::bindings::date_utils::py_to_date(as_of);
-    py.detach(|| {
-        let deal = StructuredCredit::try_from(
-            instrument
-                .into_instrument_json()
-                .map_err(TrancheCallError::Core)?,
-        )
-        .map_err(TrancheCallError::Core)?;
-        let as_of = as_of.map_err(TrancheCallError::Py)?;
-        sc::tranche_breakeven_cdr(&deal, tranche_id, market, as_of).map_err(TrancheCallError::Core)
+    with_deal(py, instrument, as_of, |deal, as_of| {
+        sc::tranche_breakeven_cdr(deal, tranche_id, market, as_of).map_err(DetachError::Core)
     })
-    .map_err(TrancheCallError::into_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "tranche_oas")]
@@ -111,24 +102,13 @@ fn tranche_oas(
     market_price_pct: f64,
     config: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyOasResult> {
-    let instrument = extract_instrument(instrument)?;
     let market = &market.inner;
-    let as_of = crate::bindings::date_utils::py_to_date(as_of);
     let config: PyResult<Option<OasConfig>> = opt_py_to_serde(py, config, "OAS config");
-    let inner = py
-        .detach(|| {
-            let deal = StructuredCredit::try_from(
-                instrument
-                    .into_instrument_json()
-                    .map_err(TrancheCallError::Core)?,
-            )
-            .map_err(TrancheCallError::Core)?;
-            let as_of = as_of.map_err(TrancheCallError::Py)?;
-            let config = config.map_err(TrancheCallError::Py)?.unwrap_or_default();
-            sc::tranche_oas(&deal, tranche_id, market, as_of, market_price_pct, &config)
-                .map_err(TrancheCallError::Core)
-        })
-        .map_err(TrancheCallError::into_py)?;
+    let inner = with_deal(py, instrument, as_of, |deal, as_of| {
+        let config = config.map_err(DetachError::Py)?.unwrap_or_default();
+        sc::tranche_oas(deal, tranche_id, market, as_of, market_price_pct, &config)
+            .map_err(DetachError::Core)
+    })?;
     Ok(PyOasResult { inner })
 }
 
@@ -148,35 +128,24 @@ fn tranche_metrics(
     market_price_pct: Option<f64>,
     metrics: Option<Vec<String>>,
 ) -> PyResult<PyTrancheMetrics> {
-    let instrument = extract_instrument(instrument)?;
     let market = &market.inner;
-    let as_of = crate::bindings::date_utils::py_to_date(as_of);
     let metrics = metrics.unwrap_or_default();
-    let inner = py
-        .detach(|| {
-            let deal = StructuredCredit::try_from(
-                instrument
-                    .into_instrument_json()
-                    .map_err(TrancheCallError::Core)?,
-            )
-            .map_err(TrancheCallError::Core)?;
-            let as_of = as_of.map_err(TrancheCallError::Py)?;
-            let metric_ids = metrics
-                .iter()
-                .map(|id| MetricId::parse_strict(id))
-                .collect::<finstack_quant_core::Result<Vec<_>>>()
-                .map_err(TrancheCallError::Core)?;
-            sc::tranche_metrics(
-                &deal,
-                tranche_id,
-                market,
-                as_of,
-                market_price_pct,
-                &metric_ids,
-            )
-            .map_err(TrancheCallError::Core)
-        })
-        .map_err(TrancheCallError::into_py)?;
+    let inner = with_deal(py, instrument, as_of, |deal, as_of| {
+        let metric_ids = metrics
+            .iter()
+            .map(|id| MetricId::parse_strict(id))
+            .collect::<finstack_quant_core::Result<Vec<_>>>()
+            .map_err(DetachError::Core)?;
+        sc::tranche_metrics(
+            deal,
+            tranche_id,
+            market,
+            as_of,
+            market_price_pct,
+            &metric_ids,
+        )
+        .map_err(DetachError::Core)
+    })?;
     Ok(PyTrancheMetrics { inner })
 }
 
@@ -194,24 +163,13 @@ fn tranche_scenario_table(
     as_of: &Bound<'_, PyAny>,
     grid: &Bound<'_, PyAny>,
 ) -> PyResult<PyScenarioTable> {
-    let instrument = extract_instrument(instrument)?;
     let market = &market.inner;
-    let as_of = crate::bindings::date_utils::py_to_date(as_of);
     let grid: PyResult<ScenarioGrid> = py_to_serde(py, grid, "scenario grid");
-    let inner = py
-        .detach(|| {
-            let deal = StructuredCredit::try_from(
-                instrument
-                    .into_instrument_json()
-                    .map_err(TrancheCallError::Core)?,
-            )
-            .map_err(TrancheCallError::Core)?;
-            let as_of = as_of.map_err(TrancheCallError::Py)?;
-            let grid = grid.map_err(TrancheCallError::Py)?;
-            sc::tranche_scenario_table(&deal, tranche_id, market, as_of, &grid)
-                .map_err(TrancheCallError::Core)
-        })
-        .map_err(TrancheCallError::into_py)?;
+    let inner = with_deal(py, instrument, as_of, |deal, as_of| {
+        let grid = grid.map_err(DetachError::Py)?;
+        sc::tranche_scenario_table(deal, tranche_id, market, as_of, &grid)
+            .map_err(DetachError::Core)
+    })?;
     Ok(PyScenarioTable { inner })
 }
 

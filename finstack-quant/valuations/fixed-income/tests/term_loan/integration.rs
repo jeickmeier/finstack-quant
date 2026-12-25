@@ -17,15 +17,7 @@ use finstack_quant_valuations_fixed_income::term_loan::{
 use rust_decimal::Decimal;
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
-
-fn build_flat_discount_curve(
-    rate: f64,
-    base_date: Date,
-    curve_id: &str,
-) -> finstack_quant_core::market_data::term_structures::DiscountCurve {
-    flat_discount_curve(rate, base_date, curve_id)
-}
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 fn build_simple_term_loan(as_of: Date, maturity: Date) -> TermLoan {
     TermLoan::builder()
@@ -70,7 +62,7 @@ fn test_term_loan_yields_with_callability() {
         }],
     });
 
-    let disc_curve = build_flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -102,7 +94,7 @@ fn test_term_loan_yields_to_horizons() {
     let maturity = date!(2029 - 01 - 01); // 4Y
     let loan = build_simple_term_loan(as_of, maturity);
 
-    let disc_curve = build_flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -134,7 +126,7 @@ fn horizon_yields_use_quoted_clean_price_pct() {
     let as_of = date!(2025 - 01 - 01);
     let maturity = date!(2029 - 01 - 01);
     let market = MarketContext::new()
-        .insert(build_flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve");
 
     let yield_at = |clean_price: f64| {
@@ -218,7 +210,7 @@ fn test_floating_rate_term_loan_yield_and_dm() {
         .expect("floating loan construction should succeed");
 
     // Market: flat SOFR = 4.5%, flat discount = 5%
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let fwd_curve = ForwardCurve::flat(
         "USD-SOFR",
         as_of,

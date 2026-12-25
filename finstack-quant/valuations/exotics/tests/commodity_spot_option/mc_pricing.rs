@@ -80,8 +80,14 @@ fn build_commodity_spot_option(strike: f64, option_type: OptionType) -> Commodit
 /// Helper to build a standard market context.
 fn build_market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.03, 2.0);
-    let price_curve = flat_price_curve("CL-FWD", as_of, 100.0, 2.0);
-    let vol_surface = flat_vol_surface("CL-VOL", &[0.5, 1.0, 2.0], &[80.0, 100.0, 120.0], 0.20);
+    let price_curve = flat_price_curve("CL-FWD", as_of, 100.0, DayCount::Act365F);
+    let vol_surface = flat_vol_surface(
+        "CL-VOL",
+        &[0.5, 1.0, 2.0],
+        &[80.0, 100.0, 120.0],
+        0.20,
+        None,
+    );
 
     MarketContext::new()
         .insert_price(

@@ -33,7 +33,11 @@ pub(super) fn collect_quanto_inputs(
     )?;
 
     let spot_scalar = curves.get_price(&inst.spot_id)?;
-    let spot = finstack_quant_valuations_core::metrics::scalar_numeric_value(spot_scalar);
+    let spot =
+        finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+            spot_scalar,
+            inst.base_currency,
+        )?;
 
     let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
         curves,
@@ -140,9 +144,10 @@ pub(crate) fn compute_pv(
     }
 
     if as_of == quanto.expiry {
-        let spot = finstack_quant_valuations_core::metrics::scalar_numeric_value(
+        let spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
             market.get_price(&quanto.spot_id)?,
-        );
+            quanto.base_currency,
+        )?;
         return quanto_intrinsic(quanto, spot);
     }
 
@@ -508,5 +513,69 @@ mod tests {
             (sigma_fx - 0.05).abs() > 0.01,
             "sigma_fx must differ from the legacy moneyness=1.0 wing vol (0.05); got {sigma_fx}"
         );
+    }
+
+    #[test]
+    fn quanto_rejects_wrong_currency_equity_spot_price() {
+        let as_of = date!(2025 - 01 - 02);
+        let expiry = date!(2026 - 01 - 02);
+        let usd = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (2.0, 1.0)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("usd flat curve");
+        let eur = DiscountCurve::builder("EUR-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (2.0, 1.0)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("eur flat curve");
+        let market = MarketContext::new()
+            .insert(usd)
+            .expect("insert usd")
+            .insert(eur)
+            .expect("insert eur")
+            .insert_price(
+                "AAPL-SPOT",
+                MarketScalar::price(Money::from((100_i64, Currency::USD))),
+            );
+        let quanto = QuantoOption::builder()
+            .id(InstrumentId::new("QUANTO-CCY-CHECK"))
+            .underlying_ticker("AAPL".to_string())
+            .strike(100.0)
+            .option_type(finstack_quant_models::types::OptionType::Call)
+            .expiry(expiry)
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .correlation(-0.5)
+            .day_count(DayCount::Act365F)
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .spot_id("AAPL-SPOT".into())
+            .vol_surface_id(CurveId::new("AAPL-VOL"))
+            .attributes(Attributes::new())
+            .build()
+            .expect("quanto");
+
+        for date in [as_of, expiry] {
+            let err =
+                compute_pv(&quanto, &market, date).expect_err("USD spot must fail for EUR base");
+            assert!(
+                matches!(
+                    err,
+                    finstack_quant_core::Error::CurrencyMismatch {
+                        expected: Currency::EUR,
+                        actual: Currency::USD,
+                    }
+                ),
+                "date={date}, unexpected error: {err:?}"
+            );
+        }
     }
 }

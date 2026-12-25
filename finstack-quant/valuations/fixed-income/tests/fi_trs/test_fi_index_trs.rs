@@ -14,6 +14,7 @@ use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_test_support::assertions::assert_money_approx_eq;
 use rust_decimal::Decimal;
 
 fn quarterly_act360() -> ScheduleParams {

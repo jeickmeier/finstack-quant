@@ -1070,3 +1070,26 @@ impl EwmaMoments {
         Ok(Some(normalize_zero(z)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::OnlineCovariance;
+
+    #[test]
+    fn online_covariance_preserves_extreme_variance() {
+        let mut seq = OnlineCovariance::new();
+        for v in [0.0, 6e153, 6e153, 6e153] {
+            seq.update(v, v).unwrap();
+        }
+        assert!((seq.get_variance_x().unwrap().unwrap() - 9e306).abs() / 9e306 < 1e-12);
+
+        let mut left = OnlineCovariance::new();
+        left.update(0.0, 0.0).unwrap();
+        left.update(6e153, 6e153).unwrap();
+        let mut right = OnlineCovariance::new();
+        right.update(6e153, 6e153).unwrap();
+        right.update(6e153, 6e153).unwrap();
+        left.merge(&right).unwrap();
+        assert!((left.get_variance_x().unwrap().unwrap() - 9e306).abs() / 9e306 < 1e-12);
+    }
+}

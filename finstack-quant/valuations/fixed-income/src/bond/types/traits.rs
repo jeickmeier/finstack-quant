@@ -210,6 +210,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         id: &finstack_quant_valuations_core::metrics::MetricId,
     ) -> Option<finstack_quant_valuations_core::metrics::MetricBasis> {
         use finstack_quant_valuations_core::metrics::{MetricId, ShockBasis};
+        use finstack_quant_valuations_core::pricer::ModelKey;
 
         let mut basis = registry.declared_basis(id, self.key())?;
         let risk = self.metric_pricing_overrides.bond_risk_basis_or_default();
@@ -226,6 +227,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         {
             basis.shock = ShockBasis::CallableOas;
         } else if basis.shock == ShockBasis::ParSpread {
+            if base == MetricId::Cs01.as_str()
+                && self.has_exercise_rights()
+                && !matches!(
+                    self.default_model(),
+                    ModelKey::HazardRate | ModelKey::RatesCredit
+                )
+            {
+                return None;
+            }
             basis.shock = self.credit_spread_basis(id);
         }
         Some(basis)
@@ -243,8 +253,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
             ModelKey::HazardRate | ModelKey::RatesCredit
         ) {
             ShockBasis::ParSpread
-        } else if self.has_exercise_rights() {
-            ShockBasis::OptionAdjustedSpread
         } else {
             ShockBasis::ZSpread
         }
@@ -267,6 +275,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
             ModelKey::HazardRate | ModelKey::RatesCredit
         ) {
             metrics.retain(|metric| *metric != MetricId::BucketedCs01);
+            if self.has_exercise_rights() {
+                metrics.retain(|metric| *metric != MetricId::Cs01);
+            }
         }
         metrics
     }

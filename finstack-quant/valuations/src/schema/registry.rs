@@ -26,7 +26,8 @@ pub fn artifacts_slice() -> &'static [SchemaArtifact] {
     CACHE.get_or_init(artifacts)
 }
 
-/// The crate's complete schema registry, sorted by artifact path.
+/// The crate's complete schema registry in declaration order, with
+/// `instrument_registry()` entries appended (not sorted by artifact path).
 ///
 /// This lives in the library, not the generator binary, so the generator, the
 /// contract tests and the bindings all render from one definition. Render an
@@ -232,7 +233,7 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Input)
         .with_summary(
-            "The seventy-branch union of every instrument type. Prefer the per-type schema \
+            "The seventy-nine-branch union of every instrument type. Prefer the per-type schema \
              beside it: this document is too large to hand to a model.",
         )
         .with_examples(instrument_examples),
@@ -575,12 +576,12 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         .with_kind(SchemaKind::Output)
         .with_examples(examples::simulation_diagnostics),
         finstack_quant_core::schema_artifact!(
-    MarketDependencies,
-    "results",
-    "market_dependencies",
-    Component,
-    "Market data an instrument needs to price: curves, spots, surfaces, FX pairs and fixings."
-)
+            MarketDependencies,
+            "results",
+            "market_dependencies",
+            Component,
+            "Market data an instrument needs to price: curves, spots, surfaces, FX pairs and fixings."
+        )
         .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::market_dependencies),

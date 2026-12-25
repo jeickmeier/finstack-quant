@@ -12,6 +12,7 @@ use finstack_quant_core::dates::{Date, DayCountContext, HolidayCalendar};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::ZERO_TOLERANCE;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
@@ -56,7 +57,7 @@ pub(super) fn spread_decimal(cds: &CreditDefaultSwap) -> Result<f64> {
 }
 
 #[inline]
-pub(super) fn calendar_for(
+pub(crate) fn calendar_for(
     cds: &CreditDefaultSwap,
 ) -> Result<Option<&'static dyn HolidayCalendar>> {
     cds.premium_leg
@@ -101,16 +102,16 @@ pub(super) fn clean_accrued_amount(
 }
 
 pub(super) fn add_premium_period(
-    total: &mut f64,
+    total: &mut NeumaierAccumulator,
     inputs: AodInputs<'_>,
     accrual: f64,
     df: f64,
     include_aod: bool,
 ) -> Result<()> {
     let sp = sp_cond_to(inputs.surv, inputs.as_of, inputs.end_date)?;
-    *total += inputs.spread * accrual * sp * df;
+    total.add(inputs.spread * accrual * sp * df)?;
     if include_aod {
-        *total += accrual_on_default_isda_standard_model_cond(inputs)?;
+        total.add(accrual_on_default_isda_standard_model_cond(inputs)?)?;
     }
     Ok(())
 }
@@ -229,6 +230,95 @@ pub(crate) fn pv_premium_leg_raw(
 
 // ─── Accrual-on-default integration ───────────────────────────────────
 
+#[derive(Clone, Copy)]
+struct AodScale {
+    t_accrual_start: f64,
+    tau_per_haz: f64,
+    accrual_bias: f64,
+    accrual_period_length_haz: f64,
+    tau_remaining: f64,
+}
+
+pub(super) fn aod_tau_remaining(
+    cds: &CreditDefaultSwap,
+    accrual_start_date: Date,
+    end_date: Date,
+) -> Result<f64> {
+    // QuantLib parity: with `Actual360(true)` the within-period
+    // accrual fraction is inclusive of the upper boundary.
+    if cds.valuation_convention.act360_includes_last_day()
+        && cds.premium_leg.day_count == finstack_quant_core::dates::DayCount::Act360
+        && end_date > accrual_start_date
+    {
+        Ok(act360_inclusive_year_fraction(accrual_start_date, end_date))
+    } else {
+        cds.premium_leg.day_count.year_fraction(
+            accrual_start_date,
+            end_date,
+            DayCountContext::default(),
+        )
+    }
+}
+
+pub(super) fn aod_accrual_bias(cds: &CreditDefaultSwap) -> f64 {
+    // Accrued fraction at interval start, expressed in instrument-DC units.
+    let mut bias_days = 0.0;
+    if cds.premium_leg.day_count == finstack_quant_core::dates::DayCount::Act360 {
+        if cds.valuation_convention.act360_includes_last_day() {
+            bias_days += 0.5;
+        }
+        if cds.valuation_convention.aod_half_day_bias() {
+            bias_days += 0.5;
+        }
+    }
+    bias_days / 360.0
+}
+
+#[inline]
+fn exp_neg_cached(exp_cache: &mut [(u64, f64); 32], h: f64) -> f64 {
+    let h_bits = h.to_bits();
+    let slot = ((h_bits ^ (h_bits >> 32)) as usize) & 31;
+    if exp_cache[slot].0 == h_bits {
+        exp_cache[slot].1
+    } else {
+        let v = (-h).exp();
+        exp_cache[slot] = (h_bits, v);
+        v
+    }
+}
+
+#[inline]
+fn prot_window_contribution(w: IsdaWindow) -> f64 {
+    // ISDA Standard Model analytical integration
+    let lambda_plus_r = w.hazard_rate + w.interest_rate;
+    if lambda_plus_r.abs() > ZERO_TOLERANCE {
+        w.df1 * w.sp1 * (w.hazard_rate / lambda_plus_r) * (1.0 - w.exp_term)
+    } else {
+        w.df1 * w.sp1 * w.hazard_rate * w.dt
+    }
+}
+
+#[inline]
+fn aod_window_contribution(spread: f64, w: IsdaWindow, scale: AodScale) -> f64 {
+    let tau_at_t1 = (w.t1 - scale.t_accrual_start) * scale.tau_per_haz + scale.accrual_bias;
+    // Analytical integration for
+    //   ∫ spread * (τ_at_t1 + (t - t1) * tau_per_haz) * λ * S(t1) * D(t1)
+    //     * exp(-(λ + r)(t - t1)) dt
+    let k = w.hazard_rate + w.interest_rate;
+    if k.abs() > ZERO_TOLERANCE {
+        let exp_term = w.exp_term;
+        let i0 = (1.0 - exp_term) / k;
+        let i1 = (1.0 - exp_term * (1.0 + k * w.dt)) / (k * k);
+        spread * w.df1 * w.sp1 * w.hazard_rate * (tau_at_t1 * i0 + scale.tau_per_haz * i1)
+    } else {
+        let t_mid = (w.t1 + w.t2) * 0.5;
+        let position =
+            ((t_mid - scale.t_accrual_start) / scale.accrual_period_length_haz).clamp(0.0, 1.0);
+        let accrued_tau = scale.tau_remaining * position + scale.accrual_bias;
+        spread * accrued_tau * (w.sp1 - w.sp2) * w.df1
+    }
+}
+
 /// ISDA Standard Model AoD: analytical integration over piecewise-constant
 /// hazard and interest rate intervals (knot-aligned), using conditional
 /// survival and relative discount factors from `as_of`.
@@ -257,38 +347,19 @@ pub(super) fn accrual_on_default_isda_standard_model_cond(inp: AodInputs<'_>) ->
         return Ok(0.0);
     }
 
-    // QuantLib parity: with `Actual360(true)` the within-period
-    // accrual fraction is inclusive of the upper boundary.
-    let tau_remaining = if inp.cds.valuation_convention.act360_includes_last_day()
-        && inp.cds.premium_leg.day_count == finstack_quant_core::dates::DayCount::Act360
-        && inp.end_date > inp.accrual_start_date
-    {
-        act360_inclusive_year_fraction(inp.accrual_start_date, inp.end_date)
-    } else {
-        inp.cds.premium_leg.day_count.year_fraction(
-            inp.accrual_start_date,
-            inp.end_date,
-            DayCountContext::default(),
-        )?
-    };
+    let tau_remaining = aod_tau_remaining(inp.cds, inp.accrual_start_date, inp.end_date)?;
     let accrual_period_length_haz = t_end - t_accrual_start;
     if accrual_period_length_haz <= 0.0 || tau_remaining <= 0.0 {
         return Ok(0.0);
     }
     // Linear scale from hazard-time position to instrument-day-count accrual.
-    let tau_per_haz = tau_remaining / accrual_period_length_haz;
-
-    // Accrued fraction at interval start, expressed in instrument-DC units.
-    let mut bias_days = 0.0;
-    if inp.cds.premium_leg.day_count == finstack_quant_core::dates::DayCount::Act360 {
-        if inp.cds.valuation_convention.act360_includes_last_day() {
-            bias_days += 0.5;
-        }
-        if inp.cds.valuation_convention.aod_half_day_bias() {
-            bias_days += 0.5;
-        }
-    }
-    let accrual_bias = bias_days / 360.0;
+    let scale = AodScale {
+        t_accrual_start,
+        tau_per_haz: tau_remaining / accrual_period_length_haz,
+        accrual_bias: aod_accrual_bias(inp.cds),
+        accrual_period_length_haz,
+        tau_remaining,
+    };
 
     let grid = IsdaGrid {
         t_start,
@@ -301,28 +372,21 @@ pub(super) fn accrual_on_default_isda_standard_model_cond(inp: AodInputs<'_>) ->
         surv: inp.surv,
         grid_cache: inp.grid_cache,
     };
-    let mut accrual_pv = 0.0;
+    let mut accrual_pv = NeumaierAccumulator::new();
+    let mut accum_err = None;
     grid.for_each_window(|w| {
-        let tau_at_t1 = (w.t1 - t_accrual_start) * tau_per_haz + accrual_bias;
-
-        // Analytical integration for
-        //   ∫ spread * (τ_at_t1 + (t - t1) * tau_per_haz) * λ * S(t1) * D(t1)
-        //     * exp(-(λ + r)(t - t1)) dt
-        let k = w.hazard_rate + w.interest_rate;
-        let contribution = if k.abs() > ZERO_TOLERANCE {
-            let exp_term = w.exp_term;
-            let i0 = (1.0 - exp_term) / k;
-            let i1 = (1.0 - exp_term * (1.0 + k * w.dt)) / (k * k);
-            inp.spread * w.df1 * w.sp1 * w.hazard_rate * (tau_at_t1 * i0 + tau_per_haz * i1)
-        } else {
-            let t_mid = (w.t1 + w.t2) * 0.5;
-            let position = ((t_mid - t_accrual_start) / accrual_period_length_haz).clamp(0.0, 1.0);
-            let accrued_tau = tau_remaining * position + accrual_bias;
-            inp.spread * accrued_tau * (w.sp1 - w.sp2) * w.df1
-        };
-        accrual_pv += contribution;
+        if accum_err.is_some() {
+            return;
+        }
+        let contribution = aod_window_contribution(inp.spread, w, scale);
+        if let Err(err) = accrual_pv.add(contribution) {
+            accum_err = Some(err);
+        }
     })?;
-    Ok(accrual_pv)
+    if let Some(err) = accum_err {
+        return Err(err);
+    }
+    accrual_pv.get_total()
 }
 
 /// Immutable CDS contract and discount snapshot for repeated hazard-curve pricing.
@@ -485,13 +549,13 @@ impl PreparedCds {
             None
         };
         let num_ckpts = surv.len().saturating_sub(1);
-        let mut prot_ckpts: Vec<(usize, f64, f64)> = if record_from_m.is_some() {
-            vec![(0, 0.0, 1.0); num_ckpts]
+        let mut prot_ckpts: Vec<(usize, NeumaierAccumulator, f64)> = if record_from_m.is_some() {
+            vec![(0, NeumaierAccumulator::new(), 1.0); num_ckpts]
         } else {
             Vec::new()
         };
-        let mut prem_ckpts: Vec<(usize, f64)> = if record_from_m.is_some() {
-            vec![(0, 0.0); num_ckpts]
+        let mut prem_ckpts: Vec<(usize, NeumaierAccumulator)> = if record_from_m.is_some() {
+            vec![(0, NeumaierAccumulator::new()); num_ckpts]
         } else {
             Vec::new()
         };
@@ -509,7 +573,11 @@ impl PreparedCds {
                         pref.prot_integral,
                         pref.prot_sp_start,
                     ),
-                    None => (0, 0.0, p.sp_cond(prot_wins[0].t1, sp_asof)?),
+                    None => (
+                        0,
+                        NeumaierAccumulator::new(),
+                        p.sp_cond(prot_wins[0].t1, sp_asof)?,
+                    ),
                 };
                 let mut k_prot = record_from_m.unwrap_or(num_ckpts);
                 if start_idx < prot_wins.len() {
@@ -533,30 +601,26 @@ impl PreparedCds {
                         if h == 0.0 || sp1 <= 0.0 {
                             continue;
                         }
-                        let h_bits = h.to_bits();
-                        let slot = ((h_bits ^ (h_bits >> 32)) as usize) & 31;
-                        let exp_neg_h = if exp_cache[slot].0 == h_bits {
-                            exp_cache[slot].1
-                        } else {
-                            let v = (-h).exp();
-                            exp_cache[slot] = (h_bits, v);
-                            v
-                        };
+                        let exp_neg_h = exp_neg_cached(&mut exp_cache, h);
                         let sp2 = sp1 * exp_neg_h;
                         if sp1 > sp2 {
                             let hazard_rate = h / dt;
-                            let lambda_plus_r = hazard_rate + w.interest_rate;
-                            if lambda_plus_r.abs() > ZERO_TOLERANCE {
-                                let exp_term = if w.has_pos_dfs {
-                                    exp_neg_h * w.df_ratio
-                                } else {
-                                    exp_neg_h
-                                };
-                                integral +=
-                                    w.df1 * sp1 * (hazard_rate / lambda_plus_r) * (1.0 - exp_term);
+                            let exp_term = if w.has_pos_dfs {
+                                exp_neg_h * w.df_ratio
                             } else {
-                                integral += w.df1 * sp1 * hazard_rate * dt;
-                            }
+                                exp_neg_h
+                            };
+                            integral.add(prot_window_contribution(IsdaWindow {
+                                t1: w.t1,
+                                t2: w.t2,
+                                dt,
+                                sp1,
+                                sp2,
+                                hazard_rate,
+                                df1: w.df1,
+                                interest_rate: w.interest_rate,
+                                exp_term,
+                            }))?;
                         }
                         sp1 = sp2;
                     }
@@ -565,7 +629,7 @@ impl PreparedCds {
                     prot_ckpts[k_prot] = (prot_wins.len(), integral, sp1);
                     k_prot += 1;
                 }
-                integral * lgd * self.cds.notional.amount()
+                integral.get_total()? * lgd * self.cds.notional.amount()
             }
         } else if let Some(prot_grid) = &topo.prot_grid {
             if sp_asof <= credit::SURVIVAL_PROBABILITY_FLOOR {
@@ -574,10 +638,11 @@ impl PreparedCds {
                 let lgd = 1.0 - self.cds.protection_leg.recovery_rate;
                 let (start_idx, mut integral, init_sp) = match active_prefix {
                     Some(p) => (p.prot_window_start, p.prot_integral, Some(p.prot_sp_start)),
-                    None => (0, 0.0, None),
+                    None => (0, NeumaierAccumulator::new(), None),
                 };
                 let mut k_prot = record_from_m.unwrap_or(num_ckpts);
                 let mut last_sp_next = init_sp.unwrap_or(1.0);
+                let mut accum_err = None;
                 for_each_grid_window_range(
                     WindowEvalCtx {
                         boundaries: &prot_grid.boundaries,
@@ -590,22 +655,23 @@ impl PreparedCds {
                         exp_cache: &mut exp_cache,
                     },
                     |idx, w, sp_next| {
+                        if accum_err.is_some() {
+                            return;
+                        }
                         while k_prot < num_ckpts && w.t2 > knots[k_prot] {
                             prot_ckpts[k_prot] = (idx, integral, w.sp1);
                             k_prot += 1;
                         }
-                        let lambda_plus_r = w.hazard_rate + w.interest_rate;
-                        if lambda_plus_r.abs() > ZERO_TOLERANCE {
-                            integral += w.df1
-                                * w.sp1
-                                * (w.hazard_rate / lambda_plus_r)
-                                * (1.0 - w.exp_term);
-                        } else {
-                            integral += w.df1 * w.sp1 * w.hazard_rate * w.dt;
+                        if let Err(err) = integral.add(prot_window_contribution(w)) {
+                            accum_err = Some(err);
+                            return;
                         }
                         last_sp_next = sp_next;
                     },
                 )?;
+                if let Some(err) = accum_err {
+                    return Err(err);
+                }
                 while k_prot < num_ckpts {
                     prot_ckpts[k_prot] = (
                         prot_grid.boundaries.len().saturating_sub(1),
@@ -614,7 +680,7 @@ impl PreparedCds {
                     );
                     k_prot += 1;
                 }
-                integral * lgd * self.cds.notional.amount()
+                integral.get_total()? * lgd * self.cds.notional.amount()
             }
         } else {
             0.0
@@ -623,7 +689,7 @@ impl PreparedCds {
         let mut sp_asof_date: Option<f64> = None;
         let (start_period_idx, mut premium_pv) = match active_prefix {
             Some(p) => (p.period_start, p.premium_pv),
-            None => (0, 0.0),
+            None => (0, NeumaierAccumulator::new()),
         };
         let mut k_prem = record_from_m.unwrap_or(num_ckpts);
 
@@ -652,25 +718,24 @@ impl PreparedCds {
                 } else if let Some(sp) = p.cond_surv_from_zero_seq(&mut end_seg, fp.end_t)? {
                     sp
                 } else {
-                    let asof_sp = match sp_asof_date {
-                        Some(v) => v,
-                        None => {
-                            let v = surv.sp_on_date(grid.as_of)?;
-                            sp_asof_date = Some(v);
-                            v
-                        }
-                    };
-                    super::conventions::sp_cond_to_with_asof(
+                    fallback_sp_cond(
                         surv,
                         grid.as_of,
                         grid.periods[idx].0.accrual_end,
-                        asof_sp,
+                        &mut sp_asof_date,
                     )?
                 };
                 if fp.has_aod {
                     let wins = &flat_wins[fp.aod_win_start as usize..fp.aod_win_end as usize];
-                    let mut accrual_pv = 0.0;
+                    let mut accrual_pv = NeumaierAccumulator::new();
                     if !wins.is_empty() {
+                        let scale = AodScale {
+                            t_accrual_start: fp.t_accrual_start,
+                            tau_per_haz: fp.tau_per_haz,
+                            accrual_bias: fp.accrual_bias,
+                            accrual_period_length_haz: fp.accrual_period_length_haz,
+                            tau_remaining: fp.tau_remaining,
+                        };
                         let mut sp1 = p.sp_cond_one_seq(&mut aod_sp_seg, wins[0].t1)?;
                         for w in wins {
                             let dt = w.dt;
@@ -690,51 +755,37 @@ impl PreparedCds {
                             if h == 0.0 || sp1 <= 0.0 {
                                 continue;
                             }
-                            let h_bits = h.to_bits();
-                            let slot = ((h_bits ^ (h_bits >> 32)) as usize) & 31;
-                            let exp_neg_h = if exp_cache[slot].0 == h_bits {
-                                exp_cache[slot].1
-                            } else {
-                                let v = (-h).exp();
-                                exp_cache[slot] = (h_bits, v);
-                                v
-                            };
+                            let exp_neg_h = exp_neg_cached(&mut exp_cache, h);
                             let sp2 = sp1 * exp_neg_h;
                             if sp1 > sp2 {
-                                let hazard_rate = h / dt;
-                                let tau_at_t1 =
-                                    (w.t1 - fp.t_accrual_start) * fp.tau_per_haz + fp.accrual_bias;
-                                let k = hazard_rate + w.interest_rate;
-                                let contribution = if k.abs() > ZERO_TOLERANCE {
-                                    let exp_term = if w.has_pos_dfs {
-                                        exp_neg_h * w.df_ratio
-                                    } else {
-                                        exp_neg_h
-                                    };
-                                    let i0 = (1.0 - exp_term) / k;
-                                    let i1 = (1.0 - exp_term * (1.0 + k * dt)) / (k * k);
-                                    self.spread
-                                        * w.df1
-                                        * sp1
-                                        * hazard_rate
-                                        * (tau_at_t1 * i0 + fp.tau_per_haz * i1)
+                                let exp_term = if w.has_pos_dfs {
+                                    exp_neg_h * w.df_ratio
                                 } else {
-                                    let t_mid = (w.t1 + w.t2) * 0.5;
-                                    let position = ((t_mid - fp.t_accrual_start)
-                                        / fp.accrual_period_length_haz)
-                                        .clamp(0.0, 1.0);
-                                    let accrued_tau = fp.tau_remaining * position + fp.accrual_bias;
-                                    self.spread * accrued_tau * (sp1 - sp2) * w.df1
+                                    exp_neg_h
                                 };
-                                accrual_pv += contribution;
+                                accrual_pv.add(aod_window_contribution(
+                                    self.spread,
+                                    IsdaWindow {
+                                        t1: w.t1,
+                                        t2: w.t2,
+                                        dt,
+                                        sp1,
+                                        sp2,
+                                        hazard_rate: h / dt,
+                                        df1: w.df1,
+                                        interest_rate: w.interest_rate,
+                                        exp_term,
+                                    },
+                                    scale,
+                                ))?;
                             }
                             sp1 = sp2;
                         }
                     }
-                    premium_pv += self.spread * fp.accrual * sp * fp.df;
-                    premium_pv += accrual_pv;
+                    premium_pv.add(self.spread * fp.accrual * sp * fp.df)?;
+                    premium_pv.add(accrual_pv.get_total()?)?;
                 } else {
-                    premium_pv += self.spread * fp.accrual * sp * fp.df;
+                    premium_pv.add(self.spread * fp.accrual * sp * fp.df)?;
                 }
             }
             while k_prem < num_ckpts {
@@ -766,22 +817,17 @@ impl PreparedCds {
                     {
                         sp
                     } else {
-                        let asof_sp = match sp_asof_date {
-                            Some(v) => v,
-                            None => {
-                                let v = surv.sp_on_date(grid.as_of)?;
-                                sp_asof_date = Some(v);
-                                v
-                            }
-                        };
-                        super::conventions::sp_cond_to_with_asof(
-                            surv,
-                            grid.as_of,
-                            period.accrual_end,
-                            asof_sp,
-                        )?
+                        fallback_sp_cond(surv, grid.as_of, period.accrual_end, &mut sp_asof_date)?
                     };
-                    let mut accrual_pv = 0.0;
+                    let scale = AodScale {
+                        t_accrual_start: aod.t_accrual_start,
+                        tau_per_haz: aod.tau_per_haz,
+                        accrual_bias: aod.accrual_bias,
+                        accrual_period_length_haz: aod.accrual_period_length_haz,
+                        tau_remaining: aod.tau_remaining,
+                    };
+                    let mut accrual_pv = NeumaierAccumulator::new();
+                    let mut accum_err = None;
                     for_each_grid_window_range(
                         WindowEvalCtx {
                             boundaries: &aod.grid.boundaries,
@@ -794,31 +840,20 @@ impl PreparedCds {
                             exp_cache: &mut exp_cache,
                         },
                         |_idx, w, _sp_next| {
-                            let tau_at_t1 =
-                                (w.t1 - aod.t_accrual_start) * aod.tau_per_haz + aod.accrual_bias;
-                            let k = w.hazard_rate + w.interest_rate;
-                            let contribution = if k.abs() > ZERO_TOLERANCE {
-                                let exp_term = w.exp_term;
-                                let i0 = (1.0 - exp_term) / k;
-                                let i1 = (1.0 - exp_term * (1.0 + k * w.dt)) / (k * k);
-                                self.spread
-                                    * w.df1
-                                    * w.sp1
-                                    * w.hazard_rate
-                                    * (tau_at_t1 * i0 + aod.tau_per_haz * i1)
-                            } else {
-                                let t_mid = (w.t1 + w.t2) * 0.5;
-                                let position = ((t_mid - aod.t_accrual_start)
-                                    / aod.accrual_period_length_haz)
-                                    .clamp(0.0, 1.0);
-                                let accrued_tau = aod.tau_remaining * position + aod.accrual_bias;
-                                self.spread * accrued_tau * (w.sp1 - w.sp2) * w.df1
-                            };
-                            accrual_pv += contribution;
+                            if accum_err.is_some() {
+                                return;
+                            }
+                            let contribution = aod_window_contribution(self.spread, w, scale);
+                            if let Err(err) = accrual_pv.add(contribution) {
+                                accum_err = Some(err);
+                            }
                         },
                     )?;
-                    premium_pv += self.spread * accrual * sp * df;
-                    premium_pv += accrual_pv;
+                    if let Some(err) = accum_err {
+                        return Err(err);
+                    }
+                    premium_pv.add(self.spread * accrual * sp * df)?;
+                    premium_pv.add(accrual_pv.get_total()?)?;
                 } else {
                     let sp = if period.accrual_end <= grid.as_of {
                         1.0
@@ -830,22 +865,9 @@ impl PreparedCds {
                     {
                         sp
                     } else {
-                        let asof_sp = match sp_asof_date {
-                            Some(v) => v,
-                            None => {
-                                let v = surv.sp_on_date(grid.as_of)?;
-                                sp_asof_date = Some(v);
-                                v
-                            }
-                        };
-                        super::conventions::sp_cond_to_with_asof(
-                            surv,
-                            grid.as_of,
-                            period.accrual_end,
-                            asof_sp,
-                        )?
+                        fallback_sp_cond(surv, grid.as_of, period.accrual_end, &mut sp_asof_date)?
                     };
-                    premium_pv += self.spread * accrual * sp * df;
+                    premium_pv.add(self.spread * accrual * sp * df)?;
                 }
             }
             while k_prem < num_ckpts {
@@ -889,7 +911,7 @@ impl PreparedCds {
                 .set_prefix_checkpoints(surv, std::sync::Arc::new(next_ckpts));
         }
 
-        premium_pv *= self.cds.notional.amount();
+        let premium_pv = premium_pv.get_total()? * self.cds.notional.amount();
 
         Ok(signed_npv(
             &self.cds,
@@ -971,6 +993,24 @@ pub(super) struct IsdaWindow {
     pub(super) exp_term: f64,
 }
 
+#[inline]
+fn fallback_sp_cond(
+    surv: &HazardCurve,
+    as_of: Date,
+    end_date: Date,
+    sp_asof_date: &mut Option<f64>,
+) -> Result<f64> {
+    let asof_sp = match *sp_asof_date {
+        Some(v) => v,
+        None => {
+            let v = surv.sp_on_date(as_of)?;
+            *sp_asof_date = Some(v);
+            v
+        }
+    };
+    super::conventions::sp_cond_to_with_asof(surv, as_of, end_date, asof_sp)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct DiscountWindow {
     pub(super) df1: f64,
@@ -979,22 +1019,9 @@ pub(super) struct DiscountWindow {
     pub(super) has_pos_dfs: bool,
 }
 
-impl IsdaGrid<'_> {
-    pub(super) fn discount_window(&self, t1: f64, t2: f64, dt: f64) -> Result<DiscountWindow> {
-        // Relative DF anchored at as_of, via settled default date per knot.
-        let settle1 = settlement_date(
-            date_from_hazard_time(self.surv, t1),
-            self.settlement_delay,
-            self.calendar,
-        )?;
-        let settle2 = settlement_date(
-            date_from_hazard_time(self.surv, t2),
-            self.settlement_delay,
-            self.calendar,
-        )?;
-        let df1 = self.disc.df_between_dates(self.as_of, settle1)?;
-        let df2 = self.disc.df_between_dates(self.as_of, settle2)?;
-
+impl DiscountWindow {
+    #[inline]
+    pub(super) fn from_dfs(df1: f64, df2: f64, dt: f64) -> Self {
         // Piecewise-constant interest rate (may be negative if df2 > df1).
         let (interest_rate, df_ratio, has_pos_dfs) = if df1 > 0.0 && df2 > 0.0 {
             let ratio = df2 / df1;
@@ -1002,13 +1029,31 @@ impl IsdaGrid<'_> {
         } else {
             (0.0, 1.0, false)
         };
-
-        Ok(DiscountWindow {
+        Self {
             df1,
             interest_rate,
             df_ratio,
             has_pos_dfs,
-        })
+        }
+    }
+}
+
+impl IsdaGrid<'_> {
+    pub(super) fn discount_window(&self, t1: f64, t2: f64, dt: f64) -> Result<DiscountWindow> {
+        // Relative DF anchored at as_of, via settled default date per knot.
+        let settle1 = settlement_date(
+            date_from_hazard_time(self.surv, t1)?,
+            self.settlement_delay,
+            self.calendar,
+        )?;
+        let settle2 = settlement_date(
+            date_from_hazard_time(self.surv, t2)?,
+            self.settlement_delay,
+            self.calendar,
+        )?;
+        let df1 = self.disc.df_between_dates(self.as_of, settle1)?;
+        let df2 = self.disc.df_between_dates(self.as_of, settle2)?;
+        Ok(DiscountWindow::from_dfs(df1, df2, dt))
     }
 
     /// Visit every window of the knot grid that carries default probability
@@ -1054,53 +1099,26 @@ impl IsdaGrid<'_> {
         let mut seg = plain
             .as_ref()
             .map_or(0, |p| p.knots.partition_point(|&k| k <= boundaries[0]));
-        let mut last_h_bits = u64::MAX;
-        let mut last_exp = 1.0_f64;
-        let mut sp1 = match plain.as_ref() {
-            Some(p) => p.sp_cond(boundaries[0], self.sp_asof)?,
-            None => self.surv.sp(boundaries[0])? / self.sp_asof,
-        };
+        let mut exp_cache = [(u64::MAX, 1.0_f64); 32];
+        let mut sp1 = eval_sp_cond(plain.as_ref(), self.surv, boundaries[0], self.sp_asof)?;
         for window in boundaries.windows(2) {
             let t1 = window[0];
             let t2 = window[1];
             let dt = t2 - t1;
             if dt <= ZERO_TOLERANCE {
-                sp1 = match plain.as_ref() {
-                    Some(p) => p.sp_cond(t2, self.sp_asof)?,
-                    None => self.surv.sp(t2)? / self.sp_asof,
-                };
+                sp1 = eval_sp_cond(plain.as_ref(), self.surv, t2, self.sp_asof)?;
                 continue;
             }
-            let h = if let Some(p) = plain.as_ref()
-                && let Some(lam) = p.segment_rate(&mut seg, t1, t2)
-            {
-                lam * dt
-            } else {
-                self.surv.integrated_hazard(t1, t2)?
-            };
+            let h = eval_window_hazard(plain.as_ref(), self.surv, &mut seg, t1, t2, dt)?;
             if h == 0.0 || sp1 <= 0.0 {
                 continue;
             }
-            let h_bits = h.to_bits();
-            let exp_neg_h = if h_bits == last_h_bits {
-                last_exp
-            } else {
-                let v = (-h).exp();
-                last_h_bits = h_bits;
-                last_exp = v;
-                v
-            };
+            let exp_neg_h = exp_neg_cached(&mut exp_cache, h);
             let sp2 = sp1 * exp_neg_h;
             if sp1 > sp2 {
-                let hazard_rate = h / dt;
-                let DiscountWindow {
-                    df1,
-                    interest_rate,
-                    df_ratio,
-                    has_pos_dfs,
-                } = self.discount_window(t1, t2, dt)?;
-                let exp_term = if has_pos_dfs {
-                    exp_neg_h * df_ratio
+                let win = self.discount_window(t1, t2, dt)?;
+                let exp_term = if win.has_pos_dfs {
+                    exp_neg_h * win.df_ratio
                 } else {
                     exp_neg_h
                 };
@@ -1110,9 +1128,9 @@ impl IsdaGrid<'_> {
                     dt,
                     sp1,
                     sp2,
-                    hazard_rate,
-                    df1,
-                    interest_rate,
+                    hazard_rate: h / dt,
+                    df1: win.df1,
+                    interest_rate: win.interest_rate,
                     exp_term,
                 });
             }
@@ -1120,6 +1138,52 @@ impl IsdaGrid<'_> {
         }
         Ok(())
     }
+}
+
+#[inline]
+fn eval_sp_cond(
+    plain: Option<&PlainHazard<'_>>,
+    surv: &HazardCurve,
+    t: f64,
+    sp_asof: f64,
+) -> Result<f64> {
+    match plain {
+        Some(p) => p.sp_cond(t, sp_asof),
+        None => Ok(surv.sp(t)? / sp_asof),
+    }
+}
+
+#[inline]
+fn eval_window_hazard(
+    plain: Option<&PlainHazard<'_>>,
+    surv: &HazardCurve,
+    seg: &mut usize,
+    t1: f64,
+    t2: f64,
+    dt: f64,
+) -> Result<f64> {
+    if let Some(p) = plain
+        && let Some(lam) = p.segment_rate(seg, t1, t2)
+    {
+        Ok(lam * dt)
+    } else {
+        surv.integrated_hazard(t1, t2)
+    }
+}
+
+#[inline]
+fn single_segment_integral(lam: f64, width: f64) -> Option<f64> {
+    if lam == 0.0 {
+        Some(0.0)
+    } else {
+        let inc = lam * width;
+        (inc.is_finite() && inc != 0.0).then_some(inc)
+    }
+}
+
+#[inline]
+fn integral_to_cond_surv(integral: f64) -> f64 {
+    1.0 - (-(-integral).exp_m1()).clamp(0.0, 1.0)
 }
 
 struct PlainHazard<'a> {
@@ -1153,18 +1217,14 @@ impl<'a> PlainHazard<'a> {
     }
 
     #[inline]
-    fn sp_cond(&self, t: f64, sp_asof: f64) -> Result<f64> {
-        if t <= 0.0 {
-            return Ok(1.0 / sp_asof);
-        }
+    fn surv_from_index(&self, idx: usize, t: f64) -> Result<f64> {
         let n = self.knots.len();
-        let idx = self.knots.partition_point(|&k| k < t);
         if idx < n && (t - self.knots[idx]).abs() == 0.0 {
             let total = self.cum_at(idx).get_total()?;
-            return Ok((-total).exp() / sp_asof);
+            return Ok((-total).exp());
         }
         let (mut acc, prev_t, lam) = if idx == 0 {
-            return Ok((-(self.lambdas[0] * t)).exp() / sp_asof);
+            (NeumaierAccumulator::new(), 0.0, self.lambdas[0])
         } else if idx < n {
             (self.cum_at(idx - 1), self.knots[idx - 1], self.lambdas[idx])
         } else {
@@ -1172,12 +1232,40 @@ impl<'a> PlainHazard<'a> {
         };
         if lam != 0.0 {
             let inc = lam * (t - prev_t);
-            if !inc.is_finite() || inc == 0.0 {
+            if inc == f64::INFINITY {
                 return Ok(0.0);
             }
-            acc.add(inc)?;
+            if inc != 0.0 {
+                acc.add(inc)?;
+            }
         }
-        Ok((-acc.get_total()?).exp() / sp_asof)
+        Ok((-acc.get_total()?).exp())
+    }
+
+    #[inline]
+    fn tail_integral_from_prefix(&self, idx: usize, end_t: f64) -> Option<f64> {
+        let n = self.knots.len();
+        let mut acc = self.cum_at(idx - 1);
+        let prev_t = self.knots[idx - 1];
+        let lam = self.lambdas[idx.min(n - 1)];
+        if end_t > prev_t && lam != 0.0 {
+            let inc = lam * (end_t - prev_t);
+            if !inc.is_finite() || inc == 0.0 || acc.add(inc).is_err() {
+                return None;
+            }
+        }
+        let total = acc.get_total().ok()?;
+        total.is_finite().then_some(total.max(0.0))
+    }
+
+    #[inline]
+    fn sp_cond(&self, t: f64, sp_asof: f64) -> Result<f64> {
+        if t <= 0.0 {
+            return Ok(1.0 / sp_asof);
+        }
+        let idx = self.knots.partition_point(|&k| k < t);
+        let sp = self.surv_from_index(idx, t)?;
+        Ok(if sp == 0.0 { 0.0 } else { sp / sp_asof })
     }
 
     #[inline]
@@ -1192,26 +1280,7 @@ impl<'a> PlainHazard<'a> {
         while *seg < n && self.knots[*seg] < t {
             *seg += 1;
         }
-        let idx = *seg;
-        if idx < n && (t - self.knots[idx]).abs() == 0.0 {
-            let total = self.cum_at(idx).get_total()?;
-            return Ok((-total).exp());
-        }
-        let (mut acc, prev_t, lam) = if idx == 0 {
-            return Ok((-(self.lambdas[0] * t)).exp());
-        } else if idx < n {
-            (self.cum_at(idx - 1), self.knots[idx - 1], self.lambdas[idx])
-        } else {
-            (self.cum_at(n - 1), self.knots[n - 1], self.lambdas[n - 1])
-        };
-        if lam != 0.0 {
-            let inc = lam * (t - prev_t);
-            if !inc.is_finite() || inc == 0.0 {
-                return Ok(0.0);
-            }
-            acc.add(inc)?;
-        }
-        Ok((-acc.get_total()?).exp())
+        self.surv_from_index(*seg, t)
     }
 
     #[inline]
@@ -1224,16 +1293,7 @@ impl<'a> PlainHazard<'a> {
         }
         let n = self.knots.len();
         let integral = if end_t <= self.knots[0] {
-            let lam = self.lambdas[0];
-            if lam == 0.0 {
-                0.0
-            } else {
-                let inc = lam * end_t;
-                if !inc.is_finite() || inc == 0.0 {
-                    return Ok(None);
-                }
-                inc
-            }
+            single_segment_integral(self.lambdas[0], end_t)
         } else {
             if *seg > 0 && end_t <= self.knots[*seg - 1] {
                 *seg = 0;
@@ -1241,35 +1301,13 @@ impl<'a> PlainHazard<'a> {
             while *seg < n && self.knots[*seg] < end_t {
                 *seg += 1;
             }
-            let idx = *seg;
-            let mut acc = self.cum_at(idx - 1);
-            let prev_t = self.knots[idx - 1];
-            let lam = self.lambdas[idx.min(n - 1)];
-            if end_t > prev_t && lam != 0.0 {
-                let inc = lam * (end_t - prev_t);
-                if !inc.is_finite() || inc == 0.0 {
-                    return Ok(None);
-                }
-                if acc.add(inc).is_err() {
-                    return Ok(None);
-                }
-            }
-            let Ok(total) = acc.get_total() else {
-                return Ok(None);
-            };
-            if !total.is_finite() {
-                return Ok(None);
-            }
-            total.max(0.0)
+            self.tail_integral_from_prefix(*seg, end_t)
         };
-        let cond_pd = (-(-integral).exp_m1()).clamp(0.0, 1.0);
-        Ok(Some(1.0 - cond_pd))
+        Ok(integral.map(integral_to_cond_surv))
     }
 
     #[inline]
     fn cond_surv_from_asof(&self, t_asof: f64, end_t: f64) -> Result<Option<f64>> {
-        use finstack_quant_core::math::summation::NeumaierAccumulator;
-
         if t_asof < 0.0 || !t_asof.is_finite() || !end_t.is_finite() {
             return Ok(None);
         }
@@ -1279,48 +1317,12 @@ impl<'a> PlainHazard<'a> {
         let n = self.knots.len();
         let start = self.knots.partition_point(|&k| k <= t_asof);
         let integral = if start >= n {
-            let lam = self.lambdas[n - 1];
-            if lam == 0.0 {
-                0.0
-            } else {
-                let inc = lam * (end_t - t_asof);
-                if !inc.is_finite() || inc == 0.0 {
-                    return Ok(None);
-                }
-                inc
-            }
+            single_segment_integral(self.lambdas[n - 1], end_t - t_asof)
         } else if end_t <= self.knots[start] {
-            let lam = self.lambdas[start];
-            if lam == 0.0 {
-                0.0
-            } else {
-                let inc = lam * (end_t - t_asof);
-                if !inc.is_finite() || inc == 0.0 {
-                    return Ok(None);
-                }
-                inc
-            }
+            single_segment_integral(self.lambdas[start], end_t - t_asof)
         } else if t_asof == 0.0 {
             let idx = self.knots.partition_point(|&k| k < end_t);
-            let mut acc = self.cum_at(idx - 1);
-            let prev_t = self.knots[idx - 1];
-            let lam = self.lambdas[idx.min(n - 1)];
-            if end_t > prev_t && lam != 0.0 {
-                let inc = lam * (end_t - prev_t);
-                if !inc.is_finite() || inc == 0.0 {
-                    return Ok(None);
-                }
-                if acc.add(inc).is_err() {
-                    return Ok(None);
-                }
-            }
-            let Ok(total) = acc.get_total() else {
-                return Ok(None);
-            };
-            if !total.is_finite() {
-                return Ok(None);
-            }
-            total.max(0.0)
+            self.tail_integral_from_prefix(idx, end_t)
         } else {
             let mut acc = NeumaierAccumulator::new();
             let mut prev_t = t_asof;
@@ -1348,22 +1350,16 @@ impl<'a> PlainHazard<'a> {
                     }
                 }
             }
-            let Ok(total) = acc.get_total() else {
-                return Ok(None);
-            };
-            if !total.is_finite() {
-                return Ok(None);
-            }
-            total.max(0.0)
+            acc.get_total()
+                .ok()
+                .filter(|t| t.is_finite())
+                .map(|t| t.max(0.0))
         };
-        let cond_pd = (-(-integral).exp_m1()).clamp(0.0, 1.0);
-        Ok(Some(1.0 - cond_pd))
+        Ok(integral.map(integral_to_cond_surv))
     }
 }
 
 fn try_plain_hazard<'a>(surv: &'a HazardCurve, max_t: f64) -> Result<Option<PlainHazard<'a>>> {
-    use finstack_quant_core::math::summation::NeumaierAccumulator;
-
     if surv.source_base_date() != surv.base_date() || surv.is_empty() {
         return Ok(None);
     }
@@ -1448,147 +1444,60 @@ fn for_each_grid_window_range(
     };
     let mut sp1 = match ctx.init_sp {
         Some(sp) => sp,
-        None => match ctx.plain {
-            Some(p) => p.sp_cond(ctx.boundaries[ctx.start_idx], ctx.sp_asof)?,
-            None => ctx.surv.sp(ctx.boundaries[ctx.start_idx])? / ctx.sp_asof,
-        },
+        None => eval_sp_cond(
+            ctx.plain,
+            ctx.surv,
+            ctx.boundaries[ctx.start_idx],
+            ctx.sp_asof,
+        )?,
     };
     let mut seg = ctx.plain.map_or(0, |p| {
         p.knots
             .partition_point(|&k| k <= ctx.boundaries[ctx.start_idx])
     });
 
-    match discounts {
-        super::grid_cache::GridDiscounts::AllOk(ok_wins) => {
-            for (rel_idx, window) in ctx.boundaries[ctx.start_idx..].windows(2).enumerate() {
-                let index = ctx.start_idx + rel_idx;
-                let t1 = window[0];
-                let t2 = window[1];
-                let dt = t2 - t1;
-                if dt <= ZERO_TOLERANCE {
-                    sp1 = match ctx.plain {
-                        Some(p) => p.sp_cond(t2, ctx.sp_asof)?,
-                        None => ctx.surv.sp(t2)? / ctx.sp_asof,
-                    };
-                    continue;
-                }
-                let h = if let Some(p) = ctx.plain
-                    && let Some(lam) = p.segment_rate(&mut seg, t1, t2)
-                {
-                    lam * dt
-                } else {
-                    ctx.surv.integrated_hazard(t1, t2)?
-                };
-                if h == 0.0 || sp1 <= 0.0 {
-                    continue;
-                }
-                let h_bits = h.to_bits();
-                let slot = ((h_bits ^ (h_bits >> 32)) as usize) & 31;
-                let exp_neg_h = if ctx.exp_cache[slot].0 == h_bits {
-                    ctx.exp_cache[slot].1
-                } else {
-                    let v = (-h).exp();
-                    ctx.exp_cache[slot] = (h_bits, v);
-                    v
-                };
-                let sp2 = sp1 * exp_neg_h;
-                if sp1 > sp2 {
-                    let hazard_rate = h / dt;
-                    let DiscountWindow {
-                        df1,
-                        interest_rate,
-                        df_ratio,
-                        has_pos_dfs,
-                    } = ok_wins[index];
-                    let exp_term = if has_pos_dfs {
-                        exp_neg_h * df_ratio
-                    } else {
-                        exp_neg_h
-                    };
-                    visit(
-                        index,
-                        IsdaWindow {
-                            t1,
-                            t2,
-                            dt,
-                            sp1,
-                            sp2,
-                            hazard_rate,
-                            df1,
-                            interest_rate,
-                            exp_term,
-                        },
-                        sp2,
-                    );
-                }
-                sp1 = sp2;
-            }
+    for (rel_idx, window) in ctx.boundaries[ctx.start_idx..].windows(2).enumerate() {
+        let index = ctx.start_idx + rel_idx;
+        let t1 = window[0];
+        let t2 = window[1];
+        let dt = t2 - t1;
+        if dt <= ZERO_TOLERANCE {
+            sp1 = eval_sp_cond(ctx.plain, ctx.surv, t2, ctx.sp_asof)?;
+            continue;
         }
-        super::grid_cache::GridDiscounts::Mixed(mixed_wins) => {
-            for (rel_idx, window) in ctx.boundaries[ctx.start_idx..].windows(2).enumerate() {
-                let index = ctx.start_idx + rel_idx;
-                let t1 = window[0];
-                let t2 = window[1];
-                let dt = t2 - t1;
-                if dt <= ZERO_TOLERANCE {
-                    sp1 = match ctx.plain {
-                        Some(p) => p.sp_cond(t2, ctx.sp_asof)?,
-                        None => ctx.surv.sp(t2)? / ctx.sp_asof,
-                    };
-                    continue;
-                }
-                let h = if let Some(p) = ctx.plain
-                    && let Some(lam) = p.segment_rate(&mut seg, t1, t2)
-                {
-                    lam * dt
-                } else {
-                    ctx.surv.integrated_hazard(t1, t2)?
-                };
-                if h == 0.0 || sp1 <= 0.0 {
-                    continue;
-                }
-                let h_bits = h.to_bits();
-                let slot = ((h_bits ^ (h_bits >> 32)) as usize) & 31;
-                let exp_neg_h = if ctx.exp_cache[slot].0 == h_bits {
-                    ctx.exp_cache[slot].1
-                } else {
-                    let v = (-h).exp();
-                    ctx.exp_cache[slot] = (h_bits, v);
-                    v
-                };
-                let sp2 = sp1 * exp_neg_h;
-                if sp1 > sp2 {
-                    let hazard_rate = h / dt;
-                    let DiscountWindow {
-                        df1,
-                        interest_rate,
-                        df_ratio,
-                        has_pos_dfs,
-                    } = mixed_wins[index].clone()?;
-                    let exp_term = if has_pos_dfs {
-                        exp_neg_h * df_ratio
-                    } else {
-                        exp_neg_h
-                    };
-                    visit(
-                        index,
-                        IsdaWindow {
-                            t1,
-                            t2,
-                            dt,
-                            sp1,
-                            sp2,
-                            hazard_rate,
-                            df1,
-                            interest_rate,
-                            exp_term,
-                        },
-                        sp2,
-                    );
-                }
-                sp1 = sp2;
-            }
+        let h = eval_window_hazard(ctx.plain, ctx.surv, &mut seg, t1, t2, dt)?;
+        if h == 0.0 || sp1 <= 0.0 {
+            continue;
         }
+        let exp_neg_h = exp_neg_cached(ctx.exp_cache, h);
+        let sp2 = sp1 * exp_neg_h;
+        if sp1 > sp2 {
+            let win = match discounts {
+                super::grid_cache::GridDiscounts::AllOk(ok_wins) => ok_wins[index],
+                super::grid_cache::GridDiscounts::Mixed(mixed_wins) => mixed_wins[index].clone()?,
+            };
+            let exp_term = if win.has_pos_dfs {
+                exp_neg_h * win.df_ratio
+            } else {
+                exp_neg_h
+            };
+            visit(
+                index,
+                IsdaWindow {
+                    t1,
+                    t2,
+                    dt,
+                    sp1,
+                    sp2,
+                    hazard_rate: h / dt,
+                    df1: win.df1,
+                    interest_rate: win.interest_rate,
+                    exp_term,
+                },
+                sp2,
+            );
+        }
+        sp1 = sp2;
     }
     Ok(())
 }
@@ -1607,18 +1516,21 @@ fn protection_leg_isda_standard_model_cond(grid: &IsdaGrid<'_>, recovery: f64) -
     }
 
     let lgd = 1.0 - recovery;
-    let mut integral = 0.0;
+    let mut integral = NeumaierAccumulator::new();
+    let mut accum_err = None;
     grid.for_each_window(|w| {
-        // ISDA Standard Model analytical integration
-        let lambda_plus_r = w.hazard_rate + w.interest_rate;
-        if lambda_plus_r.abs() > ZERO_TOLERANCE {
-            integral += w.df1 * w.sp1 * (w.hazard_rate / lambda_plus_r) * (1.0 - w.exp_term);
-        } else {
-            integral += w.df1 * w.sp1 * w.hazard_rate * w.dt;
+        if accum_err.is_some() {
+            return;
+        }
+        if let Err(err) = integral.add(prot_window_contribution(w)) {
+            accum_err = Some(err);
         }
     })?;
+    if let Some(err) = accum_err {
+        return Err(err);
+    }
 
-    Ok(integral * lgd)
+    Ok(integral.get_total()? * lgd)
 }
 
 #[cfg(test)]
@@ -2309,6 +2221,57 @@ mod cds_review_regression_tests {
             if start < as_of {
                 assert!(denominators[1] > denominators[0]);
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn plain_hazard_handles_underflow_and_non_finite_increments() -> finstack_quant_core::Result<()>
+    {
+        use finstack_quant_core::math::summation::NeumaierAccumulator;
+
+        fn make_hazard<'a>(knots: &'a [f64], lambdas: &'a [f64]) -> super::PlainHazard<'a> {
+            let mut acc = NeumaierAccumulator::default();
+            acc.add(0.2).expect("finite prior hazard");
+            let mut cum_inline = [NeumaierAccumulator::default(); 32];
+            cum_inline[0] = acc;
+            cum_inline[1] = acc;
+            super::PlainHazard {
+                knots,
+                lambdas,
+                cum_inline,
+                cum_overflow: None,
+            }
+        }
+
+        let knots = [1.0, 2.0];
+
+        // Subnormal underflow: 5e-324 * 0.5 == 0.0, so survival stays exp(-0.2) = 0.8187307530779818.
+        let underflow_lambdas = [0.2, 5e-324];
+        assert_eq!(underflow_lambdas[1] * 0.5, 0.0);
+        let underflow = make_hazard(&knots, &underflow_lambdas);
+        assert!((underflow.sp_cond(1.5, 1.0)? - 0.818_730_753_077_981_8).abs() < 1e-15);
+        assert!((underflow.sp_cond(1.5, 0.5)? - 1.637_461_506_155_963_6).abs() < 1e-15);
+        let mut seg = 0;
+        assert!(
+            (underflow.sp_cond_one_seq(&mut seg, 1.5)? - 0.818_730_753_077_981_8).abs() < 1e-15
+        );
+
+        // Positive infinity overflow: at t=3.5 (prev_t=2.0, dt=1.5), f64::MAX * 1.5 == +inf.
+        let pos_inf_lambdas = [0.2, f64::MAX];
+        assert_eq!(pos_inf_lambdas[1] * 1.5, f64::INFINITY);
+        let pos_inf = make_hazard(&knots, &pos_inf_lambdas);
+        assert_eq!(pos_inf.sp_cond(3.5, 1.0)?, 0.0);
+        let mut seg = 0;
+        assert_eq!(pos_inf.sp_cond_one_seq(&mut seg, 3.5)?, 0.0);
+
+        // Negative infinity and NaN must propagate errors rather than returning Ok(0.0).
+        for bad_lam in [-f64::MAX, f64::NAN] {
+            let bad_lambdas = [0.2, bad_lam];
+            let bad = make_hazard(&knots, &bad_lambdas);
+            assert!(bad.sp_cond(3.5, 1.0).is_err());
+            let mut seg = 0;
+            assert!(bad.sp_cond_one_seq(&mut seg, 3.5).is_err());
         }
         Ok(())
     }

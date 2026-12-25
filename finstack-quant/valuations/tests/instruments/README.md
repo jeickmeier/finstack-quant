@@ -75,13 +75,15 @@ Import fixtures and tolerances from the dev-only crate
 [`finstack-quant-valuations-test-support`](../../test-support/README.md).
 
 ```rust
-use finstack_quant_valuations_test_support::test_helpers::{dates, flat_discount_curve};
+use finstack_quant_core::dates::DayCount;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::dates;
 use finstack_quant_valuations_test_support::tolerances;
 
 #[test]
 fn bond_prices_near_par_at_coupon_rate() {
     let as_of = dates::TODAY;
-    let curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     // ...
     assert!((pv - par).abs() < notional * tolerances::CURVE_PRICING);
 }

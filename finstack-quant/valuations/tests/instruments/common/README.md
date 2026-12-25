@@ -25,20 +25,20 @@ The fixtures, tolerance tiers and parity helpers live in the dev-only crate
 instrument-test fixtures. The main entry points:
 
 ```rust
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use finstack_quant_valuations_test_support::test_helpers::{
-    flat_discount_curve,   // (rate, base_date, curve_id) -> DiscountCurve
     flat_forward_curve,    // (rate, base_date, curve_id) -> ForwardCurve
-    flat_hazard_curve,     // (hazard_rate, recovery, base_date, curve_id) -> HazardCurve
+    flat_hazard_curve,     // (hazard_rate, recovery, base_date, curve_id, day_count) -> HazardCurve
     usd_swap_market,       // (base_date, rate) -> MarketContext
     credit_market,         // (base_date, disc_rate, hazard_rate, recovery) -> MarketContext
-    usd, eur, gbp,         // f64 -> Money
-    tolerances,            // tolerance tier constants (see below)
+    usd, eur,              // f64 -> Money
     scaled_tolerance,      // (base_tol, value, min_abs) -> f64
 };
+// flat_discount(id, as_of, rate, day_count) -> DiscountCurve
 ```
 
-Fixed test dates live in `test_helpers::dates` (`TODAY`, `TODAY_WEEKDAY`,
-`IMM_DATE`). Nothing in this tree reads the system clock.
+Fixed test dates live in `test_helpers::dates` (`TODAY`, `one_year_hence`,
+`five_years_hence`, `years_hence`). Nothing in this tree reads the system clock.
 
 ## Tolerance tiers
 
@@ -54,7 +54,6 @@ pass. Values are defined in
 | `CURVE_PRICING` | 5e-3 | Curve-based valuations with compounding-convention differences |
 | `RELATIVE` | 1e-2 | Proportional comparisons, textbook benchmarks |
 | `BUMP_VS_ANALYTICAL` | 1.5e-2 | Bump-and-reprice against an analytical approximation (DV01 vs duration) |
-| `STATISTICAL` | 2e-2 | Monte Carlo, finite-difference greeks |
 
 `scaled_tolerance(base_tol, value, min_abs)` gives a relative tolerance with an
 absolute floor, for property tests where the magnitude varies.

@@ -107,7 +107,7 @@ pub fn run_fixture(fixture: &GoldenFixture) -> Result<Vec<ComparisonResult>, Str
 /// Run one golden fixture from disk, write a CSV comparison report, and return every comparison.
 ///
 /// The caller decides which mismatches fail: the pricing walk in `pricing.rs`
-/// fails on each one that `known_non_executable.json` does not list.
+/// fails on each one that `known_benchmark_discrepancies.json` does not list.
 pub fn run_golden_at_path(path: &Path) -> Result<Vec<ComparisonResult>, String> {
     crate::golden::walk::validate_fixture(path)
         .map_err(|err| format!("validate fixture {path:?}: {err}"))?;

@@ -14,7 +14,7 @@ Record a separate answer and evidence for each. A numerical control can pass whi
 
 ### Frozen baseline
 
-Values below summarize the [full gate](../../numerical-accuracy/README.md#final-integration-status) and the subsequent read-only production probes. Use unrounded outputs and the original fixture tolerances in all comparisons. The final column records the existing [warning ceilings](../../../finstack-quant/valuations/tests/golden/known_non_executable.json), which are never acceptance tolerances.
+Values below summarize the [full gate](../../numerical-accuracy/README.md#final-integration-status) and the subsequent read-only production probes. Use unrounded outputs and the original fixture tolerances in all comparisons. The final column records the existing [warning ceilings](../../../finstack-quant/valuations/tests/golden/known_benchmark_discrepancies.json), which are never acceptance tolerances.
 
 | ID and metric | Production | Stored reference | Acceptance, unchanged | Maximum unresolved absolute difference |
 | --- | ---: | ---: | ---: | ---: |

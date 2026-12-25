@@ -9,6 +9,8 @@ mod payments;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use execute::{WaterfallContext, execute_waterfall};
-pub(crate) use execute::{coverage_inputs, evaluate_coverage_tests, special_serviced_balance};
+pub(crate) use execute::{
+    WaterfallContext, WaterfallCoverageParams, build_tranche_index, evaluate_waterfall_coverage,
+    execute_waterfall, special_serviced_balance,
+};
 pub(crate) use payments::{SeniorFeeInputs, interest_claim_caps, senior_fee_accrual};

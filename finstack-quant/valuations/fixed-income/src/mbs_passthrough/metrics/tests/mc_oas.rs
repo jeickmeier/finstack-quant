@@ -88,6 +88,7 @@ fn flat_path(steps: &McStepSchedule, rate: f64) -> RatePath {
         "USD-OIS",
         time::macros::date!(2024 - 01 - 01),
         rate,
+        DayCount::Act365F,
     );
     RatePath {
         rates: vec![rate; steps.len()],
@@ -294,8 +295,7 @@ fn test_mc_oas_at_model_price() {
     };
     // Clean points calculated offline from seed 365852817629753305 rate
     // observations with the annuity-ratio method, January 2024 being PSA
-    // month 1 (.plans/notebook-analyst-remediation/psa-references/t_mc_replay.py replays the dumped
-    // Hull-White paths). A zero-spread quote should recover zero within the
+    // month 1. A zero-spread quote should recover zero within the
     // Brent spread tolerance.
     let oas =
         calculate_mc_oas(&mbs, 91.514_922_636_846_12, &market, as_of, &config).expect("mc oas");
@@ -663,4 +663,48 @@ fn test_mc_oas_deterministic_with_seed() {
         (oas1 - oas2).abs() < 1e-12,
         "Same seed should give identical OAS"
     );
+}
+
+#[test]
+fn fused_cashflows_match_pathwise_simulation_bit_for_bit() {
+    let mut mbs = create_test_mbs();
+    mbs.wam_months = 24;
+    mbs.maturity = Date::from_calendar_date(2026, Month::January, 1).expect("valid");
+    let model = fitted_test_model(&mbs);
+    let initial_rate = model.get_initial_rate().expect("initial rate");
+    let steps = mc_step_schedule(
+        &mbs,
+        mbs.issue_date,
+        24,
+        DayCount::Act365F,
+        DayCountContext::default(),
+    )
+    .expect("steps");
+    let config = McOasConfig {
+        num_paths: 65,
+        seed: 77,
+        ..McOasConfig::resolve(&mbs).expect("config")
+    };
+    let paths =
+        simulate_rate_paths(&model, &steps, config.num_paths, config.seed).expect("pathwise sim");
+    let pathwise = mean_zero_oas_cashflows(
+        &mbs,
+        &paths,
+        initial_rate,
+        super::super::PREPAY_RATE_SENSITIVITY,
+        &steps,
+    );
+    let fused = mean_zero_oas_cashflows_fused(
+        &mbs,
+        &model,
+        initial_rate,
+        super::super::PREPAY_RATE_SENSITIVITY,
+        &steps,
+        &config,
+    )
+    .expect("fused sim");
+    assert_eq!(fused.len(), pathwise.len());
+    for (left, right) in fused.iter().zip(&pathwise) {
+        assert_eq!(left.to_bits(), right.to_bits());
+    }
 }

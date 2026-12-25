@@ -858,3 +858,63 @@ fn mc_inputs_pass_domestic_discount_factor_not_year_fraction() {
         "MC discount factor must be domestic DF {expected_domestic_df}, got {discount_factor}"
     );
 }
+
+#[test]
+fn knocked_out_fx_barrier_prices_without_vol_surface() {
+    let mut inst = FxBarrierOption::example().expect("example");
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let expiry = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
+    inst.expiry = expiry;
+    inst.monitoring_start_date = Some(as_of);
+    inst.monitoring = Monitoring::Continuous;
+    inst.day_count = DayCount::Act365F;
+    inst.barrier_type = BarrierType::UpAndOut;
+    inst.observed_barrier_breached = Some(true);
+    inst.rebate = Some(Money::from((50_000_i64, Currency::USD)));
+    inst.rebate_timing = Some(PayoutTiming::AtExpiry);
+    inst.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = None;
+
+    let domestic_only = MarketContext::new()
+        .insert(
+            DiscountCurve::builder(inst.domestic_discount_curve_id.as_str())
+                .base_date(as_of)
+                .knots([(0.0, 1.0), (1.0, 0.95)])
+                .day_count(DayCount::Act365F)
+                .interp(InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("dom curve"),
+        )
+        .expect("insert dom curve");
+
+    for result in [
+        FxBarrierOptionAnalyticalPricer.price_dyn(&inst, &domestic_only, as_of),
+        FxBarrierOptionMcPricer::new().price_dyn(&inst, &domestic_only, as_of),
+    ] {
+        let pv = result.expect("knocked-out at-expiry rebate").value;
+        assert_eq!(pv.currency(), Currency::USD);
+        assert!((pv.amount() - 47_500.0).abs() < 1e-8, "pv={}", pv.amount());
+    }
+
+    inst.rebate_timing = Some(PayoutTiming::AtHit);
+    for result in [
+        FxBarrierOptionAnalyticalPricer.price_dyn(&inst, &MarketContext::new(), as_of),
+        FxBarrierOptionMcPricer::new().price_dyn(&inst, &MarketContext::new(), as_of),
+    ] {
+        assert_eq!(
+            result.expect("knocked-out at-hit rebate").value.amount(),
+            0.0
+        );
+    }
+
+    inst.rebate = None;
+    inst.rebate_timing = None;
+    for result in [
+        FxBarrierOptionAnalyticalPricer.price_dyn(&inst, &MarketContext::new(), as_of),
+        FxBarrierOptionMcPricer::new().price_dyn(&inst, &MarketContext::new(), as_of),
+    ] {
+        assert_eq!(result.expect("knocked-out no rebate").value.amount(), 0.0);
+    }
+}

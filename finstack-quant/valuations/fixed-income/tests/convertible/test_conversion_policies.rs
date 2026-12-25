@@ -72,7 +72,7 @@ fn test_window_vs_voluntary_pricing() {
 
 #[test]
 fn test_mandatory_conversion_at_maturity() {
-    let maturity = dates::maturity_5y();
+    let maturity = finstack_quant_valuations_test_support::date::date(2030, 1, 1);
     let bond = create_convertible_with_policy(ConversionPolicy::MandatoryOn(maturity));
     let market = create_market_context();
 
@@ -106,7 +106,7 @@ fn test_early_conversion_window() {
 fn test_late_conversion_window() {
     // Late window (last 2 years)
     let window_start = Date::from_calendar_date(2028, Month::January, 1).unwrap();
-    let window_end = dates::maturity_5y();
+    let window_end = finstack_quant_valuations_test_support::date::date(2030, 1, 1);
 
     let bond = create_convertible_with_policy(ConversionPolicy::Window {
         start: window_start,
@@ -134,7 +134,7 @@ fn test_conversion_policy_with_itm_bond() {
         (
             ConversionPolicy::Window {
                 start: dates::issue(),
-                end: dates::maturity_5y(),
+                end: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
             },
             1664.7215143197268,
         ),
@@ -162,7 +162,7 @@ fn test_conversion_policy_with_otm_bond() {
         (
             ConversionPolicy::Window {
                 start: dates::issue(),
-                end: dates::maturity_5y(),
+                end: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
             },
             1123.0841900606677,
         ),
@@ -190,7 +190,7 @@ fn test_all_conversion_policies_price_successfully() {
         ConversionPolicy::MandatoryOn(dates::mid_date()),
         ConversionPolicy::Window {
             start: dates::issue(),
-            end: dates::maturity_5y(),
+            end: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         },
         ConversionPolicy::UponEvent(ConversionEvent::QualifiedIpo),
         ConversionPolicy::UponEvent(ConversionEvent::ChangeOfControl),

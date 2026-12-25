@@ -198,7 +198,7 @@ impl CmsSpreadOptionPricer {
         }
         let payment_delay = (inst.payment_date - swap_start).whole_days() as f64 / 365.0;
         let convexity = if time_to_expiry > 0.0 {
-            crate::cms_option::pricer::convexity_adjustment_with_frequency(
+            crate::cms_option::pricer::convexity_adjustment(
                 atm_volatility,
                 time_to_expiry,
                 tenor_years,

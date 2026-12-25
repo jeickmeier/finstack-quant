@@ -220,4 +220,26 @@ mod tests {
         assert_eq!(fixed.mean, 1.0);
         assert_eq!(fixed.ci_95, (1.0, 1.0));
     }
+
+    #[test]
+    fn online_covariance_constant_control_leaves_variance_unreduced() {
+        use finstack_quant_core::math::stats::OnlineCovariance;
+
+        let mut const_ctrl = OnlineCovariance::new();
+        for &(x, y) in &[(1.0, 5.0), (3.0, 5.0), (5.0, 5.0)] {
+            const_ctrl.update(x, y).unwrap();
+        }
+        assert_eq!(const_ctrl.get_optimal_beta().unwrap(), None);
+        let adj = apply_control_variate(
+            const_ctrl.get_mean_x().unwrap().unwrap(),
+            const_ctrl.get_variance_x().unwrap().unwrap(),
+            const_ctrl.get_mean_y().unwrap().unwrap(),
+            const_ctrl.get_variance_y().unwrap().unwrap(),
+            const_ctrl.get_covariance().unwrap().unwrap(),
+            5.0,
+            3,
+        )
+        .unwrap();
+        assert_eq!(adj.mean, 3.0);
+    }
 }

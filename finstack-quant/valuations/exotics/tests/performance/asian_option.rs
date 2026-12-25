@@ -179,6 +179,7 @@ fn fixture(case: Case, scenario: &str) -> (AsianOption, MarketContext, Date) {
         &[0.5, 1.0, 2.0],
         &[80.0, 100.0, 120.0],
         0.25,
+        None,
     );
     let market = MarketContext::new()
         .insert(curve)

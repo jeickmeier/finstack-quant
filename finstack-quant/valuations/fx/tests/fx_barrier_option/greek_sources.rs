@@ -56,6 +56,7 @@ fn matrix_market(spot: f64, surface_vol: Option<f64>) -> MarketContext {
             &[0.25, 0.5, 1.0, 2.0, 5.0],
             &[0.9, 1.0, 1.1, 1.2, 1.3],
             vol,
+            None,
         )),
         None => market,
     }

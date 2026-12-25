@@ -8,8 +8,9 @@ use finstack_quant_valuations_core::results::MetricFieldUnit;
 /// one place a host reads them from.
 ///
 /// The set mixes currency prices, a percent-of-par price and decimal yields and
-/// spreads. Each field with a metric states that metric's [`MetricId::unit`], and
-/// `clean_price_pct`, which has none, states its quote convention. Values are never
+/// spreads. Most fields with a metric state that metric's [`MetricId::unit`];
+/// `clean_price_pct` uses the explicit `"% of par"` quote-convention label
+/// instead of [`MetricId::CleanPricePct`]'s `"percent"` unit. Values are never
 /// rescaled.
 ///
 /// # Arguments

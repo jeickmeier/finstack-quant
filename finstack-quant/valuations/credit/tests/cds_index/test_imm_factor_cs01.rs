@@ -12,14 +12,17 @@ use finstack_quant_valuations_credit::CreditParams;
 use finstack_quant_valuations_credit::cds_index::{CdsIndex, CdsIndexConstituent, CdsIndexParams};
 use time::Month;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
-
 fn flat_discount(
     id: &'static str,
     base: Date,
 ) -> finstack_quant_core::market_data::term_structures::DiscountCurve {
     // Flat continuous one-basis-point rate on ACT/360.
-    flat_discount_curve(0.0001, base, id)
+    finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
+        id,
+        base,
+        0.0001,
+        finstack_quant_core::dates::DayCount::Act360,
+    )
 }
 
 fn flat_hazard(

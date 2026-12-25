@@ -51,7 +51,7 @@ pub struct PoolReport {
     /// a decimal, `weighted_avg_spread_bp` basis points and
     /// `defaulted_balance_pct` percent points.
     pub stats: PoolStats,
-    /// Moody's weighted-average rating factor, the number `CloWarfCalculator`
+    /// Moody's weighted-average rating factor, the number the `clo_warf` metric
     /// and `PeriodDiagnostics::warf` report: weighted by balance over the
     /// performing rows only (defaulted and non-positive-balance rows are out of
     /// both numerator and denominator). An unrated asset takes the Moody's table

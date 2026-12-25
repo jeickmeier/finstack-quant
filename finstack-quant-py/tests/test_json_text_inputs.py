@@ -704,6 +704,7 @@ def _deal_with_hedges(hedges: Any) -> StructuredCredit:
         .frequency(Tenor.quarterly())
         .quote_compounding("semi_annual")
         .discount_curve_id("USD-OIS")
+        .credit_model(example.credit_model)
         .hedge_swaps(hedges)
         .build()
     )

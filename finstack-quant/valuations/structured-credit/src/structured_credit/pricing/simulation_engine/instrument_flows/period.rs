@@ -257,7 +257,10 @@ pub(in super::super) fn run_period(
             if discount_loss > 0.0 {
                 total_default += discount_loss;
                 let immediate_date =
-                    pay_date.add_months(-i32::try_from(state.recovery_lag_months).unwrap_or(0))?;
+                    pay_date.add_months(-super::super::period_helpers::months_i32(
+                        state.recovery_lag_months,
+                        "recovery lag months",
+                    )?)?;
                 flows.workout_claims.push((
                     immediate_date,
                     Money::from((0_i64, ccy)),

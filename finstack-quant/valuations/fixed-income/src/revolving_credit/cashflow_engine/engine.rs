@@ -21,6 +21,7 @@ use super::super::types::{DrawRepaySpec, RevolvingCredit};
 /// reset dates), enabling cashflow generation and survival probability
 /// computation.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ThreeFactorPathData {
     /// Utilization trajectory at each payment date [0, 1]
     pub utilization_path: Vec<f64>,
@@ -154,6 +155,18 @@ fn unprojected(reset_dates: &Option<Vec<Date>>) -> Vec<OnceLock<f64>> {
     std::iter::repeat_with(OnceLock::new).take(resets).collect()
 }
 
+pub(super) struct StochasticRateCurves {
+    pub(super) overnight_fwd: Option<(
+        std::sync::Arc<ForwardCurve>,
+        finstack_quant_cashflows::builder::FloatingLegCompounding,
+    )>,
+    pub(super) term_basis_curves: Option<(
+        std::sync::Arc<ForwardCurve>,
+        std::sync::Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
+    )>,
+    pub(super) deterministic_fwd: Option<std::sync::Arc<ForwardCurve>>,
+}
+
 impl<'a> CashflowEngine<'a> {
     pub(super) fn period_day_count_context(
         &self,
@@ -241,6 +254,85 @@ impl<'a> CashflowEngine<'a> {
             reset_effective,
         )?;
         Ok(slot.map_or(rate, |slot| *slot.get_or_init(|| rate)))
+    }
+
+    pub(super) fn resolve_rate_curves(
+        &self,
+        has_bank_discounts: bool,
+    ) -> Result<StochasticRateCurves> {
+        let (overnight_fwd, term_basis_curves) = match &self.facility.rate {
+            finstack_quant_cashflows::builder::RateSpec::Floating(spec) => {
+                let overnight =
+                    super::super::schedule_projection::resolved_overnight_compounding(spec)?;
+                match (self.market, overnight) {
+                    (Some(market), Some(compounding)) => (
+                        Some((
+                            market.get_forward(spec.forward_curve_id.as_str())?,
+                            compounding,
+                        )),
+                        None,
+                    ),
+                    (Some(market), None) if has_bank_discounts => (
+                        None,
+                        Some((
+                            market.get_forward(spec.forward_curve_id.as_str())?,
+                            market.get_discount(self.facility.discount_curve_id.as_str())?,
+                        )),
+                    ),
+                    (None, _) if has_bank_discounts => {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "Market context required to project the '{}' index over a \
+                             stochastic short-rate path",
+                            spec.forward_curve_id
+                        )));
+                    }
+                    _ => (None, None),
+                }
+            }
+            finstack_quant_cashflows::builder::RateSpec::Fixed { .. } => (None, None),
+        };
+        let deterministic_forward_mode = !has_bank_discounts
+            && matches!(
+                &self.facility.draw_repay_spec,
+                DrawRepaySpec::Stochastic(spec)
+                    if spec.mc_config.as_ref().and_then(|config| config.interest_rate_process.as_ref()).is_none()
+            );
+        let deterministic_fwd = match (&self.facility.rate, deterministic_forward_mode) {
+            (finstack_quant_cashflows::builder::RateSpec::Floating(spec), true)
+                if overnight_fwd.is_none() =>
+            {
+                let market = self.market.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "Market context required for a deterministic-forward revolving-credit path"
+                            .into(),
+                    )
+                })?;
+                Some(market.get_forward(spec.forward_curve_id.as_str())?)
+            }
+            _ => None,
+        };
+        Ok(StochasticRateCurves {
+            overnight_fwd,
+            term_basis_curves,
+            deterministic_fwd,
+        })
+    }
+
+    pub(super) fn observed_fixing(
+        &self,
+        spec: &FloatingRateSpec,
+        fixing_date: Date,
+    ) -> Result<Option<f64>> {
+        let published_today = self
+            .market
+            .is_some_and(|market| market.get_fixing_published(spec.index_id.as_str(), self.as_of));
+        finstack_quant_cashflows::builder::observed_index_fixing(
+            fixing_date,
+            self.fixing_series,
+            spec.index_id.as_str(),
+            self.as_of,
+            published_today,
+        )
     }
 
     /// Create a new cashflow engine.

@@ -56,14 +56,10 @@ impl StructuredCredit {
         antithetic: Option<bool>,
         capture: Option<&CaptureRequest>,
     ) -> finstack_quant_core::Result<StochasticPricingResult> {
-        let model_config = &self.instrument_pricing_overrides.model_config;
         self.price_stochastic_with_mode(
             market,
             as_of,
-            StructuredCreditPricingMode::MonteCarlo {
-                num_paths: num_paths.or(model_config.mc_paths).unwrap_or(5_000),
-                antithetic: antithetic.or(model_config.mc_antithetic).unwrap_or(true),
-            },
+            self.resolve_mc_mode(num_paths, antithetic),
             capture,
         )
     }
@@ -97,15 +93,29 @@ impl StructuredCredit {
             })
     }
 
+    fn resolve_mc_mode(
+        &self,
+        num_paths: Option<usize>,
+        antithetic: Option<bool>,
+    ) -> StructuredCreditPricingMode {
+        const DEFAULT_MC_PATHS: usize = 5_000;
+        const DEFAULT_MC_ANTITHETIC: bool = true;
+        let model_config = &self.instrument_pricing_overrides.model_config;
+        StructuredCreditPricingMode::MonteCarlo {
+            num_paths: num_paths
+                .or(model_config.mc_paths)
+                .unwrap_or(DEFAULT_MC_PATHS),
+            antithetic: antithetic
+                .or(model_config.mc_antithetic)
+                .unwrap_or(DEFAULT_MC_ANTITHETIC),
+        }
+    }
+
     /// Monte Carlo with `model_config.mc_paths` independent estimators
     /// (minimum two, default 5,000) and `model_config.mc_antithetic` pairing
     /// (default on). Each antithetic pair counts as one estimator.
     fn default_stochastic_pricing_mode(&self) -> StructuredCreditPricingMode {
-        let model_config = &self.instrument_pricing_overrides.model_config;
-        StructuredCreditPricingMode::MonteCarlo {
-            num_paths: model_config.mc_paths.unwrap_or(5_000),
-            antithetic: model_config.mc_antithetic.unwrap_or(true),
-        }
+        self.resolve_mc_mode(None, None)
     }
 
     pub(crate) fn price_stochastic_base(
@@ -278,12 +288,29 @@ impl StructuredCredit {
                 };
         }
 
-        if !self.market_conditions.refi_rate.is_finite() {
+        if matches!(
+            &tree_config.prepay_spec,
+            StochasticPrepaySpec::RichardRoll { .. }
+        ) {
+            let mc = self.market_conditions.as_ref().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "Richard-Roll stochastic prepayment requires explicit market_conditions.refi_rate"
+                        .into(),
+                )
+            })?;
+            if !mc.refi_rate.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "refinancing rate must be finite".into(),
+                ));
+            }
+        } else if let Some(mc) = &self.market_conditions
+            && !mc.refi_rate.is_finite()
+        {
             return Err(finstack_quant_core::Error::Validation(
                 "refinancing rate must be finite".into(),
             ));
         }
-        tree_config.market_refi_rate = self.market_conditions.refi_rate;
+        tree_config.market_refi_rate = self.market_conditions.as_ref().map(|mc| mc.refi_rate);
         tree_config.seasoning_months = self.pool.seasoning_months(as_of, self.closing_date);
         tree_config.seed = self.derive_seed(as_of);
         Ok(tree_config)
@@ -393,7 +420,7 @@ impl StructuredCredit {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
-        let cashflows = (self).tranche_cashflows(tranche_id, market, as_of)?;
+        let cashflows = self.tranche_cashflows(tranche_id, market, as_of)?;
         let effective_as_of = self.resolve_pricing_as_of(market, as_of);
         self.value_tranche_cashflows(&cashflows, market, effective_as_of)
     }

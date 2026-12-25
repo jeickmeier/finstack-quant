@@ -12,7 +12,7 @@ use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
 };
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve_with_day_count;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use rust_decimal::Decimal;
 use time::macros::date;
 
@@ -66,12 +66,7 @@ fn loan() -> TermLoan {
 
 fn market() -> MarketContext {
     MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            0.03,
-            AS_OF,
-            "USD-OIS",
-            DayCount::Act365F,
-        ))
+        .insert(flat_discount("USD-OIS", AS_OF, 0.03, DayCount::Act365F))
         .expect("market")
 }
 

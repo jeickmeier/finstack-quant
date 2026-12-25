@@ -341,11 +341,19 @@ pub fn par_annuity(rate: f64, tenor_years: f64, m: f64) -> Result<f64> {
             "par_annuity requires 1 + rate / m > 0, got rate={rate}, m={m}"
         )));
     }
-    if rate.abs() < 1e-9 {
-        return Ok(tenor_years);
+    let n = tenor_years * m;
+    let x = rate / m;
+    // Match `annuity_weight`: fourth-order series avoids cancellation and the
+    // discontinuity of a hard cutoff near zero.
+    if x.abs() < 1e-3 && (n * x).abs() < 1e-3 {
+        let c1 = -(n + 1.0) / 2.0;
+        let c2 = (n + 1.0) * (n + 2.0) / 6.0;
+        let c3 = -(n + 1.0) * (n + 2.0) * (n + 3.0) / 24.0;
+        let c4 = (n + 1.0) * (n + 2.0) * (n + 3.0) * (n + 4.0) / 120.0;
+        return Ok(tenor_years * (1.0 + x * (c1 + x * (c2 + x * (c3 + x * c4)))));
     }
-    let discount = compounding_factor.powf(-tenor_years * m);
-    Ok((1.0 - discount) / rate)
+    let one_minus_discount = -(-n * x.ln_1p()).exp_m1();
+    Ok(one_minus_discount / rate)
 }
 
 /// ACT/365F year fraction from `start` to `end`, signed when payment precedes swap start.
@@ -379,7 +387,7 @@ pub(crate) fn annuity_weight(rate: f64, tenor: f64, m: f64, delay: f64) -> (f64,
     let x = rate / m;
     // Series avoids cancellation in A, A' and A'' near zero. Keep fourth
     // order so the second derivative remains accurate across the branch.
-    let (a, ap, app) = if (n * x).abs() < 1e-3 {
+    let (a, ap, app) = if x.abs() < 1e-3 && (n * x).abs() < 1e-3 {
         let c1 = -(n + 1.0) / 2.0;
         let c2 = (n + 1.0) * (n + 2.0) / 6.0;
         let c3 = -(n + 1.0) * (n + 2.0) * (n + 3.0) / 24.0;
@@ -630,6 +638,53 @@ mod tests {
         let expected = 7.794_581_142_823_394;
         assert!((a - expected).abs() < 1e-12);
         assert!(par_annuity(-2.0, 10.0, 2.0).is_err());
+    }
+
+    #[test]
+    fn short_tenor_large_rate_uses_closed_form_not_series() {
+        // Offline 50-digit Decimal references where |n * x| < 1e-3 but |x| >= 1e-3.
+        let a_pos = par_annuity(0.9, 0.001, 1.0).expect("positive short tenor");
+        assert!(
+            (a_pos - 0.000_712_942_157_812_411).abs() < 1e-15,
+            "par_annuity(0.9, 0.001, 1.0) = {a_pos}"
+        );
+        let a_neg = par_annuity(-0.5, 0.001, 1.0).expect("negative short tenor");
+        assert!(
+            (a_neg - 0.001_386_774_925_161_265).abs() < 1e-15,
+            "par_annuity(-0.5, 0.001, 1.0) = {a_neg}"
+        );
+
+        let check_rel = |label: &str, actual: (f64, f64, f64), expected: (f64, f64, f64)| {
+            for (comp, got, exp) in [
+                ("w", actual.0, expected.0),
+                ("w'", actual.1, expected.1),
+                ("w''", actual.2, expected.2),
+            ] {
+                let rel = (got - exp).abs() / exp.abs();
+                assert!(
+                    rel < 1e-12,
+                    "{label} {comp}: got {got}, expected {exp}, rel={rel}"
+                );
+            }
+        };
+        check_rel(
+            "annuity_weight(0.9, 0.001, 1.0, 0.0)",
+            annuity_weight(0.9, 0.001, 1.0, 0.0),
+            (
+                1_402.638_333_337_442_3,
+                408.702_288_709_652_74,
+                -64.296_052_773_029_23,
+            ),
+        );
+        check_rel(
+            "annuity_weight(0.9, 0.001, 1.0, 0.25)",
+            annuity_weight(0.9, 0.001, 1.0, 0.25),
+            (
+                1_194.695_708_122_391_1,
+                190.914_935_880_777_3,
+                -42.953_497_261_944_25,
+            ),
+        );
     }
 
     fn registry_index(

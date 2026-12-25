@@ -209,18 +209,34 @@ pub fn bond_future_basis(
         Some(rate) if ranked_by_repo => rate,
         _ => -row.net_basis / row.dirty_price,
     };
-    let mut cheapest = 0;
-    for index in 1..rows.len() {
-        if score(&rows[index]) > score(&rows[cheapest]) {
-            cheapest = index;
-        }
-    }
-    let ctd = rows.get_mut(cheapest).ok_or_else(|| {
-        Error::Validation(format!(
+    let Some(first) = rows.first() else {
+        return Err(Error::Validation(format!(
             "BondFuture '{}': deliverable_basket cannot be empty",
             future.id
-        ))
-    })?;
+        )));
+    };
+    let mut cheapest = 0;
+    let mut best_score = score(first);
+    if !best_score.is_finite() {
+        return Err(Error::Validation(format!(
+            "BondFuture '{}': non-finite CTD score for deliverable '{}'",
+            future.id, first.bond_id
+        )));
+    }
+    for (index, row) in rows.iter().enumerate().skip(1) {
+        let candidate = score(row);
+        if !candidate.is_finite() {
+            return Err(Error::Validation(format!(
+                "BondFuture '{}': non-finite CTD score for deliverable '{}'",
+                future.id, row.bond_id
+            )));
+        }
+        if candidate > best_score {
+            cheapest = index;
+            best_score = candidate;
+        }
+    }
+    let ctd = &mut rows[cheapest];
     ctd.is_ctd = true;
     let ctd_bond_id = ctd.bond_id.clone();
 
@@ -248,8 +264,17 @@ struct HeldBond {
 impl HeldBond {
     fn new(bond: &Bond, market: &MarketContext, as_of: Date, delivery: Date) -> Result<Self> {
         let per_100 = 100.0 / bond.notional.amount();
-        let (quote, flows) = QuoteDateContext::new_with_entitled_flows(bond, market, as_of)?;
+        let schedule = bond.full_cashflow_schedule(market, as_of)?;
+        let quote = QuoteDateContext::from_schedule(bond, &schedule, as_of)?;
         let settlement = quote.quote_date;
+        let accrued_at_delivery =
+            accrued_interest_amount(&schedule, delivery, &bond.accrual_config())?.amount();
+        let cached_bond = bond
+            .custom_cashflows
+            .is_none()
+            .then(|| bond.clone().with_custom_cashflows(schedule));
+        let flow_bond = cached_bond.as_ref().unwrap_or(bond);
+        let flows = flow_bond.pricing_dated_cashflows_at(market, as_of, settlement)?;
         let dirty = match settlement_dirty_from_quote_overrides(
             bond,
             market,
@@ -258,17 +283,22 @@ impl HeldBond {
             None,
         )? {
             Some(dirty) => dirty,
-            None => model_dirty_at_quote_date(
-                bond,
-                market,
-                as_of,
-                settlement,
-                bond.value(market, as_of)?.amount(),
-            )?,
+            None => {
+                // Option-bearing bonds reject custom_cashflows in tree/LSMC engines.
+                let value_bond = if bond.has_exercise_rights() {
+                    bond
+                } else {
+                    flow_bond
+                };
+                model_dirty_at_quote_date(
+                    bond,
+                    market,
+                    as_of,
+                    settlement,
+                    value_bond.value(market, as_of)?.amount(),
+                )?
+            }
         };
-        let schedule = bond.full_cashflow_schedule(market, as_of)?;
-        let accrued_at_delivery =
-            accrued_interest_amount(&schedule, delivery, &bond.accrual_config())?.amount();
         Ok(Self {
             settlement,
             clean: (dirty - quote.accrued_at_quote_date) * per_100,
@@ -298,6 +328,35 @@ impl HeldBond {
             gain += amount;
             financed -= amount * years(*date)?;
         }
-        Ok(Some(gain / financed))
+        if !financed.is_finite() || financed <= 0.0 {
+            return Ok(None);
+        }
+        let rate = gain / financed;
+        if !rate.is_finite() {
+            return Ok(None);
+        }
+        Ok(Some(rate))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    #[test]
+    fn implied_repo_returns_none_when_financed_is_non_positive() {
+        let held = HeldBond {
+            settlement: date!(2025 - 01 - 02),
+            clean: 10.0,
+            dirty: 10.0,
+            accrued_at_delivery: 0.0,
+            receipts: vec![(date!(2025 - 01 - 03), 20.0)],
+        };
+        assert_eq!(
+            held.implied_repo(10.0, date!(2025 - 04 - 02), DayCount::Act360)
+                .expect("ok"),
+            None
+        );
     }
 }

@@ -34,7 +34,7 @@ struct ObservedHistory {
 
 impl ObservedHistory {
     /// Redemption paid at expiry, once the last observation passed uncalled.
-    fn redemption_ratio(&self, inst: &Autocallable, s0: f64) -> Result<Option<f64>> {
+    fn redemption_ratio(&self, inst: &Autocallable, s0: Option<f64>) -> Result<Option<f64>> {
         let Some(&last) = inst
             .observation_dates
             .last()
@@ -42,6 +42,12 @@ impl ObservedHistory {
         else {
             return Ok(None);
         };
+        let s0 = s0.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Autocallable '{}' requires initial_level to compute redemption ratio",
+                inst.id
+            ))
+        })?;
         Ok(Some(inst.final_payoff_type.redemption_ratio(
             observed_level(inst, last, last)?,
             self.min_spot,
@@ -64,19 +70,16 @@ fn observed_level(inst: &Autocallable, date: Date, through: Date) -> Result<f64>
 }
 
 /// Evaluate every observation dated on or before `through` on its recorded level.
-fn observed_history(inst: &Autocallable, s0: f64, through: Date) -> Result<ObservedHistory> {
+fn observed_history(
+    inst: &Autocallable,
+    s0: Option<f64>,
+    through: Date,
+) -> Result<ObservedHistory> {
     let observed = inst
         .observation_dates
         .iter()
         .take_while(|&&date| date <= through)
         .count();
-    if observed > 0 && inst.initial_level.is_none() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Autocallable '{}' has {observed} past observation dates but no initial_level; \
-             the strike-set level is required to evaluate past barriers",
-            inst.id
-        )));
-    }
     let mut history = ObservedHistory {
         observed,
         coupons: Vec::new(),
@@ -84,6 +87,16 @@ fn observed_history(inst: &Autocallable, s0: f64, through: Date) -> Result<Obser
         min_spot: f64::INFINITY,
         unpaid_memory: 0.0,
     };
+    if observed == 0 {
+        return Ok(history);
+    }
+    let s0 = s0.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "Autocallable '{}' has {observed} past observation dates but no initial_level; \
+             the strike-set level is required to evaluate past barriers",
+            inst.id
+        ))
+    })?;
     for idx in 0..observed {
         let level = observed_level(inst, inst.observation_dates[idx], through)?;
         let payment_date = inst.payment_dates[idx];
@@ -138,8 +151,7 @@ pub(crate) fn paid_cash(
         }
         Ok(())
     };
-    // Without a strike-set level no observation has passed.
-    let s0 = inst.initial_level.unwrap_or(f64::NAN);
+    let s0 = inst.initial_level;
     let history = observed_history(inst, s0, end)?;
     for &(date, coupon) in &history.coupons {
         pay(date, coupon, true)?;
@@ -206,7 +218,7 @@ impl AutocallableMcPricer {
         // fixing: evaluating past dates against simulated spot would both
         // randomize already-known outcomes and future-value past cashflows
         // (df_ratio > 1).
-        let history = observed_history(inst, s0, as_of)?;
+        let history = observed_history(inst, inst.initial_level, as_of)?;
         let n_past = history.observed;
         let past_min_spot = history.min_spot;
         let prior_memory_coupons = history.unpaid_memory;
@@ -233,7 +245,7 @@ impl AutocallableMcPricer {
             return Ok((Money::from_model_value(pv, inst.notional.currency())?, None));
         }
 
-        if let Some(redemption_ratio) = history.redemption_ratio(inst, s0)? {
+        if let Some(redemption_ratio) = history.redemption_ratio(inst, inst.initial_level)? {
             let pv = (redemption_ratio + fixed_coupon_expiry_ratio)
                 * inst.notional.amount()
                 * discount_factor;

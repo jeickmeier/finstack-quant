@@ -93,9 +93,12 @@ pub(crate) fn resolve_fx_spot(
     context: &str,
 ) -> finstack_quant_core::Result<f64> {
     let spot = match spot_id {
-        Some(spot_id) => finstack_quant_valuations_core::metrics::scalar_numeric_value(
-            market.get_price(spot_id)?,
-        ),
+        Some(spot_id) => {
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                market.get_price(spot_id)?,
+                quote_currency,
+            )?
+        }
         None => resolve_fx_matrix_spot(market, base_currency, quote_currency, as_of, None, None)?,
     };
     if !spot.is_finite() || spot <= 0.0 {

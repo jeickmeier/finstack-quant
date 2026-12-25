@@ -735,11 +735,6 @@ pub(crate) fn pricing_trace(
     trace
 }
 
-/// Decompose an already priced discounting / hazard-rate result into per-flow rows.
-///
-/// `canonical_result` must come from the registered `model_key` pricer for
-/// `instrument`; its `as_of` is the effective valuation date and its `value`
-/// is the reconciliation target.
 /// How the cashflow exporter decomposes one instrument into dated, discounted
 /// flows.
 ///
@@ -834,6 +829,11 @@ pub struct CashflowPoolState {
     pub ending_balance: f64,
 }
 
+/// Decompose an already priced discounting / hazard-rate result into per-flow rows.
+///
+/// `canonical_result` must come from the registered `model_key` pricer for
+/// `instrument`; its `as_of` is the effective valuation date and its `value`
+/// is the reconciliation target.
 fn envelope_for_priced(
     instrument: &dyn Instrument,
     market: &MarketContext,

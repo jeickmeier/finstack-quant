@@ -136,7 +136,7 @@ mod tests {
     use finstack_quant_core::market_data::term_structures::HazardCurve;
     use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
     use finstack_quant_valuations_core::metrics::MetricId;
-    use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+    use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
     #[test]
     fn oas_and_option_metrics_share_one_solve_in_any_order() {
@@ -157,10 +157,11 @@ mod tests {
             .market_quotes
             .quoted_clean_price_pct = Some(99.0);
         let market = MarketContext::new()
-            .insert(flat_discount_curve(
-                0.04,
-                as_of,
+            .insert(flat_discount(
                 loan.discount_curve_id.as_str(),
+                as_of,
+                0.04,
+                DayCount::Act360,
             ))
             .and_then(|market| {
                 market.insert(HazardCurve::flat(

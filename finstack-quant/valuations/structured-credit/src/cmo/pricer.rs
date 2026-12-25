@@ -6,8 +6,12 @@
 #[cfg(test)]
 use super::types::CmoTranche;
 use super::types::{AgencyCmo, CmoTrancheType};
+#[cfg(test)]
 use super::waterfall::execute_waterfall_with_principal_breakdown;
-use crate::structured_credit::assumptions::CMO_COLLATERAL_DEFAULTS;
+use super::waterfall::{
+    execute_validated_waterfall_with_principal_breakdown, validate_pac_schedules,
+};
+use crate::structured_credit::assumptions::embedded_registry;
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::Result;
@@ -15,7 +19,6 @@ use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::generate_cashflows;
@@ -90,6 +93,7 @@ pub(crate) fn tranche_cashflows_on(
     let collateral_cfs = generate_cashflows(collateral, as_of, max_periods)?;
 
     let mut waterfall = cmo.waterfall.clone();
+    validate_pac_schedules(&waterfall)?;
 
     let mut tranche_cfs = Vec::new();
     cmo.reference_tranche()?;
@@ -105,7 +109,7 @@ pub(crate) fn tranche_cashflows_on(
         // The waterfall accrues on beginning IO notional and applies collateral
         // survival to that notional only after allocating this period's cash.
         let collateral_survival = collateral_survival(cf.beginning_balance, cf.ending_balance);
-        let result = execute_waterfall_with_principal_breakdown(
+        let result = execute_validated_waterfall_with_principal_breakdown(
             &mut waterfall,
             cf.scheduled_principal,
             cf.prepayment,
@@ -260,7 +264,7 @@ pub(crate) fn build_reference_tranche_schedule(
 
 /// Create assumed collateral for CMO valuation.
 fn create_assumed_collateral(cmo: &AgencyCmo, as_of: Date) -> Result<AgencyMbsPassthrough> {
-    let defaults = CMO_COLLATERAL_DEFAULTS;
+    let defaults = embedded_registry()?.cmo_collateral_defaults();
     let total_face = cmo.waterfall.total_current_face()?;
     let original_face = Money::zero(total_face.currency()).checked_sum_exact(
         cmo.waterfall
@@ -275,8 +279,7 @@ fn create_assumed_collateral(cmo: &AgencyCmo, as_of: Date) -> Result<AgencyMbsPa
     // Standard fee assumptions (annual bp).
     let servicing_fee = defaults.servicing_fee_bp;
     let guarantee_fee = defaults.guarantee_fee_bp;
-    let pass_through =
-        wac - servicing_fee / BASIS_POINTS_PER_UNIT - guarantee_fee / BASIS_POINTS_PER_UNIT;
+    let pass_through = super::types::assumed_pass_through_coupon(wac, servicing_fee, guarantee_fee);
 
     let maturity = as_of.add_months(i32::try_from(wam).map_err(|_| {
         finstack_quant_core::Error::Validation(

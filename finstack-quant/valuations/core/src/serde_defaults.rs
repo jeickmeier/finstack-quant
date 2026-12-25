@@ -18,19 +18,3 @@ pub fn day_count_act365f() -> DayCount {
 pub fn settlement_cash() -> SettlementType {
     SettlementType::Cash
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use finstack_quant_core::dates::DayCount;
-
-    #[test]
-    fn day_count_act365f_matches_enum() {
-        assert_eq!(day_count_act365f(), DayCount::Act365F);
-    }
-
-    #[test]
-    fn settlement_cash_matches_enum() {
-        assert_eq!(settlement_cash(), crate::instruments::SettlementType::Cash);
-    }
-}

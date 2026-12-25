@@ -11,8 +11,8 @@
 
 use crate::cds::CreditDefaultSwap;
 use crate::cds::pricing::{
-    coupon_periods, date_from_hazard_time, npv_full, par_legs, pv_premium_leg, pv_protection_leg,
-    risky_pv01,
+    calendar_for, coupon_periods, date_from_hazard_time, haz_t, npv_full, par_legs, pv_premium_leg,
+    pv_protection_leg, risky_pv01, settlement_date,
 };
 use crate::cds_index::{CdsIndex, IndexPricing};
 use crate::constants::credit;
@@ -22,10 +22,11 @@ use finstack_quant_cashflows::{
     CashflowProvider, ScheduleBuildOpts, schedule_from_classified_flows,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
-use finstack_quant_core::dates::{Date, DateExt};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
@@ -166,14 +167,15 @@ impl CdsIndex {
     /// Returns an error when the index fails validation, a curve is missing, or
     /// the risky-annuity denominator is near zero.
     pub fn par_spread(&self, curves: &MarketContext, as_of: Date) -> Result<f64> {
-        let mut numerator_protection_pv = 0.0;
-        let mut denominator = 0.0;
+        let mut numerator_protection_pv = NeumaierAccumulator::new();
+        let mut denominator = NeumaierAccumulator::new();
         visit_positions(self, curves, as_of, |_, cds, disc, surv| {
             let (protection, annuity) = par_legs(cds, disc, surv, as_of)?;
-            numerator_protection_pv += protection;
-            denominator += annuity * cds.notional.amount();
+            numerator_protection_pv.add(protection)?;
+            denominator.add(annuity * cds.notional.amount())?;
             Ok(())
         })?;
+        let denominator = denominator.get_total()?;
         if denominator <= credit::PAR_SPREAD_DENOM_TOLERANCE {
             return Err(Error::Validation(
                 "CDS Index par spread denominator near zero (risky annuity sum ≈ 0). \
@@ -181,7 +183,7 @@ impl CdsIndex {
                     .to_string(),
             ));
         }
-        Ok(numerator_protection_pv / denominator * BASIS_POINTS_PER_UNIT)
+        Ok(numerator_protection_pv.get_total()? / denominator * BASIS_POINTS_PER_UNIT)
     }
 
     /// Risky PV01 aggregated by pricing mode.
@@ -375,12 +377,12 @@ fn sum_f64(
     as_of: Date,
     f: impl Fn(&CreditDefaultSwap, &DiscountCurve, &Arc<HazardCurve>) -> Result<f64>,
 ) -> Result<f64> {
-    let mut total = 0.0;
+    let mut total = NeumaierAccumulator::new();
     visit_positions(index, curves, as_of, |_, cds, disc, surv| {
-        total += f(cds, disc, surv)?;
+        total.add(f(cds, disc, surv)?)?;
         Ok(())
     })?;
-    Ok(total)
+    total.get_total()
 }
 
 /// Split a per-CDS default measure over the surviving names.
@@ -501,11 +503,12 @@ fn for_each_constituent<'a>(
             )));
         }
     }
-    let sum_w: f64 = index
-        .constituents
-        .iter()
-        .map(|constituent| constituent.weight)
-        .sum();
+    let sum_w = neumaier_sum(
+        index
+            .constituents
+            .iter()
+            .map(|constituent| constituent.weight),
+    )?;
     if (sum_w - 1.0).abs() > WEIGHT_SUM_TOL {
         return Err(Error::Validation(format!(
             "CDS Index '{}' constituent weights sum to {} (expected 1.0 \
@@ -513,12 +516,13 @@ fn for_each_constituent<'a>(
             index.id, sum_w, WEIGHT_SUM_TOL
         )));
     }
-    let defaulted_sum_w: f64 = index
-        .constituents
-        .iter()
-        .filter(|constituent| constituent.defaulted)
-        .map(|constituent| constituent.weight)
-        .sum();
+    let defaulted_sum_w = neumaier_sum(
+        index
+            .constituents
+            .iter()
+            .filter(|constituent| constituent.defaulted)
+            .map(|constituent| constituent.weight),
+    )?;
     let expected_factor_max = 1.0 - defaulted_sum_w;
     if index.index_factor > expected_factor_max + INDEX_FACTOR_CONSISTENCY_TOL {
         return Err(Error::Validation(format!(
@@ -552,12 +556,13 @@ fn for_each_constituent<'a>(
     if active_count == 0 {
         return Ok(0);
     }
-    let active_sum_w: f64 = index
-        .constituents
-        .iter()
-        .filter(|constituent| !constituent.defaulted)
-        .map(|constituent| constituent.weight)
-        .sum();
+    let active_sum_w = neumaier_sum(
+        index
+            .constituents
+            .iter()
+            .filter(|constituent| !constituent.defaulted)
+            .map(|constituent| constituent.weight),
+    )?;
     let norm = if active_count != index.constituents.len() && active_sum_w > 0.0 {
         active_sum_w
     } else {
@@ -590,6 +595,7 @@ fn project_cds_flows(
     let premium_sign = cds.side.sign();
     let protection_sign = -premium_sign;
     let loss_given_default = 1.0 - cds.protection_leg.recovery_rate;
+    let settlement_calendar = calendar_for(cds)?;
 
     premiums.retain(|flow| {
         crate::cds::cash_is_eligible(flow.get_date(), as_of, cds.include_valuation_date_cashflows)
@@ -597,11 +603,7 @@ fn project_cds_flows(
     let mut prev_survival = if as_of <= survival.base_date() {
         1.0
     } else {
-        let t = survival.day_count().year_fraction(
-            survival.base_date(),
-            as_of,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
+        let t = haz_t(survival, as_of)?;
         survival.sp(t)?
     };
     let conditioning_survival = prev_survival.max(f64::EPSILON);
@@ -610,11 +612,7 @@ fn project_cds_flows(
 
     for flow in premiums {
         if matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub) {
-            let t = survival.day_count().year_fraction(
-                survival.base_date(),
-                flow.get_date(),
-                finstack_quant_core::dates::DayCountContext::default(),
-            )?;
+            let t = haz_t(survival, flow.get_date())?;
             let current_survival = survival.sp(t)?;
             let delta_default = (prev_survival - current_survival).max(0.0);
             let conditional_default = delta_default / conditioning_survival;
@@ -637,8 +635,11 @@ fn project_cds_flows(
             if delta_default > 0.0 {
                 let default_date =
                     midpoint_default_date(survival, previous_premium_date, flow.get_date())?;
-                let settlement_date =
-                    settlement_date_with_delay(default_date, cds.protection_leg.settlement_delay)?;
+                let settlement_date = settlement_date(
+                    default_date,
+                    cds.protection_leg.settlement_delay,
+                    settlement_calendar,
+                )?;
                 projected_flows.push(
                     CashFlowParams::new(
                         settlement_date,
@@ -666,36 +667,9 @@ fn project_cds_flows(
 }
 
 fn midpoint_default_date(survival: &HazardCurve, start_date: Date, end_date: Date) -> Result<Date> {
-    let t_start = survival.day_count().year_fraction(
-        survival.base_date(),
-        start_date,
-        finstack_quant_core::dates::DayCountContext::default(),
-    )?;
-    let t_end = survival.day_count().year_fraction(
-        survival.base_date(),
-        end_date,
-        finstack_quant_core::dates::DayCountContext::default(),
-    )?;
-    Ok(date_from_hazard_time(survival, 0.5 * (t_start + t_end)))
-}
-
-/// Resolve the cash-settlement date for a default occurring on
-/// `default_date`, given a business-day settlement delay.
-///
-/// `settlement_delay` is a count of *business days* (T+N per ISDA). With
-/// no holiday calendar available on this projection path, the delay is
-/// applied via [`DateExt::add_weekdays`], which advances by whole
-/// weekdays — so the result is **always a weekday**. The previous
-/// implementation converted the business-day count to calendar days via
-/// a `365 / business_days_per_year` ratio and added that as a raw
-/// `Duration`, which could land the settlement on a Saturday or Sunday.
-/// `add_weekdays` is both weekend-safe and an exact (rather than
-/// ratio-approximated) weekday count.
-fn settlement_date_with_delay(default_date: Date, settlement_delay: u16) -> Result<Date> {
-    if settlement_delay == 0 {
-        return Ok(default_date);
-    }
-    default_date.add_weekdays(i32::from(settlement_delay))
+    let t_start = haz_t(survival, start_date)?;
+    let t_end = haz_t(survival, end_date)?;
+    date_from_hazard_time(survival, 0.5 * (t_start + t_end))
 }
 
 #[cfg(test)]
@@ -1271,27 +1245,28 @@ mod tests {
         );
     }
 
-    /// Item 10: the settlement-delay fallback must never land on a weekend.
-    /// `settlement_date_with_delay` applies the business-day delay via
-    /// weekday arithmetic, so the result is always a weekday regardless of
-    /// where the default date falls.
     #[test]
-    fn settlement_delay_fallback_never_lands_on_weekend() {
+    fn settlement_delay_requires_explicit_calendar_when_positive() {
         use finstack_quant_core::dates::DateExt;
+        let weekends_only = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")
+            .expect("weekends_only calendar");
         // Cover every weekday/weekend default date across a fortnight so the
         // weekend-crossing cases are exercised.
         let start = date(2025, 1, 1); // Wednesday
         for offset in 0..14 {
             let default_date = start + time::Duration::days(offset);
             for delay in [1_u16, 2, 3, 5] {
-                let settle =
-                    settlement_date_with_delay(default_date, delay).expect("valid settlement date");
+                let err = settlement_date(default_date, delay, None)
+                    .expect_err("positive delay without calendar must fail");
+                assert!(err.to_string().contains("calendar"), "{err}");
+
+                let settle = settlement_date(default_date, delay, Some(weekends_only))
+                    .expect("valid settlement date");
                 assert!(
                     !settle.is_weekend(),
                     "settlement (default {default_date:?}, T+{delay}) must be a \
                      weekday, got {settle:?}"
                 );
-                // The settlement must be strictly after the default date.
                 assert!(
                     settle > default_date,
                     "T+{delay} settlement must follow the default date"
@@ -1301,9 +1276,30 @@ mod tests {
         // T+0 is a pass-through (same date, no business-day roll).
         let d = date(2025, 1, 4); // Saturday
         assert_eq!(
-            settlement_date_with_delay(d, 0).expect("valid settlement date"),
+            settlement_date(d, 0, None).expect("valid settlement date"),
             d,
             "T+0 settlement is a pass-through of the default date"
         );
+    }
+
+    #[test]
+    fn project_cds_flows_preserves_hazard_day_count_context() -> Result<()> {
+        let base_date = date(2025, 1, 2);
+        let as_of = date(2025, 2, 3);
+        let hazard = HazardCurve::builder("CDX.NA.IG.BUS252")
+            .base_date(base_date)
+            .currency(Currency::USD)
+            .recovery_rate(0.40)
+            .knots([(5.0, 0.02)])
+            .day_count(finstack_quant_core::dates::DayCount::Bus252)
+            .calendar_id("nyse")
+            .build()?;
+        let synthetic = CdsIndex::example()?.to_synthetic_cds()?;
+        let flows = project_cds_flows(&synthetic, &hazard, as_of)?;
+        assert!(
+            !flows.is_empty(),
+            "projected flows should succeed using the hazard curve's Bus/252 calendar context"
+        );
+        Ok(())
     }
 }

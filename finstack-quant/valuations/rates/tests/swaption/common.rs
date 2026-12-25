@@ -28,25 +28,23 @@ pub fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> F
 
 /// Build a flat discount curve with constant rate
 pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act360).unwrap()
+    finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
+        curve_id,
+        base_date,
+        rate,
+        DayCount::Act360,
+    )
 }
 
-/// Build a flat volatility surface
+/// Build a flat undated volatility surface
 pub fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
-    VolSurface::builder(vol_surface_id)
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.001, 0.25, 1.0, 5.0, 10.0, 30.0])
-        .secondary_values(&[0.001, 0.02, 0.03, 0.05, 0.07, 0.10, 0.20])
-        .row(&[vol; 7])
-        .row(&[vol; 7])
-        .row(&[vol; 7])
-        .row(&[vol; 7])
-        .row(&[vol; 7])
-        .row(&[vol; 7])
-        .build()
-        .unwrap()
+    finstack_quant_valuations_test_support::volatility::flat_vol_surface(
+        vol_surface_id,
+        &[0.001, 0.25, 1.0, 5.0, 10.0, 30.0],
+        &[0.001, 0.02, 0.03, 0.05, 0.07, 0.10, 0.20],
+        vol,
+        None,
+    )
 }
 
 /// Build a vol surface with realistic smile (lower vol for OTM puts, higher for OTM calls)

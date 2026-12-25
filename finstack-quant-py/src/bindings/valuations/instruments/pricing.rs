@@ -10,6 +10,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{extract_instrument, label, parse_label};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
+use crate::bindings::valuations::convert::DetachError;
 use crate::errors::{core_to_py, type_error};
 use finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope;
 use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
@@ -308,26 +309,6 @@ fn price_extras_from_py(
     py_to_serde(py, dict.as_any(), "PriceExtras")
 }
 
-enum PricingCallError {
-    Core(finstack_quant_core::Error),
-    Py(PyErr),
-}
-
-impl From<finstack_quant_core::Error> for PricingCallError {
-    fn from(err: finstack_quant_core::Error) -> Self {
-        Self::Core(err)
-    }
-}
-
-impl PricingCallError {
-    fn into_py(self) -> PyErr {
-        match self {
-            Self::Core(err) => core_to_py(err),
-            Self::Py(err) => err,
-        }
-    }
-}
-
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "price_instrument")]
 #[pyfunction]
 #[pyo3(signature = (instrument, market, as_of, model="default", metrics=None, extras=None))]
@@ -353,8 +334,8 @@ fn price_instrument(
                     extras.metric_pricing_overrides.as_ref(),
                     extras.instrument_pricing_overrides.as_ref(),
                 )
-                .map_err(PricingCallError::Core)?;
-            let as_of = as_of.map_err(PricingCallError::Py)?;
+                .map_err(DetachError::Core)?;
+            let as_of = as_of.map_err(DetachError::Py)?;
             finstack_quant_valuations::pricer::price_instrument(
                 &instrument,
                 market,
@@ -365,9 +346,9 @@ fn price_instrument(
                     finstack_quant_calibration::recalibration::pricing_options(),
                 ),
             )
-            .map_err(PricingCallError::Core)
+            .map_err(DetachError::Core)
         })
-        .map_err(PricingCallError::into_py)?;
+        .map_err(DetachError::into_py)?;
     Ok(PyValuationResult { inner })
 }
 
@@ -382,9 +363,9 @@ fn risk_ladder(
 ) -> PyResult<PyArrowTable> {
     let table = finstack_quant_valuations::pricer::risk_ladder(
         |shock| {
-            let result = reprice.call1((shock,)).map_err(PricingCallError::Py)?;
+            let result = reprice.call1((shock,)).map_err(DetachError::Py)?;
             let valuation = result.cast::<PyValuationResult>().map_err(|_| {
-                PricingCallError::Py(type_error("reprice must return a ValuationResult"))
+                DetachError::Py(type_error("reprice must return a ValuationResult"))
             })?;
             Ok(valuation.borrow().inner.clone())
         },
@@ -392,7 +373,7 @@ fn risk_ladder(
         shocks.as_deref(),
         step,
     )
-    .map_err(PricingCallError::into_py)?;
+    .map_err(DetachError::into_py)?;
     PyArrowTable::from_envelope(&table)
 }
 
@@ -419,8 +400,8 @@ fn standard_option_greeks<'py>(
                     extras.metric_pricing_overrides.as_ref(),
                     extras.instrument_pricing_overrides.as_ref(),
                 )
-                .map_err(PricingCallError::Core)?;
-            let as_of = as_of.map_err(PricingCallError::Py)?;
+                .map_err(DetachError::Core)?;
+            let as_of = as_of.map_err(DetachError::Py)?;
             finstack_quant_valuations::pricer::standard_option_greeks(
                 &instrument,
                 market,
@@ -430,9 +411,9 @@ fn standard_option_greeks<'py>(
                     finstack_quant_calibration::recalibration::pricing_options(),
                 ),
             )
-            .map_err(PricingCallError::Core)
+            .map_err(DetachError::Core)
         })
-        .map_err(PricingCallError::into_py)?;
+        .map_err(DetachError::into_py)?;
     let out = PyDict::new(py);
     for (metric, value) in pairs {
         out.set_item(metric, value)?;
@@ -504,18 +485,18 @@ fn instrument_cashflows(
     py.detach(|| {
         let instrument = instrument
             .into_parsed(None, None)
-            .map_err(PricingCallError::Core)?;
-        let as_of = as_of.map_err(PricingCallError::Py)?;
+            .map_err(DetachError::Core)?;
+        let as_of = as_of.map_err(DetachError::Py)?;
         finstack_quant_valuations::instruments::cashflow_export::instrument_cashflows_validated(
             instrument.lifecycle(),
             market,
             &as_of,
             model,
         )
-        .map_err(PricingCallError::Core)
+        .map_err(DetachError::Core)
     })
     .map(|inner| PyInstrumentCashflowEnvelope { inner })
-    .map_err(PricingCallError::into_py)
+    .map_err(DetachError::into_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope")]

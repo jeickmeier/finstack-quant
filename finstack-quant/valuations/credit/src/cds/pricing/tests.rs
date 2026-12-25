@@ -687,24 +687,34 @@ fn test_time_and_settlement_helpers_match_curve_and_calendar_conventions() {
     );
 
     assert_eq!(
-        date_from_hazard_time(&credit, -1.0),
+        date_from_hazard_time(&credit, -1.0).expect("finite negative time clamps"),
         credit.base_date(),
         "negative hazard times should clamp to the curve base date"
     );
     // ACT/365F maps 1.25 years to 456 whole calendar days.
-    assert_eq!(date_from_hazard_time(&credit, 1.25), date!(2026 - 04 - 02));
-
-    // 3 business days at 252 bdays/year ≈ 4.35 calendar days → rounds to 4.
-    // base_date is 2025-01-01 (Wednesday), so +4 calendar days lands on
-    // Sunday 2025-01-05; the fallback must then roll forward to the next
-    // weekday — Monday 2025-01-06 — because a settlement date is by
-    // definition a business day.
-    let fallback_settlement = settlement_date(base_date, 3, None).expect("fallback");
-    assert!(
-        !fallback_settlement.is_weekend(),
-        "fallback settlement must not land on a weekend, got {fallback_settlement:?}"
+    assert_eq!(
+        date_from_hazard_time(&credit, 1.25).expect("valid hazard time"),
+        date!(2026 - 04 - 02)
     );
-    assert_eq!(fallback_settlement, date!(2025 - 01 - 06));
+    assert!(date_from_hazard_time(&credit, f64::NAN).is_err());
+    assert!(date_from_hazard_time(&credit, f64::INFINITY).is_err());
+
+    let missing_cal_err = settlement_date(base_date, 3, None)
+        .expect_err("positive settlement_delay without calendar must fail");
+    assert!(
+        missing_cal_err.to_string().contains("calendar"),
+        "{missing_cal_err}"
+    );
+    assert_eq!(
+        settlement_date(base_date, 0, None).expect("T+0 pass-through"),
+        base_date
+    );
+    let weekends_only = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")
+        .expect("weekends_only calendar");
+    // Wednesday 2025-01-01 + 3 weekdays = Monday 2025-01-06.
+    let explicit_weekday =
+        settlement_date(base_date, 3, Some(weekends_only)).expect("weekends_only settlement");
+    assert_eq!(explicit_weekday, date!(2025 - 01 - 06));
 
     let nyse = finstack_quant_core::dates::calendar_by_id_strict("nyse").expect("nyse calendar");
     let friday =

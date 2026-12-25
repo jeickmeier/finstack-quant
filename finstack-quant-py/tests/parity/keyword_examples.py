@@ -117,6 +117,7 @@ def _instruments(calls: _Calls) -> None:
             "servicing_fee_bp": 4.0,
         },
         "waterfall_rules": {},
+        "market_conditions": {"refi_rate": 0.04},
         "stochastic_prepay_spec": {"model": "deterministic", "cpr": 0.05, "curve": "constant"},
         "stochastic_default_spec": {"model": "deterministic", "cdr": 0.01, "curve": "constant"},
         "stochastic_recovery_spec": {"type": "constant", "rate": 0.4},

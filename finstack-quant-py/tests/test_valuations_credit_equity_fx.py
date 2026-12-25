@@ -140,6 +140,7 @@ def _cds_legs() -> tuple[PremiumLegSpec, ProtectionLegSpec]:
         day_count=DayCount.ACT_360,
         coupon_bp="100",
         discount_curve_id="USD-OIS",
+        calendar_id="usny",
         date_regime="standard",
     )
     return premium, ProtectionLegSpec("CORP-HAZARD", 0.4, 3)
@@ -768,9 +769,11 @@ class TestEquityOption:
         assert price == pytest.approx(premium, abs=1e-6)
         market = _equity_market(DayCount.ACT_360, vol=0.31)
         assert option.implied_vol(market, "2024-01-15", premium) == pytest.approx(0.2, abs=1e-7)
-        for invalid in [-1.0, float("nan"), float("inf")]:
-            with pytest.raises(ValueError, match="non-negative PV"):
-                option.implied_vol(market, "2024-01-15", invalid)
+        with pytest.raises(ValueError, match="target_price to match the sign of quantity"):
+            option.implied_vol(market, "2024-01-15", -1.0)
+        for non_finite in [float("nan"), float("inf")]:
+            with pytest.raises(ValueError, match="finite PV and finite non-zero quantity"):
+                option.implied_vol(market, "2024-01-15", non_finite)
         with pytest.raises(ValueError, match="live, unexercised"):
             option.implied_vol(market, "2024-06-21", premium)
 

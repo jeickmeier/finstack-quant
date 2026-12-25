@@ -72,8 +72,6 @@ pub fn generate_cashflows(
     as_of: Date,
     max_periods: Option<u32>,
 ) -> Result<Vec<MbsCashflow>> {
-    use time::Duration;
-
     if mbs.wam_months == 0 {
         return Err(finstack_quant_core::Error::Validation(
             "WAM must be positive".to_string(),
@@ -88,10 +86,7 @@ pub fn generate_cashflows(
     // delay, so the active receivable may belong to the prior calendar month.
     let mut period_start = first_unpaid_accrual_start(mbs, as_of)?;
     if mbs.issue_date > period_start && as_of < mbs.issue_date {
-        period_start = period_start
-            .checked_add(Duration::days(32))
-            .and_then(|d| d.replace_day(1).ok())
-            .unwrap_or(period_start);
+        period_start = next_month_start(period_start);
     }
 
     let max_periods = max_periods.unwrap_or(mbs.wam_months);
@@ -445,14 +440,14 @@ fn discount_schedule(
     curve: &DiscountCurve,
     as_of: Date,
 ) -> Result<f64> {
-    let mut pv = 0.0;
+    let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
     for cf in schedule.get_flows() {
         if cf.get_date() <= as_of {
             continue;
         }
-        pv += cf.get_amount().amount() * curve.df_between_dates(as_of, cf.get_date())?;
+        pv.add(cf.get_amount().amount() * curve.df_between_dates(as_of, cf.get_date())?)?;
     }
-    Ok(pv)
+    pv.get_total()
 }
 
 /// Price an agency MBS using discounting.
@@ -464,7 +459,13 @@ pub(crate) fn price_mbs(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
-    let schedule = build_projected_schedule(mbs, as_of, Some(mbs.wam_months + 12))?;
+    let max_periods = mbs.wam_months.checked_add(12).ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "MBS '{}' wam_months ({}) overflows projection horizon",
+            mbs.id, mbs.wam_months
+        ))
+    })?;
+    let schedule = build_projected_schedule(mbs, as_of, Some(max_periods))?;
 
     if schedule.get_flows().is_empty() {
         return Ok(Money::from((0_i64, mbs.current_face.currency())));

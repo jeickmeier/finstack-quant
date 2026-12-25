@@ -19,11 +19,8 @@ pub(crate) struct DcfPricer;
 /// # Discounting basis
 ///
 /// Explicit cash flows and the terminal value always discount at the
-/// instrument's own `wacc` via `(1 + wacc)^{-t}` (the
-/// previous behavior silently switched to risk-free curve discounting when
-/// the named curve happened to be loaded, changing the PV of risky cash
-/// flows with no spread adjustment). The PV is identical whether or not
-/// `DiscountedCashFlow::discount_curve_id` is loaded in `market`.
+/// instrument's own `wacc` via `(1 + wacc)^{-t}`; market discount curves are
+/// not consulted.
 ///
 /// WACC sensitivity is reported as `custom("dcf::wacc01")`, which bumps the
 /// instrument-owned WACC rather than any market curve.

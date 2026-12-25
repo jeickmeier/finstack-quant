@@ -1156,7 +1156,7 @@ the per-variant docs before interpreting a value:
 |--------------------|-----------------|----------------------|
 | `ZSpread`          | CS01            | basis points         |
 | `Ytm`              | DV01            | basis points         |
-| `Oas`              | CS01            | basis points         |
+| `Oas`              | unavailable (no dedicated OAS sensitivity metric) | basis points |
 | `ImpliedVol`       | Vega            | vol points (1 = 1%)  |
 | `BaseCorrelation`  | Correlation01   | correlation points   |
 | `Price`            | Delta           | underlying points    |
@@ -7506,7 +7506,9 @@ class ProtectionLegSpecDict(TypedDict):
     settlement_delay: int
     """
     Business days from default to protection payment. Standard CDS pay
-    at default (zero). Spot upfront and accrued cash settle independently.
+    at default (zero). A positive delay requires an explicit
+    `premium_leg.calendar_id` (use `"weekends_only"` for weekdays only).
+    Spot upfront and accrued cash settle independently.
     """
 
 ProtectionStartConvention: TypeAlias = Literal["spot", "forward"]
@@ -21480,7 +21482,7 @@ class TermLoanDict(TypedDict):
     """
     credit_curve_id: NotRequired[Id | None]
     """
-    Optional credit curve identifier (defaults to discount_curve_id if None)
+    Optional credit curve identifier (explicit opt-in only; no fallback to `discount_curve_id`)
     """
     currency: Currency
     """
@@ -21541,8 +21543,8 @@ class TermLoanDict(TypedDict):
     quote_compounding: Compounding
     """
     Quote compounding of the discount margin, z-spread and OAS (pricing,
-    quote inversion and CS01), stated independently of `frequency`
-    (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
+    quote inversion and CS01), stated independently of `frequency`.
+    Required: there is no default.
     """
     rate: RateSpec
     """
@@ -21576,8 +21578,7 @@ class TermLoanDict(TypedDict):
     """
     Annual basis of this loan's yield quotes (yield to maturity, call and
     worst) and of its effective-interest-rate accretion, separate from the
-    coupon accrual `day_count` (resolution O11, record
-    CORE-CONVENTIONS-017 #12). Required: there is no default basis.
+    coupon accrual `day_count`. Required: there is no default basis.
     """
 
 class TrancheDict(TypedDict):
@@ -29167,9 +29168,9 @@ class AssetBackedFacilityDict(TypedDict):
     """
     Accrual convention of the facility interest and commitment fee.
     """
-    default_spec: NotRequired[DefaultModelSpec]
+    default_spec: DefaultModelSpec
     """
-    Default model specification.
+    Required deterministic default model specification.
     """
     delinquency: NotRequired[DelinquencyModel | None]
     """
@@ -29225,9 +29226,9 @@ class AssetBackedFacilityDict(TypedDict):
     """
     Metric-time pricing configuration.
     """
-    prepayment_spec: NotRequired[PrepaymentModelSpec]
+    prepayment_spec: PrepaymentModelSpec
     """
-    Prepayment model specification.
+    Required deterministic prepayment model specification.
     """
     quote_compounding: Compounding
     """
@@ -29244,9 +29245,9 @@ class AssetBackedFacilityDict(TypedDict):
     Re-advance the facility each revolving period up to the commitment
     and the borrowing base; needs asset or rep-line collateral.
     """
-    recovery_spec: NotRequired[RecoveryModelSpec]
+    recovery_spec: RecoveryModelSpec
     """
-    Recovery model specification.
+    Required deterministic recovery model specification.
     """
     revolving_end: DateWire
     """
@@ -29392,10 +29393,6 @@ class BasketDict(TypedDict):
     constituents: list[BasketConstituent]
     """
     Basket constituents (the actual holdings)
-    """
-    discount_curve_id: Id
-    """
-    Discount curve identifier for present value calculations
     """
     expense: BasketExpense
     """
@@ -30443,7 +30440,6 @@ class LeveredRealEstateEquityDict(TypedDict):
     attributes: Attributes
     """
     Attributes for tagging and scenarios.
-    Attributes for scenario selection and tagging
     """
     currency: Currency
     """
@@ -30731,9 +30727,9 @@ class StructuredCreditDict(TypedDict):
     """
     Deal classification (ABS/CLO/CMBS/RMBS).
     """
-    default_spec: NotRequired[DefaultModelSpec]
+    default_spec: DefaultModelSpec
     """
-    Default model specification.
+    Required deterministic default model specification.
     """
     delinquency: NotRequired[DelinquencyModel | None]
     """
@@ -30801,9 +30797,10 @@ class StructuredCreditDict(TypedDict):
     CMBS, at default for CLO/CBO/ABS/cards. Set explicitly to override;
     see [`Self::effective_loss_recognition`].
     """
-    market_conditions: MarketConditions
+    market_conditions: NotRequired[MarketConditions | None]
     """
-    Market conditions impacting behavior.
+    Optional market conditions; required for routes consuming `refi_rate`
+    (Richard-Roll stochastic prepayment).
     """
     maturity: DateWire
     """
@@ -30817,9 +30814,9 @@ class StructuredCreditDict(TypedDict):
     """
     Asset pool definition.
     """
-    prepayment_spec: NotRequired[PrepaymentModelSpec]
+    prepayment_spec: PrepaymentModelSpec
     """
-    Prepayment model specification.
+    Required deterministic prepayment model specification.
     """
     principal_covers_senior_interest: NotRequired[bool | None]
     """
@@ -30847,9 +30844,9 @@ class StructuredCreditDict(TypedDict):
     `None` uses the valuation date. Cashflows payable on or before settlement
     belong to the seller; model PV remains measured on the valuation date.
     """
-    recovery_spec: NotRequired[RecoveryModelSpec]
+    recovery_spec: RecoveryModelSpec
     """
-    Recovery model specification.
+    Required deterministic recovery model specification.
     """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """

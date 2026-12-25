@@ -368,7 +368,7 @@ impl TermLoanValuator {
         let mut principal_components = vec![Vec::new(); num_steps];
 
         // Identify exercise dates for snapping cashflows to exercise steps.
-        let mut exercise_dates = std::collections::HashSet::new();
+        let mut exercise_dates = std::collections::BTreeSet::new();
         if let Some(ref cs) = loan.call_schedule {
             for c in &cs.calls {
                 if c.date >= origin && c.date <= loan.maturity {
@@ -432,9 +432,10 @@ impl TermLoanValuator {
                         is_exercise,
                     )?;
                 }
-                // Signed principal cashflows: positive repayments/redemption
-                // and negative future DDTL funding legs.
-                CFKind::Amortization | CFKind::Notional => {
+                // Signed principal cashflows: positive repayments/prepayments/redemption
+                // and negative future DDTL funding legs. Zero-cash PrincipalPosting rows
+                // carry `settlement_cash = Some(0)` and book 0.0 without double-counting.
+                CFKind::Amortization | CFKind::Notional | CFKind::PrePayment => {
                     book(
                         &mut principal_vec,
                         &mut principal_components,
@@ -454,15 +455,13 @@ impl TermLoanValuator {
         let mut outstanding_events: Vec<(f64, f64)> = out_path
             .iter()
             .filter(|(d, _)| *d >= origin && *d <= loan.maturity)
-            .filter_map(|(d, amt)| {
+            .map(|(d, amt)| {
                 dc_curve
                     .year_fraction(origin, *d, DayCountContext::default())
-                    .ok()
                     .map(|t| (t, amt.amount()))
             })
-            .collect();
-        outstanding_events
-            .sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            .collect::<Result<Vec<_>>>()?;
+        outstanding_events.sort_by(|a, b| a.0.total_cmp(&b.0));
 
         let (outstanding_vec, recovery_outstanding_vec) =
             outstanding_on_time_grid(outstanding_before(origin), &outstanding_events, &time_steps);

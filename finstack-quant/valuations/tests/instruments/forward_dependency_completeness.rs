@@ -41,7 +41,12 @@ fn build_market_from_deps(
     // Use PriceCurve for commodity forward prices (not ForwardCurve which is for rates)
     for curve_id in deps.curves.forward_curves.iter() {
         market = market
-            .insert(flat_price_curve(curve_id.as_str(), as_of, 80.0, 5.0))
+            .insert(flat_price_curve(
+                curve_id.as_str(),
+                as_of,
+                80.0,
+                finstack_quant_core::dates::DayCount::Act365F,
+            ))
             .expect("insert market curve");
     }
     for dependency in &deps.volatility_dependencies {
@@ -50,6 +55,7 @@ fn build_market_from_deps(
             &[0.25, 0.5, 1.0],
             &[50.0, 75.0, 100.0],
             0.2,
+            None,
         ));
     }
     for spot_id in deps.market_scalar_ids.iter() {
@@ -107,6 +113,7 @@ fn test_spot_option_requires_calibrated_forward_curve() {
             &[0.25, 0.5, 1.0],
             &[50.0, 75.0, 100.0],
             0.2,
+            None,
         ));
     }
     for spot_id in deps.market_scalar_ids.iter() {
@@ -149,6 +156,7 @@ fn test_missing_both_forward_and_spot_fails() {
             &[0.25, 0.5, 1.0],
             &[50.0, 75.0, 100.0],
             0.2,
+            None,
         ));
     }
     // No spot price and no PriceCurve

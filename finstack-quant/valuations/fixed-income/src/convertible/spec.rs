@@ -3,6 +3,9 @@
 
 use finstack_quant_core::dates::Date;
 
+/// Upper bound on convertible soft-call observation windows (trading days).
+pub(crate) const MAX_SOFT_CALL_OBSERVATION_DAYS: u32 = 1_000;
+
 /// Share-price trigger of a convertible bond: the last sale price must be at
 /// least `threshold_pct` of the conversion price on `required_days_above` of
 /// `observation_days` consecutive trading days.
@@ -61,6 +64,12 @@ impl PriceTrigger {
         if self.observation_days == 0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "{field}.observation_days must be greater than zero"
+            )));
+        }
+        if self.observation_days > MAX_SOFT_CALL_OBSERVATION_DAYS {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{field}.observation_days ({}) exceeds maximum supported window ({MAX_SOFT_CALL_OBSERVATION_DAYS})",
+                self.observation_days,
             )));
         }
         if self.required_days_above == 0 {
@@ -338,5 +347,28 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn price_trigger_rejects_observation_days_above_limit() {
+        let too_long = PriceTrigger {
+            threshold_pct: 130.0,
+            observation_days: MAX_SOFT_CALL_OBSERVATION_DAYS + 1,
+            required_days_above: 20,
+        };
+        let err = too_long
+            .validate("soft_call_trigger")
+            .expect_err("observation_days above limit must fail");
+        assert!(
+            err.to_string().contains("exceeds maximum supported window"),
+            "unexpected error: {err}"
+        );
+
+        let at_limit = PriceTrigger {
+            threshold_pct: 130.0,
+            observation_days: MAX_SOFT_CALL_OBSERVATION_DAYS,
+            required_days_above: 20,
+        };
+        assert!(at_limit.validate("soft_call_trigger").is_ok());
     }
 }

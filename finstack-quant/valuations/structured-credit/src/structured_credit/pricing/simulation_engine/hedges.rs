@@ -38,6 +38,7 @@ pub(super) fn hedge_schedules(
     context: &MarketContext,
     as_of: Date,
 ) -> Result<Vec<HedgeSchedule>> {
+    let deal_currency = instrument.pool.get_currency();
     instrument
         .hedge_swaps
         .iter()
@@ -48,6 +49,13 @@ pub(super) fn hedge_schedules(
             for flow in schedule.get_flows() {
                 if matches!(flow.get_kind(), CFKind::Notional) {
                     continue;
+                }
+                let flow_currency = flow.get_amount().currency();
+                if flow_currency != deal_currency {
+                    return Err(finstack_quant_core::Error::CurrencyMismatch {
+                        expected: deal_currency,
+                        actual: flow_currency,
+                    });
                 }
                 *by_date.entry(flow.get_date()).or_insert(0.0) += flow.get_amount().amount();
             }
@@ -110,4 +118,64 @@ pub(super) fn period_hedge_flows(
         }
     }
     Ok(PeriodHedgeFlows { receipts, payments })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::structured_credit::types::HedgeSwap;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+    use finstack_quant_valuations_rates::irs::InterestRateSwap;
+    use time::Month;
+
+    #[test]
+    fn hedge_schedules_rejects_foreign_currency_swap_flows() {
+        use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+        let as_of = Date::from_calendar_date(2023, Month::December, 28).expect("date");
+        let disc = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (10.0, 0.70)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .day_count(DayCount::Act365F)
+            .build()
+            .expect("discount curve");
+        let fwd = ForwardCurve::builder("USD-SOFR-3M")
+            .base_date(as_of)
+            .index_tenor(finstack_quant_core::dates::Tenor::quarterly())
+            .knots([(0.0, 1.0), (10.0, 0.70)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .day_count(DayCount::Act360)
+            .build()
+            .expect("forward curve");
+        let market = MarketContext::new()
+            .insert(disc)
+            .expect("insert disc")
+            .insert(fwd)
+            .expect("insert fwd");
+
+        let mut deal = StructuredCredit::example().expect("example deal");
+        deal.pool.currency = Currency::EUR;
+        deal.hedge_swaps.push(HedgeSwap {
+            swap: InterestRateSwap::example().expect("example swap"),
+            notional: SwapNotional::Contractual,
+            priority: SwapPriority::SeniorFee,
+        });
+
+        let err = hedge_schedules(&deal, &market, as_of)
+            .expect_err("foreign-currency swap flows must fail closed");
+        assert!(
+            matches!(
+                err,
+                finstack_quant_core::Error::CurrencyMismatch {
+                    expected: Currency::EUR,
+                    actual: Currency::USD,
+                }
+            ),
+            "expected CurrencyMismatch(EUR, USD), got {err:?}"
+        );
+    }
 }

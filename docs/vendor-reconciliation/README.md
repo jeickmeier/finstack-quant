@@ -1,6 +1,6 @@
 # Vendor reconciliation on December 20, 2026
 
-**One comparison closed. Four Bloomberg comparisons remain open.** The user approved the V1 reference correction and retirement after strict verification. No other input, reference, numerical allowance or warning ceiling changed. The [warning ledger](../../finstack-quant/valuations/tests/golden/known_non_executable.json) still fails on a missing metric, stale entry, nonfinite result or larger mismatch.
+**One comparison closed. Four Bloomberg comparisons remain open.** The user approved the V1 reference correction and retirement after strict verification. No other input, reference, numerical allowance or warning ceiling changed. The [warning ledger](../../finstack-quant/valuations/tests/golden/known_benchmark_discrepancies.json) still fails on a missing metric, stale entry, nonfinite result or larger mismatch.
 
 The [comparison record](comparisons.csv) contains before and after fixture hashes, dated models, original and current targets, unrounded host observations, allowances, warning ceilings and strict verdicts. The pricing outputs below are from the Rust engine through the installed Python extension. The native CSV rounds actuals to 12 decimal places for display. Both runners test the original floating-point values. All amounts are USD unless stated otherwise.
 

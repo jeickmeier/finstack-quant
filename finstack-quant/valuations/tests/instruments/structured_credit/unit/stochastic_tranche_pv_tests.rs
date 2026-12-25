@@ -567,8 +567,19 @@ fn market_correlated_recovery_moves_equity_pv() {
     constant.credit_model.recovery_spec =
         RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
     constant
-        .enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
-        .expect("stochastic defaults");
+        .instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+    constant.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
+        constant.credit_model.prepayment_spec.clone(),
+        0.30,
+        0.15,
+    ));
+    constant.credit_model.stochastic_default_spec =
+        Some(StochasticDefaultSpec::gaussian_copula(0.20, 0.10));
+    constant.credit_model.correlation_structure =
+        Some(CorrelationStructure::flat(0.08).expect("valid correlation"));
     let mut dispersed = constant.clone();
     dispersed.credit_model.stochastic_recovery_spec = Some(
         finstack_quant_models::correlation::RecoverySpec::market_correlated(0.40, 0.30, 0.80)

@@ -4803,7 +4803,7 @@ Binding documentation MUST state the same polarity as Rust.
 Avoid asset-class-ambiguous `long`/`short` aliases for `PayReceive`; prefer
 `pay`, `receive`, or an explicit protection side.
 
-**Evidence:** [real-estate validation](finstack-quant/valuations/src/instruments/equity/real_estate/types.rs),
+**Evidence:** [real-estate validation](finstack-quant/valuations/equity/src/real_estate/types.rs),
 [retained-earnings conventions](finstack-quant/statements/src/checks/builtins/retained_earnings.rs),
 [corkscrew magnitude buckets](finstack-quant/statements-analytics/src/extensions/corkscrew/mod.rs),
 and [SA-CCR replacement cost](finstack-quant/margin/src/regulatory/sa_ccr/replacement_cost.rs)

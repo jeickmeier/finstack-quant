@@ -417,7 +417,8 @@ pub fn parse_boxed_instrument_from_json(
 /// instruments, in input order.
 ///
 /// This is the inventory counterpart of [`parse_boxed_instrument_from_json`]:
-/// the whole array is capped at [`MAX_JSON_BYTES`], parse failures carry the
+/// the whole array is capped at [`finstack_quant_core::contract::DEFAULT_MAX_BYTES`]
+/// (64 MiB), parse failures carry the
 /// same `invalid instrument envelope JSON` prefix, and every instrument is
 /// validated before it is boxed.
 ///
@@ -441,7 +442,7 @@ pub fn parse_boxed_instrument_from_json(
 pub fn parse_boxed_instruments_from_json(
     json: &str,
 ) -> finstack_quant_core::Result<Vec<Box<dyn Instrument>>> {
-    let limits = LoadLimits::default().with_max_bytes(MAX_JSON_BYTES);
+    let limits = LoadLimits::default();
     let value = parse_json_value(json.as_bytes(), &limits).map_err(instrument_load_error)?;
     let Value::Array(values) = value else {
         return Err(Error::Validation(

@@ -233,7 +233,7 @@ getters!(JsFxForward, "FxForward", |i| {
         /// @returns The booked election as a tagged object.
         spot_basis as spotBasis: "generated.valuations.FxForward['spot_basis']" => json(i.spot_basis),
         /// Canonical model key used when `model="default"` is passed to `price`.
-        /// @returns Registered model key such as `"hazard_rate"` or `"black76"`.
+        /// @returns Registered model key, `"discounting"`.
         default_model as defaultModel: "string" => text(Instrument::default_model(i)),
         /// Base (foreign) currency; the notional currency.
         /// @returns The base currency.
@@ -384,7 +384,7 @@ getters!(JsFxOption, "FxOption", |i| {
         /// @returns The booked election as a tagged object.
         spot_basis as spotBasis: "generated.valuations.FxOption['spot_basis']" => json(i.spot_basis),
         /// Canonical model key used when `model="default"` is passed to `price`.
-        /// @returns Registered model key such as `"hazard_rate"` or `"black76"`.
+        /// @returns Registered model key, `"black76"`.
         default_model as defaultModel: "string" => text(Instrument::default_model(i)),
         /// Base (foreign) currency; the notional currency.
         /// @returns The base currency.

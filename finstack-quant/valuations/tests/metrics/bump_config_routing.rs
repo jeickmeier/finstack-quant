@@ -113,10 +113,13 @@ fn equity_market(as_of: Date) -> MarketContext {
     MarketContext::new()
         .insert(flat_discount_with_tenor("USD-OIS", as_of, EQ_RATE, 5.0))
         .expect("insert market curve")
-        .insert_surface(
-            flat_vol_surface("EQUITY-VOL", &expiries, &strikes, EQ_VOL)
-                .with_expiry_clock(act365f_clock(as_of)),
-        )
+        .insert_surface(flat_vol_surface(
+            "EQUITY-VOL",
+            &expiries,
+            &strikes,
+            EQ_VOL,
+            Some(act365f_clock(as_of)),
+        ))
         .insert_price(
             "EQUITY-SPOT",
             MarketScalar::unitless(EQ_SPOT).expect("valid scalar"),
@@ -308,7 +311,13 @@ fn fx_fixture_with_strike(
         .expect("insert market curve")
         .insert(flat_discount_with_tenor("EUR-OIS", as_of, 0.02, 5.0))
         .expect("insert market curve")
-        .insert_surface(flat_vol_surface("EURUSD-VOL", &expiries, &strikes, FX_VOL));
+        .insert_surface(flat_vol_surface(
+            "EURUSD-VOL",
+            &expiries,
+            &strikes,
+            FX_VOL,
+            None,
+        ));
     let opt = fx_option_european_call(
         "FX-ROUTING",
         Currency::EUR,
@@ -548,7 +557,13 @@ fn barrier_fixture() -> (FxBarrierOption, MarketContext, Date) {
         .expect("insert market curve")
         .insert(flat_discount_with_tenor("EUR-OIS", as_of, 0.01, 5.0))
         .expect("insert market curve")
-        .insert_surface(flat_vol_surface("EURUSD-VOL", &expiries, &strikes, 0.15))
+        .insert_surface(flat_vol_surface(
+            "EURUSD-VOL",
+            &expiries,
+            &strikes,
+            0.15,
+            None,
+        ))
         .insert_price(
             "EURUSD-SPOT",
             MarketScalar::unitless(1.10).expect("valid scalar"),

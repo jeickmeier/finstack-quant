@@ -204,9 +204,9 @@ impl EquityOptionPdePricer {
         };
 
         // Grid: span both ln(spot) and ln(strike), including deterministic
-        // drift as well as a 5σ√t margin even when volatility is very small,
-        // concentrated near the strike (payoff kink).
-        let spread = 5.0 * sigma * t.sqrt() + ((r - q) * t).abs();
+        // drift as well as a 5σ√t + σ²t/2 margin even when volatility is very
+        // small, concentrated near the strike (payoff kink).
+        let spread = log_spot_domain_spread(sigma, r, q, t);
         let ln_spot = spot.ln();
         let ln_strike = inst.strike.ln();
         let x_min = ln_spot.min(ln_strike) - spread;
@@ -316,6 +316,10 @@ fn deterministic_price(
     price
 }
 
+fn log_spot_domain_spread(sigma: f64, r: f64, q: f64, t: f64) -> f64 {
+    5.0 * sigma * t.sqrt() + ((r - q) * t).abs() + 0.5 * sigma * sigma * t
+}
+
 impl Pricer for EquityOptionPdePricer {
     fn key(&self) -> PricerKey {
         PricerKey::new(InstrumentType::EquityOption, ModelKey::PdeCrankNicolson1D)
@@ -407,5 +411,52 @@ mod tests {
             );
             assert!(fine_error < 5e-4, "vol={volatility}: error={fine_error}");
         }
+    }
+
+    #[test]
+    fn log_spot_domain_spread_includes_half_variance_term() {
+        // ADR 09 §3: 5w + |(r - q)T| + w^2/2 with w = 0.5 * sqrt(4) = 1.0 gives 5.62.
+        let spread = log_spot_domain_spread(0.5, 0.05, 0.02, 4.0);
+        assert!((spread - 5.62).abs() < 1e-12, "spread={spread}");
+
+        let as_of = date!(2025 - 01 - 06);
+        let mut option = EquityOption::example().unwrap();
+        option.expiry = as_of + Duration::days(1460); // 4.0 Act365F years
+        option.strike = 100.0;
+        option.quantity = 1.0;
+        option.div_yield_id = Some("DIV".into());
+        option.instrument_pricing_overrides = option
+            .instrument_pricing_overrides
+            .with_implied_volatility(0.5);
+        let curve = DiscountCurve::builder(option.discount_curve_id.clone())
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (4.0, 0.818_730_753_077_981_8)])
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap();
+        let market = MarketContext::new()
+            .insert(curve)
+            .expect("insert market curve")
+            .insert_price(
+                option.spot_id.as_str(),
+                MarketScalar::unitless(100.0).expect("valid scalar"),
+            )
+            .insert_price("DIV", MarketScalar::unitless(0.02).expect("valid scalar"));
+
+        // Offline Black-Scholes reference: S=K=100, r=5%, q=2%, sigma=50%, T=4.0.
+        let reference = 38.789_286_012_359;
+        let price = EquityOptionPdePricer {
+            space_points: 200,
+            time_steps: 100,
+        }
+        .price_internal(&option, &market, as_of)
+        .expect("pde price")
+        .amount();
+        assert!(
+            (price - reference).abs() < 1e-2,
+            "price={price}, reference={reference}"
+        );
     }
 }

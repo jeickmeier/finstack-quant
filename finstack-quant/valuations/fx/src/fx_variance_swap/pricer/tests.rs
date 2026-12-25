@@ -737,3 +737,26 @@ fn residual_payment_before_completion_rejected_by_fx_vega() {
     assert!(VarianceVegaCalculator.calculate(&mut ctx).is_err());
     assert!(VegaCalculator.calculate(&mut ctx).is_err());
 }
+
+#[test]
+fn one_sided_strike_grid_returns_validation_error() {
+    let swap = contract(YEAR, TWO_YEARS, OPEN, Tenor::annual());
+    let one_sided = VolSurface::builder("EURUSD-VOL")
+        .expiries(&[1.0, 2.0])
+        .secondary_values(&[1.20, 1.25, 1.30])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.20, 0.20, 0.20])
+        .row(&[0.20, 0.20, 0.20])
+        .build()
+        .expect("surface");
+    let market = zero_rate_market(OPEN, 0.20).insert_surface(one_sided);
+    let err = swap
+        .value(&market, OPEN)
+        .expect_err("one-sided strike grid must fail");
+    assert!(
+        matches!(err, finstack_quant_core::Error::Validation(ref msg) if msg.contains("Carr-Madan replication failed")),
+        "{err:?}"
+    );
+}

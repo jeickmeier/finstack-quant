@@ -257,7 +257,7 @@ impl ForwardCdsContext {
     ) -> Result<Self> {
         let schedule = prepare(option, cds, disc, as_of)?;
         let exercise = Exercise::resolve(option, &schedule, sigma)?;
-        Self::from_schedule(option, disc, surv, schedule, as_of, exercise)
+        Self::with_shared_schedule(option, disc, surv, Arc::new(schedule), as_of, exercise)
     }
 
     pub(crate) fn with_shared_schedule(
@@ -265,98 +265,6 @@ impl ForwardCdsContext {
         disc: &DiscountCurve,
         surv: &HazardCurve,
         schedule: Arc<Schedule>,
-        as_of: Date,
-        exercise: Exercise,
-    ) -> Result<Self> {
-        let Exercise {
-            strike_cash,
-            sigma,
-            coupon,
-        } = exercise;
-        if !(0.0..=crate::cds_option::types::MAX_IMPLIED_VOL).contains(&sigma) {
-            return Err(Error::Validation(
-                "CDS option volatility must be in [0, 5]".into(),
-            ));
-        }
-        let lgd = 1.0 - option.recovery_rate;
-        if !(lgd > 0.0 && lgd <= 1.0) {
-            return Err(Error::Validation(
-                "CDS option recovery must be in [0, 1)".into(),
-            ));
-        }
-        let df_to_settlement = disc.df_between_dates(
-            as_of,
-            option.exercise_settlement_date.unwrap_or(option.expiry),
-        )?;
-        let (survival_to_expiry, front_end_protection) = front_end(option, disc, surv, as_of)?;
-        let legs = schedule.value(surv)?;
-        let expiry_in_settlement = if option.is_cdx_market() {
-            schedule.settlement_df.recip()
-        } else {
-            1.0
-        };
-        let (states, no_default_annuity, max_protection) = if option.is_cdx_market() {
-            let horizon = (option.underlying_maturity - option.expiry).whole_days() as f64 / 360.0;
-            let ratio = disc.df_between_dates(option.expiry, option.underlying_maturity)?;
-            let log_discount = -ratio.ln();
-            (
-                SpreadStates::CdxMarket {
-                    horizon,
-                    log_discount,
-                    expiry_in_settlement,
-                },
-                expiry_in_settlement * horizon * survival_integral(log_discount),
-                lgd * expiry_in_settlement * ratio.max(1.0),
-            )
-        } else {
-            let annuity = schedule.no_default_annuity;
-            let bound = schedule.max_protection;
-            (SpreadStates::Dated(schedule), annuity, bound)
-        };
-        Ok(Self {
-            lgd,
-            t_expiry: option.time_to_expiry(as_of)?,
-            sigma,
-            df_to_settlement,
-            survival_to_expiry,
-            forward_par_spread: legs.protection / legs.annuity,
-            bootstrapped_l_at_expiry: legs.annuity,
-            states,
-            no_default_annuity,
-            max_protection,
-            coupon,
-            strike: option.strike,
-            strike_cash: strike_cash * expiry_in_settlement,
-            option_type: option.option_type,
-            scale: if option.underlying_is_index {
-                option.index_factor
-            } else {
-                1.0
-            },
-            realized_loss: option.realized_loss * expiry_in_settlement,
-            front_end_protection,
-            is_index: option.underlying_is_index,
-            knockout: option.knockout,
-        })
-    }
-
-    pub(crate) fn with_exercise(
-        option: &CdsOption,
-        disc: &DiscountCurve,
-        surv: &HazardCurve,
-        cds: &CreditDefaultSwap,
-        as_of: Date,
-        exercise: Exercise,
-    ) -> Result<Self> {
-        let schedule = prepare(option, cds, disc, as_of)?;
-        Self::with_shared_schedule(option, disc, surv, Arc::new(schedule), as_of, exercise)
-    }
-
-    fn from_schedule(
-        option: &CdsOption,
-        disc: &DiscountCurve,
-        surv: &HazardCurve,
-        schedule: Schedule,
         as_of: Date,
         exercise: Exercise,
     ) -> Result<Self> {
@@ -408,7 +316,7 @@ impl ForwardCdsContext {
         } else {
             let annuity = schedule.no_default_annuity;
             let bound = schedule.max_protection;
-            (SpreadStates::Dated(Arc::new(schedule)), annuity, bound)
+            (SpreadStates::Dated(schedule), annuity, bound)
         };
         Ok(Self {
             lgd,
@@ -435,6 +343,18 @@ impl ForwardCdsContext {
             is_index: option.underlying_is_index,
             knockout: option.knockout,
         })
+    }
+
+    pub(crate) fn with_exercise(
+        option: &CdsOption,
+        disc: &DiscountCurve,
+        surv: &HazardCurve,
+        cds: &CreditDefaultSwap,
+        as_of: Date,
+        exercise: Exercise,
+    ) -> Result<Self> {
+        let schedule = prepare(option, cds, disc, as_of)?;
+        Self::with_shared_schedule(option, disc, surv, Arc::new(schedule), as_of, exercise)
     }
 
     /// Protection buyer sign for a payer or receiver.
@@ -557,6 +477,22 @@ impl ForwardCdsContext {
         -self.coupon * self.no_default_annuity
     }
 
+    fn payoff_bounds(&self) -> (f64, f64, f64) {
+        let lo = self.intrinsic(self.zero_mark());
+        let hi = self.intrinsic(self.max_protection);
+        (lo, hi, lo.max(hi))
+    }
+
+    fn intrinsic_payoff(&self, target: f64) -> f64 {
+        self.discounted_payoff(self.intrinsic(target).max(0.0))
+    }
+
+    fn initial_log_m_guess(&self, target: f64) -> f64 {
+        // Start near the implied spread at the no-default annuity. Extreme
+        // floating-point spreads need not admit a dated par conversion.
+        ((target - self.zero_mark()) / self.no_default_annuity).ln()
+    }
+
     /// Shift today's forward PV per original notional, holding fixed the
     /// exercise payment, volatility and shape of the spread-to-cash map.
     pub(crate) fn price_with_forward_shift(&self, shift_pv: f64) -> Result<f64> {
@@ -623,9 +559,7 @@ pub fn calibrate_lognormal_mean(ctx: &ForwardCdsContext) -> Result<f64> {
         Ok((value - target) / scale)
     };
     let solver = BrentSolver::new(1e-12, 100)?;
-    // Start near the implied spread at the no-default annuity. Extreme
-    // floating-point spreads need not admit a dated par conversion.
-    let guess = ((target - ctx.zero_mark()) / ctx.no_default_annuity).ln();
+    let guess = ctx.initial_log_m_guess(target);
     let log_m = solver.solve(residual, guess, -744.0, 709.0, 0.25, 6)?;
     let m = log_m.exp();
     let error = residual(m.ln())?.abs() + INTEGRATION_BUDGET + TAIL;
@@ -662,6 +596,31 @@ fn exercise_crossings(exercise: impl Fn(f64) -> Result<f64>) -> Result<Vec<f64>>
     Ok(splits)
 }
 
+struct LogSpreadJacobian {
+    spread: f64,
+    annuity: f64,
+    d_lns_dx: f64,
+}
+
+fn log_spread_and_jacobian(schedule: &Schedule, h: f64) -> Option<LogSpreadJacobian> {
+    let (legs, dp_dh, da_dh) = schedule.flat_legs_with_deriv(h);
+    if !legs.protection.is_finite()
+        || !legs.annuity.is_finite()
+        || legs.annuity <= 0.0
+        || legs.protection <= 0.0
+    {
+        return None;
+    }
+    let spread = legs.protection / legs.annuity;
+    let ds_dh = (dp_dh * legs.annuity - legs.protection * da_dh) / (legs.annuity * legs.annuity);
+    let d_lns_dx = (h / spread) * ds_dh;
+    Some(LogSpreadJacobian {
+        spread,
+        annuity: legs.annuity,
+        d_lns_dx,
+    })
+}
+
 struct LogHazardNode {
     weight_d_lns_dx: f64,
     log_spread: f64,
@@ -691,29 +650,17 @@ fn build_dated_log_hazard_nodes(
         finstack_quant_core::math::integration::gauss_legendre_grid(x_lo, x_hi, 16, 16).ok()?;
     let mut nodes = Vec::with_capacity(grid.len());
     for (x, weight) in grid {
-        let h = x.exp();
-        let (legs, dp_dh, da_dh) = schedule.flat_legs_with_deriv(h);
-        if !legs.protection.is_finite()
-            || !legs.annuity.is_finite()
-            || legs.annuity <= 0.0
-            || legs.protection <= 0.0
-        {
+        let jac = log_spread_and_jacobian(schedule, x.exp())?;
+        if !jac.d_lns_dx.is_finite() || jac.d_lns_dx <= 0.0 {
             return None;
         }
-        let s = legs.protection / legs.annuity;
-        let ds_dh =
-            (dp_dh * legs.annuity - legs.protection * da_dh) / (legs.annuity * legs.annuity);
-        let d_lns_dx = (h / s) * ds_dh;
-        if !d_lns_dx.is_finite() || d_lns_dx <= 0.0 {
-            return None;
-        }
-        let swap_value = (s - coupon) * legs.annuity;
+        let swap_value = (jac.spread - coupon) * jac.annuity;
         if !swap_value.is_finite() || swap_value.abs() > scale * 1.01 {
             return None;
         }
         nodes.push(LogHazardNode {
-            weight_d_lns_dx: weight * d_lns_dx,
-            log_spread: s.ln(),
+            weight_d_lns_dx: weight * jac.d_lns_dx,
+            log_spread: jac.spread.ln(),
             swap_value,
         });
     }
@@ -729,23 +676,21 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
     }
     let target = ctx.checked_target()?;
     if target <= ctx.zero_mark() {
-        return Ok(Some(ctx.discounted_payoff(ctx.intrinsic(target).max(0.0))));
+        return Ok(Some(ctx.intrinsic_payoff(target)));
     }
-    let lo = ctx.intrinsic(ctx.zero_mark());
-    let hi = ctx.intrinsic(ctx.max_protection);
-    let bound = lo.max(hi);
+    let (lo, hi, bound) = ctx.payoff_bounds();
     if bound <= 0.0 {
         return Ok(Some(ctx.discounted_payoff(0.0)));
     }
     if lo.min(hi) >= 0.0 {
-        return Ok(Some(ctx.discounted_payoff(ctx.intrinsic(target).max(0.0))));
+        return Ok(Some(ctx.intrinsic_payoff(target)));
     }
     let scale = (-ctx.zero_mark()).max(ctx.max_protection);
     let width = ctx.sigma * ctx.t_expiry.sqrt();
     if width <= 0.0 || !width.is_finite() {
         return Ok(None);
     }
-    let guess_log_m = ((target - ctx.zero_mark()) / ctx.no_default_annuity).ln();
+    let guess_log_m = ctx.initial_log_m_guess(target);
     if !guess_log_m.is_finite() {
         return Ok(None);
     }
@@ -851,11 +796,11 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
             return Ok(None);
         };
         let mid_val = ctx.intrinsic(mid_swap);
-        return Ok(Some(ctx.discounted_payoff(if mid_val > 0.0 {
-            ctx.intrinsic(target).max(0.0)
+        return Ok(Some(if mid_val > 0.0 {
+            ctx.intrinsic_payoff(target)
         } else {
-            0.0
-        })));
+            ctx.discounted_payoff(0.0)
+        }));
     }
     let z_star = splits[0];
     let log_s_star = location + width * z_star;
@@ -890,21 +835,17 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
         let budget = (INTEGRATION_BUDGET * 0.1) * (right - left) / span;
         let Ok(val) = gauss_legendre_integrate_adaptive(
             |x| {
-                let h = x.exp();
-                let (legs, dp_dh, da_dh) = schedule.flat_legs_with_deriv(h);
-                if legs.annuity <= 0.0 || legs.protection <= 0.0 {
+                let Some(jac) = log_spread_and_jacobian(schedule, x.exp()) else {
                     return Ok(0.0);
-                }
-                let s = legs.protection / legs.annuity;
-                let z = (s.ln() - location) * inv_w;
+                };
+                let z = (jac.spread.ln() - location) * inv_w;
                 if z.abs() > LIMIT {
                     return Ok(0.0);
                 }
-                let ds_dh = (dp_dh * legs.annuity - legs.protection * da_dh)
-                    / (legs.annuity * legs.annuity);
-                let d_lns_dx = (h / s) * ds_dh;
-                let payoff = ctx.intrinsic((s - ctx.coupon) * legs.annuity).max(0.0);
-                Ok((payoff / bound) * d_lns_dx * inv_w * norm_pdf_unchecked(z))
+                let payoff = ctx
+                    .intrinsic((jac.spread - ctx.coupon) * jac.annuity)
+                    .max(0.0);
+                Ok((payoff / bound) * jac.d_lns_dx * inv_w * norm_pdf_unchecked(z))
             },
             left,
             right,
@@ -934,14 +875,12 @@ pub fn price_with_calibrated_mean(ctx: &ForwardCdsContext, m: f64, t_expiry: f64
         ));
     }
     let width = ctx.sigma * t_expiry.sqrt();
-    let lo = ctx.intrinsic(ctx.zero_mark());
-    let hi = ctx.intrinsic(ctx.max_protection);
-    let bound = lo.max(hi);
+    let (lo, hi, bound) = ctx.payoff_bounds();
     if bound <= 0.0 {
         return Ok(ctx.discounted_payoff(0.0));
     }
     if lo.min(hi) >= 0.0 || width == 0.0 || m == 0.0 {
-        return Ok(ctx.discounted_payoff(ctx.intrinsic(ctx.checked_target()?).max(0.0)));
+        return Ok(ctx.intrinsic_payoff(ctx.checked_target()?));
     }
     let location = m.ln() - 0.5 * width * width;
     let exercise = |z: f64| -> Result<f64> {

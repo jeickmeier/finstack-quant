@@ -16,29 +16,19 @@
 //! - RangeAccrual (Delta, Vega)
 
 mod tests {
-    // Imports are only used when `slow` feature is enabled, so allow unused warnings
     use finstack_quant_core::currency::Currency;
-    #[allow(unused_imports)]
     use finstack_quant_core::dates::{Date, DayCount};
-    #[allow(unused_imports)]
     use finstack_quant_core::market_data::context::MarketContext;
-    #[allow(unused_imports)]
     use finstack_quant_core::market_data::scalars::MarketScalar;
-    #[allow(unused_imports)]
     use finstack_quant_core::market_data::surfaces::{
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
-    #[allow(unused_imports)]
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    #[allow(unused_imports)]
     use finstack_quant_core::money::Money;
-    #[allow(unused_imports)]
     use finstack_quant_core::types::BarrierType;
     use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
     use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
-    #[allow(unused_imports)]
     use finstack_quant_models::types::OptionType;
-    #[allow(unused_imports)]
     use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::instruments::equity::autocallable::Autocallable;
     use finstack_quant_valuations::instruments::exotics::asian_option::AsianOption;
@@ -46,17 +36,12 @@ mod tests {
     use finstack_quant_valuations::instruments::exotics::lookback_option::{
         LookbackOption, LookbackType,
     };
-    #[allow(unused_imports)]
     use finstack_quant_valuations::metrics::{MetricContext, MetricId};
-    #[allow(unused_imports)]
     use finstack_quant_valuations::pricer::STANDARD;
-    #[allow(unused_imports)]
     use std::sync::Arc;
-    #[allow(unused_imports)]
     use time::macros::date;
 
     /// Helper to create a standard equity market context for MC pricing tests
-    #[allow(dead_code)] // Only used when slow feature is enabled
     fn create_mc_market(as_of: Date, spot: f64, vol: f64, rate: f64) -> MarketContext {
         let disc_curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
@@ -101,7 +86,6 @@ mod tests {
     }
 
     /// Run a metric calculation multiple times and verify all results are identical
-    #[allow(dead_code)] // Only used when slow feature is enabled
     fn test_metric_determinism<I: Instrument + Clone + 'static>(
         instrument: I,
         market: &MarketContext,

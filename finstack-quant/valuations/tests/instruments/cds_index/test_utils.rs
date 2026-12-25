@@ -221,16 +221,4 @@ pub(super) fn metric_value(
     value
 }
 
-/// Assert money values are approximately equal (within tolerance)
-pub fn assert_money_approx_eq(actual: Money, expected: Money, tolerance: f64, message: &str) {
-    assert_eq!(actual.currency(), expected.currency());
-    let diff = (actual.amount() - expected.amount()).abs();
-    assert!(
-        diff <= tolerance,
-        "{}: expected {}, got {} (diff: {})",
-        message,
-        expected.amount(),
-        actual.amount(),
-        diff
-    );
-}
+pub use finstack_quant_valuations_test_support::assertions::assert_money_approx_eq;

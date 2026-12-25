@@ -4,6 +4,4 @@
 pub mod greeks;
 pub mod options;
 pub mod trs;
-#[allow(dead_code)]
-#[path = "../../../fixed-income/tests/support/trs_market.rs"]
-pub mod trs_market;
+pub use finstack_quant_valuations_test_support::trs_market;

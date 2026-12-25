@@ -508,7 +508,7 @@ export type BreakevenMode = "linear" | "iterative";
  * |--------------------|-----------------|----------------------|
  * | `ZSpread`          | CS01            | basis points         |
  * | `Ytm`              | DV01            | basis points         |
- * | `Oas`              | CS01            | basis points         |
+ * | `Oas`              | unavailable (no dedicated OAS sensitivity metric) | basis points |
  * | `ImpliedVol`       | Vega            | vol points (1 = 1%)  |
  * | `BaseCorrelation`  | Correlation01   | correlation points   |
  * | `Price`            | Delta           | underlying points    |
@@ -8676,9 +8676,9 @@ export interface AssetBackedFacility {
    */
   day_count?: DayCount;
   /**
-   * Default model specification.
+   * Required deterministic default model specification.
    */
-  default_spec?: DefaultModelSpec;
+  default_spec: DefaultModelSpec;
   /**
    * Optional roll-rate delinquency model with servicer advancing and loan
    * modification. Asset and rep-line pools only: the default model then
@@ -8734,9 +8734,9 @@ export interface AssetBackedFacility {
    */
   metric_pricing_overrides?: MetricPricingOverrides;
   /**
-   * Prepayment model specification.
+   * Required deterministic prepayment model specification.
    */
-  prepayment_spec?: PrepaymentModelSpec;
+  prepayment_spec: PrepaymentModelSpec;
   /**
    * Quote compounding of the facility's spread (z-spread CS01), stated
    * independently of `frequency` (record CORE-CONVENTIONS-007 #9, O6).
@@ -8753,9 +8753,9 @@ export interface AssetBackedFacility {
    */
   readvance_to_borrowing_base?: boolean;
   /**
-   * Recovery model specification.
+   * Required deterministic recovery model specification.
    */
-  recovery_spec?: RecoveryModelSpec;
+  recovery_spec: RecoveryModelSpec;
   /**
    * Scheduled end of the revolving period.
    */
@@ -11331,7 +11331,7 @@ export interface TermLoan {
    */
   covenants?: TermLoanCovenantEvents | null;
   /**
-   * Optional credit curve identifier (defaults to discount_curve_id if None)
+   * Optional credit curve identifier (explicit opt-in only; no fallback to `discount_curve_id`)
    */
   credit_curve_id?: Id | null;
   /**
@@ -11392,8 +11392,8 @@ export interface TermLoan {
   prepayment_application_order?: PrepaymentApplicationOrder;
   /**
    * Quote compounding of the discount margin, z-spread and OAS (pricing,
-   * quote inversion and CS01), stated independently of `frequency`
-   * (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
+   * quote inversion and CS01), stated independently of `frequency`.
+   * Required: there is no default.
    */
   quote_compounding: Compounding;
   /**
@@ -11427,8 +11427,7 @@ export interface TermLoan {
   /**
    * Annual basis of this loan's yield quotes (yield to maturity, call and
    * worst) and of its effective-interest-rate accretion, separate from the
-   * coupon accrual `day_count` (resolution O11, record
-   * CORE-CONVENTIONS-017 #12). Required: there is no default basis.
+   * coupon accrual `day_count`. Required: there is no default basis.
    */
   yield_basis: YieldBasis;
 }
@@ -12585,10 +12584,6 @@ export interface Basket {
    * Basket constituents (the actual holdings)
    */
   constituents: BasketConstituent[];
-  /**
-   * Discount curve identifier for present value calculations
-   */
-  discount_curve_id: Id;
   /**
    * Explicit accrued expense election at the valuation cut.
    */

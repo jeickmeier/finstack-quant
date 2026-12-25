@@ -24,9 +24,6 @@
       },
       "hedge_swaps": [],
       "id": "CLO-EXAMPLE",
-      "market_conditions": {
-        "refi_rate": 0.04
-      },
       "maturity": "2034-01-01",
       "pool": {
         "assets": [

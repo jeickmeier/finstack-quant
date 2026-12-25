@@ -14,8 +14,8 @@ use finstack_quant_valuations_core::{
     instruments::Instrument, metrics::MetricId, pricer::PricingError,
 };
 use finstack_quant_valuations_fx::fx_spot::{FxSpot, FxSpotBuilder};
+pub use finstack_quant_valuations_test_support::date::date as d;
 use std::sync::Arc;
-use time::Month;
 
 /// Supply only USD crosses. The production matrix owns inversion and triangulation.
 fn usd_matrix() -> FxMatrix {
@@ -28,11 +28,6 @@ fn usd_matrix() -> FxMatrix {
         ])
         .expect("USD crosses");
     FxMatrix::new(Arc::new(provider), Some(Currency::USD))
-}
-
-/// Helper to create Date from year, month, day
-pub fn d(year: i32, month: u8, day: u8) -> Date {
-    Date::from_calendar_date(year, Month::try_from(month).unwrap(), day).unwrap()
 }
 
 /// Standard test date

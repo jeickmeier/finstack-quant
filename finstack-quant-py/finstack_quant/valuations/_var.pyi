@@ -1,4 +1,4 @@
-"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/instruments/var.rs``."""
+"""Stub declarations mirroring ``finstack-quant-py/src/bindings/valuations/var.rs``."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def calculate_var(
     history: MarketHistory | dict[str, Any],
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
     config: VarConfig | None = None,
-    model: str = "default",
+    model: str | None = None,
 ) -> VarResult:
     """
     Historical VaR and expected shortfall of a list of instruments.
@@ -55,9 +55,9 @@ def calculate_var(
         ``reporting_currency`` (required for mixed-currency or empty portfolios).
         ``None`` uses Rust ``VarConfig::default()``: 95%, full revaluation,
         natural currency.
-    model : str, default "default"
-        ``"default"`` (each instrument's canonical pricing path) or one model
-        key from :func:`list_models` applied to every instrument.
+    model : str | None, default None
+        ``None`` or ``"default"`` (each instrument's canonical pricing path) or
+        one model key from :func:`list_models` applied to every instrument.
 
     Returns
     -------

@@ -160,36 +160,46 @@ impl BondValuator {
             }
             Ok(event_df / step_df)
         };
+        let book_flow_on_grid = |vec: &mut [f64],
+                                 components: &mut [Vec<(f64, f64)>],
+                                 date: Date,
+                                 amount: f64,
+                                 time_frac: f64|
+         -> Result<()> {
+            let raw_clamped = Self::fractional_step(&time_steps, time_frac);
+            let event_df = eval_event_df(date, time_frac)?;
+            if exercise_dates.binary_search(&date).is_ok() {
+                let step = Self::nearest_step(&time_steps, time_frac);
+                let adjusted = amount * scale_to_step(step, event_df)?;
+                vec[step] += adjusted;
+                components[step].push((adjusted, time_frac - time_steps[step]));
+            } else {
+                let step_idx = raw_clamped.floor() as usize;
+                let weight = raw_clamped - step_idx as f64;
+                if step_idx < num_steps {
+                    let adjusted = amount * (1.0 - weight) * scale_to_step(step_idx, event_df)?;
+                    vec[step_idx] += adjusted;
+                    components[step_idx].push((adjusted, time_frac - time_steps[step_idx]));
+                }
+                if step_idx + 1 < num_steps {
+                    let adjusted = amount * weight * scale_to_step(step_idx + 1, event_df)?;
+                    vec[step_idx + 1] += adjusted;
+                    components[step_idx + 1].push((adjusted, time_frac - time_steps[step_idx + 1]));
+                }
+            }
+            Ok(())
+        };
         for (date, amount) in &flows {
             if *date >= as_of {
                 let time_frac =
                     grid_day_count.year_fraction(as_of, *date, DayCountContext::default())?;
-                let raw_clamped = Self::fractional_step(&time_steps, time_frac);
-                let event_df = eval_event_df(*date, time_frac)?;
-
-                if exercise_dates.binary_search(date).is_ok() {
-                    let step = Self::nearest_step(&time_steps, time_frac);
-                    let adjusted_amount = amount.amount() * scale_to_step(step, event_df)?;
-                    cashflow_vec[step] += adjusted_amount;
-                    cashflow_components[step].push((adjusted_amount, time_frac - time_steps[step]));
-                } else {
-                    let step_idx = raw_clamped.floor() as usize;
-                    let weight = raw_clamped - step_idx as f64;
-                    if step_idx < num_steps {
-                        let adjusted_amount =
-                            amount.amount() * (1.0 - weight) * scale_to_step(step_idx, event_df)?;
-                        cashflow_vec[step_idx] += adjusted_amount;
-                        cashflow_components[step_idx]
-                            .push((adjusted_amount, time_frac - time_steps[step_idx]));
-                    }
-                    if step_idx + 1 < num_steps {
-                        let adjusted_amount =
-                            amount.amount() * weight * scale_to_step(step_idx + 1, event_df)?;
-                        cashflow_vec[step_idx + 1] += adjusted_amount;
-                        cashflow_components[step_idx + 1]
-                            .push((adjusted_amount, time_frac - time_steps[step_idx + 1]));
-                    }
-                }
+                book_flow_on_grid(
+                    &mut cashflow_vec,
+                    &mut cashflow_components,
+                    *date,
+                    amount.amount(),
+                    time_frac,
+                )?;
             }
         }
 
@@ -203,32 +213,13 @@ impl BondValuator {
         }) {
             let event_time =
                 grid_day_count.year_fraction(as_of, flow.get_date(), DayCountContext::default())?;
-            let raw_clamped = Self::fractional_step(&time_steps, event_time);
-            let event_df = eval_event_df(flow.get_date(), event_time)?;
-            if exercise_dates.binary_search(&flow.get_date()).is_ok() {
-                let step = Self::nearest_step(&time_steps, event_time);
-                let adjusted = flow.get_amount().amount() * scale_to_step(step, event_df)?;
-                redemption_vec[step] += adjusted;
-                redemption_components[step].push((adjusted, event_time - time_steps[step]));
-            } else {
-                let lower = raw_clamped.floor() as usize;
-                let upper_weight = raw_clamped - lower as f64;
-                if lower < num_steps {
-                    let adjusted = flow.get_amount().amount()
-                        * (1.0 - upper_weight)
-                        * scale_to_step(lower, event_df)?;
-                    redemption_vec[lower] += adjusted;
-                    redemption_components[lower].push((adjusted, event_time - time_steps[lower]));
-                }
-                if lower + 1 < num_steps {
-                    let adjusted = flow.get_amount().amount()
-                        * upper_weight
-                        * scale_to_step(lower + 1, event_df)?;
-                    redemption_vec[lower + 1] += adjusted;
-                    redemption_components[lower + 1]
-                        .push((adjusted, event_time - time_steps[lower + 1]));
-                }
-            }
+            book_flow_on_grid(
+                &mut redemption_vec,
+                &mut redemption_components,
+                flow.get_date(),
+                flow.get_amount().amount(),
+                event_time,
+            )?;
         }
 
         // Sparse vectors for call/put (most steps have no option)

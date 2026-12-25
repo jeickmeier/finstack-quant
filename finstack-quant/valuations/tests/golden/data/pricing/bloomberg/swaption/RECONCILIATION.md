@@ -156,7 +156,7 @@ for the 1Y×5Y 5% payer and keep the contractual strike unchanged.
 2. Capture the definition or tooltip for **Vega (1bp)** on the normal
    ticket, including the shift direction and size if shown.
 
-The [discrepancy ledger](../../../../known_non_executable.json) retains
+The [discrepancy ledger](../../../../known_benchmark_discrepancies.json) retains
 only the 5% payer's vega for swaptions. Set `GOLDEN_IGNORE_NON_EXECUTABLE=1`
 on either runner to report that comparison as a failure.
 The [companion tests](../../../../../../../../scripts/tests/test_bloomberg_swaption.py)

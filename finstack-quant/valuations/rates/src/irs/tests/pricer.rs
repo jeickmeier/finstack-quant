@@ -542,3 +542,41 @@ fn ois_floating_leg_matches_analytical_identity() {
         "pv_float={pv_float}"
     );
 }
+
+#[test]
+fn irs_rate_view_reprice_returns_base_value_for_unrelated_curve() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_valuations_core::metrics::MetricContext;
+    use std::sync::Arc;
+
+    let as_of = date(2023, 12, 20);
+    let market = Arc::new(
+        MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap())
+            .unwrap()
+            .insert(ForwardCurve::flat("USD-SOFR-3M", as_of, 0.045, DayCount::Act365F).unwrap())
+            .unwrap(),
+    );
+    let unrelated = CurveId::new("EUR-ESTR");
+
+    for (side, base_npv) in [
+        (PayReceive::Pay, 123_456.78),
+        (PayReceive::Receive, -123_456.78),
+    ] {
+        let mut swap = InterestRateSwap::example().unwrap();
+        swap.side = side;
+        swap.scenario_pricing_overrides.scenario_price_shock_decimal = Some(0.10);
+        let (_legs, view) = IrsRateView::prepare(&swap, &market, as_of, false).unwrap();
+        let context = MetricContext::new(
+            Arc::new(swap),
+            Arc::clone(&market),
+            as_of,
+            Money::new(base_npv, Currency::USD).unwrap(),
+            MetricContext::default_config(),
+        );
+        let repriced = view
+            .reprice(&context, &market, Some(&unrelated))
+            .expect("reprice with unrelated curve");
+        assert_eq!(repriced, base_npv);
+    }
+}

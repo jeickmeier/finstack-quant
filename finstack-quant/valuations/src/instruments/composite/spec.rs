@@ -516,8 +516,8 @@ impl CompositeSpec {
                 .map(|prior| prior.scenario_pricing_overrides.clone())
                 .unwrap_or_default(),
         };
-        instrument.validate_state()?;
-        let trades = instrument.execution_trades(previous)?;
+        instrument.validate_local()?;
+        let trades = instrument.execution_trades_validated(previous)?;
         Ok(CompositeRebalanceResult { instrument, trades })
     }
 

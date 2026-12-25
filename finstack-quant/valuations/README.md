@@ -1,15 +1,17 @@
 # finstack-quant-valuations
 
-Instrument pricing, risk metrics, cashflow projection, and market-structure
-calibration. This is the mid-stack hub of the workspace: it turns market quotes
-into a `MarketContext`, turns instruments plus a `MarketContext` into a
-[`ValuationResult`](core/src/results/README.md), and exposes the metric calculators
-that produce DV01, CS01, Greeks, spreads, and VaR.
+Instrument pricing, risk metrics, and cashflow projection. This is the
+mid-stack hub of the workspace: it turns instruments plus a `MarketContext` into
+a [`ValuationResult`](core/src/results/README.md), and exposes the metric
+calculators that produce DV01, CS01, Greeks, spreads, and VaR. Calibration lives
+in [`calibration`](../calibration/README.md).
 
 ## Where it sits
 
-Depends on `core`, `cashflows`, `covenants`, `margin`, `models`, the pricing
-framework [`core/`](core/README.md) and the seven family crates; the reasons and
+Depends directly on `core`, `cashflows`, `models`, the pricing framework
+[`core/`](core/README.md), and the seven family crates (`margin` is a
+dev-dependency of the umbrella and a direct dependency of `core`, `rates`,
+`fixed-income`, `credit`, and `equity`); the reasons and
 the workspace-wide dependency direction are in
 [`ARCHITECTURE.md`](../../ARCHITECTURE.md) (calculation index: [`ARCHITECTURE.md#calculation-index`](../../ARCHITECTURE.md#calculation-index)).
 

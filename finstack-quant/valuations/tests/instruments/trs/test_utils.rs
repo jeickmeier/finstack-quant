@@ -1,12 +1,10 @@
 //! Common test utilities for cross-family TRS tests.
 //!
-//! Shared market fixtures live in `fixed-income/tests/support/trs_market.rs`,
+//! Shared market fixtures live in `finstack_quant_valuations_test_support::trs_market`,
 //! FI-index TRS builders in `fixed-income/tests/support/trs.rs`, and equity TRS
 //! builders in `equity/tests/support/trs.rs`.
 
-#[allow(dead_code)]
-#[path = "../../../fixed-income/tests/support/trs_market.rs"]
-mod trs_market;
+use finstack_quant_valuations_test_support::trs_market;
 
 #[allow(dead_code)]
 #[path = "../../../fixed-income/tests/support/trs.rs"]
