@@ -144,7 +144,12 @@ pub fn bond_breakeven_ladder(
         .metric_pricing_overrides
         .clone()
         .with_breakeven_config(config);
-    let sensitivity = config.target.sensitivity_metric();
+    let sensitivity = config.target.sensitivity_metric().ok_or_else(|| {
+        Error::Validation(format!(
+            "Breakeven target {:?} has no dedicated sensitivity metric",
+            config.target
+        ))
+    })?;
     let metrics = [
         MetricId::CarryTotal,
         sensitivity.clone(),

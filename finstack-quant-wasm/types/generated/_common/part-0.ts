@@ -508,7 +508,7 @@ export type BreakevenMode = "linear" | "iterative";
  * |--------------------|-----------------|----------------------|
  * | `ZSpread`          | CS01            | basis points         |
  * | `Ytm`              | DV01            | basis points         |
- * | `Oas`              | CS01            | basis points         |
+ * | `Oas`              | unavailable (no dedicated OAS sensitivity metric) | basis points |
  * | `ImpliedVol`       | Vega            | vol points (1 = 1%)  |
  * | `BaseCorrelation`  | Correlation01   | correlation points   |
  * | `Price`            | Delta           | underlying points    |

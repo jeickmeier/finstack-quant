@@ -833,3 +833,33 @@ fn iterative_breakeven_rejects_a_target_that_cannot_move_the_price() {
         .expect_err("quoted future");
     assert!(error.to_string().contains("cannot move Ytm"), "{error}");
 }
+
+#[test]
+fn oas_breakeven_target_has_no_cs01_substitute() {
+    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
+
+    assert!(BreakevenTarget::Oas.sensitivity_metric().is_none());
+
+    let mut context = bond_context();
+    context.computed.insert(MetricId::CarryTotal, 100.0);
+    context.computed.insert(MetricId::Cs01, -50.0);
+
+    for mode in [BreakevenMode::Linear, BreakevenMode::Iterative] {
+        let overrides = MetricPricingOverrides::default().with_breakeven_config(BreakevenConfig {
+            target: BreakevenTarget::Oas,
+            mode,
+        });
+        context.set_metric_pricing_overrides(Some(overrides));
+        let deps = BreakevenCalculator.dynamic_dependencies(&context);
+        assert_eq!(deps.as_ref(), &[MetricId::CarryTotal]);
+        let error = BreakevenCalculator
+            .calculate(&mut context)
+            .expect_err("OAS breakeven must not substitute CS01 or discount-curve shift");
+        assert!(
+            error
+                .to_string()
+                .contains("dedicated OAS sensitivity metric"),
+            "{mode:?}: {error}"
+        );
+    }
+}

@@ -934,7 +934,7 @@ impl CompositeInstrument {
             .metric_pricing_overrides
             .breakeven_config
             .filter(|_| joint.contains(&MetricId::Breakeven));
-        let sensitivity = breakeven.map(|config| config.target.sensitivity_metric());
+        let sensitivity = breakeven.and_then(|config| config.target.sensitivity_metric());
         let fx01 = metrics.contains(&MetricId::Fx01) || sensitivity == Some(MetricId::Fx01);
         let mut leg_menu: std::borrow::Cow<'_, [MetricId]> = if joint.is_empty() && !fx01 {
             std::borrow::Cow::Borrowed(metrics)
@@ -1212,7 +1212,17 @@ impl CompositeInstrument {
                 }
                 if !joint.is_empty() {
                     if let Some(config) = breakeven {
-                        let factor = config.target.sensitivity_metric();
+                        let Some(factor) = config.target.sensitivity_metric() else {
+                            return Err((
+                                MetricId::Breakeven,
+                                Error::Validation(format!(
+                                    "Breakeven target {:?} is unavailable without a dedicated OAS \
+                                     sensitivity metric (VALUATIONS-BONDS-16 / VALUATIONS-FRAMEWORK-13); \
+                                     CS01 is not substituted",
+                                    config.target
+                                )),
+                            ));
+                        };
                         if config.mode != BreakevenMode::Linear
                             || !risk.bases.get(&factor).is_some_and(|basis| {
                                 basis.aggregation == MetricAggregation::NativeMoney

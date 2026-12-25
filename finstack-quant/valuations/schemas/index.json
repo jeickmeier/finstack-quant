@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
-      "bytes": 36033,
+      "bytes": 36057,
       "kind": "component",
       "path": "schemas/common/1/metric_pricing_overrides.schema.json",
       "summary": "Metric-time pricing and finite-difference configuration.",
@@ -317,7 +317,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
-      "bytes": 33516,
+      "bytes": 33540,
       "kind": "input",
       "path": "schemas/common/1/price_extras.schema.json",
       "summary": "Metric-pricing override patch, market history and step-trace flag of one price call.",
@@ -1118,7 +1118,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/bond_breakeven_ladder.schema.json",
-      "bytes": 8753,
+      "bytes": 8777,
       "kind": "output",
       "path": "schemas/results/1/bond_breakeven_ladder.schema.json",
       "summary": "Carry, sensitivity, and signed breakeven across the requested bond horizons.",

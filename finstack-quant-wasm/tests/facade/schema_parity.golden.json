@@ -310,7 +310,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1351027
+            "bytes": 1351051
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
@@ -3921,7 +3921,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1194572
+            "bytes": 1194596
           },
           {
             "path": "schemas/scenarios/1/horizon_breakeven.schema.json",
@@ -4058,7 +4058,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 490008
+            "bytes": 490032
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4927,7 +4927,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
             "type_name": "MetricPricingOverrides",
             "kind": "component",
-            "bytes": 36033
+            "bytes": 36057
           },
           {
             "path": "schemas/common/1/money.schema.json",
@@ -4962,7 +4962,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 33516
+            "bytes": 33540
           },
           {
             "path": "schemas/common/1/rate_index_conventions.schema.json",
@@ -5585,7 +5585,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/bond_breakeven_ladder.schema.json",
             "type_name": "BondBreakevenLadder",
             "kind": "output",
-            "bytes": 8753
+            "bytes": 8777
           },
           {
             "path": "schemas/results/1/bond_future_basis.schema.json",
@@ -6127,7 +6127,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1351027
+            "bytes": 1351051
           },
           {
             "domain": "attribution",
@@ -9895,7 +9895,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1194572
+            "bytes": 1194596
           },
           {
             "domain": "scenarios",
@@ -9967,7 +9967,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 490008
+            "bytes": 490032
           },
           {
             "domain": "statements",
@@ -11063,7 +11063,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
             "type_name": "MetricPricingOverrides",
             "kind": "component",
-            "bytes": 36033
+            "bytes": 36057
           },
           {
             "domain": "valuations",
@@ -11103,7 +11103,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 33516
+            "bytes": 33540
           },
           {
             "domain": "valuations",
@@ -11815,7 +11815,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/bond_breakeven_ladder.schema.json",
             "type_name": "BondBreakevenLadder",
             "kind": "output",
-            "bytes": 8753
+            "bytes": 8777
           },
           {
             "domain": "valuations",

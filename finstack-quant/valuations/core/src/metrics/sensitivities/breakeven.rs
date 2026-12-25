@@ -34,6 +34,15 @@ impl MetricCalculator for BreakevenCalculator {
                 id: "breakeven_config: set BreakevenConfig on MetricPricingOverrides".into(),
             })?;
 
+        let Some(sensitivity_id) = config.target.sensitivity_metric() else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Breakeven target {:?} is unavailable without a dedicated OAS sensitivity metric \
+                 (VALUATIONS-BONDS-16 / VALUATIONS-FRAMEWORK-13); neither CS01 nor a parallel \
+                 discount-curve shift is substituted.",
+                config.target
+            )));
+        };
+
         if config.mode == BreakevenMode::Iterative
             && let Some(message) = iterative_mode_error(context, config.target)?
         {
@@ -42,7 +51,6 @@ impl MetricCalculator for BreakevenCalculator {
 
         let carry_total = context.computed_metric(&MetricId::CarryTotal)?;
 
-        let sensitivity_id = config.target.sensitivity_metric();
         let sensitivity = context
             .computed
             .get(&sensitivity_id)
@@ -68,7 +76,7 @@ impl MetricCalculator for BreakevenCalculator {
         match config.mode {
             BreakevenMode::Linear => Ok(-carry_total / sensitivity),
             BreakevenMode::Iterative => {
-                iterative_breakeven(context, carry_total, sensitivity, &config)
+                iterative_breakeven(context, carry_total, sensitivity, &sensitivity_id, &config)
             }
         }
     }
@@ -101,21 +109,21 @@ impl MetricCalculator for BreakevenCalculator {
             // back to the static set so ordering stays well-defined.
             return Cow::Borrowed(self.dependencies());
         };
+        let Some(sensitivity_id) = config.target.sensitivity_metric() else {
+            return Cow::Borrowed(self.dependencies());
+        };
         if config.mode == BreakevenMode::Iterative
             && !matches!(iterative_mode_error(context, config.target), Ok(None))
         {
             return Cow::Borrowed(self.dependencies());
         }
-        Cow::Owned(vec![
-            MetricId::CarryTotal,
-            config.target.sensitivity_metric(),
-        ])
+        Cow::Owned(vec![MetricId::CarryTotal, sensitivity_id])
     }
 }
 
 /// Describe why [`BreakevenMode::Iterative`] is unsupported for this context.
 ///
-/// `iterative_breakeven` shifts the **discount curve** for `ZSpread`/`Oas`.
+/// `iterative_breakeven` shifts the **discount curve** for `ZSpread`.
 /// That matches `CS01` only when `CS01` itself resolved to a z-spread bump,
 /// which is the no-credit-curve fallback. When the instrument carries a credit
 /// curve, `CS01` is a **hazard-curve** bump (par spreads re-bootstrapped), so a
@@ -132,7 +140,15 @@ fn iterative_mode_error(
 ) -> Result<Option<String>> {
     match target {
         BreakevenTarget::Ytm | BreakevenTarget::ImpliedVol => return Ok(None),
-        BreakevenTarget::ZSpread | BreakevenTarget::Oas => {}
+        BreakevenTarget::ZSpread => {}
+        BreakevenTarget::Oas => {
+            return Ok(Some(
+                "Breakeven target Oas is unavailable without a dedicated OAS sensitivity metric \
+                 (VALUATIONS-BONDS-16 / VALUATIONS-FRAMEWORK-13); neither CS01 nor a parallel \
+                 discount-curve shift is substituted."
+                    .to_string(),
+            ));
+        }
         _ => {
             return Ok(Some(format!(
                 "BreakevenMode::Iterative is unsupported for {target:?}. Use BreakevenMode::Linear."
@@ -190,7 +206,7 @@ fn bump_market_for_target(
     target: BreakevenTarget,
 ) -> Result<MarketContext> {
     match target {
-        BreakevenTarget::ZSpread | BreakevenTarget::Oas => {
+        BreakevenTarget::ZSpread => {
             // Use the instrument's first discount curve, falling back to
             // the cached `discount_curve_id` on the context.
             let curve_id = context
@@ -276,6 +292,7 @@ fn bump_market_for_target(
 fn check_target_moves_price(
     context: &MetricContext,
     sensitivity: f64,
+    sensitivity_id: &MetricId,
     target: BreakevenTarget,
 ) -> Result<()> {
     let price = |shift: f64| -> Result<f64> {
@@ -347,10 +364,9 @@ fn check_target_moves_price(
     }
     Err(finstack_quant_core::Error::Validation(format!(
         "BreakevenMode::Iterative cannot move {target:?} for '{}': a one-unit shift changes the \
-         price by {response} while {} is {sensitivity}. The price is set by a quote or an input \
+         price by {response} while {sensitivity_id} is {sensitivity}. The price is set by a quote or an input \
          the shift does not reach. Use BreakevenMode::Linear.",
         context.instrument.id(),
-        target.sensitivity_metric(),
     )))
 }
 
@@ -381,6 +397,7 @@ fn iterative_breakeven(
     context: &MetricContext,
     carry_total: f64,
     sensitivity: f64,
+    sensitivity_id: &MetricId,
     config: &BreakevenConfig,
 ) -> Result<f64> {
     // Linear estimate as initial guess — validate before any reprices.
@@ -412,7 +429,7 @@ fn iterative_breakeven(
         )));
     }
 
-    check_target_moves_price(context, sensitivity, config.target)?;
+    check_target_moves_price(context, sensitivity, sensitivity_id, config.target)?;
 
     let held_market = context.fixings_held_market(rolled_date)?;
 
@@ -591,7 +608,7 @@ mod tests {
     fn check_target_moves_price_clamps_low_and_zero_vol_probes() -> Result<()> {
         for vol in [0.005, 0.0033, 0.0013, 0.0] {
             let (context, reprices) = vol_context(vol, date!(2026 - 01 - 01));
-            check_target_moves_price(&context, 10.0, BreakevenTarget::ImpliedVol)?;
+            check_target_moves_price(&context, 10.0, &MetricId::Vega, BreakevenTarget::ImpliedVol)?;
             assert_eq!(reprices.load(Ordering::Relaxed), 2);
         }
         Ok(())
@@ -601,8 +618,9 @@ mod tests {
     fn check_target_moves_price_rejects_volatility_override_with_low_vol_surface() {
         let (context, reprices) =
             vol_context_with_override(0.005, date!(2026 - 01 - 01), Some(0.20));
-        let err = check_target_moves_price(&context, 10.0, BreakevenTarget::ImpliedVol)
-            .expect_err("volatility override must fail upfront");
+        let err =
+            check_target_moves_price(&context, 10.0, &MetricId::Vega, BreakevenTarget::ImpliedVol)
+                .expect_err("volatility override must fail upfront");
         let msg = err.to_string();
         assert!(msg.contains("cannot move ImpliedVol"), "unexpected: {msg}");
         assert!(
@@ -620,17 +638,17 @@ mod tests {
             mode: BreakevenMode::Iterative,
         };
         let (nan_ctx, nan_reprices) = vol_context(0.20, date!(2026 - 01 - 01));
-        let err = iterative_breakeven(&nan_ctx, f64::NAN, 10.0, &config)
+        let err = iterative_breakeven(&nan_ctx, f64::NAN, 10.0, &MetricId::Vega, &config)
             .expect_err("non-finite initial guess must fail");
         assert!(err.to_string().contains("initial guess is not finite"));
         assert_eq!(nan_reprices.load(Ordering::Relaxed), 0);
 
         let (expired_ctx, expired_reprices) = vol_context(0.20, date!(2025 - 01 - 01));
-        let be = iterative_breakeven(&expired_ctx, 0.0, 10.0, &config)?;
+        let be = iterative_breakeven(&expired_ctx, 0.0, 10.0, &MetricId::Vega, &config)?;
         assert_eq!(be, 0.0);
         assert_eq!(expired_reprices.load(Ordering::Relaxed), 0);
 
-        let err = iterative_breakeven(&expired_ctx, 5.0, 10.0, &config)
+        let err = iterative_breakeven(&expired_ctx, 5.0, 10.0, &MetricId::Vega, &config)
             .expect_err("non-zero carry at zero horizon must fail");
         assert!(err.to_string().contains("on or before valuation date"));
         assert_eq!(expired_reprices.load(Ordering::Relaxed), 0);
