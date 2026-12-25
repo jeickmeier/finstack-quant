@@ -26,7 +26,7 @@ struct UnresolvedMetricEntry {
 /// Metric-specific unresolved entries for one fixture.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NonExecutableEntry {
+struct BenchmarkDiscrepancyEntry {
     /// Fixture path relative to `tests/golden/data/`.
     path: String,
     /// Human-readable fixture-level summary.
@@ -37,9 +37,9 @@ struct NonExecutableEntry {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NonExecutableFile {
+struct BenchmarkDiscrepanciesFile {
     description: String,
-    fixtures: Vec<NonExecutableEntry>,
+    fixtures: Vec<BenchmarkDiscrepancyEntry>,
 }
 
 #[derive(Default)]
@@ -52,7 +52,7 @@ struct FixtureOutcome {
 ///
 /// Setting `GOLDEN_IGNORE_NON_EXECUTABLE` returns an empty list so every metric
 /// is compared strictly.
-fn known_non_executable() -> Result<Vec<NonExecutableEntry>, String> {
+fn known_benchmark_discrepancies() -> Result<Vec<BenchmarkDiscrepancyEntry>, String> {
     if strict_golden_mode_enabled() {
         return Ok(Vec::new());
     }
@@ -60,7 +60,7 @@ fn known_non_executable() -> Result<Vec<NonExecutableEntry>, String> {
         .join("tests/golden/known_benchmark_discrepancies.json");
     let raw =
         std::fs::read_to_string(&path).map_err(|err| format!("read {}: {err}", path.display()))?;
-    let parsed: NonExecutableFile =
+    let parsed: BenchmarkDiscrepanciesFile =
         serde_json::from_str(&raw).map_err(|err| format!("parse {}: {err}", path.display()))?;
     require_non_empty("description", &parsed.description)?;
 
@@ -147,7 +147,7 @@ fn require_non_empty(field: &str, value: &str) -> Result<(), String> {
 }
 
 fn unresolved_metrics_for_path<'a>(
-    entries: &'a [NonExecutableEntry],
+    entries: &'a [BenchmarkDiscrepancyEntry],
     path: &Path,
 ) -> &'a [UnresolvedMetricEntry] {
     let data_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/data");
@@ -281,7 +281,8 @@ fn run_pricing_goldens(in_shard: impl Fn(&Path) -> bool) {
         "pricing fixture discovery did not find any JSON files"
     );
 
-    let allowlist = known_non_executable().expect("metric-specific unresolved allowlist is valid");
+    let allowlist =
+        known_benchmark_discrepancies().expect("metric-specific unresolved allowlist is valid");
     let mut failures = Vec::new();
     for path in paths {
         eprintln!("Pricing fixture {}", path.display());
@@ -477,7 +478,7 @@ mod unresolved_metric_tests {
             }"#,
         ];
         for raw in malformed {
-            let err = serde_json::from_str::<NonExecutableFile>(raw)
+            let err = serde_json::from_str::<BenchmarkDiscrepanciesFile>(raw)
                 .expect_err("unknown fields must be rejected");
             assert!(err.to_string().contains("unknown field"), "{err}");
         }
@@ -498,7 +499,7 @@ mod unresolved_metric_tests {
                 }]
             }"#,
         ] {
-            assert!(serde_json::from_str::<NonExecutableFile>(raw).is_err());
+            assert!(serde_json::from_str::<BenchmarkDiscrepanciesFile>(raw).is_err());
         }
     }
 

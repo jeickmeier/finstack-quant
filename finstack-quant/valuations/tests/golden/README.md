@@ -195,7 +195,7 @@ fixture tolerances still determine the comparison and the CSV pass flag.
 - A listed metric that passes or disappears fails as a stale entry.
 - Unlisted mismatches, missing fixtures and execution errors always fail.
 
-The Rust pricing walk implements this in `known_non_executable`,
+The Rust pricing walk implements this in `known_benchmark_discrepancies`,
 `unresolved_metrics_for_path`, and `classify_fixture_run` in
 [`pricing.rs`](pricing.rs). Python mirrors it in
 `_parse_unresolved_allowlist`, `_known_unresolved_metrics`, and `run_golden` in

@@ -11,7 +11,7 @@ Keep the currently selected BDT model as the control. First determine whether th
 | B1 | `embedded_option_value`, signed holder USD | −19533.7134231003 | −19800 | 10 | 266.3 |
 | B2 | `option_free_ytm`, annual decimal street yield | 0.08821598780189072 | 0.08815 | 0.000005 (0.05 bp) | 0.00006599 |
 
-The misses are +USD 266.2865768997 and approximately +0.659878 bp. The [fixture](../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json) and [ledger](../../../finstack-quant/valuations/tests/golden/known_non_executable.json) control full-precision acceptance and warning behavior. A warning is an unresolved failure in strict mode. Preserve the other 14 BHCCN comparisons, including callable YTM, YTW, OAS (3 bp), embedded option vega (USD 200), ASW, accrued and both DV01s. Preserve all existing independent, cross-host and unrelated vendor limits.
+The misses are +USD 266.2865768997 and approximately +0.659878 bp. The [fixture](../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json) and [ledger](../../../finstack-quant/valuations/tests/golden/known_benchmark_discrepancies.json) control full-precision acceptance and warning behavior. A warning is an unresolved failure in strict mode. Preserve the other 14 BHCCN comparisons, including callable YTM, YTW, OAS (3 bp), embedded option vega (USD 200), ASW, accrued and both DV01s. Preserve all existing independent, cross-host and unrelated vendor limits.
 
 ### Evidence that constrains the solution
 

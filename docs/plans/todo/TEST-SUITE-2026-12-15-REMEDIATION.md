@@ -73,7 +73,7 @@ Mark real execution parameters distinctly from helper and negative tests. In [th
 
 ### 05 · Remove the second pass and consolidate the pricing drivers
 
-Once 04 passes, remove the 152 `test_fixture_well_formed` rows. Keep loading and validation before dispatch in [run_golden](../../../finstack-quant-py/tests/golden/conftest.py#L283). Preserve metadata, strict-mode behavior, tolerances, comparison CSV, failure messages and stale-entry detection. `known_non_executable.json` lists individual unresolved metrics. Every affected fixture must still execute. No fixture-wide exemptions are needed at baseline.
+Once 04 passes, remove the 152 `test_fixture_well_formed` rows. Keep loading and validation before dispatch in [run_golden](../../../finstack-quant-py/tests/golden/conftest.py#L283). Preserve metadata, strict-mode behavior, tolerances, comparison CSV, failure messages and stale-entry detection. `known_benchmark_discrepancies.json` lists individual unresolved metrics. Every affected fixture must still execute. No fixture-wide exemptions are needed at baseline.
 
 Replace the 59 one-call pricing drivers spread across 58 files with one parametrized pricing driver using the existing product selectors and per-case marks. Keep stable relative fixture IDs and record old-to-new node mappings. Keep both barrier roots, market-envelope smoke cases, the 180-second structured-credit timeout, term-loan `all_in_rate` and `yt2y`, malformed input cases and the [fast SABR driver](../../../finstack-quant-py/tests/models/test_sabr_golden.py) outside the slow directory. Update test guides and live links, including `docs/decisions/financial/valuations-rates/02-fra.md`. Delete empty drivers only after moving distinct checks.
 
