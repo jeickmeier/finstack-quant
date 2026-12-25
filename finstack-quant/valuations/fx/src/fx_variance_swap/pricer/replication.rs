@@ -228,16 +228,13 @@ fn cumulative_variation_with_ctx(
                 })
             };
             carr_madan_forward_variance(strikes, fwd, r_d, t, vol_fn, bs_fn).map_err(|error| {
-                finstack_quant_core::Error::Calibration {
-                    message: format!(
-                        "FX variance swap '{}': Carr-Madan replication failed. {error}. The supplied vol surface \
+                finstack_quant_core::Error::Validation(format!(
+                    "FX variance swap '{}': Carr-Madan replication failed. {error}. The supplied vol surface \
                      must contain valid OTM put and call wings around forward {fwd} at maturity {t:.4}y \
                      (received {} strikes); ATM-vol² fallback is disabled because it discards smile risk.",
-                        inst.id(),
-                        strikes.len()
-                    ),
-                    category: "fx_variance_swap_replication".to_string(),
-                }
+                    inst.id(),
+                    strikes.len()
+                ))
             })?
         }
     };
