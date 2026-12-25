@@ -49,6 +49,15 @@ impl RealEstateFinancing {
             Self::Repo(instrument) => instrument,
         }
     }
+
+    pub(crate) fn currency(&self) -> Currency {
+        match self {
+            Self::Bond(instrument) => instrument.notional.currency(),
+            Self::TermLoan(instrument) => instrument.currency,
+            Self::RevolvingCredit(instrument) => instrument.commitment.currency(),
+            Self::Repo(instrument) => instrument.cash_amount.currency(),
+        }
+    }
 }
 
 /// Levered real estate equity = unlevered asset + financing.
@@ -532,7 +541,11 @@ mod tests {
         assert_usd_eur_mismatch(&payoff_err, "financing_payoff_at_exit");
 
         let registry = crate::pricer::STANDARD.metrics();
-        for metric_name in ["real_estate::dscr_min", "real_estate::ltv_at_origination"] {
+        for metric_name in [
+            "real_estate::dscr_min",
+            "real_estate::ltv_at_origination",
+            "real_estate::discount_rate01",
+        ] {
             let mut ctx = MetricContext::new(
                 Arc::new(equity.clone()),
                 Arc::new(market.clone()),
@@ -551,6 +564,32 @@ mod tests {
                     "{metric_name}: expected MetricCalculationFailed wrapping CurrencyMismatch, got {other:?}"
                 ),
             }
+        }
+
+        let mut cap_rate_equity = equity;
+        cap_rate_equity.asset.sale_price = None;
+        cap_rate_equity.asset.terminal_cap_rate = Some(0.06);
+        finstack_quant_valuations_equity::real_estate::metrics::ensure_cap_rate01_applicable(
+            &cap_rate_equity.asset,
+        )
+        .expect("cap_rate01 fixture must be applicable");
+        let mut ctx = MetricContext::new(
+            Arc::new(cap_rate_equity),
+            Arc::new(market),
+            as_of,
+            Money::from((0_i64, Currency::USD)),
+            MetricContext::default_config(),
+        );
+        let err = registry
+            .compute(&[MetricId::custom("real_estate::cap_rate01")], &mut ctx)
+            .expect_err("cap_rate01 must reject EUR financing on USD equity");
+        match err {
+            Error::MetricCalculationFailed { cause, .. } => {
+                assert_usd_eur_mismatch(cause.as_ref(), "real_estate::cap_rate01");
+            }
+            other => panic!(
+                "real_estate::cap_rate01: expected MetricCalculationFailed wrapping CurrencyMismatch, got {other:?}"
+            ),
         }
     }
 

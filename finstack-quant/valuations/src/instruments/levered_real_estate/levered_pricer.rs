@@ -50,6 +50,15 @@ pub(crate) fn validate_currency(inst: &LeveredRealEstateEquity) -> finstack_quan
             actual: inst.currency,
         });
     }
+    for financing in &inst.financing {
+        let financing_currency = financing.currency();
+        if financing_currency != inst.currency {
+            return Err(Error::CurrencyMismatch {
+                expected: inst.currency,
+                actual: financing_currency,
+            });
+        }
+    }
     Ok(())
 }
 
